@@ -3,6 +3,7 @@
  * latest polls being loaded (messages.getPollResults, main: telegramUser:refreshPollResults) and patches the attachments in the store.
  * Before, the results were only captured when the message arrived, so Deplao showed "0 lượt bình chọn" (0 votes) forever. Closed polls are not asked again (the
  * results do not change); when Telegram pushes new results (UpdateMessagePoll) main patches them itself via event:messagesRepaired.
+ * An upgraded supergroup also lists the old group's messages: their polls are asked in the old group (their own chat id).
  */
 import React from 'react';
 import ipc from '@/lib/ipc';
@@ -11,6 +12,22 @@ import { useChatStore } from '@/store/chat/chatStore';
 const REFRESH_INTERVAL_MS = 30_000;
 /** Number of the latest polls asked each time (one Telegram request per poll). */
 const MAX_POLLS = 10;
+
+type PollBatch = { chatId: string; ids: string[] };
+
+/** The latest open polls of the loaded messages (newest first, at most MAX_POLLS), grouped by the chat they belong to. */
+export function telegramPollBatches(msgs: any[], threadId: string): PollBatch[] {
+  const byChat = new Map<string, string[]>();
+  let count = 0;
+  for (let index = msgs.length - 1; index >= 0 && count < MAX_POLLS; index--) {
+    const msg = msgs[index];
+    if (!isOpenPoll(msg)) continue;
+    const chatId = String(msg?.thread_id || threadId);
+    byChat.set(chatId, [...(byChat.get(chatId) || []), String(msg.msg_id)]);
+    count++;
+  }
+  return Array.from(byChat, ([chatId, ids]) => ({ chatId, ids }));
+}
 
 function isOpenPoll(msg: any): boolean {
   if (msg?.msg_type !== 'telegram.poll' || !/^\d+$/.test(String(msg?.msg_id || ''))) return false;
@@ -31,17 +48,13 @@ export function useTelegramPollResults(
 ): void {
   const enabled = channel === 'telegram_user' && !!accountId && !!threadId;
 
-  // ids of the open polls being loaded (latest first): ref so the interval always reads the new list without recreating the timer
-  const pollIdsRef = React.useRef<string[]>([]);
-  pollIdsRef.current = React.useMemo(() => {
-    if (!enabled) return [];
-    const ids: string[] = [];
-    for (let index = msgs.length - 1; index >= 0 && ids.length < MAX_POLLS; index--) {
-      if (isOpenPoll(msgs[index])) ids.push(String(msgs[index].msg_id));
-    }
-    return ids;
-  }, [enabled, msgs]);
-  const hasPolls = pollIdsRef.current.length > 0;
+  // Open polls being loaded, per chat (latest first): ref so the interval always reads the new list without recreating the timer
+  const pollBatchesRef = React.useRef<PollBatch[]>([]);
+  pollBatchesRef.current = React.useMemo(
+    () => (enabled ? telegramPollBatches(msgs, String(threadId)) : []),
+    [enabled, msgs, threadId],
+  );
+  const hasPolls = pollBatchesRef.current.length > 0;
 
   React.useEffect(() => {
     if (!enabled || !hasPolls) return;
@@ -49,15 +62,19 @@ export function useTelegramPollResults(
     let running = false;
     const refresh = async () => {
       if (cancelled || running || document.hidden) return;
-      const messageIds = pollIdsRef.current;
-      if (!messageIds.length) return;
+      const batches = pollBatchesRef.current;
+      if (!batches.length) return;
       running = true;
       try {
-        const result = await ipc.telegramUser?.refreshPollResults?.({ accountId: accountId!, chatId: threadId!, messageIds });
-        if (cancelled || !result?.success) return;
-        const store = useChatStore.getState();
-        for (const update of result.updates || []) {
-          store.patchMessage(accountId!, threadId!, update.msgId, { attachments: update.attachments } as any);
+        for (const batch of batches) {
+          const result = await ipc.telegramUser?.refreshPollResults?.({ accountId: accountId!, chatId: batch.chatId, messageIds: batch.ids });
+          if (cancelled) return;
+          if (!result?.success) continue;
+          // Patched by the poll's own chat: the old group's messages reach the supergroup's list through its link (chatStore)
+          const store = useChatStore.getState();
+          for (const update of result.updates || []) {
+            store.patchMessage(accountId!, batch.chatId, update.msgId, { attachments: update.attachments } as any);
+          }
         }
       } catch {
         // Connection lost / temporary error: try again next time

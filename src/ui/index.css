@@ -403,6 +403,11 @@ html[data-theme="light"] input[type="datetime-local"] {
   animation: chatLoadingReveal 150ms ease-out 300ms forwards;
 }
 
+/* Message list spacing (ChatWindow): exactly what space-y-1.5 did (every child but the first: 0.375rem above, nothing below,
+   overriding the rows' own margins), without its sibling combinator. With `~` Chromium restyled every row of the list
+   (~30 ms at 200 messages) each time a message was added. */
+.chat-msg-stack > :not(:first-child) { margin-top: 0.375rem; margin-bottom: 0; }
+
 /* Thông báo tin nhắn trong app (InAppMessageToasts): trượt vào từ phải, hết giờ / bấm ✕ thì mờ dần (160 ms) */
 @keyframes inAppToastIn {
   from { opacity: 0; transform: translateX(1rem); }

@@ -94,8 +94,18 @@ const OFFLINE_PATTERNS = [
     /no active connection/i,
 ];
 
-export function mapIpcError(message: string, code?: string, errorMap?: Record<string, [number, string]>): ApiError {
+export function mapIpcError(
+    message: string,
+    code?: string,
+    errorMap?: Record<string, [number, string]>,
+    codeMap?: Record<string, [number, string]>,
+): ApiError {
     const msg = String(message || 'Lỗi không xác định');
+    // A route that lists the result's own code gets it by that code first; the message match below stays as the fallback.
+    if (typeof code === 'string' && codeMap && Object.prototype.hasOwnProperty.call(codeMap, code)) {
+        const [status, apiCode] = codeMap[code];
+        return new ApiError(status, apiCode, msg);
+    }
     if (errorMap && errorMap[msg]) {
         const [status, apiCode] = errorMap[msg];
         return new ApiError(status, apiCode, msg);
@@ -118,7 +128,7 @@ export function unwrapIpcResult(res: any, opts: IpcCallOptions = {}): any {
         ? res.success === false
         : (typeof res.error === 'string' && res.error.length > 0 && Object.keys(res).every(k => ['error', 'code', 'message'].includes(k)));
     if (!failed) return res;
-    throw mapIpcError(String(res.error || res.message || 'Lỗi không xác định'), res.code, opts.errorMap);
+    throw mapIpcError(String(res.error || res.message || 'Lỗi không xác định'), res.code, opts.errorMap, opts.codeMap);
 }
 
 // ─── Invoker ────────────────────────────────────────────────────────────────

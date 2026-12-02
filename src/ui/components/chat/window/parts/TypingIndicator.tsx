@@ -1,14 +1,23 @@
 /**
  * "… đang nhập..." (… typing...) in the composer (the person typing in the last 5 seconds, useTypingTicker redraws every 500 ms).
+ * TypingIndicatorSlot owns the typing subscription + ticker, so typing events redraw this line only, not the chat window.
  */
 import { useChatStore } from '@/store/chat/chatStore';
 import { useAppStore } from '@/store/app/appStore';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import type { OpenThread } from '../hooks/useOpenThread';
+import { useTypingTicker } from '../hooks/useTypingTicker';
 import { tr } from '../../../../../shared/i18n';
 
 type TypingIndicatorProps = Pick<OpenThread, 'activeAccountId' | 'activeThreadId' | 'contactList'>;
+
+/** Shown while someone typed in the open conversation in the last 5 seconds. */
+export function TypingIndicatorSlot({ activeAccountId, activeThreadId, contactList }: Pick<OpenThread, 'activeThreadId' | 'contactList'> & { activeAccountId: string }) {
+  const typingNow = useTypingTicker(activeAccountId, activeThreadId);
+  if (!typingNow || !activeThreadId) return null;
+  return <TypingIndicator activeAccountId={activeAccountId} activeThreadId={activeThreadId} contactList={contactList} />;
+}
 
 export function TypingIndicator({ activeAccountId, activeThreadId, contactList }: TypingIndicatorProps) {
   const prefix = `${activeAccountId}_${activeThreadId}_`;

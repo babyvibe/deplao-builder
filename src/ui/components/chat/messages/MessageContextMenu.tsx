@@ -60,6 +60,8 @@ interface MessageContextMenuProps {
   showNotification?: (msg: string, type: 'success' | 'error' | 'info') => void;
   /** Recalled message: only local actions remain (copy, save image/file, mark, remove from app); all platform sync actions are hidden. */
   recalled?: boolean;
+  /** Read-only message with its reason (the old group of an upgraded Telegram supergroup): local actions only, like a recalled one. */
+  readOnlyNote?: string;
   /** Telegram, message I sent (≤ 7 days): the "Đã xem" (Seen) row at the bottom of the menu. ChatWindow only passes it when the message qualifies. */
   readReceipts?: { accountId: string; resolvePerson: (userId: string) => ReadReceiptPerson | null };
 }
@@ -134,7 +136,7 @@ function getDefaultFilename(msg: any): string {
 
 export default function MessageContextMenu({
   x, y, msg, mediaMsg, isSent, isGroupAdmin, channelCap, onClose, onReply, onForward, onSelectMessages, onUndo, onDelete, onDeleteFromDb, onReact, onPin, onEdit,
-  isStarred, onToggleStar, onSaveToMyDocuments, onAddToCalendar, onSaveToNote, onCreateTask, showNotification, recalled = false, readReceipts,
+  isStarred, onToggleStar, onSaveToMyDocuments, onAddToCalendar, onSaveToNote, onCreateTask, showNotification, recalled = false, readOnlyNote, readReceipts,
   onCancelReact, reactionChoices, myReaction = null, reactionMode = 'toggle', reactionTotal = 0, onShowReactions,
 }: MessageContextMenuProps) {
   const quickReactions = reactionChoices?.quick ?? QUICK_REACTIONS;
@@ -149,7 +151,7 @@ export default function MessageContextMenu({
     onClose();
   };
   // Actions synced to the platform (react, reply, forward, pin, edit, recall, delete on Zalo…)
-  const platform = !recalled;
+  const platform = !recalled && !readOnlyNote;
   const menuRef = useRef<HTMLDivElement>(null);
   // Image actions (copy / save / folder) and the star target the right-clicked album photo
   const target = mediaMsg || msg;
@@ -291,9 +293,9 @@ export default function MessageContextMenu({
   return (
     <div ref={menuRef} style={style}
       className="bg-popover border border-border rounded-xl shadow-2xl py-1 text-sm select-none">
-      {recalled && (
+      {(recalled || readOnlyNote) && (
         <div className="px-4 py-2 text-[11px] leading-snug text-muted-foreground border-b border-border">
-          {tr('Tin đã thu hồi · chỉ thao tác trên máy này')}
+          {recalled ? tr('Tin đã thu hồi · chỉ thao tác trên máy này') : readOnlyNote}
         </div>
       )}
       {/* Quick reactions per channel; Telegram: the ⌄ button opens the full reaction grid of the conversation */}

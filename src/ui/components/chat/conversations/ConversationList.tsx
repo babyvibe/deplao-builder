@@ -14,6 +14,7 @@ import { useEmployeeStore } from '@/store/employee/employeeStore';
 import { useEmployeeResync } from '@/hooks/accounts/useEmployeeResync';
 import { Button, EmptyState } from '@/components/ui';
 import { liveReadSync } from '@/lib/chat/read/liveReadSync';
+import { clearRestoredThread, markThreadRestored } from '@/lib/chat/read/restoredThread';
 import { getFilteredUnreadCount } from '@/lib/notifications/badgeUtils';
 import { InviteToGroupModal } from '../groups/GroupModals';
 import QuickActionsButton from '../quick/QuickActionsButton';
@@ -28,8 +29,10 @@ import { showConfirm, showConfirmChoice } from '../../common/ConfirmDialog';
 import LabelPicker, { EditLabelsModal } from './LabelPicker';
 import AddFriendModal from '../../common/profile/AddFriendModal';
 import ConversationGroupAvatar from './ConversationGroupAvatar';
+import TelegramAvatarSlot from './TelegramAvatarSlot';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
 import { requestGroupAvatar } from '@/lib/chat/conversations/groupAvatarLoader';
+import { requestTelegramUserAvatar } from '@/lib/chat/telegram/telegramAvatarLoader';
 import { BellIcon, BellOffIcon, BookmarkIcon, BoxIcon, EyeIcon, EyeOffIcon, CalendarIcon, ChatIcon, CheckCircleIcon, CheckIcon, CircleIcon, ClipboardListIcon, CloseIcon, CloudIcon, FolderIcon, GlobeIcon, HardDriveIcon, ImageIcon, InboxIcon, LinkIcon, MapPinIcon, MessageCircleIcon, PaperclipIcon, PinIcon, PluginIcon, StarIcon, TargetIcon, TrashIcon, UsersIcon } from '@/components/common/icons';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import GlobalSearchPanel from './GlobalSearchPanel';
@@ -69,7 +72,7 @@ import { deleteFacebookThread, syncFacebookMute } from '@/lib/chat/facebook/face
 import { getTelegramMembershipNotice, isTelegramNonMember } from '@/lib/telegram/telegramMembership';
 import { getAdapter } from '@/lib/channels/adapters/registry';
 import ForumTopicsPanel from '../telegram/forum/ForumTopicsPanel';
-import { tr, appLocale } from '../../../../shared/i18n';
+import { tr, appLocale, dateTimeFormat } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 
 interface LabelData { id: number; text: string; color: string; emoji: string; conversations: string[]; textKey?: string; offset?: number; createTime?: number; }
@@ -440,7 +443,9 @@ export default function ConversationList() {
         if (!entry.isIntersecting) continue;
         const el = entry.target as HTMLElement;
         observer.unobserve(el);
-        requestGroupAvatar(el.dataset.avatarAccount || '', el.dataset.avatarGroup || '');
+        // Group rows (all channels) and Telegram 1:1 rows without an avatar share this observer
+        if (el.dataset.tgAvatarUser) requestTelegramUserAvatar(el.dataset.tgAvatarAccount || '', el.dataset.tgAvatarUser);
+        else requestGroupAvatar(el.dataset.avatarAccount || '', el.dataset.avatarGroup || '');
       }
     }, { root: listContainerEl, rootMargin: '240px 0px' });
     setGroupAvatarObserver(observer);
@@ -1533,6 +1538,8 @@ export default function ConversationList() {
 
     setForumChatId(null);
     setForumAccountId(null);
+    // Opened on purpose (also when it is the conversation the account switch brought back)
+    clearRestoredThread();
     // Clear topic state so that re-selecting the same forum group shows the topic panel
     useChatStore.setState({ activeTopicId: null, activeForumTopicId: null, activeTopicTitle: null });
 
@@ -1883,6 +1890,8 @@ export default function ConversationList() {
         activeTopicTitle: null,
         messagesLoading: true,
       });
+      // Shown, not opened: new messages in it stay unread until the user opens it or uses the chat area (restoredThread)
+      markThreadRestored(activeAccountId, saved.threadId);
       // Load messages from DB
       DataAccessor.getMessages({ zaloId: activeAccountId, threadId: saved.threadId, limit: MESSAGE_RESTORE_LIMIT, offset: 0 }).then((res: any) => {
         const msgs = res?.items || res?.messages || [];
@@ -2587,7 +2596,10 @@ export default function ConversationList() {
             }}
             onSelectMessage={async (msg) => {
               const threadType = msg.thread_type ?? 0;
-              handleSelect(msg.thread_id, threadType);
+              // Merged inbox: the message may belong to another account than the active one → open it in that account
+              const owner = msg.owner_zalo_id ? String(msg.owner_zalo_id) : '';
+              const activeNow = useAccountStore.getState().activeAccountId || activeAccountId;
+              handleSelect(msg.thread_id, threadType, owner && owner !== activeNow ? owner : undefined);
               setSearchPanelOpen(false);
               setSearch('');
               searchInputRef.current?.blur();
@@ -3260,6 +3272,11 @@ export default function ConversationList() {
                         }).catch(() => {});
                       }
                     }} />
+                ) : !contact.avatar_url && !isMyDocs && isTelegramUser(contact.channel || contactAccount?.channel) ? (
+                  // A new Telegram account has no avatars yet: the row asks for its photo when it comes into view
+                  <TelegramAvatarSlot accountId={contactZaloId} userId={contact.contact_id} observer={groupAvatarObserver}>
+                    <PeerInitials id={contact.contact_id} name={contact.alias || contact.display_name} className="w-10 h-10 text-sm" />
+                  </TelegramAvatarSlot>
                 ) : (
                   <PeerInitials id={contact.contact_id} name={contact.alias || contact.display_name} className="w-10 h-10 text-sm" />
                 )}
@@ -3722,14 +3739,18 @@ function formatLastMessage(msg: string | undefined): string {
 
 function formatTime(timestamp: number): string {
   const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return '';
   const now = new Date();
   const diff = now.getTime() - date.getTime();
   const days = Math.floor(diff / (1000 * 60 * 60 * 24));
-  if (days === 0) return date.toLocaleTimeString(appLocale(), { hour: '2-digit', minute: '2-digit' });
+  // Cached formatters: every row formats its time on every render of the list
+  if (days === 0) return dateTimeFormat(LIST_TIME).format(date);
   if (days === 1) return tr('Hôm qua');
   if (days < 7) return tr('{{days}} ngày', { days });
-  return date.toLocaleDateString(appLocale(), { day: '2-digit', month: '2-digit' });
+  return dateTimeFormat(LIST_DAY_MONTH).format(date);
 }
+const LIST_TIME: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' };
+const LIST_DAY_MONTH: Intl.DateTimeFormatOptions = { day: '2-digit', month: '2-digit' };
 
 
 // ─── InlineLabelPickerPopup ───────────────────────────────────────────────────

@@ -5,8 +5,11 @@ import {
 } from '@/lib/chat/composer/composerFocus';
 import {useChatStore, type MessageItem} from '@/store/chat/chatStore';
 import { forgetReplyDraft, getReplyDraft, replyDraftKey, saveReplyDraft } from '@/lib/chat/composer/replyDrafts';
+import { isConversationTab } from '@/lib/chat/composer/conversationTab';
 import { liveReadSync } from '@/lib/chat/read/liveReadSync';
 import { fetchDroppedImages, isImageFile, readDropPayload, type DropPayload } from '@/lib/chat/media/dropFiles';
+import ClipboardImageStrip from './ClipboardImageStrip';
+import { useConversationNoteCount } from '@/hooks/chat/useConversationNoteCount';
 import Logger from '../../../../utils/Logger';
 import { useShallow } from 'zustand/react/shallow';
 import {useAccountStore} from '@/store/accounts/accountStore';
@@ -217,6 +220,8 @@ export default function MessageInput() {
   const activeThreadId = composerTarget ? composerTarget.threadId : storeThreadId;
   const activeThreadType = composerTarget ? composerTarget.threadType : storeThreadType;
   const activeTopicId = composerTarget ? composerTarget.topicId : storeTopicId;
+  // Notes saved for this conversation: their number shows on the composer's note button
+  const conversationNotes = useConversationNoteCount(commentMode ? null : activeAccountId, commentMode ? null : activeThreadId);
   const { showNotification, setGroupInfo, mergedInboxMode, toggleIntegrationQuickPanel, pinnedIntegrationShortcuts, unpinIntegrationShortcut, editPinnedShortcutIcon, openIntegrationPanelTo, isAiSuggestDisabled, aiSuggestKinds, aiSuggestCount } = useAppStore(useShallow(s => ({
     showNotification: s.showNotification, setGroupInfo: s.setGroupInfo, mergedInboxMode: s.mergedInboxMode,
     toggleIntegrationQuickPanel: s.toggleIntegrationQuickPanel, pinnedIntegrationShortcuts: s.pinnedIntegrationShortcuts,
@@ -1048,7 +1053,9 @@ export default function MessageInput() {
       const hasMod = e.ctrlKey || e.altKey || e.metaKey;
 
       // ── Tab: navigate to next/prev conversation (full handleSelect-like) ──
+      // Only a deliberate press from the composer (or with nothing focused): opening reports the conversation read (conversationTab)
       if (e.key === 'Tab' && !hasMod) {
+        if (!isConversationTab(e, textareaRef.current)) return;
         e.preventDefault();
         e.stopPropagation();
         const store = useChatStore.getState();
@@ -3258,31 +3265,13 @@ export default function MessageInput() {
         </div>
       )}
 
-      {/* Clipboard image previews */}
-      {clipboardImages.length > 0 && (
-        <div className="flex items-center gap-2 px-3 py-2 border-b border-border bg-card overflow-x-auto">
-          <span className="text-xs text-muted-foreground flex-shrink-0">{tr('Ảnh đính kèm:')}</span>
-          {clipboardImages.map((img) => (
-            <div key={img.id} className="relative flex-shrink-0 group/clip">
-              <img
-                src={img.dataUrl}
-                alt={tr('clipboard')}
-                className="w-16 h-16 rounded-lg object-cover border border-input"
-              />
-              <button
-                onClick={() => setClipboardImages(prev => prev.filter(i => i.id !== img.id))}
-                className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-accent hover:bg-red-500 rounded-full flex items-center justify-center text-white text-xs font-bold shadow-lg transition-colors"
-                title={tr('Xóa ảnh')}
-              >✕</button>
-            </div>
-          ))}
-          <button
-            onClick={() => setClipboardImages([])}
-            className="flex-shrink-0 text-xs text-muted-foreground hover:text-red-400 px-2 py-1 rounded hover:bg-muted transition-colors ml-auto"
-            title={tr('Xóa tất cả')}
-          >{tr('Xóa tất cả')}</button>
-        </div>
-      )}
+      {/* Pasted / dropped images waiting to be sent: shown whole, a click opens the image viewer */}
+      <ClipboardImageStrip
+        images={clipboardImages}
+        accountId={activeAccountId}
+        onRemove={(id) => setClipboardImages(prev => prev.filter(i => i.id !== id))}
+        onClear={() => setClipboardImages([])}
+      />
 
       {/* Local labels failed to load (employee mode) and there are no labels to show yet: a compact "Thử lại" (Retry) instead of hiding the whole label row */}
       {showLocalLabels && localLabels.length === 0 && localLabelsFailed && (
@@ -3670,6 +3659,23 @@ export default function MessageInput() {
           )}
         </div>
 
+        {/* Notes (Zalo group notes + local notes, Ctrl+N): a conversation with saved notes shows their number in orange */}
+        {!commentMode && activeThreadId && (
+          <button
+            type="button"
+            onClick={() => setShowCreateNote(true)}
+            title={conversationNotes.count > 0
+              ? tr('{{count}} ghi chú đã lưu (Ctrl+N)', { count: conversationNotes.count })
+              : tr('Ghi chú (Ctrl+N)')}
+            className={`h-8 min-w-[2rem] px-1.5 rounded-lg flex items-center justify-center gap-1 transition-colors hover:bg-muted ${
+              conversationNotes.count > 0 ? 'text-orange-400 hover:text-orange-300' : 'text-muted-foreground hover:text-foreground'
+            } ${showCreateNote ? 'bg-muted' : ''}`}
+          >
+            <FileTextIcon className="w-[18px] h-[18px]" />
+            {conversationNotes.count > 0 && <span className="text-xs font-semibold tabular-nums leading-none">{conversationNotes.count}</span>}
+          </button>
+        )}
+
         {!commentMode && <ToolbarBtn onClick={toggleLocalLabels} title={showLocalLabels ? tr('Ẩn nhãn local') : tr('Hiện nhãn local')}>
           {showLocalLabels ? (
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -3760,7 +3766,7 @@ export default function MessageInput() {
           )}
         </div>}
 
-        {/* More features - groups: poll / note / appointment reminder; users: appointment reminder only (comments section: none) */}
+        {/* More features - groups: poll / appointment reminder / integrations; users: appointment reminder / integrations (comments section: none) */}
         {!commentMode && <div className="relative">
           <ToolbarBtn
             ref={moreMenuBtnRef}
@@ -3778,7 +3784,6 @@ export default function MessageInput() {
             <MoreMenuDropdown
               isGroup={activeThreadType === 1}
               onCreatePoll={() => { setShowMoreMenu(false); setShowCreatePoll(true); }}
-              onCreateNote={() => { setShowMoreMenu(false); setShowCreateNote(true); }}
               onCreateReminder={() => { setShowMoreMenu(false); setShowReminderPopup(true); }}
               onOpenIntegration={() => { setShowMoreMenu(false); toggleIntegrationQuickPanel(); }}
               onClose={() => setShowMoreMenu(false)}
@@ -3954,7 +3959,7 @@ export default function MessageInput() {
           initialTitle=""
           isGroup={isGroupThread}
           activeAccountId={activeAccountId || ''}
-          onClose={() => setShowCreateNote(false)}
+          onClose={() => { setShowCreateNote(false); conversationNotes.refresh(); }}
         />
       )}
 
@@ -4730,10 +4735,9 @@ function FmtBtn({ children, active, onClick, title }: {
 }
 
 // ─── MoreMenuDropdown ─────────────────────────────────────────────────────────
-function MoreMenuDropdown({ isGroup, onCreatePoll, onCreateNote, onCreateReminder, onOpenIntegration, onClose, supportsPoll, supportsReminder }: {
+function MoreMenuDropdown({ isGroup, onCreatePoll, onCreateReminder, onOpenIntegration, onClose, supportsPoll, supportsReminder }: {
   isGroup: boolean;
   onCreatePoll: () => void;
-  onCreateNote: () => void;
   onCreateReminder: () => void;
   onOpenIntegration: () => void;
   onClose: () => void;
@@ -4757,22 +4761,13 @@ function MoreMenuDropdown({ isGroup, onCreatePoll, onCreateNote, onCreateReminde
     };
   }, [onClose]);
 
-  const groupItems = [
-    {
-      icon: <ChartIcon className="w-4 h-4" />,
-      label: tr('Tạo bình chọn'),
-      sublabel: tr('Khảo sát ý kiến nhóm'),
-      color: 'text-blue-400',
-      onClick: onCreatePoll,
-    },
-    {
-      icon: <FileTextIcon className="w-4 h-4" />,
-      label: tr('Tạo ghi chú'),
-      sublabel: tr('Ghim thông tin quan trọng'),
-      color: 'text-orange-400',
-      onClick: onCreateNote,
-    },
-  ];
+  const pollItem = {
+    icon: <ChartIcon className="w-4 h-4" />,
+    label: tr('Tạo bình chọn'),
+    sublabel: tr('Khảo sát ý kiến nhóm'),
+    color: 'text-blue-400',
+    onClick: onCreatePoll,
+  };
 
   const reminderItem = {
     icon: <ClockIcon className="w-4 h-4" />,
@@ -4790,17 +4785,10 @@ function MoreMenuDropdown({ isGroup, onCreatePoll, onCreateNote, onCreateReminde
     onClick: onOpenIntegration,
   };
 
-  const noteItem = {
-    icon: <FileTextIcon className="w-4 h-4" />,
-    label: tr('Ghi chú'),
-    sublabel: isGroup ? tr('Ghi chú nhóm & local') : tr('Ghi chú local'),
-    color: 'text-orange-400',
-    onClick: onCreateNote,
-  };
-
+  // Notes have their own button in the toolbar (with the number of saved notes)
   const items = isGroup
-    ? [supportsPoll !== false && groupItems[0], noteItem, supportsReminder !== false && reminderItem, integrationItem].filter(Boolean)
-    : [noteItem, supportsReminder !== false && reminderItem, integrationItem].filter(Boolean);
+    ? [supportsPoll !== false && pollItem, supportsReminder !== false && reminderItem, integrationItem].filter(Boolean)
+    : [supportsReminder !== false && reminderItem, integrationItem].filter(Boolean);
 
   return (
     <div

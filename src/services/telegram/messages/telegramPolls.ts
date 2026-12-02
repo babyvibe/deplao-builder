@@ -8,6 +8,22 @@ import { tr } from '../../../shared/i18n';
 
 const optionKey = (option: unknown): string => Buffer.from((option as any) || []).toString('base64');
 
+/** base64 of a poll option's bytes: the `option` key of the saved answers, what messages.sendVote / getPollVotes take. */
+export const telegramPollOptionKey = optionKey;
+
+/** Canonical id of a Telegram peer as Deplao stores users and chats: user id, -<chat id>, -100<channel id>. */
+export function telegramPeerKey(peer: any): string {
+  if (peer == null) return '';
+  if (typeof peer !== 'object') return String(peer);
+  if (peer.userId != null) return String(peer.userId);
+  if (peer.channelId != null) return `-100${String(peer.channelId)}`;
+  if (peer.chatId != null) return `-${String(peer.chatId)}`;
+  return '';
+}
+
+/** Recent voters of a public poll (PollResults / PollAnswerVoters `recent_voters`, Peer list) → peer ids. */
+const recentVoterIds = (list: unknown): string[] => (Array.isArray(list) ? list.map(telegramPeerKey).filter(Boolean) : []);
+
 /** `poll` attachment (saved form in messages.attachments) from the Telegram poll + results. */
 export function telegramPollAttachment(poll: any, results: any): Record<string, any> {
   const question = String(poll?.question?.text || poll?.question || tr('Bình chọn'));
@@ -16,14 +32,16 @@ export function telegramPollAttachment(poll: any, results: any): Record<string, 
   return {
     type: 'poll', id: String(poll?.id || ''), question,
     closed: !!poll?.closed, multiple_choice: !!poll?.multipleChoice, quiz: !!poll?.quiz,
-    open_answers: !!poll?.openAnswers,
+    open_answers: !!poll?.openAnswers, public_voters: !!poll?.publicVoters, creator: !!poll?.creator,
     total_voters: Number(results?.totalVoters || 0),
+    recent_voters: recentVoterIds(results?.recentVoters),
     answers: (poll?.answers || []).map((answer: any) => {
       const option = optionKey(answer?.option);
       const result = resultByOption.get(option);
       return {
         text: String(answer?.text?.text || answer?.text || ''), option,
         voters: Number(result?.voters || 0), chosen: !!result?.chosen, correct: !!result?.correct,
+        recent_voters: recentVoterIds(result?.recentVoters),
       };
     }),
   };
@@ -63,15 +81,21 @@ export function mergeTelegramPollUpdate(attachments: unknown, update: { poll?: a
       voters: result && result.voters != null ? Number(result.voters) : Number(old.voters || 0),
       chosen: result && !min ? !!result.chosen : !!old.chosen,
       correct: result ? !!result.correct || (min && !!old.correct) : !!old.correct,
+      // Comes with the option's count (hidden until a vote / the poll closes): without it keep the old list
+      recent_voters: Array.isArray(result?.recentVoters) ? recentVoterIds(result.recentVoters) : (Array.isArray(old.recent_voters) ? old.recent_voters : []),
     };
   });
   const next = {
     ...prev,
     ...(base ? {
       id: base.id || prev.id, question: base.question, closed: base.closed,
-      multiple_choice: base.multiple_choice, quiz: base.quiz, open_answers: base.open_answers,
+      multiple_choice: base.multiple_choice, quiz: base.quiz, open_answers: base.open_answers, public_voters: base.public_voters,
+      creator: base.creator,
     } : {}),
     total_voters: results?.totalVoters != null ? Number(results.totalVoters) : Number(prev.total_voters || 0),
+    recent_voters: Array.isArray(results?.recentVoters)
+      ? recentVoterIds(results.recentVoters)
+      : (Array.isArray(prev.recent_voters) ? prev.recent_voters : []),
     answers,
   };
   if (JSON.stringify(next) === JSON.stringify(prev)) return null;

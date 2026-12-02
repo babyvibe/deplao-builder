@@ -62,7 +62,7 @@ export function renderSystemNoticeRow(
   };
 
   return (
-    <React.Fragment key={msg.msg_id + idx}>
+    <React.Fragment key={msg.msg_id}>
       {daySeparator}
       <div className="flex justify-center my-2 px-4">
         {/* Text flows as one paragraph (a name keeps its place in a long line); a single line still reads as a pill */}

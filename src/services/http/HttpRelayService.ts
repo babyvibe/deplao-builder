@@ -2059,15 +2059,18 @@ class HttpRelayService {
                         const assistantId = parsed.assistantId || parsed.params?.assistantId;
                         const messages = parsed.messages || parsed.params?.messages || [];
                         const maxTokens = parsed.maxTokens || parsed.params?.maxTokens || undefined;
+                        // Set here, never read from the body: assistants on a personal plugin provider refuse employees.
+                        const origin = { feature: 'employee' as const };
                         const result = (parsed.rawSystem === true || parsed.params?.rawSystem === true)
                             ? await AIAssistantService.getInstance().chatRaw(assistantId, messages, {
                                 maxTokens, temperature: parsed.temperature ?? parsed.params?.temperature,
-                            })
+                            }, origin)
                             : await AIAssistantService.getInstance().chat(
                                 assistantId,
                                 messages,
                                 parsed.structured === true || parsed.params?.structured === true,
-                                maxTokens
+                                maxTokens,
+                                origin,
                             );
                         return this.json(res, 200, { success: true, ...result });
                     } catch (err: any) {
@@ -2086,6 +2089,7 @@ class HttpRelayService {
                             parsed.assistantId || parsed.params?.assistantId,
                             parsed.chatHistory || parsed.params?.chatHistory || [],
                             parsed.count ?? parsed.params?.count,
+                            { feature: 'employee' },
                         );
                         return this.json(res, 200, { success: true, suggestions });
                     } catch (err: any) {

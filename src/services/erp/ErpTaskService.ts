@@ -593,7 +593,7 @@ export default class ErpTaskService {
 
     const keptPaths = new Set<string>();
     for (const item of normalized) {
-      const stored = FileStorageService.saveTaskAttachment(taskId, item.file_path, item.file_name);
+      const stored = FileStorageService.saveTaskAttachment(taskId, item.file_path, item.file_name, { copy: item.copy === true });
       if (!stored.filePath) continue;
       keptPaths.add(stored.filePath);
       this.db().run(

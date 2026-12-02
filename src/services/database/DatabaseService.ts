@@ -21,7 +21,16 @@ import { campaignEngagementRows, outreachRows } from './engagementQueries';
 import { FILE_MESSAGE_FILTER, MEDIA_MESSAGE_COLUMNS, MEDIA_MESSAGE_FILTER, buildMediaCursorQuery, type MediaCursor } from './mediaMessagesQuery';
 import { escapeLikePattern, foldSearchText } from '../../shared/chat/searchFold';
 import { PINNED_READ_LIMIT, TELEGRAM_PINNED_LIMIT } from '../../shared/telegram/telegramPins';
-import { buildMessageFtsQuery, MESSAGE_SEARCH_FTS_CANDIDATES, MESSAGE_SEARCH_LIMIT, MESSAGE_SEARCH_RECENT_SCAN } from '../../shared/chat/messageSearch';
+import {
+    buildMessageFtsQuery, isCurrentMessageFtsSql, messageSearchBodySql, MESSAGE_SEARCH_FTS_CANDIDATES, MESSAGE_SEARCH_FULL_SORT_MAX,
+    MESSAGE_SEARCH_LIMIT, MESSAGE_SEARCH_MAX_PAGE, MESSAGE_SEARCH_RECENT_SCAN,
+} from '../../shared/chat/messageSearch';
+import {
+    backfillPercent, dropRetiredIndexTable, ensureMessageSearchIndex, listRetiredIndexTables, MESSAGE_FTS_STATE_KEY,
+    parseBackfillState, runMessageSearchBackfill,
+} from './search/messageSearchIndex';
+import { whenStartupSettled } from '../../utils/startup/startupSettle';
+import { idleWaitReason, lastWakeOrStartAt, onSystemPower, systemIdleInfo } from '../../utils/startup/systemIdle';
 import { createCRMContactFilter, hasCRMContactFilters, type CRMContactFilters } from '../../shared/crm/crmContactFilters';
 import { campaignFlag, normalizeStopAfterFailures } from '../../shared/crm/campaignAutoStop';
 import { campaignInviteGroupIds, recipientForOtherAccount, withoutInviteGroups, type CopiedRecipient } from '../../shared/crm/campaignCopy';
@@ -44,6 +53,31 @@ type ReadStep = { op: 'all' | 'get'; sql: string; params: any[] };
  */
 type ReadPlan<T> = Generator<ReadStep, T, any>;
 const readAll = (sql: string, params: any[] = []): ReadStep => ({ op: 'all', sql, params });
+const readOne = (sql: string, params: any[] = []): ReadStep => ({ op: 'get', sql, params });
+
+/** Message search (searchMessagesPage): one page of matches. */
+export interface MessageSearchOptions {
+    /** Accounts searched (the merged inbox searches all of its accounts). */
+    ownerIds: string[];
+    query: string;
+    /** Only this conversation (the search box of the chat window). */
+    threadId?: string;
+    limit?: number;
+    offset?: number;
+}
+
+export interface MessageSearchPage {
+    /** Message rows + `search_text`: the text the index matched (caption, file name, link title…), for the preview. */
+    rows: Array<Message & { search_text?: string }>;
+    hasMore: boolean;
+    /** The background indexing is still running: % done (older messages may still be missing). null = complete. */
+    indexingPercent: number | null;
+}
+
+/** The search index fills only a few minutes after the app opens / the machine wakes up, when the app has settled. */
+const MESSAGE_SEARCH_INDEX_QUIET_MS = 3 * 60_000;
+/** An old index is dropped when the machine is idle; past this wait it is dropped anyway. */
+const RETIRED_INDEX_MAX_WAIT_MS = 24 * 60 * 60_000;
 
 // better-sqlite3: native SQLite - no WASM heap, memory-mapped I/O
 /** Main DB connection = the local workspace that is running (never the remote workspace). */
@@ -290,6 +324,7 @@ class DatabaseService {
             this.repairNonZaloContactChannelsOnce();
             this.scheduleJxlImageRepair();
             this.scheduleRemotePinTrim();
+            this.scheduleMessageSearchIndex();
             Logger.log(`[DatabaseService] Initialized at ${this.dbPath} (better-sqlite3, WAL mode)`);
             if (uiRemote) {
                 try {
@@ -551,6 +586,7 @@ class DatabaseService {
             this.repairNonZaloContactChannelsOnce();
             this.scheduleJxlImageRepair();
             this.scheduleRemotePinTrim();
+            this.scheduleMessageSearchIndex();
 
             Logger.log(`[DatabaseService] Workspace DB ready at ${this.dbPath}`);
         } catch (err: any) {
@@ -2441,6 +2477,17 @@ class DatabaseService {
                 Logger.log('[DatabaseService] Migration: added has_mention to contacts');
                 needSave = true;
             }
+            // Telegram basic group upgraded to a supergroup: the old group row points to the supergroup, the supergroup row to the old group
+            if (!names.includes('telegram_migrated_to')) {
+                conn().exec(`ALTER TABLE contacts ADD COLUMN telegram_migrated_to TEXT DEFAULT ''`);
+                Logger.log('[DatabaseService] Migration: added telegram_migrated_to to contacts');
+                needSave = true;
+            }
+            if (!names.includes('telegram_migrated_from')) {
+                conn().exec(`ALTER TABLE contacts ADD COLUMN telegram_migrated_from TEXT DEFAULT ''`);
+                Logger.log('[DatabaseService] Migration: added telegram_migrated_from to contacts');
+                needSave = true;
+            }
             // Time the other person received / read the messages I sent (services/receipts/peerReceipts.ts): ms; Telegram uses the message id.
             // reply_marked_at: marked as replied by hand / in bulk (shared/chat/replyState): the timestamp of the newest message at marking time, ms
             for (const column of ['peer_delivered_ts', 'peer_read_ts', 'peer_read_max_id', 'reply_marked_at']) {
@@ -2962,6 +3009,18 @@ class DatabaseService {
             }
         } catch (err: any) {
             Logger.warn(`[DatabaseService] base_url migration: ${err.message}`);
+        }
+
+        // ── ai_assistants.fallback_assistant_id (answers once when the assistant fails) ──
+        try {
+            const aiCols = this.query<any>(`PRAGMA table_info(ai_assistants)`);
+            if (aiCols.length > 0 && !aiCols.some((c: any) => c.name === 'fallback_assistant_id')) {
+                conn().exec(`ALTER TABLE ai_assistants ADD COLUMN fallback_assistant_id TEXT DEFAULT NULL`);
+                this.save();
+                Logger.log('[DatabaseService] Migration: added fallback_assistant_id to ai_assistants');
+            }
+        } catch (err: any) {
+            Logger.warn(`[DatabaseService] fallback_assistant_id migration: ${err.message}`);
         }
 
         // ── contacts.is_forum (Telegram forum detection cache) ──────────────
@@ -4557,6 +4616,7 @@ class DatabaseService {
                 `SELECT * FROM messages WHERE owner_zalo_id = ? AND thread_id = ?${topicFilter} AND timestamp <= ? ORDER BY ${orderBy} LIMIT ?`,
                 [ownerZaloId, threadId, ...topicParams, before, limit]
             );
+            if (msgs.length < limit && !topicId) return yield* this.withUpgradedGroupHistory(ownerZaloId, threadId, msgs, limit, before);
             return msgs;
         }
         const msgs: Message[] = yield readAll(
@@ -4564,10 +4624,30 @@ class DatabaseService {
             `SELECT * FROM messages WHERE owner_zalo_id = ? AND thread_id = ?${topicFilter} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
             [ownerZaloId, threadId, ...topicParams, limit, offset]
         );
+        if (msgs.length < limit && !topicId && offset === 0) return yield* this.withUpgradedGroupHistory(ownerZaloId, threadId, msgs, limit);
         if (msgs.length === 0) {
             Logger.log(`[DB:getMessages] No messages found for owner=${ownerZaloId} thread=${threadId}`);
         }
         return msgs;
+    }
+
+    /**
+     * Telegram supergroup upgraded from a basic group: past its first message the page goes on with the old group's messages (still
+     * under the old thread id, so actions on them reach the right chat), like Telegram shows them. The old group's copy of the upgrade
+     * notice is left out (the supergroup has its own).
+     */
+    private *withUpgradedGroupHistory(ownerZaloId: string, threadId: string, msgs: Message[], limit: number, before?: number): ReadPlan<Message[]> {
+        if (!/^-100\d+$/.test(String(threadId || '')) || !this.hasColumn('contacts', 'telegram_migrated_from')) return msgs;
+        const oldId = this.getTelegramUpgradedFrom(ownerZaloId, threadId);
+        if (!oldId) return msgs;
+        const first: Array<{ ts: number | null }> = yield readAll(
+            `SELECT MIN(timestamp) AS ts FROM messages WHERE owner_zalo_id = ? AND thread_id = ?`, [ownerZaloId, threadId]);
+        const supergroupStart = Number(first[0]?.ts) || Number.MAX_SAFE_INTEGER;
+        const upTo = Math.min(before && before > 0 ? before : Number.MAX_SAFE_INTEGER, supergroupStart - 1);
+        const older: Message[] = yield readAll(
+            `SELECT * FROM messages WHERE owner_zalo_id = ? AND thread_id = ? AND timestamp <= ? ORDER BY timestamp DESC, msg_id DESC LIMIT ?`,
+            [ownerZaloId, oldId, upTo, limit - msgs.length]);
+        return older.length ? [...msgs, ...older] : msgs;
     }
 
     /** Gets messages around 1 timestamp - used when you need to scroll to an old message outside the current page */
@@ -4684,60 +4764,109 @@ class DatabaseService {
         );
     }
 
-    public searchMessages(ownerZaloId: string, query: string): Message[] {
-        return this.runReadPlan(this.searchMessagesPlan(ownerZaloId, query));
+    /** One page of the messages of `ownerZaloId` matching `query` (employee REST, Public API). `opts` = searchMessagesPage options. */
+    public searchMessages(ownerZaloId: string, query: string, opts: Partial<Omit<MessageSearchOptions, 'query'>> = {}): Message[] {
+        return this.searchMessagesPage({ ...opts, ownerIds: opts.ownerIds?.length ? opts.ownerIds : [ownerZaloId], query }).rows;
     }
 
-    /** searchMessages in the read worker (the search box of the conversation list). */
-    public searchMessagesAsync(ownerZaloId: string, query: string): Promise<Message[]> {
-        return this.runReadPlanAsync(this.searchMessagesPlan(ownerZaloId, query));
+    /** searchMessages in the read worker. */
+    public async searchMessagesAsync(ownerZaloId: string, query: string): Promise<Message[]> {
+        return (await this.searchMessagesPageAsync({ ownerIds: [ownerZaloId], query })).rows;
     }
 
-    private *searchMessagesPlan(ownerZaloId: string, query: string): ReadPlan<Message[]> {
-        if (!this.initialized) return [];
-        const text = String(query ?? '').trim();
-        if (!text) return [];
+    public searchMessagesPage(opts: MessageSearchOptions): MessageSearchPage {
+        return this.runReadPlan(this.searchMessagesPagePlan(opts));
+    }
 
-        // Prefix FTS5, safe with special characters, tries both "d" / "đ" (shared/chat/messageSearch). Only takes
-        // the MESSAGE_SEARCH_FTS_CANDIDATES newest matching rows by rowid, and only then sorts by time: sorting ALL matching rows
-        // of a common word ("anh") takes ~0,6 s and blocks the main process.
+    /** searchMessagesPage in the read worker (the search box of the conversation list and of the chat window). */
+    public searchMessagesPageAsync(opts: MessageSearchOptions): Promise<MessageSearchPage> {
+        return this.runReadPlanAsync(this.searchMessagesPagePlan(opts));
+    }
+
+    /**
+     * Message search: FTS5 prefix match on the searchable text (shared/chat/messageSearch), accent-insensitive, newest first.
+     *  - Up to MESSAGE_SEARCH_FULL_SORT_MAX matches (all accounts): every match is sorted by time, so paging shows all of them.
+     *  - A very common word: only its MESSAGE_SEARCH_FTS_CANDIDATES newest rows by rowid are sorted (sorting 300k rows blocked
+     *    the read worker for ~0.6 s).
+     *  - FTS finds nothing in these accounts (a piece inside a word, "freeship" for "ship", an emoji): LIKE on the
+     *    MESSAGE_SEARCH_RECENT_SCAN newest messages of each account, never the whole table (≈ 30 s on a real DB).
+     */
+    private *searchMessagesPagePlan(opts: MessageSearchOptions): ReadPlan<MessageSearchPage> {
+        const empty: MessageSearchPage = { rows: [], hasMore: false, indexingPercent: null };
+        if (!this.initialized) return empty;
+        const text = String(opts.query ?? '').trim();
+        const owners = analyticsAccountIds(opts.ownerIds);
+        if (!text || owners.length === 0) return empty;
+        const limit = Math.min(MESSAGE_SEARCH_MAX_PAGE, Math.max(1, Math.floor(Number(opts.limit) || MESSAGE_SEARCH_LIMIT)));
+        const offset = Math.min(MESSAGE_SEARCH_FTS_CANDIDATES, Math.max(0, Math.floor(Number(opts.offset) || 0)));
+        const threadId = opts.threadId ? String(opts.threadId) : '';
+        const scopeParams = threadId ? [...owners, threadId] : owners;
+        const indexingPercent: number | null = yield* this.messageSearchIndexingPlan();
+        const page = (rows: any[]): MessageSearchPage => ({ rows: rows.slice(0, limit), hasMore: rows.length > limit, indexingPercent });
+
         const ftsQuery = buildMessageFtsQuery(text);
         if (ftsQuery && (yield* this.hasMessagesFtsPlan())) {
-            try {
-                const rows: Message[] = yield readAll(
-                    `SELECT m.* FROM messages m
-                     WHERE m.rowid IN (
-                         SELECT rowid FROM messages_fts
-                         WHERE messages_fts MATCH ? AND owner_zalo_id = ?
-                         ORDER BY rowid DESC LIMIT ${MESSAGE_SEARCH_FTS_CANDIDATES}
-                     )
-                     ORDER BY m.timestamp DESC LIMIT ${MESSAGE_SEARCH_LIMIT}`,
-                    [ftsQuery, ownerZaloId]
-                );
-                if (rows.length > 0) return rows;
-            } catch (err: any) {
-                Logger.warn(`[DatabaseService] searchMessages: FTS lỗi (${err?.message}) — dùng LIKE trên tin gần đây`);
+            const counted: any = yield readOne('SELECT count(*) AS n FROM messages_fts WHERE messages_fts MATCH ?', [ftsQuery]);
+            const matches = Number(counted?.n) || 0;
+            if (matches > 0) {
+                const scope = `${sqlAccountFilter('m.owner_zalo_id', owners)}${threadId ? ' AND m.thread_id = ?' : ''}`;
+                const ftsScope = `${sqlAccountFilter('owner_zalo_id', owners)}${threadId ? ' AND thread_id = ?' : ''}`;
+                const sql = matches <= MESSAGE_SEARCH_FULL_SORT_MAX
+                    ? `SELECT m.*, f.body AS search_text FROM messages_fts AS f JOIN messages AS m ON m.rowid = f.rowid
+                       WHERE messages_fts MATCH ? AND ${scope}
+                       ORDER BY m.timestamp DESC, m.rowid DESC LIMIT ? OFFSET ?`
+                    : `SELECT m.*, f.body AS search_text FROM messages_fts AS f JOIN messages AS m ON m.rowid = f.rowid
+                       WHERE f.rowid IN (
+                           SELECT rowid FROM messages_fts WHERE messages_fts MATCH ? AND ${ftsScope}
+                           ORDER BY rowid DESC LIMIT ${MESSAGE_SEARCH_FTS_CANDIDATES})
+                         AND ${scope}
+                       ORDER BY m.timestamp DESC, m.rowid DESC LIMIT ? OFFSET ?`;
+                const params = matches <= MESSAGE_SEARCH_FULL_SORT_MAX
+                    ? [ftsQuery, ...scopeParams, limit + 1, offset]
+                    : [ftsQuery, ...scopeParams, ...scopeParams, limit + 1, offset];
+                const rows: any[] = yield readAll(sql, params);
+                if (rows.length > 0) return page(rows);
+                if (offset > 0) {
+                    // Past the last FTS page; LIKE pages only when the first page came from LIKE as well
+                    const first: any[] = yield readAll(sql, matches <= MESSAGE_SEARCH_FULL_SORT_MAX
+                        ? [ftsQuery, ...scopeParams, 1, 0]
+                        : [ftsQuery, ...scopeParams, ...scopeParams, 1, 0]);
+                    if (first.length > 0) return page([]);
+                }
             }
         }
 
-        // No FTS / FTS does not match (matches inside a word like "freeship", emoji…): LIKE only on the newest messages of the
-        // account. Before, LIKE '%…%' scanned the whole table: 1,3 million messages ≈ 30 s freeze of the whole app on each typo / rare word.
-        return yield readAll(
-            `SELECT * FROM (
-                 SELECT * FROM messages WHERE owner_zalo_id = ?
-                 ORDER BY timestamp DESC LIMIT ${MESSAGE_SEARCH_RECENT_SCAN}
-             ) WHERE content LIKE ? ESCAPE '\\'
-             ORDER BY timestamp DESC LIMIT ${MESSAGE_SEARCH_LIMIT}`,
-            [ownerZaloId, `%${escapeLikePattern(text)}%`]
-        );
+        // FTS finds nothing here: LIKE on the searchable text of each account's newest messages
+        const like = `%${escapeLikePattern(text)}%`;
+        const body = messageSearchBodySql('m');
+        const found: any[] = [];
+        for (const owner of owners) {
+            const rows: any[] = yield readAll(
+                `SELECT m.*, ${body} AS search_text FROM (
+                     SELECT * FROM messages WHERE owner_zalo_id = ?${threadId ? ' AND thread_id = ?' : ''}
+                     ORDER BY timestamp DESC LIMIT ${MESSAGE_SEARCH_RECENT_SCAN}
+                 ) AS m WHERE ${body} LIKE ? ESCAPE '\\'
+                 ORDER BY m.timestamp DESC LIMIT ?`,
+                [owner, ...(threadId ? [threadId] : []), like, offset + limit + 1]
+            );
+            found.push(...rows);
+        }
+        found.sort((a, b) => (Number(b.timestamp) - Number(a.timestamp)) || (Number(b.id) - Number(a.id)));
+        return page(found.slice(offset));
     }
 
-    /** The messages_fts table exists (checked by migrateFTS5 when the DB opens). Only remembered once seen; if not there yet, it is checked again next time. */
+    /** % of the background indexing done, null when it is complete (search results may still miss older messages). */
+    private *messageSearchIndexingPlan(): ReadPlan<number | null> {
+        const row: any = yield readOne('SELECT value FROM app_settings WHERE key = ?', [MESSAGE_FTS_STATE_KEY]);
+        return backfillPercent(parseBackfillState(row?.value));
+    }
+
+    /** messages_fts has the v2 layout (ensureMessageSearchIndex when the DB opens). Remembered once seen. */
     private messagesFtsReady = false;
     private *hasMessagesFtsPlan(): ReadPlan<boolean> {
         if (this.messagesFtsReady) return true;
-        const tables: any[] = yield readAll(`SELECT name FROM sqlite_master WHERE type='table' AND name='messages_fts'`);
-        this.messagesFtsReady = tables.length > 0;
+        const row: any = yield readOne(`SELECT sql FROM sqlite_master WHERE type='table' AND name='messages_fts'`);
+        this.messagesFtsReady = isCurrentMessageFtsSql(row?.sql);
         return this.messagesFtsReady;
     }
 
@@ -4763,9 +4892,51 @@ class DatabaseService {
         if (!this.initialized) return [];
         // is_replied as in getContactsFiltered: places that reload the whole contact list (sync, startup) do not lose the state
         return this.query<Contact>(
-            `SELECT contacts.*, ${this.replyStateColumnSql()} AS is_replied FROM contacts WHERE owner_zalo_id = ? ORDER BY last_message_time DESC`,
+            `SELECT contacts.*, ${this.replyStateColumnSql()} AS is_replied FROM contacts WHERE owner_zalo_id = ?${this.notUpgradedGroupSql()} ORDER BY last_message_time DESC`,
             [ownerZaloId]
         );
+    }
+
+    /** Leaves out Telegram basic groups upgraded to a supergroup (their history shows in the supergroup). */
+    private notUpgradedGroupSql(): string {
+        return this.hasColumn('contacts', 'telegram_migrated_to') ? " AND COALESCE(telegram_migrated_to, '') = ''" : '';
+    }
+
+    /**
+     * A Telegram basic group upgraded to a supergroup ("nâng cấp lên siêu nhóm"): Telegram makes a new chat (a new id) and shows the
+     * old group's history above the supergroup's. Links both rows (old.telegram_migrated_to, new.telegram_migrated_from): the old
+     * group leaves the conversation list and the unread count, and the supergroup's chat window reads on into the old group's
+     * messages (getMessagesPlan). Either row may not exist yet. True when the link is new.
+     */
+    public linkTelegramGroupUpgrade(ownerId: string, oldId: string, newId: string): boolean {
+        if (!this.initialized || !oldId || !newId || oldId === newId || !this.hasColumn('contacts', 'telegram_migrated_to')) return false;
+        const oldRow = this.queryOne<{ migrated_to?: string }>(
+            `SELECT telegram_migrated_to AS migrated_to FROM contacts WHERE owner_zalo_id = ? AND contact_id = ? AND channel = 'telegram_user'`,
+            [ownerId, oldId]);
+        const newRow = this.queryOne<{ migrated_from?: string }>(
+            `SELECT telegram_migrated_from AS migrated_from FROM contacts WHERE owner_zalo_id = ? AND contact_id = ? AND channel = 'telegram_user'`,
+            [ownerId, newId]);
+        const changed = (!!oldRow && (oldRow.migrated_to || '') !== newId) || (!!newRow && (newRow.migrated_from || '') !== oldId);
+        if (!changed) return false;
+        this.run(`UPDATE contacts SET telegram_migrated_to = ?, unread_count = 0 WHERE owner_zalo_id = ? AND contact_id = ? AND channel = 'telegram_user'`,
+            [newId, ownerId, oldId]);
+        this.run(`UPDATE contacts SET telegram_migrated_from = ? WHERE owner_zalo_id = ? AND contact_id = ? AND channel = 'telegram_user'`,
+            [oldId, ownerId, newId]);
+        return true;
+    }
+
+    /** The basic group a Telegram supergroup was upgraded from ('' = none known). */
+    public getTelegramUpgradedFrom(ownerId: string, chatId: string): string {
+        if (!this.initialized || !/^-100\d+$/.test(String(chatId || '')) || !this.hasColumn('contacts', 'telegram_migrated_from')) return '';
+        const row = this.queryOne<{ old_id?: string }>(
+            `SELECT telegram_migrated_from AS old_id FROM contacts WHERE owner_zalo_id = ? AND contact_id = ? AND channel = 'telegram_user'`,
+            [ownerId, chatId]);
+        if (row?.old_id) return String(row.old_id);
+        // The supergroup row did not exist yet when the upgrade was seen
+        const linked = this.queryOne<{ contact_id?: string }>(
+            `SELECT contact_id FROM contacts WHERE owner_zalo_id = ? AND telegram_migrated_to = ? AND channel = 'telegram_user' LIMIT 1`,
+            [ownerId, chatId]);
+        return linked?.contact_id ? String(linked.contact_id) : '';
     }
 
     /**
@@ -4843,7 +5014,7 @@ class DatabaseService {
         if (!this.initialized || !ownerZaloId) return { items: [], total: 0, counts: { all: 0, user: 0, group: 0 } };
         const rows = this.query<PickerContactRow>(
             `SELECT contact_id, display_name, alias, avatar_url, phone, contact_type, is_friend, last_message_time
-             FROM contacts WHERE owner_zalo_id = ?`,
+             FROM contacts WHERE owner_zalo_id = ?${this.notUpgradedGroupSql()}`,
             [ownerZaloId]
         );
         return searchPickerContacts(rows, opts);
@@ -4879,6 +5050,8 @@ class DatabaseService {
     private *getContactsFilteredPlan(ownerZaloId: string, opts?: Parameters<DatabaseService['getContactsFiltered']>[1]): ReadPlan<Contact[]> {
         if (!this.initialized) return [];
         const conditions: string[] = ['owner_zalo_id = ?'];
+        const notUpgraded = this.notUpgradedGroupSql();
+        if (notUpgraded) conditions.push(notUpgraded.replace(/^ AND /, ''));
         const params: any[] = [ownerZaloId];
 
         if (opts?.channel && opts.channel !== 'all') {
@@ -6058,7 +6231,7 @@ class DatabaseService {
 
     public getTotalUnread(ownerZaloId: string): number {
         const row = this.queryOne<{ total: number }>(
-            'SELECT SUM(unread_count) as total FROM contacts WHERE owner_zalo_id = ?',
+            `SELECT SUM(unread_count) as total FROM contacts WHERE owner_zalo_id = ?${this.notUpgradedGroupSql()}`,
             [ownerZaloId]
         );
         return row?.total || 0;
@@ -9597,6 +9770,8 @@ class DatabaseService {
         try {
             const conditions = ['owner_zalo_id = ?', '(unread_count > 0 OR IFNULL(has_mention, 0) = 1)'];
             const params: any[] = [ownerZaloId];
+            // Old group of an upgraded Telegram supergroup: deactivated, nothing to read there
+            if (this.hasColumn('contacts', 'telegram_migrated_to')) conditions.push("COALESCE(telegram_migrated_to, '') = ''");
             if (!opts.includeOthers) conditions.push('IFNULL(is_in_others, 0) = 0');
             if (Number.isFinite(opts.from)) { conditions.push('IFNULL(last_message_time, 0) >= ?'); params.push(Number(opts.from)); }
             if (Number.isFinite(opts.to)) { conditions.push('IFNULL(last_message_time, 0) <= ?'); params.push(Number(opts.to)); }
@@ -11340,81 +11515,104 @@ class DatabaseService {
     // ═════════════════════════════════════════════════════════════════════
 
     /**
-     * Create FTS5 virtual table for messages + triggers for auto-sync.
-     * If the SQLite build does not support FTS5, skip it safely.
+     * The message search index (messages_fts v2, services/database/search/messageSearchIndex.ts) when a DB opens: schema only,
+     * milliseconds. A missing / old index or missing triggers are repaired here; the existing messages are indexed later in the
+     * background (scheduleMessageSearchIndex), never here: indexing 1.9 million messages on the main thread froze the app.
      */
     public migrateFTS5(): void {
         try {
-            // Check if FTS5 is available
-            const ftsCheck = this.query<any>(`SELECT * FROM pragma_compile_options WHERE compile_options LIKE '%ENABLE_FTS5%'`);
-            const ftsSupported = ftsCheck.length > 0;
-
-            if (!ftsSupported) {
-                // Try creating anyway - better-sqlite3 usually bundles FTS5
-                try {
-                    this.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
-                        content,
-                        msg_id UNINDEXED,
-                        owner_zalo_id UNINDEXED,
-                        thread_id UNINDEXED,
-                        tokenize='unicode61'
-                    )`);
-                } catch {
-                    Logger.warn('[DatabaseService] FTS5 not supported by this SQLite build - search will use LIKE');
-                    return;
-                }
+            const result = ensureMessageSearchIndex(conn());
+            if (result === 'created') {
+                Logger.log('[DatabaseService] Search index v2 created (accent-insensitive, captions, file names): messages are indexed in the background');
+            } else if (result === 'triggers') {
+                Logger.warn('[DatabaseService] Search index triggers were missing: restored, the gaps are filled in the background');
+            } else if (result === 'unsupported') {
+                Logger.warn('[DatabaseService] FTS5 not supported by this SQLite build - search will use LIKE');
             }
-
-            // Check if already exists
-            const existing = this.query<any>(`SELECT name FROM sqlite_master WHERE type='table' AND name='messages_fts'`);
-            if (existing.length > 0) {
-                Logger.log('[DatabaseService] FTS5 table already exists, skipping creation');
-                return;
-            }
-
-            // Create FTS5 table
-            this.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
-                content,
-                msg_id UNINDEXED,
-                owner_zalo_id UNINDEXED,
-                thread_id UNINDEXED,
-                tokenize='unicode61'
-            )`);
-
-            // Create triggers for auto-sync
-            this.exec(`
-                CREATE TRIGGER IF NOT EXISTS messages_fts_ai AFTER INSERT ON messages BEGIN
-                    INSERT INTO messages_fts(rowid, content, msg_id, owner_zalo_id, thread_id)
-                    VALUES (new.rowid, new.content, new.msg_id, new.owner_zalo_id, new.thread_id);
-                END
-            `);
-
-            this.exec(`
-                CREATE TRIGGER IF NOT EXISTS messages_fts_ad AFTER DELETE ON messages BEGIN
-                    DELETE FROM messages_fts WHERE rowid = old.rowid;
-                END
-            `);
-
-            this.exec(`
-                CREATE TRIGGER IF NOT EXISTS messages_fts_au AFTER UPDATE ON messages BEGIN
-                    DELETE FROM messages_fts WHERE rowid = old.rowid;
-                    INSERT INTO messages_fts(rowid, content, msg_id, owner_zalo_id, thread_id)
-                    VALUES (new.rowid, new.content, new.msg_id, new.owner_zalo_id, new.thread_id);
-                END
-            `);
-
-            // Backfill existing data
-            Logger.log('[DatabaseService] FTS5: backfilling existing messages...');
-            const count = this.queryOne<any>(`SELECT COUNT(*) as n FROM messages`);
-            this.exec(`
-                INSERT INTO messages_fts(rowid, content, msg_id, owner_zalo_id, thread_id)
-                SELECT rowid, content, msg_id, owner_zalo_id, thread_id FROM messages
-                WHERE rowid NOT IN (SELECT rowid FROM messages_fts)
-            `);
-            this.forceFlush();
-            Logger.log(`[DatabaseService] ✅ FTS5 migration complete (${count?.n || 0} messages indexed)`);
         } catch (err: any) {
-            Logger.warn(`[DatabaseService] FTS5 migration skipped: ${err.message}. Search will use LIKE fallback.`);
+            Logger.warn(`[DatabaseService] Search index check skipped: ${err.message}. Search will use LIKE fallback.`);
+        }
+        this.messagesFtsReady = false;
+    }
+
+    private searchIndexTimer: ReturnType<typeof setTimeout> | null = null;
+    private searchIndexRunning = false;
+    private retiredIndexTimer: ReturnType<typeof setTimeout> | null = null;
+    private systemAsleep = false;
+    private powerWatchInstalled = false;
+
+    /**
+     * Fills the search index of the main DB in the background: once the app has settled AND a few quiet minutes after it
+     * opened / the machine woke up (MESSAGE_SEARCH_INDEX_QUIET_MS), in small batches with pauses (runMessageSearchBackfill).
+     */
+    private scheduleMessageSearchIndex(): void {
+        if (!this.powerWatchInstalled) {
+            this.powerWatchInstalled = true;
+            onSystemPower((ev) => { this.systemAsleep = ev === 'suspend'; });
+        }
+        whenStartupSettled(() => {
+            if (this.searchIndexTimer) clearTimeout(this.searchIndexTimer);
+            const wait = Math.max(0, lastWakeOrStartAt() + MESSAGE_SEARCH_INDEX_QUIET_MS - Date.now());
+            this.searchIndexTimer = setTimeout(() => {
+                this.searchIndexTimer = null;
+                void this.runMessageSearchIndex();
+            }, wait);
+            (this.searchIndexTimer as any).unref?.();
+        });
+    }
+
+    private async runMessageSearchIndex(): Promise<void> {
+        const target = db;
+        if (!target || this.searchIndexRunning) return;
+        this.searchIndexRunning = true;
+        try {
+            const result = await runMessageSearchBackfill({
+                conn: () => (db === target ? target : null),
+                sleep: (ms) => new Promise((resolve) => { const t = setTimeout(resolve, ms); (t as any).unref?.(); }),
+                now: () => Date.now(),
+                // Asleep, or just woke up (Windows reloads memory from disk, channels catch up): wait for a quiet machine again
+                holdMs: () => {
+                    if (this.systemAsleep) return 30_000;
+                    const sinceWake = Date.now() - lastWakeOrStartAt();
+                    return sinceWake < MESSAGE_SEARCH_INDEX_QUIET_MS ? MESSAGE_SEARCH_INDEX_QUIET_MS - sinceWake : 0;
+                },
+                log: (message) => Logger.log(message),
+            });
+            if (result !== 'stopped') this.scheduleRetiredIndexDrop(target, Date.now());
+        } catch (err: any) {
+            Logger.warn(`[DatabaseService] Search index fill stopped: ${err?.message || err}`);
+        } finally {
+            this.searchIndexRunning = false;
+        }
+    }
+
+    /**
+     * Drops the old index (renamed by ensureMessageSearchIndex). DROP frees every page of it on the main thread (up to a few hundred
+     * MB on a large DB), so it waits for an idle machine like the other heavy work (systemIdle), at most RETIRED_INDEX_MAX_WAIT_MS.
+     */
+    private scheduleRetiredIndexDrop(target: BetterSqlite3.Database, dueSince: number): void {
+        if (this.retiredIndexTimer) clearTimeout(this.retiredIndexTimer);
+        this.retiredIndexTimer = null;
+        if (db !== target) return;
+        let names: string[] = [];
+        try { names = listRetiredIndexTables(target); } catch { return; }
+        if (!names.length) return;
+        const reason = idleWaitReason({
+            now: Date.now(), wakeAt: lastWakeOrStartAt(), dueSince, maxWaitMs: RETIRED_INDEX_MAX_WAIT_MS, info: systemIdleInfo(),
+        });
+        if (reason) {
+            this.retiredIndexTimer = setTimeout(() => this.scheduleRetiredIndexDrop(target, dueSince), 5 * 60_000);
+            (this.retiredIndexTimer as any).unref?.();
+            return;
+        }
+        for (const name of names) {
+            const started = Date.now();
+            try {
+                dropRetiredIndexTable(target, name);
+                Logger.log(`[Tìm kiếm] Đã xoá chỉ mục tìm kiếm cũ ${name} (${Date.now() - started} ms)`);
+            } catch (err: any) {
+                Logger.warn(`[Tìm kiếm] Không xoá được chỉ mục cũ ${name}: ${err?.message || err}`);
+            }
         }
     }
 

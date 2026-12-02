@@ -42,6 +42,13 @@ interface AccountStore {
   getAccountsByChannel: (channel: Channel | 'all') => AccountInfo[];
 }
 
+/** True when the account is missing or already has every given value (the update would change nothing). */
+export function accountUnchanged(accounts: AccountInfo[], zaloId: string, fields: Partial<AccountInfo>): boolean {
+  const account = accounts.find((a) => a.zalo_id === zaloId);
+  if (!account) return true;
+  return Object.keys(fields).every((key) => Object.is((account as any)[key], (fields as any)[key]));
+}
+
 export const useAccountStore = create<AccountStore>((set, get) => ({
   accounts: [],
   activeAccountId: null,
@@ -100,22 +107,24 @@ export const useAccountStore = create<AccountStore>((set, get) => ({
       activeAccountId: state.activeAccountId === zaloId ? null : state.activeAccountId,
     })),
 
+  // No-op when nothing changes: the health check reports every account as connected every minute, and a new `accounts`
+  // array re-renders every subscriber (the app root, the conversation list, the chat window…).
   updateAccountStatus: (zaloId, isOnline, isConnected) =>
-    set((state) => ({
+    set((state) => (accountUnchanged(state.accounts, zaloId, { isOnline, isConnected }) ? state : {
       accounts: state.accounts.map((a) =>
         a.zalo_id === zaloId ? { ...a, isOnline, isConnected } : a
       ),
     })),
 
   updateListenerActive: (zaloId, active) =>
-    set((state) => ({
+    set((state) => (accountUnchanged(state.accounts, zaloId, { listenerActive: active }) ? state : {
       accounts: state.accounts.map((a) =>
         a.zalo_id === zaloId ? { ...a, listenerActive: active } : a
       ),
     })),
 
   updateAccount: (zaloId, fields) =>
-    set((state) => ({
+    set((state) => (accountUnchanged(state.accounts, zaloId, fields) ? state : {
       accounts: state.accounts.map((a) =>
         a.zalo_id === zaloId ? { ...a, ...fields } : a
       ),

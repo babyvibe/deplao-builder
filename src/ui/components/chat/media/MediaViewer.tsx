@@ -126,6 +126,8 @@ export default function MediaViewer({
   const viewSrc = current?.src || '';
   const currentAlt = current?.alt || alt;
   const localPath = current?.localPath || '';
+  // An image held in memory (pasted / dropped into the composer, not sent yet): no file to save or show, no address to open elsewhere
+  const inMemory = /^(data|blob):/i.test(viewSrc);
   const hasMany = imageList.length > 1;
   // Paged gallery: more images exist before / after the loaded ones
   const moreOlder = hasOlder && !!onReachStart;
@@ -440,11 +442,14 @@ export default function MediaViewer({
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
             </button>
             {/* Open external */}
+            {!inMemory && (
             <button onClick={() => { void openExternally(viewSrc); }} title={tr('Mở trong trình duyệt')}
               className="w-8 h-8 rounded-lg bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-foreground/80 hover:text-foreground transition-colors">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
             </button>
+            )}
             {/* Save */}
+            {!inMemory && (
             <button onClick={handleSave} disabled={saving} title={tr('Lưu ảnh')}
               className="w-8 h-8 rounded-lg bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-foreground/80 hover:text-foreground transition-colors disabled:opacity-40">
               {saving
@@ -452,6 +457,7 @@ export default function MediaViewer({
                 : <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               }
             </button>
+            )}
             {/* Close */}
             <button onClick={onClose} title={tr('Đóng (Esc)')}
               className="w-8 h-8 rounded-lg bg-white/10 hover:bg-red-600/70 flex items-center justify-center text-white/80 hover:text-white transition-colors">
@@ -629,6 +635,7 @@ export default function MediaViewer({
                 label={tr('Copy hình ảnh')}
                 onClick={handleCopyImage}
               />
+              {!inMemory && (
               <ViewerMenuItem
                 icon={
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -638,6 +645,7 @@ export default function MediaViewer({
                 label={tr('Mở trong thư mục')}
                 onClick={handleShowInFolder}
               />
+              )}
             </div>
           )}
         </div>

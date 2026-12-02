@@ -182,7 +182,7 @@ export class TelegramBotAdapter extends BaseChannelAdapter {
       // EditParams: accountId, messageId, text
       const res = await ipc.telegram?.editMessage({
         accountId: params.accountId,
-        chatId: '', // will be resolved by service
+        chatId: params.threadId || '',
         messageId: params.messageId,
         text: params.text,
       });

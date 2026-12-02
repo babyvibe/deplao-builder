@@ -117,6 +117,8 @@ export const ERROR_CODES: Record<string, { status: number; description: string }
     FORBIDDEN_ACCOUNT: { status: 403, description: tr('Key không được cấp tài khoản này') },
     FORBIDDEN_IP: { status: 403, description: tr('IP gọi không nằm trong danh sách cho phép của key') },
     FORBIDDEN_ERP: { status: 403, description: tr('Vai trò ERP của key không đủ quyền') },
+    PATH_FORBIDDEN: { status: 403, description: tr('Đường dẫn file nằm ngoài thư mục được phép (media của Deplao, dữ liệu của ứng dụng)') },
+    AI_SHARED_USE_DISABLED: { status: 403, description: tr('Trợ lý này dùng gói AI cá nhân trên máy Boss, chưa bật cho nhân viên và phần mềm ngoài') },
     NOT_FOUND: { status: 404, description: tr('Không tìm thấy endpoint hoặc dữ liệu') },
     METHOD_NOT_ALLOWED: { status: 405, description: 'Sai HTTP method' },
     VALIDATION_ERROR: { status: 400, description: tr('Tham số không hợp lệ (xem details)') },
@@ -124,6 +126,7 @@ export const ERROR_CODES: Record<string, { status: number; description: string }
     PAYLOAD_TOO_LARGE: { status: 413, description: tr('Body vượt giới hạn') },
     CONFLICT: { status: 409, description: tr('Xung đột trạng thái') },
     ACCOUNT_OFFLINE: { status: 409, description: tr('Tài khoản chưa kết nối') },
+    AI_LOOP: { status: 409, description: tr('Ứng dụng không thể gọi trợ lý do chính nó cung cấp') },
     CHANNEL_UNSUPPORTED: { status: 422, description: tr('Kênh của tài khoản không hỗ trợ thao tác này') },
     RATE_LIMITED: { status: 429, description: tr('Vượt giới hạn tốc độ do bạn tự đặt cho key') },
     AUTH_BLOCKED: { status: 429, description: tr('IP bị tạm chặn vì gửi quá nhiều key sai') },
@@ -181,6 +184,11 @@ export interface AccountInfo {
 export interface IpcCallOptions {
     /** Map the handler's exact error message to an API code. */
     errorMap?: Record<string, [number, string]>;
+    /**
+     * Map the `code` of a failed result (`{ success: false, error, code }`) to [HTTP status, API code]. Checked before errorMap:
+     * the code is exact, the message is only text. A code that is not listed keeps its old mapping.
+     */
+    codeMap?: Record<string, [number, string]>;
     /** Treat `{ success: true }` with no data as valid (default true). */
     allowEmpty?: boolean;
     timeoutMs?: number;

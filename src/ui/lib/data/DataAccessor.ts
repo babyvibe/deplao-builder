@@ -307,18 +307,30 @@ export class DataAccessor {
     return window.electronAPI.db.getMediaMessages(params);
   }
 
-  static async searchMessages(params: { zaloId: string; query: string }) {
+  /**
+   * Message search. zaloIds: several accounts (merged inbox); threadId: one conversation; limit / offset: pages.
+   * Result: `results` (rows + `search_text`), `hasMore`, `indexingPercent` (background indexing not finished).
+   */
+  static async searchMessages(params: { zaloId: string; zaloIds?: string[]; query: string; threadId?: string; limit?: number; offset?: number }) {
     if (isEmployee()) {
       // `query` = the IPC parameter name (new Boss reads it); `q` for an old Boss (it used to read only `q` → message search always failed)
-      const res = await rest().get('/api/search/messages', { ...params, q: params.query });
+      const { zaloIds, ...rest_ } = params;
+      const res = await rest().get('/api/search/messages', {
+        ...rest_, q: params.query, ...(zaloIds?.length ? { zaloIds: zaloIds.join(',') } : {}),
+      });
       if (!res.success) return { ...restFail(res), messages: [] as any[], results: [] as any[] };
       const items = restItems(res);
+      const data: any = (res as any).data;
       // `results` = the key of the IPC branch that callers read (before, only `messages` existed → message search was always empty)
-      return { success: true, messages: items, results: items };
+      return { success: true, messages: items, results: items, hasMore: !!data?.has_more, indexingPercent: data?.indexing_percent ?? null };
     }
     return window.electronAPI.db.searchMessages({
       zaloId: params.zaloId,
+      zaloIds: params.zaloIds,
       query: params.query,
+      threadId: params.threadId,
+      limit: params.limit,
+      offset: params.offset,
     });
   }
 

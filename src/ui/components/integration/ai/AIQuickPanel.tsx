@@ -348,7 +348,7 @@ export default function AIQuickPanel({ onClose }: { onClose: () => void }) {
             className="w-full bg-card border border-input rounded-lg px-2.5 py-1.5 text-xs text-foreground focus:outline-none focus:border-blue-500">
             {assistants.map(a => (
               <option key={a.id} value={a.id}>
-                {PLATFORM_ICON_TEXTS[a.platform] || '[AI]'} {a.name} - {a.model}
+                {PLATFORM_ICON_TEXTS[a.platform] || '[AI]'} {a.name}{a.model ? ` - ${a.model}` : ''}
                 {a.isDefault ? tr(' [Mac dinh]') : ''}
               </option>
             ))}

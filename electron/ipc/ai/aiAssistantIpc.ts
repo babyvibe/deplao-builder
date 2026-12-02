@@ -2,11 +2,13 @@ import { ipcMain } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
 import AIAssistantService from '../../../src/services/ai/AIAssistantService';
+import { AI_LOOP, AI_SHARED_USE_DISABLED, PluginAiError, getPluginAiBridge, requirePluginAiProvider } from '../../../src/services/ai/pluginAiBridge';
 import DatabaseService from '../../../src/services/database/DatabaseService';
 import WorkspaceManager from '../../../src/utils/app/WorkspaceManager';
 import { proxyToBossWithResult, uploadEmployeeMedia } from '../network/proxyHelper';
 import Logger from '../../../src/utils/Logger';
 import { tr } from '../../../src/shared/i18n';
+import { isPluginAiErrorCode, type AiOriginFeature, type AiRequestOrigin } from '../../../src/shared/ai/pluginAiProvider';
 
 
 function isEmployeeMode(): boolean {
@@ -15,6 +17,56 @@ function isEmployeeMode(): boolean {
         if (activeWs?.type === 'remote') return true;
     } catch {}
     return false;
+}
+
+const ORIGIN_FEATURES = new Set<string>(['suggestions', 'chat', 'workflow', 'plugin', 'employee', 'api', 'test']);
+/** Features the shared-use guard restricts: any caller may narrow itself to one of them. */
+const RESTRICTED_FEATURES = new Set<string>(['employee', 'api']);
+
+/**
+ * Caller kind from the IPC event. Main-process code builds the event, so unlike the payload an API client or an
+ * employee cannot forge it: event = null is Boss running an employee's command (HttpRelayService), `fromApi` is an
+ * API key or a plugin (IpcInvoker). null = the app UI or an internal system call.
+ */
+function callerOrigin(event: any): { feature: AiOriginFeature; callerPluginId?: string } | null {
+  if (!event) return { feature: 'employee' };
+  if (!event.fromApi) return null;
+  const principal = String(event.apiPrincipalId || '');
+  if (principal.startsWith('plugin:')) return { feature: 'plugin', callerPluginId: principal.slice('plugin:'.length) };
+  if (principal.startsWith('employee:')) return { feature: 'employee' };
+  return principal === 'system:system' ? null : { feature: 'api' };
+}
+
+/**
+ * Origin of an AI call made over IPC (undefined = the service default for the method). The payload `origin` may add
+ * details; API, plugin and relayed employee calls keep their own feature unless they name a restricted one.
+ */
+function ipcOrigin(event: any, requested: any, defaultFeature: AiOriginFeature): AiRequestOrigin | undefined {
+  const given = requested && typeof requested === 'object' ? requested : {};
+  const details: Partial<AiRequestOrigin> = {};
+  for (const key of ['workflowId', 'runId', 'accountId', 'threadId'] as const) {
+    if (typeof given[key] === 'string' && given[key]) details[key] = given[key];
+  }
+  const named: AiOriginFeature | undefined = ORIGIN_FEATURES.has(given.feature) ? given.feature : undefined;
+  const caller = callerOrigin(event);
+  if (!caller) return named || Object.keys(details).length ? { ...details, feature: named || defaultFeature } : undefined;
+  const feature = named && (named === caller.feature || RESTRICTED_FEATURES.has(named)) ? named : caller.feature;
+  return { ...details, feature, ...(caller.callerPluginId ? { callerPluginId: caller.callerPluginId } : {}) };
+}
+
+/**
+ * `code` of an AI refusal or plugin error, kept in the IPC result so API routes can map it
+ * (AI_SHARED_USE_DISABLED → 403, AI_LOOP → 409).
+ */
+function aiErrorCode(e: any): { code?: string } {
+  const code = e?.code;
+  return code === AI_SHARED_USE_DISABLED || code === AI_LOOP || isPluginAiErrorCode(code) ? { code } : {};
+}
+
+/** Provider behind `plugin://<pluginId>/<providerId>` on this machine; an employee workspace has none (its AI runs on Boss). */
+function localPluginProvider(ref: unknown) {
+  if (isEmployeeMode()) throw new PluginAiError('AI_UNAVAILABLE', tr('Ứng dụng AI chỉ dùng được trên máy Boss'));
+  return requirePluginAiProvider(typeof ref === 'string' ? ref : '');
 }
 
 /** Max size of a knowledge file an employee uploads to Boss (only text up to 100k characters is used; a large file only wastes bandwidth). */
@@ -94,10 +146,10 @@ export function registerAIAssistantIpc(): void {
   });
 
   // ─── Test connection ──────────────────────────────────────────────────────
-  ipcMain.handle('ai:testAssistant', async (_e, { id }: { id: string }) => {
+  ipcMain.handle('ai:testAssistant', async (_e, { id, origin }: { id: string; origin?: AiRequestOrigin }) => {
     try {
             if (isEmployeeMode()) return await proxyToBossWithResult('ai:testAssistant', { id });
-      return await AIAssistantService.getInstance().testConnection(id);
+      return await AIAssistantService.getInstance().testConnection(id, ipcOrigin(_e, origin, 'test'));
     } catch (e: any) {
       return { success: false, message: e.message };
     }
@@ -176,7 +228,7 @@ export function registerAIAssistantIpc(): void {
 
   // ─── Get suggestions (for chat input) ─────────────────────────────────────
   // count: number of sentences (1..5), matches the compose box setting "Số câu gợi ý" (suggested sentence count); missing = 5 (API, old employee builds)
-  ipcMain.handle('ai:suggest', async (_e, { assistantId, chatHistory, count }: { assistantId: string; chatHistory: any[]; count?: number }) => {
+  ipcMain.handle('ai:suggest', async (_e, { assistantId, chatHistory, count, origin }: { assistantId: string; chatHistory: any[]; count?: number; origin?: AiRequestOrigin }) => {
     try {
       // Employee mode: proxy through the Boss REST API so that Boss calls the AI
       if (isEmployeeMode()) {
@@ -199,18 +251,18 @@ export function registerAIAssistantIpc(): void {
         return { success: false, error: tr('Không kết nối tới Boss'), suggestions: [] };
       }
 
-      const suggestions = await AIAssistantService.getInstance().getSuggestions(assistantId, chatHistory, count);
+      const suggestions = await AIAssistantService.getInstance().getSuggestions(assistantId, chatHistory, count, ipcOrigin(_e, origin, 'suggestions'));
       return { success: true, suggestions };
     } catch (e: any) {
       const status = e.response?.status;
       const errData = e.response?.data;
       Logger.error(`[AIAssistantIpc] suggest: status=${status}, message=${e.message}, responseData=${JSON.stringify(errData)?.substring(0, 500)}`);
-      return { success: false, error: e.message, suggestions: [] };
+      return { success: false, error: e.message, ...aiErrorCode(e), suggestions: [] };
     }
   });
 
   // ─── Direct chat ──────────────────────────────────────────────────────────
-  ipcMain.handle('ai:chat', async (_e, { assistantId, messages, structured, maxTokens, rawSystem, temperature }: { assistantId: string; messages: any[]; structured?: boolean; maxTokens?: number; rawSystem?: boolean; temperature?: number }) => {
+  ipcMain.handle('ai:chat', async (_e, { assistantId, messages, structured, maxTokens, rawSystem, temperature, origin }: { assistantId: string; messages: any[]; structured?: boolean; maxTokens?: number; rawSystem?: boolean; temperature?: number; origin?: AiRequestOrigin }) => {
     try {
       // Employee mode: proxy through the Boss REST API so that Boss calls the AI
       if (isEmployeeMode()) {
@@ -234,15 +286,45 @@ export function registerAIAssistantIpc(): void {
       }
 
       Logger.info(`[AIAssistantIpc] chat: assistantId=${assistantId}, messagesCount=${messages?.length}, structured=${!!structured}, maxTokens=${maxTokens ?? 'default'}, rawSystem=${!!rawSystem}`);
+      const requestOrigin = ipcOrigin(_e, origin, 'chat');
       const result = rawSystem
-        ? await AIAssistantService.getInstance().chatRaw(assistantId, messages, { maxTokens, temperature })
-        : await AIAssistantService.getInstance().chat(assistantId, messages, !!structured, maxTokens);
+        ? await AIAssistantService.getInstance().chatRaw(assistantId, messages, { maxTokens, temperature }, requestOrigin)
+        : await AIAssistantService.getInstance().chat(assistantId, messages, !!structured, maxTokens, requestOrigin);
       return { success: true, ...result };
     } catch (e: any) {
       const status = e.response?.status;
       const errData = e.response?.data;
       Logger.error(`[AIAssistantIpc] chat: status=${status}, message=${e.message}, responseData=${JSON.stringify(errData)?.substring(0, 500)}`);
-      return { success: false, error: e.message };
+      return { success: false, error: e.message, ...aiErrorCode(e) };
+    }
+  });
+
+  // ─── Plugin AI providers (assistants on the "ứng dụng" platform) ────────────
+  // Providers run on THIS machine's plugin platform. An employee workspace runs its assistants on Boss, so it lists none.
+  ipcMain.handle('ai:pluginProviders', async () => {
+    try {
+      if (isEmployeeMode()) return { success: true, providers: [] };
+      return { success: true, providers: getPluginAiBridge()?.providers() ?? [] };
+    } catch (e: any) {
+      return { success: false, error: e.message, providers: [] };
+    }
+  });
+
+  ipcMain.handle('ai:pluginStatus', async (_e, params?: { ref?: string }) => {
+    try {
+      const { bridge, pluginId, providerId } = localPluginProvider(params?.ref);
+      return { success: true, status: await bridge.status(pluginId, providerId) };
+    } catch (e: any) {
+      return { success: false, error: e.message, ...aiErrorCode(e) };
+    }
+  });
+
+  ipcMain.handle('ai:pluginModels', async (_e, params?: { ref?: string }) => {
+    try {
+      const { bridge, pluginId, providerId } = localPluginProvider(params?.ref);
+      return { success: true, models: await bridge.models(pluginId, providerId) };
+    } catch (e: any) {
+      return { success: false, error: e.message, ...aiErrorCode(e), models: [] };
     }
   });
 

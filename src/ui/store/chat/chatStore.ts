@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { clearReplyDrafts } from '@/lib/chat/composer/replyDrafts';
+import { clearRestoredThread } from '@/lib/chat/read/restoredThread';
 import ipc from "@/lib/ipc";
 import type { Channel } from '@/../configs/channels/channelConfig';
 import { CHANNEL, isZalo } from '@/lib/channels/channelHelper';
@@ -85,6 +86,40 @@ export function compareMessagesChronologically(
 export function getMessageCacheKeysForThread(messages: Record<string, MessageItem[]>, accountId: string, threadId: string): string[] {
   const base = `${accountId}_${threadId}`;
   return Object.keys(messages).filter(key => key === base || key.startsWith(`${base}${MESSAGE_TOPIC_KEY_SEPARATOR}`));
+}
+
+/**
+ * Telegram basic group upgraded to a supergroup: the supergroup's list also shows the old group's messages, which keep the old group's
+ * thread id (main: DatabaseService.getMessagesPlan). `${account}_${old group}` → the supergroup's list key, so updates of one message
+ * (media downloaded or repaired, patches) addressed to the old group also reach it there. Removals and thread-wide actions never follow it.
+ */
+const upgradedGroupListKeys = new Map<string, string>();
+
+export function linkUpgradedGroupMessages(accountId: string, oldThreadId: string, supergroupId: string): void {
+  if (!accountId || !oldThreadId || !supergroupId || oldThreadId === supergroupId) return;
+  upgradedGroupListKeys.set(`${accountId}_${oldThreadId}`, getMessageCacheKey(accountId, supergroupId));
+}
+
+/**
+ * Lists that can hold one message of a thread, for updates of that message: the thread's own lists, then the upgraded supergroup's list,
+ * where only messages carrying this thread id match (the supergroup's own message ids can repeat the old group's).
+ */
+function messageUpdateTargets(messages: Record<string, MessageItem[]>, accountId: string, threadId: string): Array<{ key: string; linked: boolean }> {
+  const targets = getMessageCacheKeysForThread(messages, accountId, threadId).map(key => ({ key, linked: false }));
+  const linkedKey = upgradedGroupListKeys.get(`${accountId}_${threadId}`);
+  if (linkedKey && messages[linkedKey] && !targets.some(target => target.key === linkedKey)) targets.push({ key: linkedKey, linked: true });
+  return targets;
+}
+
+function isUpdateTarget(message: MessageItem, msgId: string, threadId: string, linked: boolean): boolean {
+  return String(message.msg_id) === msgId && (!linked || String(message.thread_id) === String(threadId));
+}
+
+/** Whether a message of this thread is in a list (its own, or the upgraded supergroup's): an update for it can be applied now. */
+export function hasMessageForUpdate(messages: Record<string, MessageItem[]>, accountId: string, threadId: string, msgId: string): boolean {
+  const id = String(msgId);
+  return messageUpdateTargets(messages, accountId, threadId)
+    .some(({ key, linked }) => (messages[key] || []).some(message => isUpdateTarget(message, id, threadId, linked)));
 }
 
 // "đã xem" (seen) info of a thread: who has seen it + the last msgId they saw
@@ -605,6 +640,14 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       const exists = list.some((c) => c.contact_id === contact.contact_id);
       const fixChannel = ownerChannelFix(zaloId);
       const withChannel = (c: ContactItem): ContactItem => (fixChannel && isZalo(c.channel) ? { ...c, channel: fixChannel } : c);
+      // Nothing changes (avatar / group info loaders often write the values the row already has): keep the same list,
+      // a new one re-renders the conversation list and the open chat window
+      if (exists) {
+        const current = list.find((c) => c.contact_id === contact.contact_id)!;
+        const same = withChannel(current) === current
+          && Object.keys(contact).every((key) => Object.is((current as any)[key], (contact as any)[key]));
+        if (same) return state;
+      }
       const updated = exists
         ? list.map((c) => (c.contact_id === contact.contact_id ? withChannel({ ...c, ...contact }) : c))
         : [
@@ -627,7 +670,9 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       return { contacts: { ...state.contacts, [zaloId]: updated } };
     }),
 
-  setActiveThread: (threadId, type = 0) =>
+  setActiveThread: (threadId, type = 0) => {
+    // Every caller opens (or closes) a conversation on purpose: it is no longer one the account switch only brought back
+    clearRestoredThread();
     set((state) => ({
       activeThreadId: threadId,
       activeThreadType: type,
@@ -636,7 +681,8 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       ...(threadId !== state.activeThreadId
         ? { activeTopicId: null, activeForumTopicId: null, activeTopicTitle: null, postDiscussion: null }
         : {}),
-    })),
+    }));
+  },
 
   incrementUnread: (zaloId, contactId) =>
     set((state) => {
@@ -800,9 +846,9 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     set((state) => {
       const updatedMessages = { ...state.messages };
       let changed = false;
-      for (const key of getMessageCacheKeysForThread(updatedMessages, zaloId, threadId)) {
+      for (const { key, linked } of messageUpdateTargets(updatedMessages, zaloId, threadId)) {
         const current = updatedMessages[key];
-        const idx = current ? current.findIndex((m) => String(m.msg_id) === String(msgId)) : -1;
+        const idx = current ? current.findIndex((m) => isUpdateTarget(m, String(msgId), threadId, linked)) : -1;
         if (idx < 0) continue;
         const next = [...current];
         next[idx] = { ...next[idx], ...patch };
@@ -1056,11 +1102,11 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     set((state) => {
       const updatedMessages = { ...state.messages };
       let changed = false;
-      for (const key of getMessageCacheKeysForThread(updatedMessages, zaloId, threadId)) {
+      for (const { key, linked } of messageUpdateTargets(updatedMessages, zaloId, threadId)) {
         const msgs = updatedMessages[key] || [];
-        if (!msgs.some(m => String(m.msg_id) === msgIdStr)) continue;
+        if (!msgs.some(m => isUpdateTarget(m, msgIdStr, threadId, linked))) continue;
         updatedMessages[key] = msgs.map((m) => {
-          if (String(m.msg_id) !== msgIdStr) return m;
+          if (!isUpdateTarget(m, msgIdStr, threadId, linked)) return m;
           let existing: Record<string, string> = {};
           if (typeof m.local_paths === 'string') {
             try { existing = JSON.parse(m.local_paths || '{}'); } catch {}
@@ -1083,10 +1129,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     set((state) => {
       const updatedMessages = { ...state.messages };
       let changed = false;
-      for (const key of getMessageCacheKeysForThread(updatedMessages, zaloId, threadId)) {
+      for (const { key, linked } of messageUpdateTargets(updatedMessages, zaloId, threadId)) {
         const msgs = updatedMessages[key] || [];
-        if (!msgs.some(m => String(m.msg_id) === msgIdStr && Number(m.media_expired || 0) !== flag)) continue;
-        updatedMessages[key] = msgs.map(m => String(m.msg_id) === msgIdStr ? { ...m, media_expired: flag } : m);
+        if (!msgs.some(m => isUpdateTarget(m, msgIdStr, threadId, linked) && Number(m.media_expired || 0) !== flag)) continue;
+        updatedMessages[key] = msgs.map(m => isUpdateTarget(m, msgIdStr, threadId, linked) ? { ...m, media_expired: flag } : m);
         changed = true;
       }
       return changed ? { messages: updatedMessages } : state;

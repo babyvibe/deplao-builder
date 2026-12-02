@@ -1,7 +1,7 @@
 /**
  * Kiểu cho SDK plugin Deplao.
  *  - UI (iframe): biến toàn cục `deplao` do /__deplao/sdk.js tạo.
- *  - Backend (runtime local): `ctx.deplao` trong activate/nodes/routes/handlers/commands.
+ *  - Backend (runtime local): `ctx.deplao` trong activate/nodes/routes/handlers/commands/aiProviders.
  * Hàm API: deplao.<nhóm>.<operationId>(params) — operationId xem ở /docs (vd chat.sendMessage).
  * Tham số phẳng: path params + query (GET/DELETE) hoặc body (POST/PUT/PATCH); có thể truyền
  * { query, body } tường minh.
@@ -98,7 +98,8 @@ export interface DeplaoCommon {
     trigger(type: string, payload?: Record<string, any>): Promise<{ success: boolean; matched: number; workflowIds: string[] }>;
   };
   system: {
-    info(): Promise<{ appVersion: string; apiVersion: number; pluginId: string; pluginVersion: string; runtime: string }>;
+    /** `language` = the app's display language code ("vi", "en", "zh-CN"...), `locale` = its BCP 47 locale for Intl. */
+    info(): Promise<{ appVersion: string; apiVersion: number; pluginId: string; pluginVersion: string; runtime: string; language: string; locale: string }>;
   };
   accounts: ApiGroup;
   chat: ApiGroup;
@@ -132,6 +133,8 @@ export interface DeplaoWeb extends DeplaoCommon {
     toast(message: string, kind?: 'info' | 'success' | 'warning' | 'error'): Promise<{ ok: true }>;
     navigate(pageId: string): Promise<{ ok: true }>;
     openExternal(url: string): Promise<{ ok: true }>;
+    /** Hộp thoại chọn thư mục của hệ điều hành (chỉ ứng dụng runtime local); trả null khi người dùng bấm Huỷ. */
+    pickFolder(opts?: { title?: string }): Promise<{ path: string } | null>;
   };
   ready(cb: (init: { pluginId: string; kind: 'page' | 'panel'; context: ChatContext | null; theme: ThemeInfo; settings: Record<string, any> }) => void): () => void;
 }
@@ -216,6 +219,29 @@ export interface DeplaoCloudflare {
 export interface DeplaoBackend extends DeplaoCommon {
   media: ApiGroup & {
     upload(name: string, data: Buffer | string, mime?: string): Promise<{ upload_id: string; name: string; kind: string; size: number; mime: string; expires_at: number }>;
+    /**
+     * Tách khung hình JPEG từ video bằng ffmpeg có sẵn trong Deplao. `path` phải là đường dẫn tuyệt đối của file nằm trong thư mục dữ liệu
+     * của ứng dụng (`ctx.dataDir`) hoặc thư mục media của Deplao (cần scope media:read và tài khoản được cấp); đường dẫn khác bị từ chối.
+     * Mỗi `everySec` giây một khung (từ 1, mặc định 5), tối đa `max` khung (1 đến 24, mặc định 12): video dài thì lấy đều để không vượt `max`.
+     * Ảnh nằm ở `<dataDir>/frames/<id>/` và Deplao tự xoá sau 24 giờ.
+     */
+    extractFrames(opts: { path: string; everySec?: number; max?: number }): Promise<{ frames: Array<{ path: string; atSec: number }>; durationSec: number }>;
+  };
+  /**
+   * Bí mật của ứng dụng (cần quyền storage), vd token đăng nhập: mã hoá trên máy, không đọc được qua storage.get / storage.list và không hiện
+   * trên giao diện. key gồm A-Z a-z 0-9 _ . : - (tối đa 64 ký tự), giá trị là chuỗi 1 byte đến 16 KB. get trả null nếu chưa có.
+   */
+  secrets: {
+    get(key: string): Promise<string | null>;
+    set(key: string, value: string): Promise<{ ok: true }>;
+    delete(key: string): Promise<{ deleted: boolean }>;
+  };
+  ui: ApiGroup & {
+    /**
+     * Thông báo trong Deplao, hiện kèm tên ứng dụng. title tối đa 80 ký tự, body tối đa 300; mỗi ứng dụng tối đa 1 thông báo / 5 giây,
+     * gọi dày hơn thì bị bỏ và trả { sent: false }.
+     */
+    notify(opts: { title: string; body?: string; level?: 'info' | 'warning' | 'error' }): Promise<{ sent: boolean }>;
   };
   http: {
     /**
@@ -255,6 +281,69 @@ export interface RouteRequest {
   requestId: string;
 }
 
+/** Tính năng nào của Deplao gửi yêu cầu AI, để ứng dụng ghi nhật ký hoạt động. */
+export interface AiRequestOrigin {
+  feature: 'suggestions' | 'chat' | 'workflow' | 'plugin' | 'employee' | 'api' | 'test';
+  assistantId?: string;
+  assistantName?: string;
+  workflowId?: string;
+  runId?: string;
+  /** Ứng dụng đã gọi API aiChat (khi feature = 'plugin'). */
+  callerPluginId?: string;
+  accountId?: string;
+  threadId?: string;
+}
+
+/** Yêu cầu Deplao gửi tới aiProviders[id].complete. */
+export interface AiCompleteRequest {
+  requestId: string;
+  /** Mô hình chọn trong trợ lý; rỗng = mô hình mặc định của nguồn. */
+  model?: string;
+  messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>;
+  maxTokens: number;
+  temperature?: number;
+  origin: AiRequestOrigin;
+  /** Mốc (epoch ms) Deplao thôi chờ, tối đa 180 giây sau khi gửi. */
+  deadlineMs: number;
+}
+
+export interface AiCompleteResult {
+  text: string;
+  model?: string;
+  /** Số token (ước lượng cũng được) cho thống kê sử dụng. */
+  usage?: { input?: number; output?: number };
+}
+
+/** Kết quả "Kiểm tra kết nối" của trợ lý. */
+export interface AiProviderStatus {
+  ready: boolean;
+  account?: string;
+  plan?: string;
+  message?: string;
+}
+
+export interface AiModelOption {
+  value: string;
+  label: string;
+}
+
+/**
+ * Lỗi của nguồn AI: ném Error có `code` là một mã dưới đây (mã khác được coi là AI_UNAVAILABLE), tuỳ chọn thêm
+ * `retryAfterMs` khi biết bao lâu nữa hết giới hạn. Mọi mã trừ AI_BAD_REQUEST cho phép Deplao chuyển sang trợ lý dự phòng.
+ */
+export type AiErrorCode = 'AI_LIMIT' | 'AI_AUTH' | 'AI_NOT_ELIGIBLE' | 'AI_UNAVAILABLE' | 'AI_TIMEOUT' | 'AI_BAD_REQUEST';
+
+export type AiProviderContext = BackendContext & { providerId: string };
+
+/** Nguồn AI khai báo trong contributes.aiProviders (quyền ai:provide, runtime local). */
+export interface AiProvider {
+  complete(req: AiCompleteRequest, ctx: AiProviderContext): Promise<AiCompleteResult> | AiCompleteResult;
+  /** Không khai báo = luôn sẵn sàng. Tối đa 15 giây. */
+  status?(ctx: AiProviderContext): Promise<AiProviderStatus> | AiProviderStatus;
+  /** Không khai báo hoặc mảng rỗng = trợ lý dùng mô hình mặc định của nguồn. Tối đa 15 giây. */
+  models?(ctx: AiProviderContext): Promise<AiModelOption[]> | AiModelOption[];
+}
+
 /** module.exports của backend.entry. */
 export interface PluginBackend {
   activate?(ctx: BackendContext): Promise<void> | void;
@@ -265,6 +354,8 @@ export interface PluginBackend {
   routes?: Record<string, (req: RouteRequest, ctx: BackendContext) => Promise<{ status?: number; body?: any } | any>>;
   handlers?: Record<string, (ctx: BackendContext & { scheduleId: string }) => Promise<void> | void>;
   commands?: Record<string, (params: any, ctx: BackendContext) => Promise<any> | any>;
+  /** Khoá = id trong contributes.aiProviders. complete chờ tới deadlineMs (tối đa 180 giây). */
+  aiProviders?: Record<string, AiProvider>;
 }
 
 declare global {

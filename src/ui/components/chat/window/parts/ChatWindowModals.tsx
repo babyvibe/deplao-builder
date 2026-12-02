@@ -35,6 +35,7 @@ import type { MessageSelection } from '../hooks/useMessageSelection';
 import type { MediaViewers } from '../hooks/useMediaViewers';
 import type { MessageActions } from '../hooks/useMessageActions';
 import { tr } from '../../../../../shared/i18n';
+import { isFromUpgradedGroup } from '@/lib/chat/telegram/upgradedGroup';
 
 type PinnedData = ReturnType<typeof usePinnedData>;
 
@@ -111,6 +112,7 @@ export function ChatWindowModals(props: ChatWindowModalsProps) {
           isSent={contextMenu.isSent}
           isGroupAdmin={contextMenu.isGroupAdmin}
           recalled={contextMenu.recalled}
+          readOnlyNote={isFromUpgradedGroup(contextMenu.msg, activeThreadId) ? tr('Tin của nhóm cũ trước khi nâng cấp lên siêu nhóm · chỉ xem') : undefined}
           channelCap={channelCap}
           onClose={() => setContextMenu(null)}
           onReply={(m) => setReplyTo(m)}

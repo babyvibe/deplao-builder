@@ -261,6 +261,9 @@ export const TELEGRAM_USER_CHANNEL_ROUTES: Readonly<Record<string, EmployeeChann
   'telegramUser:readPostDiscussion': proxy(),
   'telegramUser:refreshPostStats': proxy(),
   'telegramUser:refreshPollResults': proxy(),
+  'telegramUser:votePoll': proxy(),
+  'telegramUser:getPollVoters': proxy(),
+  'telegramUser:linkUpgradedGroup': proxy(),
   'telegramUser:repairEmptyMessages': proxy(CHAT, { timeoutMs: PROXY_MEDIUM_TIMEOUT_MS }),
   'telegramUser:refreshMessageAttachments': proxy(CHAT, { timeoutMs: PROXY_MEDIUM_TIMEOUT_MS }),
   'telegramUser:repairMessageQuotes': proxy(CHAT, { timeoutMs: PROXY_MEDIUM_TIMEOUT_MS }),
@@ -269,6 +272,7 @@ export const TELEGRAM_USER_CHANNEL_ROUTES: Readonly<Record<string, EmployeeChann
   'telegramUser:searchContacts': proxy(),
   'telegramUser:getPeers': proxy(),
   'telegramUser:refreshContactAvatar': proxy(),
+  'telegramUser:hydrateAvatars': proxy(CHAT, { timeoutMs: PROXY_SLOW_TIMEOUT_MS }), // several small downloads in a row
   'telegramUser:getBotCommands': proxy(),
   // ── Bot Mini App ────────────────────────────────────────────────────────
   'telegramUser:requestWebView': proxy(),

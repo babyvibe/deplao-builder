@@ -16,10 +16,11 @@ import { tr } from '../../../../../../shared/i18n';
 async function fetchOlderFromServer(
   { accountId, threadId, topicId, oldest }: OlderFromServerArgs,
 ): Promise<OlderFromServerResult> {
-  // DB has no more → ask Telegram for older history (saved to the DB), then read the DB again
+  // DB has no more → ask Telegram for older history (saved to the DB), then read the DB again. An upgraded supergroup's page can end in
+  // the old group's messages: then the history goes on in that group
   const tgRes: any = await ipc.telegramUser?.getMessages({
     accountId,
-    chatId: threadId,
+    chatId: !topicId && oldest?.thread_id ? String(oldest.thread_id) : threadId,
     offsetId: Number(oldest.msg_id),
     limit: MESSAGE_LOAD_LIMIT,
     topicRootMessageId: topicId || undefined,

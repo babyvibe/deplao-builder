@@ -1,7 +1,8 @@
 /**
  * Data one message row needs from the chat window (conversation, message grouping, sender, multi-select, popups, actions…). The chat window
- * builds it once per render and passes it to renderMessageRow; a message row does not subscribe to the store itself (it redraws with the window, as before).
- * To add something a row needs: add the name to the matching group here + the build step in window/ChatWindow.tsx.
+ * builds it once per render; rows get a stable view of the latest one (MessageRowItem.latestRowContext) and are memoized, so a row
+ * redraws only when its inputs change. To add something a row needs: add the name to the matching group here + the build step in
+ * window/ChatWindow.tsx, and if rows SHOW it, add it to rowThreadDeps (ChatWindow) or messageRowDeps (MessageRowItem).
  */
 import type React from 'react';
 import type { useQuickErpAccess } from '@/hooks/erp/useQuickErpAccess';

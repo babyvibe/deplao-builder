@@ -22,6 +22,7 @@ import type {
 import { EmployeeAvatar, PriorityBadge, RichContentPreview, StatusBadge } from '../shared/ErpBadges';
 import TaskMultiSelect from './TaskMultiSelect';
 import { PaperclipIcon } from '@/components/common/icons';
+import { draftsFromPickedFiles } from '@/lib/erp/taskAttachmentDrafts';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 
@@ -127,6 +128,11 @@ function toAttachmentDraft(attachment: ErpAttachment): AttachmentDraft {
 function toFileSrc(filePath?: string) {
   if (!filePath) return '';
   return toLocalMediaUrl(filePath);
+}
+
+/** A picked file's path on disk: Electron has no File.path, the preload reads it (webUtils.getPathForFile). */
+function filePathOf(file: File): string {
+  return ipc.file?.pathForFile?.(file) || (file as File & { path?: string }).path || '';
 }
 
 function isImageAttachment(attachment: TaskAttachmentInput) {
@@ -278,19 +284,14 @@ export default function TaskEditorDrawer({ taskId, defaultStatus = 'todo', proje
   };
 
   const handleAttachmentFiles = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.target.files ?? []);
-    const nextDrafts = files.map((file, index) => {
-      const previewUrl = file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined;
-      return {
-        id: `new-${Date.now()}-${index}`,
-        file_name: file.name,
-        file_path: (file as any).path || file.name,
-        mime_type: file.type,
-        size: file.size,
-        previewUrl,
-      } satisfies AttachmentDraft;
+    const { drafts, withoutPath } = draftsFromPickedFiles(Array.from(event.target.files ?? []), {
+      pathOf: filePathOf,
+      previewOf: file => URL.createObjectURL(file),
     });
-    setAttachments(current => [...current, ...nextDrafts]);
+    if (withoutPath.length) {
+      showNotification(tr('Không đính kèm được {{names}}: hãy chọn tệp có trên máy', { names: withoutPath.join(', ') }), 'error');
+    }
+    if (drafts.length) setAttachments(current => [...current, ...drafts]);
     event.target.value = '';
   };
 

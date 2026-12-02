@@ -7,28 +7,14 @@
 import React from 'react';
 import { ipc } from '@/lib/ipc';
 import { useAppStore } from '@/store/app/appStore';
-import PeerInitials from '@/components/common/avatars/PeerInitials';
+import { PollVoterAvatar as VoterAvatar, type PollPerson } from '../polls/PollVoterAvatar';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { fbPollFromAttachments } from '../../../../shared/facebook/facebookSpecialMessages';
 
-/** A voter as shown on the card (window/rows/pollPeople resolves names and avatars). */
-export interface PollPerson {
-  id: string;
-  name: string;
-  avatar: string;
-}
+export type { PollPerson };
 
 const MAX_OPTION_AVATARS = 3;
-
-function VoterAvatar({ person }: { person: PollPerson }) {
-  const [broken, setBroken] = React.useState(false);
-  return person.avatar && !broken ? (
-    <img src={person.avatar} alt="" className="h-4 w-4 rounded-full object-cover ring-1 ring-card" onError={() => setBroken(true)} />
-  ) : (
-    <PeerInitials id={person.id} name={person.name} single className="h-4 w-4 text-[8px] ring-1 ring-card" />
-  );
-}
 
 export default function FacebookPollBubble({ msg, isSent, accountId, threadId, getPerson }: {
   msg: any;

@@ -271,7 +271,12 @@ class FileStorageService {
         return dir;
     }
 
-    public static saveTaskAttachment(taskId: string, sourcePath: string, preferredName?: string): { filePath: string; fileName: string; size: number } {
+    /**
+     * A file attached to a task. A file already under the storage folder is linked where it is; anything else is copied
+     * into the task's folder. `copy` copies in every case: for a file that will not stay where it is (an API upload that
+     * expires, a plugin's temporary file).
+     */
+    public static saveTaskAttachment(taskId: string, sourcePath: string, preferredName?: string, opts: { copy?: boolean } = {}): { filePath: string; fileName: string; size: number } {
         if (!sourcePath) return { filePath: '', fileName: preferredName || '', size: 0 };
 
         const resolvedSource = this.resolveAbsolutePath(sourcePath);
@@ -284,7 +289,7 @@ class FileStorageService {
         }
 
         const relativeExisting = this.toRelativePath(resolvedSource);
-        if (relativeExisting !== resolvedSource) {
+        if (!opts.copy && relativeExisting !== resolvedSource) {
             const stat = fs.statSync(resolvedSource);
             return {
                 filePath: relativeExisting,

@@ -209,6 +209,8 @@ interface ExecutionContext {
   /** Full node list - used by renderTemplate to match $node.Label.field by label name */
   _wfNodes: WorkflowNode[];
   _wfName: string;
+  /** Id of this run (WorkflowRunLog.id); AI plugin providers receive it in the request origin. */
+  runId?: string;
 }
 
 /** State of one run, shared between the main node chain and the bodies of the logic.forEach loops. */
@@ -264,6 +266,9 @@ function logTelegramChannelTrace(stage: string, trace: ReturnType<typeof getTele
 /** Cooldown (cooldownMinutes): when the map exceeds the threshold, expired entries are removed (at most once per minute) */
 const COOLDOWN_PRUNE_THRESHOLD = 2000;
 const COOLDOWN_PRUNE_INTERVAL_MS = 60 * 1000;
+/** A workflow takes each live message once: how long, and how many, taken messages are remembered (see isRepeatedMessage) */
+const MESSAGE_REPEAT_MS = 10 * 60 * 1000;
+const MESSAGE_REPEAT_KEEP = 5000;
 /** Cache of Zalo group roles for the senderRole filter (key = zaloId:groupId) */
 const GROUP_ROLE_CACHE_TTL_MS = 10 * 60 * 1000;
 /** Short-lived memory of lookup errors, so getGroupInfo is not called repeatedly when a group sends many messages quickly */
@@ -322,6 +327,8 @@ class WorkflowEngineService {
   /** cooldownMinutes - key = workflowId:threadId → time when the cooldown ends (RAM only) */
   private cooldownUntil: Map<string, number> = new Map();
   private cooldownLastPruneAt = 0;
+  /** Live messages a workflow already took: "<trigger>|<workflow>|<channel>|<account>|<thread>|<msg id>" → when (RAM only) */
+  private recentMessages: Map<string, number> = new Map();
   /** senderRole - looked-up Zalo group role, key = zaloId:groupId (failed = error, short-lived memory) */
   private groupRoleCache: Map<string, ZaloGroupRoles & { at: number; failed?: boolean }> = new Map();
   /** senderRole - getGroupInfo in progress, merges lookups with the same key */
@@ -535,6 +542,10 @@ class WorkflowEngineService {
           this.triggerWorkflows(triggerType, { ...data, ...fields });
           return;
         }
+        if (channel === 'event:message') {
+          this.triggerMessageOnce(triggerType, data);
+          return;
+        }
         this.triggerWorkflows(triggerType, data);
       });
     }
@@ -558,7 +569,7 @@ class WorkflowEngineService {
     // Message event - determine specific trigger type from attachment data
     this.onEvent('fb:onMessage', (data: any) => {
       // Always trigger the base text-message workflow
-      this.triggerWorkflows('fb.trigger.message', data);
+      this.triggerMessageOnce('fb.trigger.message', data);
 
       // Route to media-specific triggers based on attachment type
       const msg = data?.message || {};
@@ -566,13 +577,13 @@ class WorkflowEngineService {
       const attType = (att.attachmentType || '').toLowerCase();
 
       if (attType === 'image' || attType === 'photo') {
-        this.triggerWorkflows('fb.trigger.image', data);
+        this.triggerMessageOnce('fb.trigger.image', data);
       } else if (attType === 'video') {
-        this.triggerWorkflows('fb.trigger.video', data);
+        this.triggerMessageOnce('fb.trigger.video', data);
       } else if (attType === 'file' || attType === 'audio') {
-        this.triggerWorkflows('fb.trigger.file', data);
+        this.triggerMessageOnce('fb.trigger.file', data);
       } else if (attType === 'sticker') {
-        this.triggerWorkflows('fb.trigger.sticker', data);
+        this.triggerMessageOnce('fb.trigger.sticker', data);
       }
     });
   }
@@ -584,13 +595,13 @@ class WorkflowEngineService {
       const ch = data?.channel || data?.message?.channel || data?.message?.data?.channel || data?.data?.channel;
       if (ch === 'telegram_user') {
         logTelegramChannelTrace('HOOK_RECEIVED', getTelegramChannelTrace(data));
-        this.triggerWorkflows('tg.trigger.message', data);
+        this.triggerMessageOnce('tg.trigger.message', data);
       }
       if (ch === 'telegram_bot') {
-        this.triggerWorkflows('tgbot.trigger.message', data);
+        this.triggerMessageOnce('tgbot.trigger.message', data);
         const msg = data?.message?.data || data?.data || {};
         if (/^\/[A-Za-z][\w-]*/.test(String(msg.content || data?.content || ''))) {
-          this.triggerWorkflows('tgbot.trigger.command', data);
+          this.triggerMessageOnce('tgbot.trigger.command', data);
         }
       }
     });
@@ -706,7 +717,57 @@ class WorkflowEngineService {
 
   // ─── Trigger matching ─────────────────────────────────────────────────────
 
-  private triggerWorkflows(triggerType: string, eventData: any, targetWorkflowId?: string): void {
+  /**
+   * Message triggers of live events: a workflow runs once per message. The ingress announces a stored message again so the
+   * UI can refresh it (Telegram: the second handler's pass over a live channel update, a replay that merged attachments, the
+   * echo of a message sent from here; Facebook: the second source repairing an empty copy), and each announcement used to
+   * run the workflows again, e.g. an auto-reply sent twice. Manual, webhook, API and plugin runs do not come through here.
+   */
+  private triggerMessageOnce(triggerType: string, data: any): void {
+    // Flagged by the ingress: already stored, so the workflows had it when it was first stored (maybe before a restart)
+    if (data?.message?._repeat === true) return;
+    this.triggerWorkflows(triggerType, data, undefined, this.messageEventRef(triggerType, data));
+  }
+
+  /**
+   * true = the workflow already took this message (key = trigger + workflow + messageEventRef) within MESSAGE_REPEAT_MS.
+   * Recorded only when the workflow matched, so one the first copy did not match still gets a later copy: a Facebook keyword
+   * or image trigger reaching only the repaired copy, which carries the real text / attachment.
+   */
+  private isRepeatedMessage(key: string): boolean {
+    const now = Date.now();
+    const seen = this.recentMessages.get(key);
+    if (seen !== undefined && now - seen < MESSAGE_REPEAT_MS) return true;
+    this.recentMessages.delete(key);
+    this.recentMessages.set(key, now);
+    if (this.recentMessages.size > MESSAGE_REPEAT_KEEP) {
+      // Insertion order is age order: drop the oldest until the map is under the cap and the rest is recent
+      for (const [entryKey, at] of this.recentMessages) {
+        if (this.recentMessages.size <= MESSAGE_REPEAT_KEEP && now - at < MESSAGE_REPEAT_MS) break;
+        this.recentMessages.delete(entryKey);
+      }
+    }
+    return false;
+  }
+
+  /** "<channel>|<account>|<thread>|<msg id>" of a message event; '' when it names no message (then it is never a repeat). */
+  private messageEventRef(triggerType: string, data: any): string {
+    if (triggerType.startsWith('fb.')) {
+      const msgId = String(data?.message?.messageID || '').trim();
+      return msgId ? `facebook|${data?.fbAccountId || ''}|${this.getFacebookThreadId(data)}|${msgId}` : '';
+    }
+    const envelope = data?.message || {};
+    const msg = envelope.data || data?.data || {};
+    const msgId = String(msg.msgId || '').trim();
+    if (!msgId) return '';
+    const account = String(data?.zaloId || data?.accountId || '');
+    // Telegram message ids are only unique within a chat
+    const thread = String(envelope.threadId || data?.threadId || msg.idTo || '');
+    return `${this.eventChannelOf(data) || 'zalo'}|${account}|${thread}|${msgId}`;
+  }
+
+  /** messageRef: set for live message events (triggerMessageOnce), each matching workflow then takes the message once. */
+  private triggerWorkflows(triggerType: string, eventData: any, targetWorkflowId?: string, messageRef?: string): void {
     if (automationsPausedAfterRestore()) return;
     const telegramChannelTrace = triggerType === 'tg.trigger.message'
       ? getTelegramChannelTrace(eventData)
@@ -748,6 +809,11 @@ class WorkflowEngineService {
       }
       if (!this.matchesTriggerFilter(triggerNode, eventData)) {
         logTelegramChannelTrace('WORKFLOW_SKIPPED', telegramChannelTrace, { workflowId: wf.id, reason: 'trigger_filter', triggerNodeId: triggerNode.id });
+        continue;
+      }
+      // Already took this message (an announcement of a stored message): checked before senderRole, whose answer is the same
+      if (messageRef && this.isRepeatedMessage(`${triggerType}|${wf.id}|${messageRef}`)) {
+        logTelegramChannelTrace('WORKFLOW_SKIPPED', telegramChannelTrace, { workflowId: wf.id, reason: 'repeated_message' });
         continue;
       }
 
@@ -1597,6 +1663,7 @@ class WorkflowEngineService {
       skippedNodes: new Set(),
       _wfNodes: wf.nodes,
       _wfName: wf.name,
+      runId,
     };
 
     const sortedOrder = this.topologicalSort(wf);
@@ -3084,7 +3151,9 @@ class WorkflowEngineService {
             }
 
             chatMsgs.push({ role: 'user', content: cfg.prompt });
-            const result = await AIAssistantService.getInstance().chatForWorkflow(cfg.assistantId, chatMsgs);
+            const result = await AIAssistantService.getInstance().chatForWorkflow(cfg.assistantId, chatMsgs, {
+              feature: 'workflow', workflowId: _wf?.id, runId: ctx.runId,
+            });
             Logger.info(`[WorkflowEngine] AI assistant response: success=${!!result.result}, length=${result.result?.length || 0}, preview="${(result.result || '').substring(0, 200)}", tokens=${result.totalTokens}`);
             return { result: result.result, totalTokens: result.totalTokens, model: 'assistant' };
           } catch (e: any) {
@@ -3152,7 +3221,9 @@ class WorkflowEngineService {
               { role: 'system', content: systemMsg },
               { role: 'user', content: cfg.input },
             ];
-            const result = await AIAssistantService.getInstance().chat(cfg.assistantId, chatMsgs);
+            const result = await AIAssistantService.getInstance().chat(cfg.assistantId, chatMsgs, false, undefined, {
+              feature: 'workflow', workflowId: _wf?.id, runId: ctx.runId,
+            });
             const raw = (result.result || '').trim();
             const category = matchCategory(raw, categories);
             return { category: category || raw, matched: !!category, raw, input: cfg.input };

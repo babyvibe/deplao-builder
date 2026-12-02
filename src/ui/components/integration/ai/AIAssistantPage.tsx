@@ -5,7 +5,8 @@ import { useWorkspaceStore } from '@/store/app/workspaceStore';
 import AIAssistantDetailPage from './AIAssistantDetailPage';
 import AccountAssignmentPopup from '@/components/chat/composer/AccountAssignmentPopup';
 import { BotIcon, UserIcon } from '@/components/common/icons';
-import { getAIPlatformMeta } from './aiPlatformMeta';
+import { aiAssistantSubtitle, getAIPlatformMeta } from './aiPlatformMeta';
+import { usePluginAiProviderLabels } from '@/hooks/plugins/usePluginAiProviders';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 
@@ -14,6 +15,8 @@ interface AIAssistantSummary {
   name: string;
   platform: string;
   model: string;
+  /** Provider reference of an assistant served by an app (plugin://<pluginId>/<providerId>); a custom endpoint for the others. */
+  baseUrl?: string | null;
   enabled: boolean;
   isDefault: boolean;
   updatedAt: number;
@@ -29,6 +32,8 @@ export default function AIAssistantPage() {
   const [showAccountPopup, setShowAccountPopup] = useState(false);
 
   const workspaceId = useWorkspaceStore(s => s.activeWorkspaceId);
+  // Provider labels, so an assistant served by an app names it instead of the generic "Ứng dụng"
+  const providerLabels = usePluginAiProviderLabels();
 
   const loadList = useCallback(async () => {
     setLoading(true);
@@ -108,7 +113,7 @@ export default function AIAssistantPage() {
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-muted-foreground">{meta.label} - {a.model}</p>
+                      <p className="text-xs text-muted-foreground">{aiAssistantSubtitle(a, providerLabels)}</p>
                     </div>
                   </div>
                   <div className="mt-3 flex items-center justify-between">

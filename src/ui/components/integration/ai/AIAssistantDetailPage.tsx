@@ -10,9 +10,16 @@ import { useAppStore } from '@/store/app/appStore';
 import {showConfirm} from "@/components/common/ConfirmDialog";
 import { Spinner } from '@/components/common/PageLoading';
 import PromptWizardModal from './PromptWizardModal';
+import AIPlatformPicker from './AIPlatformPicker';
+import { PluginConnectionBox, PluginModelSelect } from './PluginAssistantFields';
+import { AI_PLATFORM_META } from './aiPlatformMeta';
+import { usePluginAiProviders } from '@/hooks/plugins/usePluginAiProviders';
+import { usePluginStore } from '@/store/plugins/pluginStore';
+import { useEmployeeStore } from '@/store/employee/employeeStore';
 import { parseStructuredResponse } from '../../../../shared/ai/aiUtils';
 import { AI_MODEL_OPTIONS, DEFAULT_AI_MODELS, normalizeAIModel } from '../../../../shared/ai/aiModelCatalog';
-import { AlertIcon, BookIcon, BotIcon, ChartIcon, ChatIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, ClipboardListIcon, EditIcon, FileTextIcon, GlobeIcon, HardDriveIcon, KeyIcon, LightningIcon, LinkIcon, PackageIcon, PaperclipIcon, PinIcon, RefreshIcon, SearchIcon, SettingsIcon, ShoppingCartIcon, ShuffleIcon, SparklesIcon, SunIcon, TargetIcon, TrashIcon } from '@/components/common/icons';
+import { PLUGIN_AI_PLATFORM, parsePluginAiRef, type PluginAiProviderInfo } from '../../../../shared/ai/pluginAiProvider';
+import { AlertIcon, BookIcon, BotIcon, ChartIcon, ChatIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, ClipboardListIcon, EditIcon, FileTextIcon, GlobeIcon, HardDriveIcon, KeyIcon, LightningIcon, LinkIcon, PackageIcon, PaperclipIcon, PinIcon, PluginIcon, RefreshIcon, SearchIcon, SettingsIcon, ShoppingCartIcon, ShuffleIcon, SparklesIcon, SunIcon, TargetIcon, TrashIcon } from '@/components/common/icons';
 import { tr, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 
@@ -204,7 +211,12 @@ interface Props {
 }
 
 export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
-  const { showNotification } = useAppStore();
+  const showNotification = useAppStore(s => s.showNotification);
+  // Providers that installed apps (plugins) offer, and the pages of those apps (to open the one behind the selected provider)
+  const { providers: pluginProviders, loaded: pluginProvidersLoaded } = usePluginAiProviders();
+  const pluginPages = usePluginStore(s => s.contributions.pages);
+  // An employee workspace has no apps of its own (its assistants run on Boss): never report a provider as missing there, nor offer to open the app
+  const isEmployee = useEmployeeStore(s => s.mode === 'employee');
 
   // Form state
   const [name, setName] = useState('');
@@ -221,6 +233,11 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
   const [contextMessageCount, setContextMessageCount] = useState(30);
   const [enabled, setEnabled] = useState(true);
   const [isDefault, setIsDefault] = useState(false);
+  // Assistant that answers instead when this one fails ('' = none), and the other assistants it can be chosen from
+  const [fallbackAssistantId, setFallbackAssistantId] = useState('');
+  const [otherAssistants, setOtherAssistants] = useState<{ id: string; name: string; enabled: boolean }[]>([]);
+  // Platform the assistant was saved with: an assistant that was served by an app has no API key to keep when it moves to another platform
+  const [savedPlatform, setSavedPlatform] = useState<string | null>(null);
 
   // Files
   const [files, setFiles] = useState<AIFile[]>([]);
@@ -265,6 +282,10 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
   // Prompt wizard
   const [showPromptWizard, setShowPromptWizard] = useState(false);
 
+  // Served by an installed app (plugin): `baseUrl` holds the provider reference and there is no API key
+  const isPluginPlatform = platform === PLUGIN_AI_PLATFORM;
+  const pluginProvider = isPluginPlatform ? pluginProviders.find(p => p.ref === baseUrl) : undefined;
+
   // ─── Load existing assistant + POS integrations ──────────────────────────
 
   const loadData = useCallback(async () => {
@@ -276,6 +297,16 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
         setPosIntegrations(
           (res.integrations || []).filter((i: any) => posTypes.includes(i.type) && i.enabled)
         );
+      }
+    } catch {}
+
+    // Other assistants, for the fallback select
+    try {
+      const res = await DataAccessor.getAssistants();
+      if (res?.success) {
+        setOtherAssistants((res.assistants || [])
+          .filter((x: any) => x.id !== assistantId)
+          .map((x: any) => ({ id: x.id, name: x.name, enabled: x.enabled !== false })));
       }
     } catch {}
 
@@ -304,6 +335,8 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
           setContextMessageCount(a.contextMessageCount || 30);
           setEnabled(a.enabled !== false);
           setIsDefault(!!a.isDefault);
+          setFallbackAssistantId(a.fallbackAssistantId || '');
+          setSavedPlatform(a.platform || 'openai');
         }
       } catch {}
 
@@ -346,11 +379,35 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
 
   // ─── Handlers ────────────────────────────────────────────────────────────
 
+  // Choosing one of the built-in platforms. Leaving an app provider drops its reference (it is not a URL) and starts from a model of the new platform.
+  const selectPlatform = (value: string) => {
+    if (value === platform) return;
+    if (platform === PLUGIN_AI_PLATFORM) {
+      setBaseUrl('');
+      setModel(MODELS_BY_PLATFORM[value]?.[0]?.value || '');
+    }
+    setPlatform(value);
+  };
+
+  // Choosing a provider offered by an installed app: platform 'plugin', the provider reference as base URL, the app's default model.
+  const selectProvider = (provider: PluginAiProviderInfo) => {
+    if (platform === PLUGIN_AI_PLATFORM && baseUrl === provider.ref) return;
+    setPlatform(PLUGIN_AI_PLATFORM);
+    setBaseUrl(provider.ref);
+    setModel('');
+  };
+
   const handleSave = async () => {
+    const isPlugin = platform === PLUGIN_AI_PLATFORM;
     if (!name.trim()) { showNotification(tr('Vui lòng nhập tên trợ lý'), 'error'); return; }
-    if (!apiKey && !savedId) { showNotification(tr('Vui lòng nhập API Key'), 'error'); return; }
-    const resolvedModel = model === '__custom__' ? customModelInput.trim() : model;
-    if (!resolvedModel) { showNotification(tr('Vui lòng nhập model name'), 'error'); return; }
+    if (isPlugin) {
+      if (!parsePluginAiRef(baseUrl)) { showNotification(tr('Vui lòng chọn ứng dụng cung cấp AI'), 'error'); return; }
+    } else if (!apiKey && (!savedId || savedPlatform === PLUGIN_AI_PLATFORM)) {
+      showNotification(tr('Vui lòng nhập API Key'), 'error'); return;
+    }
+    // An app provider owns its model ids; empty = the app's default
+    const resolvedModel = isPlugin ? model : (model === '__custom__' ? customModelInput.trim() : model);
+    if (!isPlugin && !resolvedModel) { showNotification(tr('Vui lòng nhập model name'), 'error'); return; }
 
     setSaving(true);
     setTestResult(null);
@@ -359,9 +416,10 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
         id: savedId || undefined,
         name: name.trim(),
         platform,
-        apiKey: apiKey || '***',
+        // An assistant on an app provider has no API key; the base URL carries the provider reference
+        apiKey: isPlugin ? '' : (apiKey || '***'),
         model: resolvedModel,
-        baseUrl: baseUrl.trim() || null,
+        baseUrl: isPlugin ? baseUrl : (baseUrl.trim() || null),
         systemPrompt: systemPrompt.trim(),
         posIntegrationId: posIntegrationId || null,
         pinnedProductsJson: JSON.stringify(pinnedProducts),
@@ -370,6 +428,7 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
         contextMessageCount,
         enabled,
         isDefault,
+        fallbackAssistantId: fallbackAssistantId || null,
       };
       console.log('[AIAssistantDetailPage] saving payload:', {
         id: payload.id,
@@ -381,6 +440,7 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
       const res = await DataAccessor.saveAssistant(payload);
       if (res?.success && res.id) {
         setSavedId(res.id);
+        setSavedPlatform(platform);
         showNotification(tr('✅ Đã lưu trợ lý AI!'), 'success');
       } else {
         showNotification(tr('❌ Lưu thất bại: {{v1}}', { v1: ((res as any)?.error || '') }), 'error');
@@ -402,6 +462,28 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
       setTestResult({ success: false, message: e.message });
     }
     setTesting(false);
+  };
+
+  // Opens the app behind the selected provider: its first page, else the Apps list. A form that was never saved would be lost, so ask first.
+  const handleOpenPluginApp = async () => {
+    if (!savedId) {
+      const ok = await showConfirm({
+        title: tr('Mở ứng dụng'),
+        message: tr('Trợ lý này chưa được lưu. Mở ứng dụng sẽ rời màn hình này và bỏ nội dung đang nhập.'),
+        confirmText: tr('Vẫn mở'),
+      });
+      if (!ok) return;
+    }
+    const pluginId = pluginProvider?.pluginId || parsePluginAiRef(baseUrl)?.pluginId || '';
+    const app = useAppStore.getState();
+    const page = pluginPages.find(pg => pg.pluginId === pluginId);
+    if (page) {
+      app.openPluginPage(pluginId, page.id);
+      return;
+    }
+    app.setPluginHubSection('plugins');
+    app.setPluginHubTab('installed');
+    app.openPluginHub();
   };
 
   const handleDelete = async () => {
@@ -580,8 +662,13 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
     }
   };
 
-  const currentPlatform = PLATFORMS.find(p => p.value === platform) || PLATFORMS[0];
+  const currentPlatform = isPluginPlatform
+    ? { ...AI_PLATFORM_META[PLUGIN_AI_PLATFORM], label: pluginProvider?.label || AI_PLATFORM_META[PLUGIN_AI_PLATFORM].label }
+    : PLATFORMS.find(p => p.value === platform) || PLATFORMS[0];
   const currentModels = MODELS_BY_PLATFORM[platform] || [];
+
+  // "Trợ lý dự phòng" choices: the other enabled assistants, plus the saved one even if it was turned off since (marked, so the select stays truthful)
+  const fallbackChoices = otherAssistants.filter(x => x.enabled || x.id === fallbackAssistantId);
 
   function formatFileSize(bytes: number) {
     if (bytes < 1024) return bytes + ' B';
@@ -623,7 +710,7 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
           <h1 className="text-base font-semibold text-foreground truncate">
             {savedId ? name || tr('Chỉnh sửa trợ lý') : tr('Tạo trợ lý AI mới')}
           </h1>
-          <p className="text-xs text-muted-foreground">{currentPlatform.label} - {model === '__custom__' ? (customModelInput || tr('tự nhập...')) : model}</p>
+          <p className="text-xs text-muted-foreground">{currentPlatform.label} - {isPluginPlatform ? (model || tr('Mặc định của ứng dụng')) : model === '__custom__' ? (customModelInput || tr('tự nhập...')) : model}</p>
         </div>
         <label className="flex items-center gap-2 cursor-pointer flex-shrink-0">
           <span className="text-xs text-muted-foreground">{tr('Kích hoạt')}</span>
@@ -671,16 +758,21 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
                   placeholder={tr('VD: Trợ lý bán hàng...')}
                   className="w-full bg-muted border border-input rounded-lg px-3 py-2 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500"/>
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs text-muted-foreground mb-1">{tr('Nền tảng AI')}</label>
-                  <select value={platform} onChange={e => setPlatform(e.target.value)}
-                    className="w-full bg-muted border border-input rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:border-blue-500">
-                    {PLATFORMS.map(p => (
-                      <option key={p.value} value={p.value}>{p.icon} {p.label}</option>
-                    ))}
-                  </select>
-                </div>
+              <div>
+                <label className="block text-xs text-muted-foreground mb-1.5">{tr('Nền tảng AI')}</label>
+                <AIPlatformPicker
+                  platforms={PLATFORMS}
+                  platform={platform}
+                  providerRef={baseUrl}
+                  providers={pluginProviders}
+                  providersLoaded={pluginProvidersLoaded && !isEmployee}
+                  onPlatform={selectPlatform}
+                  onProvider={selectProvider}
+                />
+              </div>
+              {isPluginPlatform ? (
+                <PluginModelSelect providerRef={baseUrl} running={!!pluginProvider?.running} value={model} onChange={setModel} />
+              ) : (
                 <div>
                   <label className="block text-xs text-muted-foreground mb-1">{tr('Model')}</label>
                   {(platform === '9router' || platform === 'openrouter') ? (
@@ -715,18 +807,45 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
                     </select>
                   )}
                 </div>
+              )}
+              {isPluginPlatform && (
+                <p className="text-[10px] text-muted-foreground">{tr('Không cần API key. Ứng dụng dùng tài khoản đã đăng nhập trên máy này.')}</p>
+              )}
+              <div>
+                <label className="block text-xs text-muted-foreground mb-1">{tr('Trợ lý dự phòng')}</label>
+                <select value={fallbackAssistantId} onChange={e => setFallbackAssistantId(e.target.value)}
+                  className="w-full bg-muted border border-input rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:border-blue-500">
+                  <option value="">{tr('Không dùng')}</option>
+                  {fallbackAssistantId && !fallbackChoices.some(x => x.id === fallbackAssistantId) && (
+                    <option value={fallbackAssistantId}>{tr('Trợ lý không còn')}</option>
+                  )}
+                  {fallbackChoices.map(x => (
+                    <option key={x.id} value={x.id}>{x.enabled ? x.name : tr('{{name}} (đã tắt)', { name: x.name })}</option>
+                  ))}
+                </select>
+                <p className="text-[10px] text-muted-foreground mt-1">
+                  {tr('Trả lời thay, một lần, khi trợ lý này lỗi: hết lượt, chưa đăng nhập, mất mạng hoặc ứng dụng đang tắt.')}
+                </p>
               </div>
             </div>
           </div>
 
-          {/* API Key */}
+          {/* API Key (an assistant served by an app has none: its connection check and the link to the app are shown instead) */}
+          {isPluginPlatform ? (
+          <div>
+            <h2 className="text-sm font-semibold text-foreground/80 mb-2">{trx('<0/> Kết nối với ứng dụng', { 0: <PluginIcon className="w-4 h-4 inline" /> })}</h2>
+            <div className="bg-card rounded-xl p-4">
+              <PluginConnectionBox providerRef={baseUrl} onOpenApp={isEmployee ? undefined : handleOpenPluginApp} />
+            </div>
+          </div>
+          ) : (
           <div>
             <h2 className="text-sm font-semibold text-foreground/80 mb-2">{trx('<0/> API Key', { 0: <KeyIcon className="w-4 h-4 inline" /> })}</h2>
             <div className="bg-card rounded-xl p-4">
               <div className="relative">
                 <input type={showApiKey ? 'text' : 'password'}
                   value={apiKey} onChange={e => setApiKey(e.target.value)}
-                  placeholder={savedId ? tr('••••••••  (để trống = giữ cũ)') : tr('Nhập API Key...')}
+                  placeholder={savedId && savedPlatform !== PLUGIN_AI_PLATFORM ? tr('••••••••  (để trống = giữ cũ)') : tr('Nhập API Key...')}
                   className="w-full bg-muted border border-input rounded-lg px-3 py-2 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500 pr-10"/>
                 <button type="button"
                   className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground text-sm"
@@ -767,6 +886,7 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
               )}
             </div>
           </div>
+          )}
 
           {/* System prompt */}
           <div>
@@ -1032,7 +1152,8 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
                 </p>
               </div>
 
-              {/* Base URL override */}
+              {/* Base URL override (not for an app provider: there the base URL is its reference, set by choosing the provider) */}
+              {!isPluginPlatform && (
               <div>
                 <label className="block text-xs text-muted-foreground mb-1">{tr('Base URL (tuỳ chọn)')}</label>
                 <input type="text" value={baseUrl} onChange={e => setBaseUrl(e.target.value)}
@@ -1042,6 +1163,7 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
                   {tr('Ghi đè endpoint API. Để trống để dùng URL mặc định. Hữu ích khi dùng proxy như 9Router, OpenRouter, hoặc các API gateway khác.')}
                 </p>
               </div>
+              )}
 
               {/* Default toggle */}
               <label className="flex items-center gap-3 cursor-pointer py-1">

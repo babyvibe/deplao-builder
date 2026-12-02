@@ -12,7 +12,11 @@ import DatabaseService from '../database/DatabaseService';
 import IntegrationRegistry from '../integrations/IntegrationRegistry';
 import Logger from '../../utils/Logger';
 import { requestAICompletion } from './AIProviderAdapter';
+import { AI_LOOP, AI_SHARED_USE_DISABLED, getPluginAiBridge } from './pluginAiBridge';
 import { normalizeAIModel } from '../../shared/ai/aiModelCatalog';
+import {
+  FALLBACK_ERROR_CODES, PLUGIN_AI_PLATFORM, isPluginAiErrorCode, parsePluginAiRef, type AiRequestOrigin,
+} from '../../shared/ai/pluginAiProvider';
 import { normalizeSuggestionCount, parseSuggestionResult, suggestionSystemPrompt } from '../../shared/ai/replySuggestions';
 import type { AIAssistant, AIAssistantFile, ChatMessage, AIPlatform } from '../../models';
 import { tr } from '../../shared/i18n';
@@ -101,6 +105,28 @@ function openaiMessagesToGemini(messages: ChatMessage[]): any[] {
   return contents;
 }
 
+// ─── Fallback ─────────────────────────────────────────────────────────────────
+
+/** Errors without an HTTP answer (timeout, connection refused / reset, DNS) after which another provider may still answer. */
+const NETWORK_ERROR_CODES = new Set([
+  'ECONNABORTED', 'ETIMEDOUT', 'ESOCKETTIMEDOUT', 'ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'EAI_AGAIN',
+  'EHOSTUNREACH', 'ENETUNREACH', 'EPIPE', 'ERR_NETWORK',
+]);
+
+/**
+ * Whether a failed call may be answered by the assistant's fallback assistant: plugin errors listed in
+ * FALLBACK_ERROR_CODES (limit, sign-in, plan, plugin off, timeout) or, for API-key platforms, HTTP 401/403/429/5xx,
+ * a timeout or a network error. A bad request or the shared-use refusal would fail the same way on any assistant.
+ */
+export function shouldUseFallback(err: any): boolean {
+  const code = err?.code;
+  if (isPluginAiErrorCode(code)) return FALLBACK_ERROR_CODES.has(code);
+  if (code === AI_SHARED_USE_DISABLED || code === AI_LOOP) return false;
+  const status = Number(err?.response?.status) || 0;
+  if (status) return status === 401 || status === 403 || status === 429 || status >= 500;
+  return typeof code === 'string' && NETWORK_ERROR_CODES.has(code);
+}
+
 // ─── Service ──────────────────────────────────────────────────────────────────
 
 class AIAssistantService {
@@ -143,10 +169,21 @@ class AIAssistantService {
     const db = DatabaseService.getInstance();
     const id = data.id || uuidv4();
     const now = Date.now();
+    // Plugin assistants point at plugin://<pluginId>/<providerId> and never keep an API key.
+    const plugin = data.platform === PLUGIN_AI_PLATFORM;
+    if (plugin && !parsePluginAiRef(data.baseUrl)) throw new Error(tr('Chưa chọn ứng dụng cung cấp AI cho trợ lý'));
     // If apiKey is the masked placeholder '***', pass it through as-is
     // so the SQL CASE can detect it and preserve the existing key.
-    const encrypted = data.apiKey === '***' ? '***' : encryptApiKey(data.apiKey);
+    const encrypted = plugin ? '' : (data.apiKey === '***' ? '***' : encryptApiKey(data.apiKey));
     const model = normalizeAIModel(data.platform, data.model);
+    // A caller that does not send the field (older builds, forms without it) keeps the saved fallback; never itself.
+    let fallbackAssistantId: string | null = null;
+    if (data.fallbackAssistantId === undefined) {
+      if (data.id) fallbackAssistantId = db.query<any>(`SELECT fallback_assistant_id FROM ai_assistants WHERE id = ?`, [id])[0]?.fallback_assistant_id || null;
+    } else {
+      const wanted = String(data.fallbackAssistantId ?? '').trim();
+      fallbackAssistantId = wanted && wanted !== id ? wanted : null;
+    }
 
     const pinnedJson = data.pinnedProductsJson || '[]';
     Logger.info(`[AIAssistant] saveAssistant id=${id}, posIntegrationId=${data.posIntegrationId || 'null'}, pinnedProductsJson.length=${pinnedJson.length}, pinnedPreview=${pinnedJson.substring(0, 200)}`);
@@ -156,8 +193,8 @@ class AIAssistantService {
       db.run(`UPDATE ai_assistants SET is_default = 0`);
     }
 
-    db.run(`INSERT INTO ai_assistants (id, name, platform, api_key_encrypted, model, system_prompt, base_url, pos_integration_id, pinned_products_json, max_tokens, temperature, context_message_count, enabled, is_default, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    db.run(`INSERT INTO ai_assistants (id, name, platform, api_key_encrypted, model, system_prompt, base_url, pos_integration_id, pinned_products_json, max_tokens, temperature, context_message_count, enabled, is_default, fallback_assistant_id, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
               name = excluded.name, platform = excluded.platform,
               api_key_encrypted = CASE WHEN excluded.api_key_encrypted = '***' THEN ai_assistants.api_key_encrypted ELSE excluded.api_key_encrypted END,
@@ -168,6 +205,7 @@ class AIAssistantService {
               max_tokens = excluded.max_tokens, temperature = excluded.temperature,
               context_message_count = excluded.context_message_count,
               enabled = excluded.enabled, is_default = excluded.is_default,
+              fallback_assistant_id = excluded.fallback_assistant_id,
               updated_at = excluded.updated_at`,
       [
         id, data.name, data.platform, encrypted, model,
@@ -177,6 +215,7 @@ class AIAssistantService {
         data.maxTokens || 1000, data.temperature ?? 0.7,
         data.contextMessageCount || 30,
         data.enabled !== false ? 1 : 0, data.isDefault ? 1 : 0,
+        fallbackAssistantId,
         data.id ? now : now, now,
       ]);
 
@@ -196,6 +235,10 @@ class AIAssistantService {
     const db = DatabaseService.getInstance();
     db.run(`DELETE FROM ai_assistant_files WHERE assistant_id = ?`, [id]);
     db.run(`DELETE FROM ai_assistants WHERE id = ?`, [id]);
+    // Assistants that fell back to this one get no fallback instead of a dangling id.
+    try {
+      db.run(`UPDATE ai_assistants SET fallback_assistant_id = NULL WHERE fallback_assistant_id = ?`, [id]);
+    } catch {}
   }
 
   // ─── Files ──────────────────────────────────────────────────────────────
@@ -322,14 +365,77 @@ VÍ DỤ ĐẦU RA ĐÚNG:
   }
 
   /**
-   * Call LLM API with messages
+   * Call the assistant's model. When the call fails in a way another provider may not (shouldUseFallback), the
+   * assistant's enabled fallback assistant answers once with the same messages; the fallback's own fallback is ignored.
    */
   private async callLLM(
     assistant: AIAssistant,
     messages: ChatMessage[],
-    maxTokensOverride?: number,
-    temperatureOverride?: number,
+    maxTokensOverride: number | undefined,
+    temperatureOverride: number | undefined,
+    origin: AiRequestOrigin,
   ): Promise<{ result: string; totalTokens: number; promptTokens: number; completionTokens: number }> {
+    try {
+      return await this.callAssistantModel(assistant, messages, maxTokensOverride, temperatureOverride, origin);
+    } catch (err: any) {
+      const fallback = this.fallbackFor(assistant, err);
+      if (!fallback) throw err;
+      Logger.warn(`[AIAssistant] "${assistant.name}" failed (${err?.code || err?.response?.status || err?.message}), answering with fallback "${fallback.name}"`);
+      try {
+        return await this.callAssistantModel(fallback, messages, maxTokensOverride, temperatureOverride, origin);
+      } catch (fallbackErr: any) {
+        // The caller sees why the chosen assistant failed, not the backup's error.
+        Logger.warn(`[AIAssistant] fallback "${fallback.name}" for "${assistant.name}" failed too: ${fallbackErr?.code || fallbackErr?.message}`);
+        throw err;
+      }
+    }
+  }
+
+  /** Enabled fallback assistant for this failure, or null (none set, itself, disabled, or an error any assistant would repeat). */
+  private fallbackFor(assistant: AIAssistant, err: any): AIAssistant | null {
+    const id = assistant.fallbackAssistantId;
+    if (!id || id === assistant.id || !shouldUseFallback(err)) return null;
+    const fallback = this.getAssistant(id);
+    return fallback?.enabled ? fallback : null;
+  }
+
+  /** A plugin that asks for an assistant its own provider serves would wait on its own backend until the deadline. */
+  private assertNotOwnProvider(assistant: AIAssistant, origin: AiRequestOrigin): void {
+    const ref = parsePluginAiRef(assistant.baseUrl);
+    if (!ref || !origin.callerPluginId || origin.callerPluginId !== ref.pluginId) return;
+    const err: any = new Error(tr('Ứng dụng không thể gọi trợ lý do chính nó cung cấp'));
+    err.code = AI_LOOP;
+    throw err;
+  }
+
+  /** An assistant on a personal plugin provider (not `sharedUse`) serves the owner's own features, not employees or API keys. */
+  private assertSharedUse(assistant: AIAssistant, origin: AiRequestOrigin): void {
+    if (origin.feature !== 'employee' && origin.feature !== 'api') return;
+    const ref = parsePluginAiRef(assistant.baseUrl);
+    let shared = false;
+    try {
+      shared = !!ref && !!getPluginAiBridge()?.providers()
+        .some(p => p.pluginId === ref.pluginId && p.providerId === ref.providerId && p.sharedUse);
+    } catch {}
+    // A provider the platform does not list counts as personal: refuse rather than guess.
+    if (shared) return;
+    const err: any = new Error(tr('Trợ lý này dùng gói AI cá nhân trên máy Boss, chưa bật cho nhân viên và phần mềm ngoài'));
+    err.code = AI_SHARED_USE_DISABLED;
+    throw err;
+  }
+
+  /** One call to one assistant's model (no fallback); logs usage when it answers. */
+  private async callAssistantModel(
+    assistant: AIAssistant,
+    messages: ChatMessage[],
+    maxTokensOverride: number | undefined,
+    temperatureOverride: number | undefined,
+    origin: AiRequestOrigin,
+  ): Promise<{ result: string; totalTokens: number; promptTokens: number; completionTokens: number }> {
+    if (assistant.platform === PLUGIN_AI_PLATFORM) {
+      this.assertNotOwnProvider(assistant, origin);
+      this.assertSharedUse(assistant, origin);
+    }
     const maxTokens = maxTokensOverride || assistant.maxTokens || 1000;
     const temperature = typeof temperatureOverride === 'number' && Number.isFinite(temperatureOverride)
       ? temperatureOverride
@@ -344,6 +450,7 @@ VÍ DỤ ĐẦU RA ĐÚNG:
     let promptTokens = 0;
     let completionTokens = 0;
     let totalTokens = 0;
+    let answeredModel = '';
 
     try {
       const response = await requestAICompletion({
@@ -354,11 +461,13 @@ VÍ DỤ ĐẦU RA ĐÚNG:
         maxTokens,
         temperature,
         baseUrl: assistant.baseUrl,
+        origin: { ...origin, assistantId: assistant.id, assistantName: assistant.name },
       });
       result = response.result;
       promptTokens = response.promptTokens;
       completionTokens = response.completionTokens;
       totalTokens = response.totalTokens;
+      answeredModel = response.model;
     } catch (err: any) {
       // Enhanced error logging
       const status = err.response?.status;
@@ -368,9 +477,9 @@ VÍ DỤ ĐẦU RA ĐÚNG:
       throw err;
     }
 
-    // Log usage to DB
+    // Log usage to DB (an empty model = the plugin provider's default: log the model that answered)
     try {
-      this.logUsage(assistant.id, assistant.name, assistant.platform, assistant.model,
+      this.logUsage(assistant.id, assistant.name, assistant.platform, assistant.model || answeredModel,
         messages.map(m => m.content).join('\n---\n').substring(0, 5000),
         result.substring(0, 5000),
         promptTokens, completionTokens, totalTokens);
@@ -385,7 +494,7 @@ VÍ DỤ ĐẦU RA ĐÚNG:
    * Suggest reply sentences from the conversation history. `count` = number of sentences (1..5; the compose box default is 3, set in the AI suggestions menu);
    * if not passed (API, old employee builds) = 5 as before.
    */
-  public async getSuggestions(assistantId: string, chatHistory: Array<{ role: string; content: string }>, count?: number): Promise<string[]> {
+  public async getSuggestions(assistantId: string, chatHistory: Array<{ role: string; content: string }>, count?: number, origin?: AiRequestOrigin): Promise<string[]> {
     const assistant = this.getAssistant(assistantId);
     if (!assistant || !assistant.enabled) return [];
 
@@ -402,12 +511,14 @@ VÍ DỤ ĐẦU RA ĐÚNG:
     ];
 
     try {
-      const { result } = await this.callLLM(assistant, messages, 1000);
+      const { result } = await this.callLLM(assistant, messages, 1000, undefined, origin ?? { feature: 'suggestions' });
       Logger.info(`[AIAssistant] getSuggestions raw result: ${result}`);
       const suggestions = parseSuggestionResult(result, wanted);
       Logger.info(`[AIAssistant] getSuggestions parsed ${suggestions.length}/${wanted} suggestions: ${JSON.stringify(suggestions)}`);
       return suggestions;
     } catch (e: any) {
+      // A refusal must reach the employee / API / plugin caller; any other failure just means "no suggestions".
+      if (e?.code === AI_SHARED_USE_DISABLED || e?.code === AI_LOOP) throw e;
       Logger.error(`[AIAssistant] getSuggestions error: ${e.message}`);
       return [];
     }
@@ -417,7 +528,7 @@ VÍ DỤ ĐẦU RA ĐÚNG:
    * Direct chat with AI assistant
    * @param structured - If true, use structured JSON output rules (text/image segments) same as workflow
    */
-  public async chat(assistantId: string, conversationMessages: Array<{ role: string; content: string }>, structured: boolean = false, maxTokensOverride?: number): Promise<{ result: string; totalTokens: number; promptTokens: number; completionTokens: number }> {
+  public async chat(assistantId: string, conversationMessages: Array<{ role: string; content: string }>, structured: boolean = false, maxTokensOverride?: number, origin?: AiRequestOrigin): Promise<{ result: string; totalTokens: number; promptTokens: number; completionTokens: number }> {
     const assistant = this.getAssistant(assistantId);
     if (!assistant) throw new Error(tr('Trợ lý AI không tồn tại'));
     if (!assistant.enabled) throw new Error(tr('Trợ lý AI đã bị tắt'));
@@ -431,7 +542,7 @@ VÍ DỤ ĐẦU RA ĐÚNG:
       })),
     ];
 
-    return await this.callLLM(assistant, messages, maxTokensOverride);
+    return await this.callLLM(assistant, messages, maxTokensOverride, undefined, origin ?? { feature: 'chat' });
   }
 
   /**
@@ -442,6 +553,7 @@ VÍ DỤ ĐẦU RA ĐÚNG:
     assistantId: string,
     messages: Array<{ role: string; content: string }>,
     opts: { maxTokens?: number; temperature?: number } = {},
+    origin?: AiRequestOrigin,
   ): Promise<{ result: string; totalTokens: number; promptTokens: number; completionTokens: number }> {
     const assistant = this.getAssistant(assistantId);
     if (!assistant) throw new Error(tr('Trợ lý AI không tồn tại'));
@@ -449,14 +561,14 @@ VÍ DỤ ĐẦU RA ĐÚNG:
     const chatMessages: ChatMessage[] = messages
       .filter(m => m && typeof m.content === 'string' && m.content.trim())
       .map(m => ({ role: (m.role === 'system' || m.role === 'assistant' ? m.role : 'user') as ChatMessage['role'], content: m.content }));
-    return await this.callLLM(assistant, chatMessages, opts.maxTokens, opts.temperature);
+    return await this.callLLM(assistant, chatMessages, opts.maxTokens, opts.temperature, origin ?? { feature: 'chat' });
   }
 
   /**
    * Chat with AI assistant for workflow auto-reply.
    * Uses structured JSON output format (text/image segments) + natural conversational tone.
    */
-  public async chatForWorkflow(assistantId: string, conversationMessages: Array<{ role: string; content: string }>): Promise<{ result: string; totalTokens: number; promptTokens: number; completionTokens: number }> {
+  public async chatForWorkflow(assistantId: string, conversationMessages: Array<{ role: string; content: string }>, origin?: AiRequestOrigin): Promise<{ result: string; totalTokens: number; promptTokens: number; completionTokens: number }> {
     const assistant = this.getAssistant(assistantId);
     if (!assistant) throw new Error(tr('Trợ lý AI không tồn tại'));
     if (!assistant.enabled) throw new Error(tr('Trợ lý AI đã bị tắt'));
@@ -470,20 +582,20 @@ VÍ DỤ ĐẦU RA ĐÚNG:
       })),
     ];
 
-    return await this.callLLM(assistant, messages);
+    return await this.callLLM(assistant, messages, undefined, undefined, origin ?? { feature: 'workflow' });
   }
 
   /**
-   * Test API key / connection
+   * Test API key / connection. Tests THIS assistant only: answering with its fallback would make a broken one look fine.
    */
-  public async testConnection(assistantId: string): Promise<{ success: boolean; message: string }> {
+  public async testConnection(assistantId: string, origin?: AiRequestOrigin): Promise<{ success: boolean; message: string }> {
     const assistant = this.getAssistant(assistantId);
     if (!assistant) return { success: false, message: tr('Không tìm thấy trợ lý') };
 
     try {
-      const { result } = await this.callLLM(assistant, [
+      const { result } = await this.callAssistantModel(assistant, [
         { role: 'user', content: 'Xin chào, đây là tin nhắn test. Trả lời ngắn gọn.' }
-      ], 50);
+      ], 50, undefined, origin ?? { feature: 'test' });
       return { success: true, message: result ? tr('✅ Kết nối thành công! AI trả lời: "{{v1}}"', { v1: result.substring(0, 80) }) : tr('✅ Kết nối OK') };
     } catch (e: any) {
       return { success: false, message: tr('❌ Lỗi: {{v1}}', { v1: e.response?.data?.error?.message || e.message }) };
@@ -621,6 +733,7 @@ VÍ DỤ ĐẦU RA ĐÚNG:
       contextMessageCount: row.context_message_count || 30,
       enabled: row.enabled === 1,
       isDefault: row.is_default === 1,
+      fallbackAssistantId: row.fallback_assistant_id || null,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };

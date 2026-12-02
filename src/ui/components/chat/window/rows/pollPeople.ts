@@ -5,7 +5,7 @@
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { tr } from '../../../../../shared/i18n';
-import type { PollPerson } from '../../facebook/FacebookPollBubble';
+import type { PollPerson } from '../../polls/PollVoterAvatar';
 import type { MessageRowContext } from './rowContext';
 
 export function pollPersonResolver(

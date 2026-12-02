@@ -29,6 +29,8 @@ import type { Principal, RouteDef } from './types';
 type ExtraProvider = () => RouteDef[];
 type OnBeforeSend = (channel: string, cb: (data: any) => void) => () => void;
 type PrincipalResolver = (ownerKey: string) => Principal | null | undefined;
+/** Folders whose files a caller may hand over by path (a plugin: its own data folder). */
+type OwnFolderResolver = (principal: Principal) => string[];
 
 function logger(): any {
     try { return require('../../utils/Logger').default; } catch { return console; }
@@ -54,6 +56,7 @@ class ApiPlatform {
     private socketGateway: SocketGateway | null = null;
     private onBeforeSend: OnBeforeSend | null = null;
     private principalResolvers: PrincipalResolver[] = [];
+    private ownFolderResolvers: OwnFolderResolver[] = [];
 
     static getInstance(): ApiPlatform {
         if (!ApiPlatform.instance) ApiPlatform.instance = new ApiPlatform();
@@ -87,6 +90,21 @@ class ApiPlatform {
     /** Owner "plugin:<id>" / "employee:<id>" → principal (for the webhooks of plugins / employees). */
     addPrincipalResolver(resolver: PrincipalResolver): void {
         this.principalResolvers.push(resolver);
+    }
+
+    /** A source of folders a caller owns (PluginsPlatform: a plugin's data folder). API keys own none. */
+    addOwnFolderResolver(resolver: OwnFolderResolver): void {
+        this.ownFolderResolvers.push(resolver);
+    }
+
+    ownFolders(principal: Principal): string[] {
+        const out: string[] = [];
+        for (const resolve of this.ownFolderResolvers) {
+            try {
+                for (const dir of resolve(principal) || []) if (typeof dir === 'string' && dir && !out.includes(dir)) out.push(dir);
+            } catch { /* a resolver that fails grants nothing */ }
+        }
+        return out;
     }
 
     private handlerSource(): HandlerSource {
@@ -234,6 +252,7 @@ class ApiPlatform {
         const webhooks = this.getWebhooks();
         router.register(buildRoutes({
             uploads: this.uploads,
+            ownFolders: principal => this.ownFolders(principal),
             extra: [() => eventRoutes({ hub, webhooks }), ...this.extraProviders],
         }));
         this.router = router;

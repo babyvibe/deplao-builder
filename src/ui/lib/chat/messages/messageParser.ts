@@ -6,7 +6,7 @@ import React from 'react';
 import { convertZaloEmojis } from './emojiUtils';
 import { zinstantPreviewText } from '../../../../shared/zalo/zaloZinstant';
 import { isLinkableUrl, trimUrlEnd } from '../../../../shared/chat/urlText';
-import { tr, appLocale } from '../../../../shared/i18n';
+import { tr, dateTimeFormat } from '../../../../shared/i18n';
 
 export { trimUrlEnd };
 
@@ -624,18 +624,16 @@ export function extractMediaUrl(msg: any): string {
  */
 export function formatMsgTime(timestamp: number): string {
   const d = new Date(timestamp);
+  if (Number.isNaN(d.getTime())) return '';
   const now = new Date();
   const isToday = d.toDateString() === now.toDateString();
   if (isToday) {
-    return d.toLocaleTimeString(appLocale(), { hour: '2-digit', minute: '2-digit' });
+    return dateTimeFormat(HOUR_MINUTE).format(d);
   }
-  return d.toLocaleString(appLocale(), {
-    hour: '2-digit',
-    minute: '2-digit',
-    day: '2-digit',
-    month: '2-digit',
-  });
+  return dateTimeFormat(HOUR_MINUTE_DAY_MONTH).format(d);
 }
+const HOUR_MINUTE: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' };
+const HOUR_MINUTE_DAY_MONTH: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' };
 
 /**
  * Time marker label between chat messages: "13:50 Hôm nay", "15:12 Hôm qua", otherwise it keeps "HH:mm dd/MM".
@@ -647,10 +645,10 @@ export function formatMsgSeparatorTime(timestamp: number): string {
   const startOfYesterday = startOfToday - 24 * 60 * 60 * 1000;
   const t = d.getTime();
   if (t >= startOfToday && t < startOfToday + 24 * 60 * 60 * 1000) {
-    return tr('{{v1}} Hôm nay', { v1: d.toLocaleTimeString(appLocale(), { hour: '2-digit', minute: '2-digit' }) });
+    return tr('{{v1}} Hôm nay', { v1: dateTimeFormat(HOUR_MINUTE).format(d) });
   }
   if (t >= startOfYesterday && t < startOfToday) {
-    return tr('{{v1}} Hôm qua', { v1: d.toLocaleTimeString(appLocale(), { hour: '2-digit', minute: '2-digit' }) });
+    return tr('{{v1}} Hôm qua', { v1: dateTimeFormat(HOUR_MINUTE).format(d) });
   }
   return formatMsgTime(timestamp);
 }

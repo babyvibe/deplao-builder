@@ -6,6 +6,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { apiDb, apiTablesExist } from '../api/dbSchema';
 import { ApiError } from '../api/types';
+import { decryptSecret, encryptSecret } from '../api/auth/secretBox';
 import { tr } from '../../shared/i18n';
 
 export const STORAGE_LIMITS = {
@@ -15,13 +16,28 @@ export const STORAGE_LIMITS = {
     listMax: 1000,
 };
 
+/** deplao.secrets values live in the same table under this prefix; get / set / delete refuse it and list never returns it. */
+export const SECRET_KEY_PREFIX = '__deplao_secret__:';
+
+export const SECRET_LIMITS = {
+    keyPattern: /^[A-Za-z0-9_.:-]{1,64}$/,
+    valueMaxBytes: 16 * 1024,
+};
+
 export class PluginStorage {
     constructor(private readonly dataRoot: () => string) {}
 
     private checkKey(key: string): string {
         const k = String(key ?? '');
         if (!k || k.length > STORAGE_LIMITS.keyMax) throw new ApiError(400, 'VALIDATION_ERROR', tr('key phải có 1–{{keyMax}} ký tự', { keyMax: STORAGE_LIMITS.keyMax }));
+        if (k.startsWith(SECRET_KEY_PREFIX)) throw new ApiError(400, 'VALIDATION_ERROR', tr('key không được bắt đầu bằng "{{prefix}}" (dành riêng cho deplao.secrets)', { prefix: SECRET_KEY_PREFIX }));
         return k;
+    }
+
+    private secretKey(key: unknown): string {
+        const k = typeof key === 'string' ? key : '';
+        if (!SECRET_LIMITS.keyPattern.test(k)) throw new ApiError(400, 'VALIDATION_ERROR', tr('key bí mật phải có từ 1 đến 64 ký tự trong A-Z, a-z, 0-9, "_", ".", ":", "-"'));
+        return SECRET_KEY_PREFIX + k;
     }
 
     get(pluginId: string, key: string): any {
@@ -31,7 +47,11 @@ export class PluginStorage {
     }
 
     set(pluginId: string, key: string, value: any): void {
-        const k = this.checkKey(key);
+        this.put(pluginId, this.checkKey(key), value);
+    }
+
+    /** Writes one row; the size limits apply to every key, secret ones included. */
+    private put(pluginId: string, k: string, value: any): void {
         if (value === undefined) throw new ApiError(400, 'VALIDATION_ERROR', tr('value không được undefined (dùng delete)'));
         let json: string;
         try { json = JSON.stringify(value); } catch { throw new ApiError(400, 'VALIDATION_ERROR', tr('value phải chuyển được sang JSON')); }
@@ -55,15 +75,36 @@ export class PluginStorage {
         const lim = Math.min(Math.max(1, Math.floor(Number(limit) || 100)), STORAGE_LIMITS.listMax);
         const p = String(prefix || '');
         const escaped = p.replace(/[\\%_]/g, ch => `\\${ch}`);
+        // substr keeps the match exact; NOT LIKE would ignore case and hide a lookalike key such as "__DEPLAO_SECRET__:x".
         const rows = apiDb().query<{ key: string; value_json: string; updated_at: number }>(
-            `SELECT key, value_json, updated_at FROM plugin_storage WHERE plugin_id = ? AND key LIKE ? ESCAPE '\\' ORDER BY key LIMIT ?`,
-            [pluginId, `${escaped}%`, lim],
+            `SELECT key, value_json, updated_at FROM plugin_storage WHERE plugin_id = ? AND key LIKE ? ESCAPE '\\' AND substr(key, 1, ?) <> ? ORDER BY key LIMIT ?`,
+            [pluginId, `${escaped}%`, SECRET_KEY_PREFIX.length, SECRET_KEY_PREFIX, lim],
         );
         return rows.map(r => {
             let value: any = null;
             try { value = JSON.parse(r.value_json); } catch { /* keep null */ }
             return { key: r.key, value, updated_at: r.updated_at };
         });
+    }
+
+    /** Decrypted secret; null when missing or no longer decryptable on this machine. */
+    getSecret(pluginId: string, key: string): string | null {
+        const row = apiDb().queryOne<{ value_json: string }>('SELECT value_json FROM plugin_storage WHERE plugin_id = ? AND key = ?', [pluginId, this.secretKey(key)]);
+        if (!row) return null;
+        try { return decryptSecret(JSON.parse(row.value_json)) || null; } catch { return null; }
+    }
+
+    /** Encrypts with secretBox (safeStorage) before writing; the plain text never reaches the table. */
+    setSecret(pluginId: string, key: string, value: unknown): void {
+        const k = this.secretKey(key);
+        if (typeof value !== 'string' || !value || Buffer.byteLength(value) > SECRET_LIMITS.valueMaxBytes) {
+            throw new ApiError(400, 'VALIDATION_ERROR', tr('Giá trị bí mật phải là chuỗi không rỗng, tối đa 16 KB'));
+        }
+        this.put(pluginId, k, encryptSecret(value));
+    }
+
+    deleteSecret(pluginId: string, key: string): boolean {
+        return apiDb().runChanges('DELETE FROM plugin_storage WHERE plugin_id = ? AND key = ?', [pluginId, this.secretKey(key)]) > 0;
     }
 
     clear(pluginId: string): number {

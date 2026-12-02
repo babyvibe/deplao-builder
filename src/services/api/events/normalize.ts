@@ -5,7 +5,7 @@
  * the SAME shape as GET /messages. If it cannot be read, build a minimal one from the payload.
  * Messages older than 5 minutes (history sync) do not emit an event.
  */
-import { mapConversation, mapMessage } from '../routes/common';
+import { mapConversation, mapMessage, publicMessage } from '../routes/common';
 import { threadTypeName } from '../channels/ChannelActions';
 
 export interface PartialEvent {
@@ -46,8 +46,11 @@ function tsOf(raw: any): number {
 async function messageEvent(accountId: string, channel: string, msgId: string, threadId: string, fallback: any, h: NormalizeHelpers): Promise<PartialEvent[]> {
     if (!accountId || !msgId) return [];
     const row = await h.loadMessage(accountId, msgId, threadId).catch(() => null);
-    const message = row ? mapMessage(row) : fallback;
+    // The payload fallback leaves the app like a saved row: no machine paths in its content, attachments or quote.
+    const message = row ? mapMessage(row) : publicMessage(fallback);
     if (!message) return [];
+    // The messages table keeps no sender name; the live payload does (Zalo dName, Telegram sender name).
+    if (row && !message.sender_name && fallback?.sender_name) message.sender_name = fallback.sender_name;
     if (message.timestamp && h.now() - message.timestamp > HISTORY_CUTOFF_MS) return [];
     const contact = await h.loadContact(accountId, message.thread_id || threadId).catch(() => null);
     return [{

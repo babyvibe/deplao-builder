@@ -3,8 +3,8 @@
  *
  *  - API function (operationId or "METHOD /path") → ApiRouter.invoke with the principal plugin:<id>:
  *    the same scope / account checks, the same validation, the same IPC handler as external apps and the UI.
- *  - The plugin's own functions (storage, settings, log, events, http, workflow.trigger, media.upload,
- *    system) check the plugin permission here before touching any data.
+ *  - The plugin's own functions (storage, secrets, settings, log, events, http, workflow.trigger, media.upload,
+ *    media.extractFrames, ui.notify, dialog.pickFolder, system) check the plugin permission here before touching any data.
  *  - deplao.cloudflare.* (backend only, permission "cloudflare:workers"): checks the manifest permission, the Worker / D1 names by prefix
  *    (pluginShortName) and that the folder is inside the app HERE, and only then calls the cloudflare:workers:* channel through IpcInvoker
  *    with a delegation grant (PluginGrant): the only admin channel a plugin can reach, the Cloudflare token never leaves main.
@@ -16,6 +16,7 @@ import type { EventHub, ApiEvent } from '../api/events/EventHub';
 import type { UploadStore } from '../api/UploadStore';
 import type { PluginGrant } from '../api/IpcInvoker';
 import { guardedRequest } from '../api/http/netGuard';
+import { accountAllowed, hasScope } from '../api/auth/ApiAuth';
 import { getApiSettingBool } from '../api/settings';
 import { CloudError } from '../cloudflare/contracts';
 import {
@@ -24,11 +25,23 @@ import {
 import type { PluginRecord, PluginRuntimeHandle } from './PluginManager';
 import type { PluginLogStore, PluginStorage } from './PluginStorage';
 import { isSafeRelativePath, PLUGIN_API_VERSION, pluginShortName } from './manifest';
-import { tr } from '../../shared/i18n';
+import { classifyMediaPath } from '../http/bossFileAccess';
+import { ExtractedFrames, extractVideoFrames, FrameDeps, FrameRoot, normalizeFrameOptions, resolveFrameSource } from '../media/videoFrames';
+import { appLocale, getLanguage, tr } from '../../shared/i18n';
 
 export interface OperationInfo {
     method: string;
     keys: string[];
+}
+
+/** Payload of the renderer event `plugins:notify` (deplao.ui.notify). */
+export interface PluginNotifyPayload {
+    pluginId: string;
+    pluginName: string;
+    title: string;
+    body: string;
+    level: 'info' | 'warning' | 'error';
+    at: number;
 }
 
 export interface BridgeDeps {
@@ -53,6 +66,15 @@ export interface BridgeDeps {
     uploads: () => UploadStore;
     appVersion: () => string;
     requestImpl?: typeof guardedRequest;
+    /** Shows a plugin notification in the app (PluginsPlatform sends it to the renderer as `plugins:notify`). */
+    notifyUi?: (payload: PluginNotifyPayload) => void;
+    /** Folder dialog behind deplao.ui.pickFolder (default: the Electron dialog on the main window). */
+    pickFolder?: (title: string) => Promise<string | null>;
+    /** Deplao's media folder (default: FileStorageService.getBaseDir()). */
+    mediaRoot?: () => string;
+    /** ffmpeg runner and binary for deplao.media.extractFrames (default: the copy bundled with the app). */
+    frames?: FrameDeps;
+    now?: () => number;
 }
 
 const HTTP_MAX_BYTES = 5 * 1024 * 1024;
@@ -88,10 +110,27 @@ const CLOUDFLARE_TIMEOUTS_MS = {
     domainDetach: 60_000,
 };
 
+/** deplao.ui.notify limits: one notification per plugin per `minGapMs`, anything sooner is dropped. */
+const NOTIFY = { titleMax: 80, bodyMax: 300, minGapMs: 5_000, levels: ['info', 'warning', 'error'] };
+const PICK_TITLE_MAX = 100;
+
 function need(rec: PluginRecord, perm: string): void {
     if (!rec.granted_permissions.includes(perm)) {
         throw new ApiError(403, 'FORBIDDEN_SCOPE', tr('Plugin cần quyền "{{perm}}" trong manifest', { perm }), { required: perm });
     }
+}
+
+/** Native folder dialog on the main window (lazy require: this module also loads without Electron, in tests). */
+async function electronPickFolder(title: string): Promise<string | null> {
+    const { BrowserWindow, dialog } = require('electron');
+    const win = BrowserWindow.getAllWindows().find((w: any) => !w.isDestroyed() && w.isVisible());
+    const options = { title, properties: ['openDirectory'] };
+    const res = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+    return res.canceled || !res.filePaths[0] ? null : String(res.filePaths[0]);
+}
+
+function defaultMediaRoot(): string {
+    try { return require('../file/FileStorageService').default.getBaseDir(); } catch { return ''; }
 }
 
 /** Error codes from the cloudflare:workers:* handler / CloudError → ApiError (keeps the contract's CF_* codes). */
@@ -134,6 +173,8 @@ export function splitParams(info: OperationInfo, params: any): { params: Record<
 
 export class PluginApiBridge {
     private backendSubs = new Map<string, () => void>();
+    private notifyAt = new Map<string, number>();
+    private picking = new Set<string>();
 
     constructor(private readonly deps: BridgeDeps) {}
 
@@ -175,7 +216,11 @@ export class PluginApiBridge {
             }
 
             case 'system.info':
-                return { appVersion: this.deps.appVersion(), apiVersion: PLUGIN_API_VERSION, pluginId: rec.id, pluginVersion: rec.version, runtime: rec.runtime };
+                // language / locale: the app's display language, so an app can show its own texts in the same language
+                return {
+                    appVersion: this.deps.appVersion(), apiVersion: PLUGIN_API_VERSION, pluginId: rec.id, pluginVersion: rec.version, runtime: rec.runtime,
+                    language: getLanguage(), locale: appLocale(),
+                };
 
             case 'api.request': {
                 const verb = String(p.method || 'GET').toUpperCase();
@@ -289,6 +334,21 @@ export class PluginApiBridge {
                 return { upload_id: record.id, name: record.name, kind: record.kind, size: record.size, mime: record.mime, expires_at: record.expires_at };
             }
 
+            case 'secrets.get':
+            case 'secrets.set':
+            case 'secrets.delete':
+                return this.secrets(rec, m, p, origin);
+
+            case 'ui.notify':
+                return this.notify(rec, p, origin);
+
+            // Not "ui.pickFolder": the renderer bridge answers every ui.* method itself and rejects the ones it does not know.
+            case 'dialog.pickFolder':
+                return this.pickFolder(rec, p, origin);
+
+            case 'media.extractFrames':
+                return this.extractFrames(rec, principal, p, origin);
+
             case 'cloudflare.status':
             case 'cloudflare.workers.get':
             case 'cloudflare.workers.deployBundle':
@@ -316,6 +376,90 @@ export class PluginApiBridge {
     cleanup(pluginId: string): void {
         this.backendSubs.get(pluginId)?.();
         this.backendSubs.delete(pluginId);
+        this.notifyAt.delete(pluginId);
+        this.picking.delete(pluginId);
+    }
+
+    /** deplao.secrets (backend, permission "storage"): encrypted values under a reserved storage prefix that storage.* never returns. */
+    private secrets(rec: PluginRecord, method: string, p: any, origin: 'ui' | 'backend'): any {
+        if (origin !== 'backend') throw new ApiError(400, 'VALIDATION_ERROR', tr('deplao.secrets chỉ dùng ở backend'));
+        need(rec, 'storage');
+        const storage = this.deps.manager.storage;
+        if (method === 'secrets.get') return storage.getSecret(rec.id, p.key);
+        if (method === 'secrets.set') {
+            storage.setSecret(rec.id, p.key, p.value);
+            return { ok: true };
+        }
+        return { deleted: storage.deleteSecret(rec.id, p.key) };
+    }
+
+    /**
+     * deplao.ui.notify (backend): a notification in the app that the renderer shows with the app name in front. One per plugin per 5 seconds;
+     * a sooner call is dropped ({ sent: false }) so a looping plugin cannot flood the screen.
+     */
+    private notify(rec: PluginRecord, p: any, origin: 'ui' | 'backend'): { sent: boolean } {
+        if (origin !== 'backend') throw new ApiError(400, 'VALIDATION_ERROR', tr('deplao.ui.notify chỉ dùng ở backend'));
+        const title = typeof p.title === 'string' ? p.title.trim() : '';
+        if (!title || title.length > NOTIFY.titleMax) throw new ApiError(400, 'VALIDATION_ERROR', tr('title phải có từ 1 đến {{max}} ký tự', { max: NOTIFY.titleMax }));
+        const body = p.body === undefined || p.body === null ? '' : p.body;
+        if (typeof body !== 'string' || body.length > NOTIFY.bodyMax) throw new ApiError(400, 'VALIDATION_ERROR', tr('body tối đa {{max}} ký tự', { max: NOTIFY.bodyMax }));
+        const level = p.level === undefined || p.level === null ? 'info' : p.level;
+        if (!NOTIFY.levels.includes(level)) throw new ApiError(400, 'VALIDATION_ERROR', tr('level phải là info, warning hoặc error'));
+        const now = (this.deps.now || Date.now)();
+        if (!this.deps.notifyUi || now - (this.notifyAt.get(rec.id) ?? -Infinity) < NOTIFY.minGapMs) return { sent: false };
+        this.notifyAt.set(rec.id, now);
+        this.deps.notifyUi({ pluginId: rec.id, pluginName: rec.name, title, body, level, at: now });
+        return { sent: true };
+    }
+
+    /**
+     * deplao.ui.pickFolder (plugin UI page only, runtime local): the OS folder dialog on the main window. The folder the user picks is the
+     * only input to the plugin; one dialog at a time per plugin.
+     */
+    private async pickFolder(rec: PluginRecord, p: any, origin: 'ui' | 'backend'): Promise<{ path: string } | null> {
+        if (origin !== 'ui') throw new ApiError(400, 'VALIDATION_ERROR', tr('deplao.ui.pickFolder chỉ dùng trong trang giao diện của ứng dụng'));
+        if (rec.runtime !== 'local') throw new ApiError(403, 'FORBIDDEN_SCOPE', tr('Chỉ ứng dụng chạy trên máy (runtime local) mới chọn được thư mục'));
+        const title = typeof p.title === 'string' ? p.title.trim() : '';
+        if (title.length > PICK_TITLE_MAX) throw new ApiError(400, 'VALIDATION_ERROR', tr('title tối đa {{max}} ký tự', { max: PICK_TITLE_MAX }));
+        if (this.picking.has(rec.id)) throw new ApiError(409, 'CONFLICT', tr('Hộp thoại chọn thư mục đang mở'));
+        this.picking.add(rec.id);
+        try {
+            const picked = await (this.deps.pickFolder || electronPickFolder)(title || tr('Chọn thư mục'));
+            return picked ? { path: picked } : null;
+        } finally {
+            this.picking.delete(rec.id);
+        }
+    }
+
+    /**
+     * deplao.media.extractFrames (backend): JPEG stills from a video through the bundled ffmpeg. The video must be in the plugin's own data
+     * folder or in Deplao's media folder (checked on the real path); the media folder also needs the media:read scope and an account the
+     * plugin was granted. Frames are written under <data folder>/frames/<id>/.
+     */
+    private async extractFrames(rec: PluginRecord, principal: Principal, p: any, origin: 'ui' | 'backend'): Promise<ExtractedFrames> {
+        if (origin !== 'backend') throw new ApiError(400, 'VALIDATION_ERROR', tr('deplao.media.extractFrames chỉ dùng ở backend'));
+        const opts = normalizeFrameOptions(p);
+        const dataDir = this.deps.manager.storage.dataDir(rec.id);
+        const roots: FrameRoot[] = [{ kind: 'plugin', dir: dataDir }];
+        const mediaRoot = (this.deps.mediaRoot || defaultMediaRoot)();
+        if (mediaRoot) roots.push({ kind: 'media', dir: mediaRoot });
+        const source = resolveFrameSource(p.path, roots);
+        if (source.kind === 'media') this.assertMediaAccess(principal, source.rel);
+        return extractVideoFrames({ file: source.file, ...opts, outputRoot: path.join(dataDir, 'frames') }, this.deps.frames);
+    }
+
+    /** Same rules as downloading media: needs media:read, and the first folder (an account id) must be one the plugin was granted. */
+    private assertMediaAccess(principal: Principal, rel: string): void {
+        if (!hasScope(principal, 'media:read')) {
+            throw new ApiError(403, 'FORBIDDEN_SCOPE', tr('Cần scope media:read để đọc video trong thư mục media của Deplao'), { required: 'media:read' });
+        }
+        const granted = principal.accountIds;
+        if (granted === null) return;
+        const scope = classifyMediaPath(rel, segment => (granted.includes(segment) ? segment : null));
+        const allowed = scope.kind === 'shared'
+            || (scope.kind === 'account' && accountAllowed(principal, scope.accountId))
+            || (scope.kind === 'library' && accountAllowed(principal, scope.ownerId));
+        if (!allowed) throw new ApiError(403, 'FORBIDDEN_ACCOUNT', tr('Ứng dụng không được cấp tài khoản của video này'));
     }
 
     /**

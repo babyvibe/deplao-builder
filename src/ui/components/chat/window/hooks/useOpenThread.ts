@@ -1,5 +1,5 @@
 /**
- * The open conversation: exactly the store parts the chat window needs (account, conversation / topic, messages, contacts, typing, seen,
+ * The open conversation: exactly the store parts the chat window needs (account, conversation / topic, messages, contacts, seen,
  * group info, received / seen marks, Telegram group admins, channel post stats). Only subscribes to the part of the open conversation:
  * `useChatStore()` without a selector would re-render the whole window on every change in other conversations / accounts.
  */
@@ -19,16 +19,6 @@ import { useTelegramPollResults } from '@/hooks/chat/useTelegramPollResults';
 const EMPTY_MESSAGES: MessageItem[] = [];
 const EMPTY_CONTACTS: ContactItem[] = [];
 
-/** String of the people typing in one conversation: the selector returns a string, so it is compared by value. */
-function typingSignature(typingUsers: Record<string, number>, prefix: string): string {
-  if (!prefix) return '';
-  let signature = '';
-  for (const key in typingUsers) {
-    if (key.startsWith(prefix)) signature += `${key}=${typingUsers[key]};`;
-  }
-  return signature;
-}
-
 export function useOpenThread() {
   const { activeAccountId, getActiveAccount, accounts: allAccounts } = useAccountStore(useShallow(s => ({
     activeAccountId: s.activeAccountId, getActiveAccount: s.getActiveAccount, accounts: s.accounts,
@@ -47,8 +37,6 @@ export function useOpenThread() {
     : '';
   const msgs = useChatStore(s => (threadKey ? s.messages[threadKey] : undefined)) ?? EMPTY_MESSAGES;
   const contactList = useChatStore(s => (activeAccountId ? s.contacts[activeAccountId] : undefined)) ?? EMPTY_CONTACTS;
-  const typingPrefix = activeAccountId && activeThreadId ? `${activeAccountId}_${activeThreadId}_` : '';
-  const threadTypingKey = useChatStore(s => typingSignature(s.typingUsers, typingPrefix));
   const threadSeen = useChatStore(s => (activeAccountId && activeThreadId ? s.seenInfo[`${activeAccountId}_${activeThreadId}`] : undefined));
   const { showNotification, searchHighlightQuery } = useAppStore(useShallow(s => ({
     showNotification: s.showNotification, searchHighlightQuery: s.searchHighlightQuery,
@@ -98,7 +86,7 @@ export function useOpenThread() {
     activeAccountId, getActiveAccount, allAccounts,
     activeThreadId, activeTopicId, activeForumTopicId, activeTopicTitle, threadKey,
     prependMessages, setMessages, setReplyTo, setEditingMsg, removeMessage, updateContact, messagesLoading,
-    msgs, contactList, threadTypingKey, threadSeen, threadGroupInfo, activeContact, channelCap, threadReceipt,
+    msgs, contactList, threadSeen, threadGroupInfo, activeContact, channelCap, threadReceipt,
     telegramGroupAdmins, postReplierPeers, showNotification, searchHighlightQuery,
   };
 }

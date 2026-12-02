@@ -3,12 +3,15 @@
  * (fetched again by id), re-fetching the official reactions of messages that have your own reaction, and asking again for the reactions of the message on screen
  * every 20 seconds in groups / channels (Telegram only pushes reactions to the message author). Other channels: nothing to do.
  */
-import { useEffect, useRef } from 'react';
-import { useChatStore } from '@/store/chat/chatStore';
+import { useEffect, useMemo, useRef } from 'react';
+import { linkUpgradedGroupMessages, useChatStore } from '@/store/chat/chatStore';
 import { CHANNEL, isTelegramForumGeneral } from '@/lib/channels/channelHelper';
 import DataAccessor from '@/lib/data/DataAccessor';
 import ipc from '@/lib/ipc';
 import type { ThreadSyncDeps } from '../types';
+
+/** Supergroups already checked for an old basic group this session (telegramUser:linkUpgradedGroup). */
+const upgradeCheckedThreads = new Set<string>();
 
 /** Telegram group / channel open: re-read reactions of the newest messages this often (Telegram: 15-30 s). */
 const TG_REACTION_POLL_MS = 20_000;
@@ -28,7 +31,35 @@ function reactionsIncludeUser(raw: unknown, userId: string): boolean {
 }
 
 export function useTelegramThreadSync(deps: ThreadSyncDeps) {
-  const { activeAccountId, activeThreadId, activeTopicId, activeContact, msgs, threadKey, threadReady, setMessages } = deps;
+  const { activeAccountId, activeThreadId, activeTopicId, activeContact, threadKey, threadReady, setMessages } = deps;
+  // An upgraded supergroup also shows the old group's messages (other thread id): server requests below only send this chat's messages
+  const msgs = useMemo(
+    () => deps.msgs.filter(message => !message?.thread_id || String(message.thread_id) === String(activeThreadId)),
+    [deps.msgs, activeThreadId],
+  );
+
+  // Supergroup upgraded from a basic group: Telegram shows the old group's history above it. Ask once per session; a new link
+  // reloads the first page (the DB read then goes on into the old group's messages)
+  useEffect(() => {
+    if (!threadReady || !activeAccountId || !activeThreadId || activeTopicId || activeContact?.channel !== 'telegram_user') return;
+    if (!/^-100\d+$/.test(activeThreadId)) return;
+    const key = `${activeAccountId}:${activeThreadId}`;
+    if (upgradeCheckedThreads.has(key)) return;
+    upgradeCheckedThreads.add(key);
+    let cancelled = false;
+    ipc.telegramUser?.linkUpgradedGroup?.({ accountId: activeAccountId, chatId: activeThreadId })
+      .then(async (res) => {
+        if (!res?.success) { upgradeCheckedThreads.delete(key); return; }
+        // Media of the old group's messages (downloads, repairs) is addressed to the old group: let it reach this list
+        if (res.oldChatId) linkUpgradedGroupMessages(activeAccountId, res.oldChatId, activeThreadId);
+        if (!res.linked || cancelled) return;
+        const dbRes = await DataAccessor.getMessages({ zaloId: activeAccountId, threadId: activeThreadId, limit: 50, offset: 0 });
+        const rows = dbRes?.messages || dbRes?.items || [];
+        if (!cancelled && rows.length) setMessages(activeAccountId, activeThreadId, [...rows].reverse());
+      })
+      .catch(() => { upgradeCheckedThreads.delete(key); });
+    return () => { cancelled = true; };
+  }, [threadReady, activeAccountId, activeThreadId, activeTopicId, activeContact?.channel, setMessages]);
   const quoteRepairAttemptedRef = useRef<Set<string>>(new Set());
   const emptyMessageRepairAttemptedRef = useRef<Set<string>>(new Set());
 

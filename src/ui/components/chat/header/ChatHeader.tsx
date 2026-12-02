@@ -284,7 +284,10 @@ export default function ChatHeader() {
       if (!activeAccountId) return;
       setSearching(true);
       try {
-        const res = await DataAccessor.searchMessages({ zaloId: activeAccountId, query: q.trim() });
+        // Only this conversation, filtered in the DB (filtering the account's first 100 matches missed most of a busy chat)
+        const res = await DataAccessor.searchMessages({
+          zaloId: activeAccountId, query: q.trim(), threadId: activeThreadId || undefined, limit: 50,
+        });
         // A failed read (employee mode: Boss connection lost) ≠ "Không tìm thấy" (Not found): show "Không tìm được · Thử lại" (Could not load · Retry)
         if (isReadFailure(res)) {
           console.warn('[ChatHeader] Không tìm được tin nhắn:', readFailureMessage(res));

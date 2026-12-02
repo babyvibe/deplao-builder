@@ -191,7 +191,11 @@
       insertComposerText: function (text) { return call('ui.insertComposerText', { text: String(text) }); },
       toast: function (message, kind) { return call('ui.toast', { message: String(message), kind: kind || 'info' }); },
       navigate: function (pageId) { return call('ui.navigate', { pageId: pageId }); },
-      openExternal: function (url) { return call('ui.openExternal', { url: String(url) }); }
+      openExternal: function (url) { return call('ui.openExternal', { url: String(url) }); },
+      // Not named ui.*: the app answers every ui.* call itself, this one is answered by the main process.
+      pickFolder: function (opts) {
+        return call('dialog.pickFolder', { title: opts && opts.title ? String(opts.title) : '' }).then(function (res) { return res || null; });
+      }
     },
     ready: function (cb) {
       if (state.ready) { try { cb(state.init); } catch (e) { console.error(e); } return function () {}; }

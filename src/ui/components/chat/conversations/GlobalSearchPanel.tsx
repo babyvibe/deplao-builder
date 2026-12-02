@@ -20,6 +20,7 @@ import {
   buildSearchIndex, contactSearchFields, filterSearchIndex, foldForSearch, friendSearchFields, matchesSearch,
   MESSAGE_SEARCH_DEBOUNCE_MS, MESSAGE_SEARCH_MIN_LENGTH,
 } from '@/lib/chat/conversations/conversationSearch';
+import { highlightParts, isSearchableResult, resultKind, resultText } from '@/lib/chat/conversations/messageSearchResults';
 import { tr, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 
@@ -34,6 +35,7 @@ function normalizeStr(s: string): string {
 }
 
 // Contact / friend matching (accent-insensitive, d-stroke counts as d, key precomputed): lib/chat/conversations/conversationSearch.
+// Message results (matched text, accent-insensitive highlight, which rows to show): lib/chat/conversations/messageSearchResults.
 
 function isPhoneNumber(s: string): boolean {
   return /^(\+84|0)\d{8,10}$/.test(s.trim().replace(/\s/g, ''));
@@ -120,42 +122,6 @@ function parsePreview(content: string): string {
   }
 }
 
-// Check if message should be included in search results (only text and image+text)
-function isSearchableMessage(content: string): boolean {
-  if (!content) return false;
-
-  // Plain text messages: always searchable
-  if (!content.startsWith('{')) return true;
-
-  try {
-    const p = JSON.parse(content);
-    const action = String(p?.action || '');
-
-    // Exclude system messages (reminders, calls, etc.)
-    if (action && action !== 'recommened.link') return false;
-
-    // Check for meaningful text content
-    const contentText = (typeof p?.content === 'string' ? p.content : null);
-    const msgText = (typeof p?.msg === 'string' ? p.msg : null);
-
-    // Has text content that's not "0" or "null"
-    if (contentText && contentText.trim() && contentText !== '0' && contentText !== 'null') return true;
-    if (msgText && msgText.trim() && msgText !== '0' && msgText !== 'null') return true;
-
-    // Link preview with media title
-    if (action === 'recommened.link') {
-      const par = (() => { try { return typeof p?.params === 'string' ? JSON.parse(p.params) : (p?.params || {}); } catch { return {}; } })();
-      if (par.mediaTitle || par.src) return true;
-    }
-
-    // Image/attachment without text: NOT searchable
-    return false;
-  } catch {
-    // Not JSON, treat as plain text
-    return true;
-  }
-}
-
 function formatTime(ts: number): string {
   if (!ts) return '';
   const d = new Date(ts);
@@ -230,7 +196,11 @@ function MessageResultItem({ msg, query, contacts, onClick, groupInfoCache }: {
   const [avatarFailed, setAvatarFailed] = useState(false);
   const contact = contacts.find(c => c.contact_id === msg.thread_id);
   const convName = contact?.alias || contact?.display_name || msg.thread_id || tr('Hội thoại');
-  const preview = parsePreview(msg.content);
+  // The text the index matched (caption, file name, link title…); rows from an old Boss have only content
+  const matched = resultText(msg);
+  const kind = resultKind(msg);
+  const kindLabel = kind === 'file' ? tr('Tệp:') : kind === 'photo' ? tr('[Hình ảnh]') : kind === 'video' ? tr('[Video]') : kind === 'link' ? tr('Link:') : '';
+  const preview = matched === null ? parsePreview(msg.content) : matched;
   const isGroup = contact?.contact_type === 'group';
   const zaloId = msg.owner_zalo_id;
   const groupInfo = isGroup && zaloId && groupInfoCache?.[zaloId]?.[msg.thread_id];
@@ -265,7 +235,10 @@ function MessageResultItem({ msg, query, contacts, onClick, groupInfoCache }: {
         </div>
         <p className="text-xs text-muted-foreground truncate mt-0.5">
           {!!msg.is_sent && <span className="text-muted-foreground">{tr('Bạn:')} </span>}
-          {highlightText(preview, query)}
+          {kindLabel && matched !== null && <span className="text-muted-foreground">{kindLabel} </span>}
+          {highlightParts(preview, query).map((part, i) => (part.match
+            ? <span key={i} className="text-blue-400 font-semibold">{part.text}</span>
+            : <span key={i}>{part.text}</span>))}
         </p>
       </div>
     </button>
@@ -354,6 +327,8 @@ const TELEGRAM_USERNAME_DEBOUNCE_MS = 600;
 const ALL_CONTACT_LIMIT = 10;
 const ALL_MESSAGE_LIMIT = 20;
 const PAGE_SIZE = 20;
+/** Messages read from the DB per request ("Tải thêm" asks for the next ones). */
+const MESSAGE_DB_PAGE = 100;
 
 /** Contact search results from the Boss side (employee mode) + that account's keywords. */
 interface ServerContactResults { accountId: string; query: string; items: any[] }
@@ -447,6 +422,12 @@ export default function GlobalSearchPanel({
   const [msgSearchFailed, setMsgSearchFailed] = useState(false);
   const msgSearchSeqRef = useRef(0);
   const msgResultsKeyRef = useRef(''); // the account + keyword of the msgResults currently shown
+  /** Rows read from the DB so far (before the display filter): the offset of the next page. */
+  const [msgFetched, setMsgFetched] = useState(0);
+  const [msgHasMore, setMsgHasMore] = useState(false);
+  const [loadingMoreMsgs, setLoadingMoreMsgs] = useState(false);
+  /** The search index is still being filled in the background (% done): older messages may be missing. */
+  const [indexingPercent, setIndexingPercent] = useState<number | null>(null);
 
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -589,13 +570,18 @@ export default function GlobalSearchPanel({
   }, [contactIndex, friendIndex, deferredQuery, activeAccountId, serverContacts, isHiddenLocked]);
 
   // ── Message search (debounced) ───────────────────────────────────────────────
-  const runMessageSearch = useCallback(async (accountId: string, q: string) => {
-    const seq = ++msgSearchSeqRef.current;
-    const key = `${accountId}\u0001${q}`;
-    setSearching(true);
+  // Every account in view (the merged inbox: all of its accounts, like the contacts), newest first, page by page
+  const runMessageSearch = useCallback(async (accountIds: string[], q: string, offset = 0) => {
+    if (accountIds.length === 0) return;
+    const seq = offset === 0 ? ++msgSearchSeqRef.current : msgSearchSeqRef.current;
+    const key = `${accountIds.join(',')}\u0001${q}`;
+    if (offset === 0) setSearching(true);
+    else setLoadingMoreMsgs(true);
     let res: any = null;
     try {
-      res = await DataAccessor.searchMessages({ zaloId: accountId, query: q });
+      res = await DataAccessor.searchMessages({
+        zaloId: accountIds[0], ...(accountIds.length > 1 ? { zaloIds: accountIds } : {}), query: q, limit: MESSAGE_DB_PAGE, offset,
+      });
     } catch (err) {
       console.warn('[GlobalSearchPanel] message search failed:', err);
     }
@@ -603,38 +589,54 @@ export default function GlobalSearchPanel({
     if (!res || isReadFailure(res)) {
       if (res) console.warn('[GlobalSearchPanel] Không tìm được tin nhắn:', readFailureMessage(res));
       // Error ≠ "no messages": keep the results of the same keyword (retry / reconnect), a different keyword → empty
-      if (msgResultsKeyRef.current !== key) {
+      if (offset === 0 && msgResultsKeyRef.current !== key) {
         msgResultsKeyRef.current = '';
         setMsgResults([]);
+        setMsgFetched(0);
+        setMsgHasMore(false);
       }
       setMsgSearchFailed(true);
     } else {
-      const allResults = res?.results || [];
-      // Filter to only show searchable messages (text and image+text)
-      setMsgResults(allResults.filter((msg: any) => isSearchableMessage(msg.content)));
+      const rows: any[] = res?.results || [];
+      const shown = rows.filter(isSearchableResult);
+      setMsgResults(prev => (offset === 0 ? shown : [...prev, ...shown]));
+      setMsgFetched(offset + rows.length);
+      setMsgHasMore(!!res?.hasMore);
+      setIndexingPercent(typeof res?.indexingPercent === 'number' ? res.indexingPercent : null);
       msgResultsKeyRef.current = key;
       setMsgSearchFailed(false);
     }
-    setSearching(false);
+    if (offset === 0) setSearching(false);
+    else setLoadingMoreMsgs(false);
   }, []);
 
   // One-letter keyword: only filter contacts, do not search messages (matches almost every message, just costs DB time)
   const msgQueryTooShort = query.trim().length > 0 && query.trim().length < MESSAGE_SEARCH_MIN_LENGTH;
 
+  // A phone number also searches the messages (the number written in a chat), next to the Zalo lookup
+  const searchAccountKey = friendAccountIds.join(',');
   useEffect(() => {
     if (timerRef.current) clearTimeout(timerRef.current);
-    const isPhone = isPhoneNumber(query);
     const q = query.trim();
-    if (!q || !activeAccountId || isPhone || q.length < MESSAGE_SEARCH_MIN_LENGTH) {
+    const accountIds = searchAccountKey ? searchAccountKey.split(',') : [];
+    if (!q || accountIds.length === 0 || q.length < MESSAGE_SEARCH_MIN_LENGTH) {
       msgSearchSeqRef.current += 1; // drop the running search
       msgResultsKeyRef.current = '';
-      setMsgResults([]); setSearching(false); setMsgSearchFailed(false); return;
+      setMsgResults([]); setMsgFetched(0); setMsgHasMore(false); setLoadingMoreMsgs(false);
+      setSearching(false); setMsgSearchFailed(false); return;
     }
     setSearching(true);
-    const accountId = activeAccountId;
-    timerRef.current = setTimeout(() => { void runMessageSearch(accountId, q); }, MESSAGE_SEARCH_DEBOUNCE_MS);
+    setMessagesPage(1);
+    timerRef.current = setTimeout(() => { void runMessageSearch(accountIds, q); }, MESSAGE_SEARCH_DEBOUNCE_MS);
     return () => { if (timerRef.current) clearTimeout(timerRef.current); };
-  }, [query, activeAccountId, runMessageSearch]);
+  }, [query, searchAccountKey, runMessageSearch]);
+
+  /** "Tải thêm" past the rows already read: the next DB page. */
+  const loadMoreMessages = () => {
+    const q = query.trim();
+    if (!q || !msgHasMore || loadingMoreMsgs || friendAccountIds.length === 0) return;
+    void runMessageSearch(friendAccountIds, q, msgFetched);
+  };
 
   /** Retry the sources that failed (friends, Boss-side contact search, message search): the "Thử lại" (Retry) button, reconnect. */
   const retryFailedSources = (opts: { allFriends?: boolean } = {}) => {
@@ -644,7 +646,7 @@ export default function GlobalSearchPanel({
     const q = query.trim();
     if (q && activeAccountId) {
       if (serverSearchFailed && isEmployeeMode) tasks.push(runServerContactSearch(activeAccountId, q));
-      if (msgSearchFailed && !isPhoneNumber(query)) tasks.push(runMessageSearch(activeAccountId, q));
+      if (msgSearchFailed) tasks.push(runMessageSearch(friendAccountIds, q));
     }
     return Promise.allSettled(tasks);
   };
@@ -754,7 +756,11 @@ export default function GlobalSearchPanel({
   const isPhone = isPhoneNumber(query);
   const isUsername = isTelegramUsername(query);
   const showContactsSection = (tab === 'all' || tab === 'contacts') && contactResults.length > 0 && !isPhone && !isUsername;
-  const showMessagesSection = (tab === 'all' || tab === 'messages') && msgResults.length > 0 && !isPhone && !isUsername;
+  const showMessagesSection = (tab === 'all' || tab === 'messages') && msgResults.length > 0;
+  const msgCountLabel = `${msgResults.length}${msgHasMore ? '+' : ''}`;
+  const indexingNote = indexingPercent !== null && query.trim().length >= MESSAGE_SEARCH_MIN_LENGTH
+    ? <p className="px-3 pb-1.5 text-[11px] text-muted-foreground">{tr('Đang lập chỉ mục tin nhắn cũ ({{percent}}%): tin cũ có thể chưa hiện đủ', { percent: indexingPercent })}</p>
+    : null;
   // A search source that just failed to read (employee mode: Boss connection lost) → "Không tải được - Thử lại" (Failed to load, retry) instead of "Không tìm thấy"
   const contactSourcesFailed = friendsLoadFailed || serverSearchFailed;
   const anySearchFailed = contactSourcesFailed || msgSearchFailed;
@@ -830,7 +836,7 @@ export default function GlobalSearchPanel({
               <span className="ml-1 text-muted-foreground text-[11px]">({contactResults.length})</span>
             )}
             {t.key === 'messages' && msgResults.length > 0 && (
-              <span className="ml-1 text-muted-foreground text-[11px]">({msgResults.length >= 50 ? '50+' : msgResults.length})</span>
+              <span className="ml-1 text-muted-foreground text-[11px]">({msgCountLabel})</span>
             )}
           </button>
         ))}
@@ -927,9 +933,9 @@ export default function GlobalSearchPanel({
         )}
 
         {/* ── TAB: All ── */}
-        {tab === 'all' && !searching && !isPhone && !isUsername && (
+        {tab === 'all' && !searching && (
           <>
-            {query.trim() && anySearchFailed && <LoadFailedRow text={failedSearchText} onRetry={retrySearch} />}
+            {query.trim() && anySearchFailed && !isPhone && !isUsername && <LoadFailedRow text={failedSearchText} onRetry={retrySearch} />}
             {/* Contacts section */}
             {showContactsSection && (
               <>
@@ -951,7 +957,7 @@ export default function GlobalSearchPanel({
               </>
             )}
 
-            {fbSearchAccountId && (
+            {fbSearchAccountId && !isPhone && !isUsername && (
               <FacebookPeopleResults
                 accountId={fbSearchAccountId}
                 query={query}
@@ -963,14 +969,15 @@ export default function GlobalSearchPanel({
               <>
                 <div className="px-3 pt-3 pb-1.5 flex items-center justify-between">
                   <span className="text-xs text-foreground/80 font-semibold">
-                    {trx('Tin nhắn ({{v1}})', { v1: msgResults.length >= 50 ? '50+' : msgResults.length })}
+                    {trx('Tin nhắn ({{v1}})', { v1: msgCountLabel })}
                   </span>
                 </div>
+                {indexingNote}
                 {msgsForAll.map((msg, i) => (
                   <MessageResultItem key={msg.msg_id + i} msg={msg} query={query} contacts={contacts} groupInfoCache={groupInfoCache}
                     onClick={() => onSelectMessage(msg)} />
                 ))}
-                {msgResults.length > ALL_MESSAGE_LIMIT && (
+                {(msgResults.length > ALL_MESSAGE_LIMIT || msgHasMore) && (
                   <button
                     onClick={() => setTab('messages')}
                     className="w-full py-2.5 text-sm text-foreground/80 bg-muted/30 hover:bg-muted/60 transition-colors text-center border-t border-border/40">
@@ -1007,7 +1014,7 @@ export default function GlobalSearchPanel({
         )}
 
         {/* ── TAB: Messages (paginated) ── */}
-        {tab === 'messages' && !isPhone && (
+        {tab === 'messages' && (
           <>
             {searching && (
               <div className="flex justify-center py-8 text-muted-foreground">
@@ -1022,14 +1029,24 @@ export default function GlobalSearchPanel({
                 <p className="text-sm">{msgQueryTooShort ? tr('Gõ thêm để tìm trong tin nhắn') : tr('Không tìm thấy tin nhắn nào')}</p>
               </div>
             )}
+            {!searching && msgResults.length > 0 && indexingNote}
             {msgsForTab.map((msg, i) => (
               <MessageResultItem key={msg.msg_id + i} msg={msg} query={query} contacts={contacts} groupInfoCache={groupInfoCache}
                 onClick={() => onSelectMessage(msg)} />
             ))}
-            {msgResults.length > messagesPage * PAGE_SIZE && (
-              <button onClick={() => setMessagesPage(p => p + 1)}
-                className="w-full py-3 text-sm text-blue-400 hover:text-blue-300 bg-muted/20 hover:bg-muted/40 transition-colors text-center border-t border-border/40">
-                {trx('Tải thêm ({{v1}} còn lại)', { v1: msgResults.length - messagesPage * PAGE_SIZE })}
+            {(msgResults.length > messagesPage * PAGE_SIZE || msgHasMore) && (
+              <button
+                onClick={() => {
+                  // The next screenful goes past the rows read so far → read the next DB page as well
+                  if ((messagesPage + 1) * PAGE_SIZE > msgResults.length) loadMoreMessages();
+                  setMessagesPage(p => p + 1);
+                }}
+                disabled={loadingMoreMsgs}
+                className="w-full py-3 text-sm text-blue-400 hover:text-blue-300 bg-muted/20 hover:bg-muted/40 transition-colors text-center border-t border-border/40 disabled:opacity-60">
+                {loadingMoreMsgs ? tr('Đang tải...')
+                  : msgResults.length > messagesPage * PAGE_SIZE
+                    ? trx('Tải thêm ({{v1}} còn lại)', { v1: `${msgResults.length - messagesPage * PAGE_SIZE}${msgHasMore ? '+' : ''}` })
+                    : tr('Tải thêm')}
               </button>
             )}
           </>

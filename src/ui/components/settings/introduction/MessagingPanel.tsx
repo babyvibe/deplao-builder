@@ -93,7 +93,8 @@ export function MessagingPanel() {
           ))}
         </div>
         <BulletList items={[
-          tr('{{v1}} trên thanh công cụ: Tạo bình chọn, Ghi chú, Tạo nhắc hẹn, Tích hợp nhanh (tra cứu đơn, sản phẩm, vận chuyển…).', { v1: b(tr('Nút ⋯ (Thêm tính năng)')) }),
+          tr('{{v1}} trên thanh công cụ (hoặc {{v2}}): ghi chú nhóm Zalo và ghi chú local của hội thoại. Hội thoại đã có ghi chú thì nút hiện số ghi chú màu cam.', { v1: b(tr('Nút Ghi chú')), v2: kbd('Ctrl+N') }),
+          tr('{{v1}} trên thanh công cụ: Tạo bình chọn, Tạo nhắc hẹn, Tích hợp nhanh (tra cứu đơn, sản phẩm, vận chuyển…).', { v1: b(tr('Nút ⋯ (Thêm tính năng)')) }),
           tr('{{v1}} {{v2}} gửi, {{v3}} xuống dòng, {{v4}} / {{v5}} / {{v6}} định dạng. Bấm biểu tượng bàn phím cuối thanh công cụ để xem đủ phím tắt (Tab chuyển hội thoại, {{v7}} ghim trong app, {{v8}} ghi chú nội bộ…).', { v1: b(tr('Phím tắt:')), v2: kbd('Enter'), v3: kbd('Shift+Enter'), v4: kbd('Ctrl+B'), v5: kbd('Ctrl+I'), v6: kbd('Ctrl+U'), v7: kbd('Ctrl+P'), v8: kbd('Ctrl+N') }),
           tr('Đang soạn dở mà chuyển sang hội thoại khác: nội dung nháp và trích dẫn được giữ riêng cho từng hội thoại.'),
           tr('Nút nào kênh không hỗ trợ sẽ tự ẩn — định dạng chữ, danh thiếp, thẻ ngân hàng, nhắc hẹn chỉ có ở Zalo; Messenger không có sticker.'),

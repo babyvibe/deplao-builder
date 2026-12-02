@@ -9,6 +9,14 @@ import { useChatStore } from '@/store/chat/chatStore';
 
 const MAX_WAIT_MS = 20_000;
 let started = false;
+let settled = false;
+const settledCallbacks: Array<() => void> = [];
+
+/** Runs `cb` once the UI has settled at startup (right away if it already has): light background work that must not compete with it. */
+export function onUiSettled(cb: () => void): void {
+  if (settled) cb();
+  else settledCallbacks.push(cb);
+}
 
 type IdleCallback = (cb: () => void, opts?: { timeout: number }) => number;
 
@@ -26,6 +34,10 @@ export function reportUiSettledWhenReady(): void {
     if (maxTimer) clearTimeout(maxTimer);
     const send = () => {
       try { ipc.app?.uiSettled?.(); } catch { /* old preload does not have this channel yet */ }
+      settled = true;
+      for (const cb of settledCallbacks.splice(0)) {
+        try { cb(); } catch { /* one task failing must not stop the others */ }
+      }
     };
     const requestIdle = (window as unknown as { requestIdleCallback?: IdleCallback }).requestIdleCallback;
     if (requestIdle) requestIdle(send, { timeout: 3_000 });

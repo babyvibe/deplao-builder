@@ -19,7 +19,7 @@ import DatabaseService from '../database/DatabaseService';
 import { TELEGRAM_TOP_MESSAGE_ID_SQL, telegramTopMessageIdParams } from '../database/telegramTopMessage';
 import { createCatchUpPacer, focusFirst } from './messages/telegramCatchUpPacer';
 import { createResumeTurns } from './messages/telegramResumeTurns';
-import { mergeTelegramPollUpdate, telegramPollAttachment } from './messages/telegramPolls';
+import { mergeTelegramPollUpdate, telegramPollAttachment, telegramPollOptionKey } from './messages/telegramPolls';
 import { onSystemPower } from '../../utils/startup/systemIdle';
 import EventBroadcaster from '../event/EventBroadcaster';
 import FileStorageService from '../file/FileStorageService';
@@ -31,6 +31,7 @@ import { parseGroupLink } from '../../shared/crm/groupLinks';
 import { describeTelegramServiceAction } from './messages/telegramServiceText';
 import { getTelegramForwardAttachment, telegramEntityName } from './messages/telegramForward';
 import { markTelegramMessagesDeleted } from './messages/telegramDeletions';
+import { refreshTelegramPreviewAfterEdit } from './messages/telegramEditPreview';
 import type { MessagesSyncedEvent } from '../../shared/chat/messagesSynced';
 import {
   createPendingLinkPreviewWatch, isLinkPreviewAttachment, LINK_PREVIEW_TARGET_TYPES, telegramLinkPreviewState, telegramWebpageIdOf,
@@ -219,6 +220,63 @@ function rememberTelegramPoll(accountId: string, pollId: string, chatId: string,
   if (telegramPollMessages.size > TELEGRAM_POLL_MEMORY) {
     const oldest = telegramPollMessages.keys().next().value;
     if (oldest) telegramPollMessages.delete(oldest);
+  }
+}
+
+/**
+ * Basic group upgraded to a supergroup: links the two threads (DatabaseService.linkTelegramGroupUpgrade) and takes the old group out of
+ * the conversation list, like Telegram (its history shows in the supergroup's chat window).
+ */
+function applyTelegramGroupUpgrade(accountId: string, oldId: string, newId: string): boolean {
+  const db = DatabaseService.getInstance();
+  // Old id: a basic group (-<chat id>), never a supergroup (-100 + a channel id of 10+ digits)
+  if (!db || !/^-\d+$/.test(oldId) || /^-100\d{10,}$/.test(oldId) || !/^-100\d+$/.test(newId) || oldId === newId) return false;
+  if (!db.linkTelegramGroupUpgrade(accountId, oldId, newId)) return false;
+  Logger.log(`[TelegramUserListener] ${accountId}: basic group ${oldId} upgraded to supergroup ${newId} (history linked)`);
+  EventBroadcaster.emit('db:conversationDeleted', { ownerZaloId: accountId, contactId: oldId, threadId: oldId });
+  return true;
+}
+
+/** Upgrade notices: "migrated to" in the old group, "migrated from" in the supergroup. */
+function noteTelegramGroupUpgrade(accountId: string, chatId: string, message: any): void {
+  const action = message?.className === 'MessageService' ? message.action : null;
+  if (!action || !chatId) return;
+  if (action.className === 'MessageActionChatMigrateTo' && action.channelId != null) {
+    applyTelegramGroupUpgrade(accountId, chatId, `-100${String(action.channelId)}`);
+  } else if (action.className === 'MessageActionChannelMigrateFrom' && action.chatId != null) {
+    applyTelegramGroupUpgrade(accountId, `-${String(action.chatId)}`, chatId);
+  }
+}
+
+/** Supergroups already checked for an old group this session (channels.getFullChannel once each). */
+const upgradeChecked = new Set<string>();
+
+/**
+ * Opening a supergroup: whether it was upgraded from a basic group (ChannelFull.migratedFromChatId), for upgrades Deplao did not see
+ * happen. `linked` = a new link, so the chat window reloads to show the old group's history.
+ */
+export async function linkUpgradedGroup(accountId: string, chatId: string): Promise<{ success: boolean; oldChatId?: string; linked?: boolean; error?: string }> {
+  const db = DatabaseService.getInstance();
+  if (!db || !/^-100\d+$/.test(String(chatId || ''))) return { success: true };
+  const known = db.getTelegramUpgradedFrom(accountId, chatId);
+  const key = `${accountId}:${chatId}`;
+  if (known || upgradeChecked.has(key)) return { success: true, ...(known ? { oldChatId: known } : {}) };
+  const listener = activeListeners.get(accountId);
+  if (!listener?.client || !listener.connected) return { success: false, error: 'Telegram listener is not connected' };
+  upgradeChecked.add(key);
+  try {
+    const { Api } = require('telegram');
+    const full: any = await listener.client.invoke(new Api.channels.GetFullChannel({
+      channel: await resolveInputChannel(accountId, listener.client, chatId),
+    }));
+    const fromId = full?.fullChat?.migratedFromChatId;
+    if (fromId == null || String(fromId) === '0') return { success: true };
+    const oldChatId = `-${String(fromId)}`;
+    const linked = applyTelegramGroupUpgrade(accountId, oldChatId, chatId);
+    return { success: true, oldChatId, linked };
+  } catch (err: any) {
+    upgradeChecked.delete(key);
+    return { success: false, error: String(err?.errorMessage || err?.message || err) };
   }
 }
 
@@ -471,6 +529,10 @@ function persistTelegramDialogState(
 ): boolean {
   const db = DatabaseService.getInstance();
   if (!db || !chatId) return false;
+  if (entity?.migratedTo?.channelId != null) applyTelegramGroupUpgrade(accountId, chatId, `-100${String(entity.migratedTo.channelId)}`);
+  if (fullChat?.migratedFromChatId != null && String(fullChat.migratedFromChatId) !== '0') {
+    applyTelegramGroupUpgrade(accountId, `-${String(fullChat.migratedFromChatId)}`, chatId);
+  }
   const existing = db.queryOne<any>(
     `SELECT telegram_folder_id, is_muted, mute_until, telegram_membership_state, is_in_others, unread_count, telegram_can_send,
             peer_read_max_id, last_message_time, has_main_app
@@ -502,8 +564,9 @@ function persistTelegramDialogState(
   const isSelfChat = peerType === 'user' && chatId === accountId;
   // Update is_cov_bot flag — only set to 1 when confirmed bot, leave untouched otherwise
   const isBot = entity?.className === 'User' && entity?.bot ? 1 : null;
-  // Take unread_count from the Telegram dialog (exact sync with Telegram)
-  const dialogUnreadCount = Number(dialog?.unreadCount ?? 0);
+  // Take unread_count from the Telegram dialog (exact sync with Telegram). An old group upgraded to a supergroup can still be listed:
+  // it is deactivated and its history reads in the supergroup, so it keeps no unread count
+  const dialogUnreadCount = entity?.migratedTo ? 0 : Number(dialog?.unreadCount ?? 0);
   // is_in_others: archived | not joined (joinable/request/left/forbidden)
   const isInOthers = (folderId === 1 || membership.state !== 'member') ? 1 : 0;
   // The dialog's top message (getDialogs sends it with every dialog): the row gets its preview and time even when its history is
@@ -1135,7 +1198,40 @@ function applyTelegramMessageEdit(accountId: string, client: any, msg: any): voi
     [newText, hidden ? (existingMsg.is_edited ? 1 : 0) : 1, JSON.stringify(editHistory), msgId, accountId, chatId],
   );
   EventBroadcaster.emit('event:messageEdited', { zaloId: accountId, msgId, newText, threadId: chatId, hidden });
+  refreshTelegramPreviewAfterEdit(db, { accountId, chatId, msgId, oldContent: storedText, channel: 'telegram_user' });
   Logger.log(`[TelegramUserListener] Message edited: ${msgId}${hidden ? ' (hidden)' : ''}`);
+}
+
+/**
+ * An edit this account made (chat window, API, plugins, workflows). Telegram does not push it back to the session that
+ * made it, so the stored copy changes here the way an incoming edit does (text, "đã chỉnh sửa", history), the open chat
+ * is told (it skips a text it already shows) and the conversation row follows when it showed that message.
+ */
+function recordOwnTelegramEdit(accountId: string, chatId: string, messageId: string, text: string): void {
+  const db = DatabaseService.getInstance();
+  if (!db) return;
+  try {
+    const row = db.queryOne<any>(
+      `SELECT content, edit_history FROM messages WHERE msg_id = ? AND owner_zalo_id = ? AND thread_id = ? AND channel = 'telegram_user'`,
+      [messageId, accountId, chatId],
+    );
+    const before = String(row?.content || '');
+    if (!row || before === text) return;
+    let history: any[] = [];
+    try {
+      const parsed = JSON.parse(row.edit_history || '[]');
+      history = Array.isArray(parsed) ? parsed : [];
+    } catch { history = []; }
+    if (before) history.push({ oldBody: before, editedAt: Date.now(), editCount: history.length + 1 });
+    db.run(
+      `UPDATE messages SET content = ?, is_edited = 1, edit_history = ? WHERE msg_id = ? AND owner_zalo_id = ? AND thread_id = ? AND channel = 'telegram_user'`,
+      [text, JSON.stringify(history), messageId, accountId, chatId],
+    );
+    EventBroadcaster.emit('event:messageEdited', { zaloId: accountId, msgId: messageId, newText: text, threadId: chatId });
+    refreshTelegramPreviewAfterEdit(db, { accountId, chatId, msgId: messageId, oldContent: before, channel: 'telegram_user' });
+  } catch (err: any) {
+    Logger.warn(`[TelegramUserListener] recordOwnTelegramEdit failed: ${err?.message || err}`);
+  }
 }
 
 /**
@@ -4900,6 +4996,7 @@ async function handleNewMessage(accountId: string, event: NewMessageEvent, clien
     tgLog('warn', accountId, source, `No chatId derivable for msg ${messageId}`, { peerId: String((message.peerId as any)?.userId ?? (message.peerId as any)?.channelId ?? '') });
     return { status: 'failed', messageId };
   }
+  noteTelegramGroupUpgrade(accountId, chatId, message);
 
   // ── Membership check: skip messages from unjoined groups/channels ────
   // This prevents unjoined channels from appearing in the inbox.
@@ -5251,6 +5348,9 @@ async function handleNewMessage(accountId: string, event: NewMessageEvent, clien
         threadId: chatId,
         isSelf,
         _silentNotification: suppressNotification,
+        // A stored message seen again (the NewMessage handler after the Raw one for a live channel update, or a later
+        // replay, maybe after a restart): the UI refreshes the bubble, workflows skip it (they take it when first stored)
+        _repeat: true,
         ...(rawIdentity.peerKind !== 'user' && skipCommentOnlyConversation(db, accountId, chatId) ? { _commentOnly: true } : {}),
         data: {
           uidFrom: senderId,
@@ -5296,6 +5396,8 @@ async function handleNewMessage(accountId: string, event: NewMessageEvent, clien
           threadId: chatId,
           isSelf,
           _silentNotification: true,
+          // Already stored (usually by the send path): workflows skip it, they take a message when it is first stored
+          _repeat: true,
           // Echo of a comment just sent (image / file) in a discussion group not yet joined: do not create a conversation
           ...(rawIdentity.peerKind !== 'user' && skipCommentOnlyConversation(db, accountId, chatId) ? { _commentOnly: true } : {}),
           data: {
@@ -6527,6 +6629,7 @@ async function persistTelegramHistoryMessages(
     const msgTimestamp = (msg.date || 0) * 1000;
     const messageId = String(msg.id);
     if (!messageId) continue;
+    noteTelegramGroupUpgrade(accountId, chatId, msg);
 
     // Phase B: Use persistTelegramMessage for idempotency
     const senderId = String(msg.senderId?.valueOf() || '');
@@ -6942,6 +7045,75 @@ export async function refreshContactAvatar(accountId: string, chatId: string): P
   } catch (err: any) {
     return { success: false, error: err.message };
   }
+}
+
+/** 1:1 chats resolved per call (one users.GetUsers request). */
+const AVATAR_HYDRATE_MAX = 30;
+
+/**
+ * Avatars of the 1:1 chats the conversation list shows without one (a newly added account: the dialog sync downloads no avatars,
+ * see fetchMissedMessages). The users are resolved in ONE users.GetUsers call with the access hashes of the peer registry, then each
+ * small photo goes through the account's download queue, one at a time. Users without a photo or tried recently are skipped
+ * (avatarFetchCache). Returns the new avatar URLs; `retry` = the account is not connected yet.
+ */
+export async function hydrateUserAvatars(
+  accountId: string,
+  chatIds: string[],
+): Promise<{ success: boolean; avatars?: Record<string, string>; retry?: boolean; error?: string }> {
+  const conn = ensureConnected(accountId);
+  if ('error' in conn) return { success: false, error: conn.error, retry: true };
+  const db = DatabaseService.getInstance();
+  if (!db) return { success: false, error: 'DB not ready' };
+  const wanted = Array.from(new Set((chatIds || []).map(id => String(id ?? '').trim())))
+    .filter(id => /^\d+$/.test(id) && id !== accountId) // users only (groups / channels: getGroupInfo); not Saved Messages
+    .slice(0, AVATAR_HYDRATE_MAX);
+  const todo = wanted.filter((id) => {
+    const row = db.queryOne<any>(
+      `SELECT avatar_url FROM contacts WHERE owner_zalo_id = ? AND contact_id = ? AND channel = 'telegram_user'`,
+      [accountId, id],
+    );
+    return !!row && !row.avatar_url && shouldFetchAvatar(accountId, id);
+  });
+  if (todo.length === 0) return { success: true, avatars: {} };
+  for (const id of todo) markAvatarFetched(accountId, id);
+
+  const { Api } = require('telegram');
+  const inputs: any[] = [];
+  for (const id of todo) {
+    const accessHash = String(db.getTelegramPeer(accountId, id)?.access_hash || '');
+    if (accessHash) inputs.push(new Api.InputUser({ userId: BigInt(id), accessHash: BigInt(accessHash) }));
+  }
+  if (inputs.length === 0) return { success: true, avatars: {} };
+  let users: any[] = [];
+  try {
+    users = await conn.client.invoke(new Api.users.GetUsers({ id: inputs }));
+  } catch (err: any) {
+    return { success: false, error: err?.message || String(err) };
+  }
+
+  const avatars: Record<string, string> = {};
+  for (const user of users || []) {
+    const id = user?.id != null ? String(user.id) : '';
+    if (!id || user.className !== 'User') continue;
+    cacheTelegramPeer(accountId, id, user);
+    if (user.photo?.className !== 'UserProfilePhoto') continue; // no photo: not asked again for a day (avatarFetchCache)
+    try {
+      const photo = await downloadProfilePhotoQueued(accountId, conn.client, user, `chat:${id}`, false, { urgency: 'visible' });
+      if (!photo || photo.length === 0) continue;
+      const savedPath = await saveAvatarToDisk(Buffer.from(photo), `telegram_avatar_${id}_${Date.now()}.jpg`);
+      if (!savedPath) continue;
+      const normalized = savedPath.replace(/\\/g, '/');
+      const avatarUrl = 'local-media://' + (normalized.startsWith('/') ? normalized : '/' + normalized);
+      db.run(
+        `UPDATE contacts SET avatar_url = ?
+         WHERE owner_zalo_id = ? AND contact_id = ? AND channel = 'telegram_user' AND (avatar_url IS NULL OR avatar_url = '')`,
+        [avatarUrl, accountId, id],
+      );
+      markAvatarSuccess(accountId, id);
+      avatars[id] = avatarUrl;
+    } catch { /* one avatar failing does not stop the others */ }
+  }
+  return { success: true, avatars };
 }
 
 /** Cache for bot commands: `${accountId}_${botId}` → { commands, fetchedAt } */
@@ -7872,11 +8044,7 @@ export async function editMessage(accountId: string, chatId: string, messageId: 
   try {
     const peer = await resolveInputPeer(accountId, listener.client, chatId);
     await listener.client.editMessage(peer, { message: Number(messageId), text });
-    // Update DB
-    const db = DatabaseService.getInstance();
-    if (db) {
-      db.run(`UPDATE messages SET content = ? WHERE msg_id = ? AND owner_zalo_id = ? AND thread_id = ? AND channel = 'telegram_user'`, [text, messageId, accountId, chatId]);
-    }
+    recordOwnTelegramEdit(accountId, chatId, messageId, text);
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err.message };
@@ -8228,6 +8396,7 @@ export async function getMessages(
     for (const msg of rawMessages || []) {
       if (!msg) continue;
       const msgId = String(msg.id);
+      noteTelegramGroupUpgrade(accountId, chatId, msg);
       const senderId = String(msg.senderId?.valueOf() || '');
       const isSelf = isOwnTelegramMessage(msg, accountId, chatId);
       const timestamp = ((msg as any).date || Math.floor(Date.now() / 1000)) * 1000;
@@ -8358,12 +8527,27 @@ export async function getMessages(
       refreshTelegramContactLastMessage(accountId, chatId);
       EventBroadcaster.emit('db:unreadChanged', { zaloId: accountId, source: 'telegram_get_messages' });
     }
+    // Supergroup upgraded from a basic group: past the supergroup's first message the history goes on in the old group (Telegram shows
+    // both as one chat), older than what is stored there. The rest of the page comes from that group; if it cannot be read, the page ends.
+    let olderGroup: { messages?: any[]; count?: number } | null = null;
+    if (rawMessages.length < limit && !opts?.topicRootMessageId && db && /^-100\d+$/.test(chatId)) {
+      const oldChatId = db.getTelegramUpgradedFrom(accountId, chatId);
+      if (oldChatId) {
+        const oldest = db.queryOne<{ id: number | null }>(
+          `SELECT MIN(CAST(msg_id AS INTEGER)) AS id FROM messages
+           WHERE owner_zalo_id = ? AND thread_id = ? AND channel = 'telegram_user' AND CAST(msg_id AS INTEGER) > 0`,
+          [accountId, oldChatId]);
+        const res = await getMessages(accountId, oldChatId, { ...opts, limit: limit - rawMessages.length, offsetId: Number(oldest?.id) || 0 });
+        if (res.success) olderGroup = res;
+      }
+    }
+    const count = messages.length + Number(olderGroup?.count || 0);
     // Manual history import only needs the persisted rows. Returning thousands
     // of rich message objects across IPC duplicates memory in main/preload/
     // renderer and makes the chat appear frozen.
     return opts?.returnMessages === false
-      ? { success: true, count: messages.length }
-      : { success: true, messages, count: messages.length };
+      ? { success: true, count }
+      : { success: true, messages: olderGroup?.messages?.length ? [...messages, ...olderGroup.messages] : messages, count };
   } catch (err: any) {
     return { success: false, error: err.message };
   }
@@ -10161,6 +10345,12 @@ function friendlyTelegramActionError(raw: string): string {
   const flood = /FLOOD_WAIT_(\d+)/.exec(message) || /wait of (\d+) seconds/i.exec(message);
   if (flood) return tr('Thao tác quá nhanh, Telegram yêu cầu chờ {{v1}} giây', { v1: flood[1] });
   const known: Array<[string, string]> = [
+    // Polls (votePoll, getPollVoters)
+    ['POLL_VOTE_REQUIRED', tr('Bình chọn trước để xem ai đã chọn')],
+    ['BROADCAST_FORBIDDEN', tr('Bình chọn trong kênh không cho xem ai đã chọn')],
+    ['REVOTE_NOT_ALLOWED', tr('Bình chọn đố vui không đổi được đáp án')],
+    ['MESSAGE_POLL_CLOSED', tr('Bình chọn đã đóng')],
+    ['OPTION_INVALID', tr('Lựa chọn này không còn trong bình chọn')],
     // Specific codes before general ones (substring match: USER_CHANNELS_TOO_MUCH contains CHANNELS_TOO_MUCH)
     ['USER_CHANNELS_TOO_MUCH', tr('Người này đã tham gia quá nhiều nhóm / kênh')],
     ['INVITE_HASH_EXPIRED', tr('Link mời đã hết hạn')],
@@ -13657,6 +13847,113 @@ export async function refreshPollResults(
   }
 }
 
+/** Name + stored picture of a Telegram user / chat in lists of people (post commenters, poll voters): the entity Telegram sent, then
+ * the conversation row, group members and the peer registry. */
+function telegramPeerFace(db: DatabaseService | null | undefined, accountId: string, id: string, entity?: any): { name: string; avatar: string } {
+  const known = db?.getTelegramPeer(accountId, id) as any;
+  const contact = db?.queryOne<any>(
+    `SELECT display_name, avatar_url FROM contacts WHERE owner_zalo_id = ? AND contact_id = ? AND channel = 'telegram_user'`,
+    [accountId, id],
+  );
+  const member = db?.queryOne<any>(
+    `SELECT display_name, avatar FROM page_group_member WHERE owner_zalo_id = ? AND member_id = ? AND avatar != '' LIMIT 1`,
+    [accountId, id],
+  );
+  return {
+    name: telegramEntityName(entity) || contact?.display_name || member?.display_name || known?.display_name || id,
+    avatar: contact?.avatar_url || member?.avatar || known?.avatar_url || '',
+  };
+}
+
+export type TelegramPollVoter = { id: string; name: string; avatar: string; options: string[]; date: number };
+
+/**
+ * Who voted in a public poll, like "Xem kết quả" in the Telegram app (messages.getPollVotes): one page of voters, of one option when
+ * `option` (base64 option bytes) is given; `nextOffset` asks for the next page. Telegram answers once the account voted or the poll
+ * closed (POLL_VOTE_REQUIRED) and never for channel polls (BROADCAST_FORBIDDEN). Names come with the answer, pictures from Deplao's store.
+ */
+export async function getPollVoters(
+  accountId: string,
+  chatId: string,
+  messageId: string,
+  opts: { option?: string; offset?: string; limit?: number } = {},
+): Promise<{ success: boolean; count?: number; voters?: TelegramPollVoter[]; nextOffset?: string; error?: string }> {
+  const listener = activeListeners.get(accountId);
+  if (!listener?.client || !listener.connected) return { success: false, error: tr('Telegram chưa kết nối') };
+  const msgId = Number(messageId);
+  if (!Number.isSafeInteger(msgId) || msgId <= 0) return { success: false, error: tr('Tin nhắn không hợp lệ') };
+  const limit = Math.min(Math.max(Math.floor(Number(opts.limit) || 20), 1), 50);
+  try {
+    const { Api } = require('telegram');
+    const peer = await resolveInputPeer(accountId, listener.client, chatId);
+    const result: any = await listener.client.invoke(new Api.messages.GetPollVotes({
+      peer, id: msgId, limit,
+      ...(opts.option ? { option: Buffer.from(opts.option, 'base64') } : {}),
+      ...(opts.offset ? { offset: String(opts.offset) } : {}),
+    }));
+    const db = DatabaseService.getInstance();
+    const entities = new Map<string, any>();
+    for (const entity of [...(result?.users || []), ...(result?.chats || [])]) {
+      const id = getCanonicalChatId(entity);
+      if (!id) continue;
+      entities.set(id, entity);
+      cacheTelegramPeer(accountId, id, entity);
+    }
+    const voters: TelegramPollVoter[] = [];
+    for (const vote of result?.votes || []) {
+      const id = getCanonicalChatId(vote?.peer);
+      if (!id) continue;
+      // MessagePeerVote (one option), MessagePeerVoteMultiple (several), MessagePeerVoteInputOption (the option asked for)
+      const options = Array.isArray(vote?.options)
+        ? vote.options.map(telegramPollOptionKey)
+        : vote?.option ? [telegramPollOptionKey(vote.option)] : (opts.option ? [opts.option] : []);
+      voters.push({ id, ...telegramPeerFace(db, accountId, id, entities.get(id)), options, date: Number(vote?.date || 0) * 1000 });
+    }
+    return {
+      success: true,
+      count: Number(result?.count ?? voters.length),
+      voters,
+      ...(result?.nextOffset ? { nextOffset: String(result.nextOffset) } : {}),
+    };
+  } catch (err: any) {
+    return { success: false, error: friendlyTelegramActionError(String(err?.errorMessage || err?.message || err)) };
+  }
+}
+
+/**
+ * Votes in a poll like the Telegram app (messages.sendVote): `options` are the base64 `option` bytes of the chosen answers
+ * (messages/telegramPolls.ts); an empty list takes the vote back. The answer carries the new results (UpdateMessagePoll), saved and
+ * pushed to the chat window at once; `attachments` = the poll's new attachments.
+ */
+export async function votePoll(
+  accountId: string,
+  chatId: string,
+  messageId: string,
+  options: string[],
+): Promise<{ success: boolean; attachments?: string; error?: string }> {
+  const listener = activeListeners.get(accountId);
+  if (!listener?.client || !listener.connected) return { success: false, error: tr('Telegram chưa kết nối') };
+  const msgId = Number(messageId);
+  if (!Number.isSafeInteger(msgId) || msgId <= 0) return { success: false, error: tr('Tin nhắn không hợp lệ') };
+  const chosen = Array.from(new Set((options || []).map(String).filter(Boolean))).slice(0, 12);
+  try {
+    const { Api } = require('telegram');
+    const peer = await resolveInputPeer(accountId, listener.client, chatId);
+    const result: any = await listener.client.invoke(new Api.messages.SendVote({
+      peer, msgId, options: chosen.map(option => Buffer.from(option, 'base64')),
+    }));
+    let attachments: string | null = null;
+    for (const update of result?.updates || []) {
+      if (update?.className !== 'UpdateMessagePoll') continue;
+      rememberTelegramPoll(accountId, update.pollId != null ? String(update.pollId) : '', chatId, String(msgId));
+      attachments = applyTelegramPollUpdate(accountId, chatId, String(msgId), { poll: update.poll, results: update.results }) || attachments;
+    }
+    return { success: true, ...(attachments ? { attachments } : {}) };
+  } catch (err: any) {
+    return { success: false, error: friendlyTelegramActionError(String(err?.errorMessage || err?.message || err)) };
+  }
+}
+
 /**
  * Channel post stats as in Telegram (views, shares, comments, recent commenters): messages.getMessagesViews
  * for the posts shown. Previously only fetched when the post arrived, so it drifted far from Telegram. `increment` = count one view (like the Telegram app
@@ -13701,20 +13998,7 @@ export async function refreshPostStats(
       for (const replier of stats?.replies?.recentRepliers || []) {
         const id = getCanonicalChatId(replier);
         if (!id || peers[id]) continue;
-        const entity = entities.get(id);
-        const known = db.getTelegramPeer(accountId, id) as any;
-        const contact = db.queryOne<any>(
-          `SELECT display_name, avatar_url FROM contacts WHERE owner_zalo_id = ? AND contact_id = ? AND channel = 'telegram_user'`,
-          [accountId, id],
-        );
-        const member = db.queryOne<any>(
-          `SELECT display_name, avatar FROM page_group_member WHERE owner_zalo_id = ? AND member_id = ? AND avatar != '' LIMIT 1`,
-          [accountId, id],
-        );
-        peers[id] = {
-          name: telegramEntityName(entity) || contact?.display_name || member?.display_name || known?.display_name || id,
-          avatar: contact?.avatar_url || member?.avatar || known?.avatar_url || '',
-        };
+        peers[id] = telegramPeerFace(db, accountId, id, entities.get(id));
       }
       if (!merged) return;
       db.run(
@@ -13955,8 +14239,12 @@ export const __test = {
   applyTelegramMessageReactions,
   applyTelegramReactionResult,
   applyTelegramMessageEdit,
+  recordOwnTelegramEdit,
   // Poll: results pushed by Telegram (UpdateMessagePoll)
   handleTelegramPollUpdate,
+  // Basic group upgraded to a supergroup (service actions, GetFullChannel check once per session)
+  noteTelegramGroupUpgrade,
+  upgradeChecked,
   readTelegramUnreadThings,
   drainChannelDifference,
   drainChannelDifferenceNow,

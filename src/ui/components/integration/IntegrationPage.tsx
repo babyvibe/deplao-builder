@@ -11,7 +11,8 @@ import IntegrationDetailPage, { type IntegrationWebhookInfo } from './Integratio
 import AIAssistantPage from './ai/AIAssistantPage';
 import type { CredentialAlternative } from './credentialRules';
 import { AlertIcon, BotIcon, ChatIcon, CheckCircleIcon, CreditCardIcon, DollarIcon, GlobeIcon, LightningIcon, MenuIcon, PackageIcon, PinIcon, PluginIcon, RefreshIcon, RocketIcon, ShoppingCartIcon, StoreIcon, TruckIcon } from '@/components/common/icons';
-import { AI_PLATFORM_META, getAIPlatformMeta } from './ai/aiPlatformMeta';
+import { AI_PLATFORM_META, aiAssistantSubtitle, getAIPlatformMeta } from './ai/aiPlatformMeta';
+import { usePluginAiProviderLabels } from '@/hooks/plugins/usePluginAiProviders';
 import { AI_MODEL_OPTIONS, type AIModelPlatform } from '../../../shared/ai/aiModelCatalog';
 import { tr } from '../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
@@ -220,6 +221,8 @@ interface AIAssistantSummary {
   name: string;
   platform: string;
   model: string;
+  /** Provider reference of an assistant served by an app (plugin://<pluginId>/<providerId>). */
+  baseUrl?: string | null;
   enabled: boolean;
   isDefault: boolean;
 }
@@ -228,6 +231,8 @@ function AISection({ onNavigateAi }: { onNavigateAi: () => void }) {
   const [assistants, setAssistants] = useState<AIAssistantSummary[]>([]);
   const [loadingAi, setLoadingAi] = useState(true);
   const wsIdAISection = useWorkspaceStore(s => s.activeWorkspaceId);
+  // Provider labels, so an assistant served by an app names it instead of the generic "Ứng dụng"
+  const providerLabels = usePluginAiProviderLabels();
 
   useEffect(() => {
     DataAccessor.getAssistants().then(res => {
@@ -321,7 +326,7 @@ function AISection({ onNavigateAi }: { onNavigateAi: () => void }) {
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-900/50 text-blue-400 font-bold flex-shrink-0">{tr('MẶC ĐỊNH')}</span>
                       )}
                     </div>
-                    <p className="text-xs text-muted-foreground">{meta.label} - {a.model}</p>
+                    <p className="text-xs text-muted-foreground">{aiAssistantSubtitle(a, providerLabels)}</p>
                   </div>
                 </div>
                 <div className="mt-3 flex items-center justify-between">

@@ -2,7 +2,7 @@ import React, { useEffect } from 'react';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { consumeLocalReaction } from '@/lib/chat/reactions/localReactionRegistry';
 import { useShallow } from 'zustand/react/shallow';
-import { getMessageCacheKey, getMessageCacheKeysForThread, MessageItem, useChatStore } from '@/store/chat/chatStore';
+import { getMessageCacheKey, getMessageCacheKeysForThread, hasMessageForUpdate, MessageItem, useChatStore } from '@/store/chat/chatStore';
 import { useAppStore, CachedGroupInfo } from '@/store/app/appStore';
 import { useCRMStore } from '@/store/crm/crmStore';
 import { useStarredStore } from '@/store/chat/starredStore';
@@ -16,6 +16,7 @@ import { messageQueue } from '@/lib/chat/send/MessageQueue';
 import { fetchAllAliases } from '../../lib/zalo/zaloAliasUtils';
 import { channelSupports, type Channel } from '@/../configs/channels/channelConfig';
 import { installLiveReadPresence, isChatPaneVisible, liveReadSync } from '@/lib/chat/read/liveReadSync';
+import { clearRestoredThread, isRestoredThread } from '@/lib/chat/read/restoredThread';
 import { installTelegramDownloadFocus } from '@/lib/media/telegramDownloadFocus';
 import { CHANNEL, isZalo, isFacebook, isTelegram, isTelegramForumGeneral } from '@/lib/channels/channelHelper';
 import { playNotificationSound, showDesktopNotification, requestNotificationPermission } from '../../lib/notifications/NotificationService';
@@ -66,6 +67,9 @@ function isAliasRefreshFresh(key: string): boolean {
   const t = getAliasRefreshTimes()[key];
   return !!t && (Date.now() - t) < ALIAS_REFRESH_TTL_MS;
 }
+
+/** Window focus without a click (Alt+Tab, taskbar): the open conversation counts as read after this wait. */
+const FOCUS_READ_DELAY_MS = 400;
 
 /**
  * Employee mode: realtime events are echoes of Boss changes ALREADY written to the DB (the Boss relays them to every employee of the account).
@@ -1038,27 +1042,100 @@ export function useZaloEvents() {
   useEffect(() => installTelegramDownloadFocus(), []);
 
   // ── When the window regains focus → clear unread of the active thread ──
+  // Decided after the click that brought the window back: focus fires before that click, and a click on another account in the
+  // sidebar, another conversation or another page means the open conversation was never looked at (it used to be marked read
+  // on the way out, so its new messages were missed). Focus without a click (Alt+Tab, taskbar) is decided after a short wait.
   useEffect(() => {
+    let shown: { accountId: string; threadId: string; topicId: string | null } | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const stopTimer = () => {
+      if (timer) clearTimeout(timer);
+      timer = null;
+    };
+    /** The open conversation is being looked at: read here; the platform is told when the user acts (liveReadSync). */
+    const readOnScreenThread = (accountId: string, threadId: string, topicId: string | null) => {
+      clearUnread(accountId, threadId);
+      DataAccessor.markAsRead({ zaloId: accountId, contactId: threadId }).catch(() => {});
+      const activeContact = (useChatStore.getState().contacts[accountId] || []).find(c => c.contact_id === threadId);
+      const threadType = activeContact?.contact_type === 'group' ? 1 : 0;
+      // Platforms (Zalo / Telegram / Facebook): report when the user acts; focus when the app opens does not count as seen
+      liveReadSync.noteThreadShown({ accountId, threadId, threadType, topicId });
+      ipc.app?.setBadge(getFilteredUnreadCount());
+    };
+    const markShownThreadRead = () => {
+      timer = null;
+      const wasShown = shown;
+      shown = null;
+      const { activeThreadId: tid, activeTopicId } = useChatStore.getState();
+      const { activeAccountId } = useAccountStore.getState();
+      if (!wasShown || !windowFocusedRef.current || !tid || !activeAccountId || !isChatPaneVisible()) return;
+      if (wasShown.accountId !== activeAccountId || wasShown.threadId !== tid || wasShown.topicId !== (activeTopicId || null)) return;
+      // Brought back by an account switch and not used yet: focus alone does not read it (restoredThread)
+      if (isRestoredThread(activeAccountId, tid)) return;
+      readOnScreenThread(activeAccountId, tid, activeTopicId || null);
+    };
+    /**
+     * A conversation the account switch brought back is read once the user uses the chat area: a click or the wheel on it,
+     * typing in its composer. Opening it in the list / Tab / a notification clears the mark too (setActiveThread).
+     */
+    const noteChatAreaUse = (event: Event) => {
+      const { activeThreadId: tid, activeTopicId } = useChatStore.getState();
+      const { activeAccountId } = useAccountStore.getState();
+      if (!tid || !activeAccountId || !isRestoredThread(activeAccountId, tid)) return;
+      const target = event.target as Element | null;
+      if (!target || typeof target.closest !== 'function' || !target.closest('[data-composer-focus-return]')) return;
+      if (event.type === 'keydown') {
+        const key = event as KeyboardEvent;
+        // Typing only: Tab / Esc / shortcuts do not mean the conversation is being read (the composer gets the focus by itself)
+        if (key.ctrlKey || key.metaKey || key.altKey || !(key.key.length === 1 || key.key === 'Enter' || key.key === 'Backspace')) return;
+      }
+      clearRestoredThread();
+      if (isChatPaneVisible()) readOnScreenThread(activeAccountId, tid, activeTopicId || null);
+    };
+    let pointerDown = false;
     const handleFocus = () => {
       windowFocusedRef.current = true;
       const { activeThreadId: tid, activeTopicId } = useChatStore.getState();
       const { activeAccountId } = useAccountStore.getState();
       // On another page (Overview, CRM, Settings…): a remembered conversation is not shown on screen → it is still unread
       if (!tid || !activeAccountId || !isChatPaneVisible()) return;
-      clearUnread(activeAccountId, tid);
-      DataAccessor.markAsRead({ zaloId: activeAccountId, contactId: tid }).catch(() => {});
-      const activeContact = (useChatStore.getState().contacts[activeAccountId] || []).find(c => c.contact_id === tid);
-      const focusThreadType = activeContact?.contact_type === 'group' ? 1 : 0;
-      // Platforms (Zalo / Telegram / Facebook): report when the user acts; focus when the app opens does not count as seen
-      liveReadSync.noteThreadShown({ accountId: activeAccountId, threadId: tid, threadType: focusThreadType, topicId: activeTopicId });
-      ipc.app?.setBadge(getFilteredUnreadCount());
+      shown = { accountId: activeAccountId, threadId: tid, topicId: activeTopicId || null };
+      stopTimer();
+      if (!pointerDown) timer = setTimeout(markShownThreadRead, FOCUS_READ_DELAY_MS);
     };
-    const handleBlur = () => { windowFocusedRef.current = false; };
+    // The click that focused the window: wait for it to finish (it may switch account / conversation / page), then decide
+    const handlePointerDown = () => {
+      pointerDown = true;
+      if (shown) stopTimer();
+    };
+    const handlePointerUp = () => {
+      pointerDown = false;
+      if (!shown) return;
+      stopTimer();
+      timer = setTimeout(markShownThreadRead, 0);
+    };
+    const handleBlur = () => {
+      windowFocusedRef.current = false;
+      pointerDown = false;
+      shown = null;
+      stopTimer();
+    };
     window.addEventListener('focus', handleFocus);
     window.addEventListener('blur', handleBlur);
+    window.addEventListener('pointerdown', handlePointerDown, true);
+    window.addEventListener('pointerup', handlePointerUp, true);
+    window.addEventListener('pointerdown', noteChatAreaUse, true);
+    window.addEventListener('keydown', noteChatAreaUse, true);
+    window.addEventListener('wheel', noteChatAreaUse, { capture: true, passive: true });
     return () => {
+      stopTimer();
       window.removeEventListener('focus', handleFocus);
       window.removeEventListener('blur', handleBlur);
+      window.removeEventListener('pointerdown', handlePointerDown, true);
+      window.removeEventListener('pointerup', handlePointerUp, true);
+      window.removeEventListener('pointerdown', noteChatAreaUse, true);
+      window.removeEventListener('keydown', noteChatAreaUse, true);
+      window.removeEventListener('wheel', noteChatAreaUse, true);
     };
   }, [clearUnread]);
 
@@ -1074,11 +1151,8 @@ export function useZaloEvents() {
     const pendingLocalPaths = new Map<string, { zaloId: string; threadId: string; msgId: string; localPaths: Record<string, string>; retries: number }>();
     const pendingLocalPathTimers = new Map<string, ReturnType<typeof setTimeout>>();
     const localPathKey = (zaloId: string, threadId: string, msgId: string) => `${zaloId}\u0000${threadId}\u0000${msgId}`;
-    const messageExistsInStore = (zaloId: string, threadId: string, msgId: string) => {
-      const store = useChatStore.getState();
-      return getMessageCacheKeysForThread(store.messages, zaloId, threadId)
-        .some(key => (store.messages[key] || []).some(message => String(message.msg_id) === String(msgId)));
-    };
+    const messageExistsInStore = (zaloId: string, threadId: string, msgId: string) =>
+      hasMessageForUpdate(useChatStore.getState().messages, zaloId, threadId, msgId);
     const clearPendingLocalPath = (key: string) => {
       const timer = pendingLocalPathTimers.get(key);
       if (timer) clearTimeout(timer);
@@ -1304,6 +1378,11 @@ export function useZaloEvents() {
         });
       }
 
+      // A message main announced again (`_repeat`: the second handler's pass over a live Telegram channel update, a replay
+      // that merged attachments, the echo of a message sent from here): the bubble above took the merged data. It is not a
+      // new message: no unread, sound, notification, AI suggestion or read update again (Facebook: message.repeat).
+      if (message._repeat === true) return;
+
       // If it is a self-image → report to MessageQueue to count the batch. Zalo photos
       // arrive as `chat.photo`; checking only image/photo meant the batch
       // never saw them and a sent preview stayed doubled for 30s.
@@ -1432,7 +1511,9 @@ export function useZaloEvents() {
         const { activeAccountId: currentActiveAccount } = useAccountStore.getState();
         // Forum topic: same channel BUT a different topic → not the active thread. On another page (Overview, CRM,
         // Settings…) a remembered conversation is not shown on screen → it is still an unread message (previously it was silently counted as read)
-        let isActiveThread = threadId === currentActiveThread && zaloId === currentActiveAccount && isChatPaneVisible();
+        // Brought back on screen by an account switch, not opened by the user (restoredThread): its new messages stay unread
+        let isActiveThread = threadId === currentActiveThread && zaloId === currentActiveAccount && isChatPaneVisible()
+          && !isRestoredThread(zaloId, threadId);
         if (isActiveThread && incomingTopicId) {
           // A message in a topic → only active if the user is viewing that topic
           const effectiveTopicId = currentActiveTopicId || '1'; // '1' = General (main timeline)

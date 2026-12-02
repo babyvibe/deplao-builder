@@ -398,18 +398,31 @@ export const handlers = {
     const query = String(raw).trim();
     if (!query) return success({ items: [], total: 0 });
 
-    // Like IPC: at most 100 DB rows (the caller filters by conversation first, then cuts)
+    // Like IPC: pages of at most 100 rows. zaloIds (merged inbox) must all be assigned to the employee, like analytics reports.
     const limit = clampLimit(params.limit, 100, 100);
-    const messages = db().searchMessages(zaloId, query);
+    let ownerIds = [String(zaloId)];
+    if (params.zaloIds !== undefined && params.zaloIds !== null && params.zaloIds !== '') {
+      const picked = assignedAnalyticsAccounts(employee, params.zaloIds);
+      if ('error' in picked) return error(picked.error);
+      ownerIds = picked.ids;
+    }
+    const page = db().searchMessagesPage({
+      ownerIds,
+      query,
+      threadId: params.threadId ? String(params.threadId) : undefined,
+      limit,
+      offset: Math.max(0, Math.floor(Number(params.offset) || 0)),
+    });
 
-    // Full message row like IPC (`content` for filtering / display, `timestamp` for jumping to the message) + the old thread_name/snippet
-    const items = (messages || []).slice(0, limit).map((m: any) => ({
+    // Full message row like IPC (`content` for filtering / display, `timestamp` for jumping to the message, `search_text` = what
+    // matched) + the old thread_name/snippet
+    const items = (page.rows || []).map((m: any) => ({
       ...m,
       thread_name: m.thread_name || m.thread_id || '',
-      snippet: extractSnippet(m.content, query),
+      snippet: extractSnippet(m.search_text || m.content, query),
     }));
 
-    return success({ items, total: items.length });
+    return success({ items, total: items.length, has_more: page.hasMore, indexing_percent: page.indexingPercent });
   },
 
   /**

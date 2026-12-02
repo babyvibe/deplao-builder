@@ -84,6 +84,11 @@ export interface TaskAttachmentInput {
   file_path: string;
   mime_type?: string;
   size?: number;
+  /**
+   * Copy the file into the task's folder even when it already lies in the storage folder. Set by the API for files it
+   * checked (an upload that expires, a plugin's own file): the task must keep its own copy.
+   */
+  copy?: boolean;
 }
 
 export interface ErpActivityLog {

@@ -56,6 +56,10 @@ export interface NormalizedMessage {
   isCommand: boolean;
   command: string;
   commandArgs: string;
+  /** Forum topic of the message (see botMessageTopicId); '' = the chat's main timeline. */
+  topicId?: string;
+  /** Bot API media_group_id: the items of one album share it; '' = not part of an album. */
+  mediaGroupId?: string;
   raw: any; // original Telegram message object
 }
 
@@ -114,6 +118,17 @@ function hashToken(token: string): string {
 
 // ─── Message normalizer ─────────────────────────────────────────────────────
 
+/**
+ * Forum topic of a Bot API message, '' when it has none. Only `is_topic_message` marks a real topic: message_thread_id is also
+ * set on reply threads of ordinary supergroups, and General topic messages carry neither, so they stay in the main timeline
+ * (topic_id NULL) like on the user-account path.
+ */
+export function botMessageTopicId(raw: any): string {
+  if (raw?.is_topic_message !== true) return '';
+  const id = Number(raw?.message_thread_id);
+  return Number.isSafeInteger(id) && id > 0 ? String(id) : '';
+}
+
 function normalizeMessage(raw: any): NormalizedMessage | undefined {
   if (!raw) return undefined;
   const chatId = String(raw.chat?.id || '');
@@ -136,7 +151,9 @@ function normalizeMessage(raw: any): NormalizedMessage | undefined {
     isCommand = true;
   }
 
-  return { messageId, chatId, chatType, fromId, fromName, text, date, isCommand, command, commandArgs, raw };
+  const topicId = botMessageTopicId(raw);
+  const mediaGroupId = raw.media_group_id ? String(raw.media_group_id) : '';
+  return { messageId, chatId, chatType, fromId, fromName, text, date, isCommand, command, commandArgs, topicId, mediaGroupId, raw };
 }
 
 // ─── Update normalizer ──────────────────────────────────────────────────────

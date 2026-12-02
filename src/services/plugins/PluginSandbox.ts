@@ -32,7 +32,20 @@ export const TIMEOUTS = {
     command: 30_000,
     ping: 10_000,
     default: 30_000,
+    /** Upper bound only: the real wait is the time left until the request deadline (aiCompleteTimeout). */
+    aiComplete: 180_000,
+    aiStatus: 15_000,
+    aiModels: 15_000,
 };
+
+/** A request that arrives close to its deadline still gives the provider this long to answer. */
+export const AI_COMPLETE_MIN_MS = 5_000;
+
+/** Timeout for ai.complete: min(deadline - now, TIMEOUTS.aiComplete), never below AI_COMPLETE_MIN_MS. */
+export function aiCompleteTimeout(deadlineMs: unknown, now = Date.now()): number {
+    const left = typeof deadlineMs === 'number' && Number.isFinite(deadlineMs) ? deadlineMs - now : TIMEOUTS.aiComplete;
+    return Math.max(AI_COMPLETE_MIN_MS, Math.min(left, TIMEOUTS.aiComplete));
+}
 
 const RESTART_DELAYS = [2_000, 10_000, 60_000];
 const STABLE_RESET_MS = 10 * 60_000;
@@ -174,6 +187,7 @@ export class PluginSandbox implements PluginRuntimeHandle {
                     const err: any = new Error(msg.error.message || tr('Lỗi ứng dụng'));
                     err.code = msg.error.code;
                     err.status = msg.error.status;
+                    if (Number.isFinite(msg.error.retryAfterMs)) err.retryAfterMs = msg.error.retryAfterMs;
                     p.reject(err);
                 } else {
                     p.resolve(msg.result);

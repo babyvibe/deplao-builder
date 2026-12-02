@@ -43,9 +43,15 @@ loại tin), `forward/forwardSend.ts` (chuyển tiếp / Lưu vào My Documents)
 - Hook đọc store luôn dùng selector (không `useChatStore()` trống): khung chat vẽ lại cả danh sách tin.
 - Hàng tin không tự subscribe store: mọi thứ hàng cần đi qua `MessageRowContext` (`rows/rowContext.ts`). Hàng cần thêm
   dữ liệu: thêm tên vào nhóm tương ứng trong `rowContext.ts` rồi thêm vào `rowCtx` ở `ChatWindow.tsx`.
-- `renderMessageRow`, `renderSystemNoticeRow`, `renderRecalledRow` là **hàm vẽ**, không phải component: giữ nguyên key và
-  cây phần tử của hàng như trước khi tách (tin đổi loại, vd. bị thu hồi, vẫn dùng lại phần tử ngoài cùng của hàng). Phần
-  bên trong hàng (trích dẫn, video, chữ, cảm xúc…) là component bình thường.
+- Mỗi hàng là `MessageRowItem` (`rows/MessageRowItem.tsx`, React.memo): chỉ vẽ lại khi đầu vào của nó đổi. Thứ hàng **hiển
+  thị** phải nằm trong `rowThreadDeps` (`ChatWindow.tsx`, chung mọi hàng) hoặc `messageRowDeps` (riêng một hàng), nếu không
+  hàng giữ giá trị cũ. `ctx` của hàng là bản xem ổn định (`latestRowContext`): đọc giá trị lúc dùng, hàm luôn gọi bản mới nhất.
+- Key của hàng là id tin (`messageRowKeys`), không dùng chỉ số: tải tin cũ phía trên không dựng lại các hàng đang có.
+- Danh sách tin không dùng `space-y-*` / `divide-*` của Tailwind (bộ chọn `~` làm Chromium tính lại CSS cả danh sách mỗi khi
+  thêm tin): dùng `.chat-msg-stack` (`index.css`).
+- `renderMessageRow`, `renderSystemNoticeRow`, `renderRecalledRow` là **hàm vẽ** (MessageRowItem gọi), không phải component:
+  giữ nguyên cây phần tử của hàng (tin đổi loại, vd. bị thu hồi, vẫn dùng lại phần tử ngoài cùng của hàng). Phần bên trong
+  hàng (trích dẫn, video, chữ, cảm xúc…) là component bình thường.
 - Giá trị tính cho một hàng truyền xuống các phần bằng `Pick<RowLocals, ...>` (`rows/rowContext.ts`).
 
 ## Thêm kênh chat mới

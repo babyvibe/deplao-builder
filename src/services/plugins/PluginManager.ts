@@ -157,6 +157,32 @@ const PENDING_TTL_MS = 30 * 60_000;
 const REMOTE_SECRET_KEY = '__remote_secret';
 export const SECRET_MASK = '••••••••';
 
+/**
+ * Whether a changed file in a dev plugin folder needs a reload of its backend. A reload stops the running work and
+ * misses the events of that moment, so changes the backend never loads do not trigger one: the page (reloaded by the
+ * page itself), tests, docs, build output, temp folders, images.
+ */
+export function devChangeReloads(file: string): boolean {
+    const name = String(file || '').replace(/\\/g, '/');
+    if (!name) return false;
+    if (/^(?:node_modules|\.git|ui|test|tests|__tests__|docs|dist|coverage|\.tmp|tmp)(?:\/|$)/.test(name)) return false;
+    if (/\.(?:md|log|zip|svg|png|jpe?g|gif|webp|ico)$/i.test(name)) return false;
+    return true;
+}
+
+/**
+ * Windows also reports a file that was only read (its last-access time changed), e.g. when the app shows the plugin's
+ * page or icon: only a file written after the backend (re)started, or one that is gone, is a real change.
+ */
+export function devFileChangedSince(fullPath: string, since: number, stat: (p: string) => fs.Stats = fs.statSync): boolean {
+    try {
+        const st = stat(fullPath);
+        return st.isFile() && st.mtimeMs > since;
+    } catch {
+        return true;
+    }
+}
+
 function parseJson<T>(raw: string | null | undefined, fallback: T): T {
     if (!raw) return fallback;
     try { return JSON.parse(raw) as T; } catch { return fallback; }
@@ -650,10 +676,13 @@ class PluginManager {
 
     private watchDev(rec: PluginRecord): fs.FSWatcher | null {
         let timer: ReturnType<typeof setTimeout> | null = null;
+        // Each (re)load makes a new watcher, so "since" is when the running backend was loaded.
+        const since = Date.now();
         try {
             const watcher = fs.watch(rec.install_path, { recursive: true }, (_event, file) => {
                 const name = String(file || '').replace(/\\/g, '/');
-                if (!name || name.startsWith('node_modules/') || name.startsWith('.git/') || name.startsWith('ui/')) return;
+                if (!devChangeReloads(name)) return;
+                if (!devFileChangedSince(path.join(rec.install_path, name), since)) return;
                 if (timer) clearTimeout(timer);
                 timer = setTimeout(() => {
                     if (!this.active.has(rec.id)) return;

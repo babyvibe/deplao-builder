@@ -14,6 +14,7 @@ import SharedMessageContent from '../../messages/SharedMessageContent';
 import FacebookTemplateCard, { FacebookEmptyMessage } from '../../facebook/FacebookTemplateCard';
 import ZaloOaCard from '../../zalo/messages/ZaloOaCard';
 import { isFacebook, isTelegram as isTelegramCh, isTelegramUser } from '@/lib/channels/channelHelper';
+import { isFromUpgradedGroup } from '@/lib/chat/telegram/upgradedGroup';
 import { BankCardBubble } from '../../messages/MessageBubbles';
 import { getTelegramPostMeta } from '@/lib/media/mediaResolver';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
@@ -56,24 +57,14 @@ function renderDaySeparator(timestamp: number) {
   );
 }
 
-/** Draws one message row (renderItem of ChatHistoryList). Returns null for messages that do not draw their own row. */
-export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number): React.ReactNode {
-  const {
-    activeAccountId, activeThreadId, activeContact, channelCap, msgs, contactList, threadReceipt, telegramGroupAdmins,
-    groupedFirstMsgs, groupedSkipIds, pollSkipIds, groupedStickerFirstMsgs, groupedStickerSkipIds, dayStartIds,
-    msgIndexById, msgTypeCache, getRowMsgIds, getContact, getGroupMember, groupMembers, isGroupAdmin, revealedEditIds,
-    isSelecting, selectedMsgIds, setSelectedMsgIds, dragSelectRef, clickSuppressUntilRef, setContextMenu,
-    setManageGroupOpen, setUserProfilePopup, openViewer, openImageList, openVideoPlayer,
-  } = ctx;
-
-  // Skip non-first images in a group layout batch
-  if (groupedSkipIds.has(msg.msg_id)) return null;
-  if (pollSkipIds.has(msg.msg_id)) return null;
-  if (groupedStickerSkipIds.has(msg.msg_id)) return null;
-
-  const isSent = !!msg.is_sent;
+/** The previous message (sender runs) and the next DISPLAYED message (skips the rest of this row's album / sticker run). */
+export function rowNeighbours(
+  ctx: Pick<MessageRowContext, 'msgs' | 'groupedFirstMsgs' | 'groupedSkipIds' | 'groupedStickerFirstMsgs' | 'groupedStickerSkipIds' | 'msgIndexById'>,
+  msg: any,
+  idx: number,
+): { prevMsg: any; nextMsg: any } {
+  const { msgs, groupedFirstMsgs, groupedSkipIds, groupedStickerFirstMsgs, groupedStickerSkipIds, msgIndexById } = ctx;
   const prevMsg = idx > 0 ? msgs[idx - 1] : null;
-  const daySeparator = dayStartIds.has(msg.msg_id) ? renderDaySeparator(Number(msg.timestamp) || 0) : null;
   // nextMsg: skip over non-first group images to find actual next visible msg
   let nextMsg = idx < msgs.length - 1 ? msgs[idx + 1] : null;
   if (nextMsg && groupedSkipIds.has(nextMsg.msg_id)) {
@@ -93,6 +84,27 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
       nextMsg = lastInGroupIdx >= 0 && lastInGroupIdx + 1 < msgs.length ? msgs[lastInGroupIdx + 1] : null;
     }
   }
+  return { prevMsg, nextMsg };
+}
+
+/** Draws one message row (renderItem of ChatHistoryList). Returns null for messages that do not draw their own row. */
+export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number): React.ReactNode {
+  const {
+    activeAccountId, activeThreadId, activeContact, channelCap, contactList, threadReceipt, telegramGroupAdmins,
+    groupedFirstMsgs, groupedSkipIds, pollSkipIds, groupedStickerFirstMsgs, groupedStickerSkipIds, dayStartIds,
+    msgTypeCache, getRowMsgIds, getContact, getGroupMember, groupMembers, isGroupAdmin, revealedEditIds,
+    isSelecting, selectedMsgIds, setSelectedMsgIds, dragSelectRef, clickSuppressUntilRef, setContextMenu,
+    setManageGroupOpen, setUserProfilePopup, openViewer, openImageList, openVideoPlayer,
+  } = ctx;
+
+  // Skip non-first images in a group layout batch
+  if (groupedSkipIds.has(msg.msg_id)) return null;
+  if (pollSkipIds.has(msg.msg_id)) return null;
+  if (groupedStickerSkipIds.has(msg.msg_id)) return null;
+
+  const isSent = !!msg.is_sent;
+  const daySeparator = dayStartIds.has(msg.msg_id) ? renderDaySeparator(Number(msg.timestamp) || 0) : null;
+  const { prevMsg, nextMsg } = rowNeighbours(ctx, msg, idx);
 
   // ── System / group-event notification ─────────────────────────
   // Older Telegram history rows accidentally stored pin events as
@@ -190,8 +202,10 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
   // Each channel like its app: Telegram chips INSIDE the message frame, Zalo's corner hangs from the bottom-right corner (its
   // button always shown on the last message of a run, like Zalo)
   const isTelegramMsg = isTelegramCh(msg.channel);
+  // The old group's messages shown in its upgraded Telegram supergroup: read-only, that group takes no more actions
+  const fromUpgradedGroup = isFromUpgradedGroup(msg, activeThreadId);
   // Messenger takes no reaction on a poll (its own app offers none there)
-  const reactionsShown = channelCap.supportsReaction && !isEcardMsg && !isGroupedStickerFirst
+  const reactionsShown = channelCap.supportsReaction && !isEcardMsg && !isGroupedStickerFirst && !fromUpgradedGroup
     && !(isFacebook(msg.channel) && msg.msg_type === 'fb.poll');
   const telegramChips = reactionsShown && isTelegramMsg && hasReactions && !telegramPostMeta;
   // Telegram photo / album / file / contact card with reactions: ONE frame around the content and the chips (like Telegram, and like
@@ -242,7 +256,7 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
 
   // First visible message: attach ref for IntersectionObserver (loadMore trigger)
   return (
-    <div key={msg.msg_id + idx} id={`msg-${msg.msg_id}`} data-msg-ids={getRowMsgIds(msg)} data-out={isSent ? '' : undefined}
+    <div key={msg.msg_id} id={`msg-${msg.msg_id}`} data-msg-ids={getRowMsgIds(msg)} data-out={isSent ? '' : undefined}
       className={`flex flex-col mb-0.5 rounded-lg transition-colors ${isEcardMsg ? 'items-center' : isSent ? 'items-end' : 'items-start'} group/msg${isMsgSelected ? ' bg-blue-500/10 ring-1 ring-blue-500/40 rounded-lg' : ''}${isSelecting && !isEcardMsg ? ' cursor-pointer' : ''}`}
       onClick={isSelecting && !isEcardMsg ? (e) => {
         // Skip the click if a drag-select just ended (avoids toggling right after a drag)
@@ -408,7 +422,7 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
                 ? <PollBubble msg={msg} isSent={isSent} activeAccountId={activeAccountId || ''} threadId={activeThreadId || ''} />
                 : msg.msg_type === 'fb.poll'
                   ? <FacebookPollBubble msg={msg} isSent={isSent} accountId={activeAccountId || ''} threadId={activeThreadId || ''} getPerson={pollPersonResolver(ctx)} />
-                  : <TelegramPollBubble msg={msg} isSent={isSent} />
+                  : <TelegramPollBubble msg={msg} isSent={isSent} accountId={activeAccountId || ''} readOnly={fromUpgradedGroup || !isTelegramUser(msg.channel)} getPerson={pollPersonResolver(ctx)} />
               }
               renderVideo={() => <VideoMessageBody ctx={ctx} msg={msg} telegramPostMeta={telegramPostMeta} />}
               renderVoice={() => <VoiceBubble msg={msg} isSent={isSent} />}
@@ -501,7 +515,7 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
         </div>{/* end bubble area (flex items-end gap-2) */}
 
         {/* Hover action buttons - visible on msg hover, outside bubble */}
-        {!isEcardMsg && !isGroupedStickerFirst && !isSelecting && (
+        {!isEcardMsg && !isGroupedStickerFirst && !isSelecting && !fromUpgradedGroup && (
         <MessageHoverActions ctx={ctx} msg={msg} isSent={isSent} afterReactionButton={reactionsShown && (isTelegramMsg || isZaloReactions)} />
         )}
       </div>{/* end outer row */}

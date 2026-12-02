@@ -6,6 +6,8 @@ import { useAppStore } from '@/store/app/appStore';
 import { Spinner } from '@/components/common/PageLoading';
 import { CHANNEL } from '@/lib/channels/channelHelper';
 import { AI_MODEL_OPTIONS } from '../../../../shared/ai/aiModelCatalog';
+import { PLUGIN_AI_PLATFORM } from '../../../../shared/ai/pluginAiProvider';
+import { getAIPlatformMeta } from '@/components/integration/ai/aiPlatformMeta';
 import PublicAddressCard from '@/components/common/cloud/PublicAddressCard';
 
 // ─── Webhook URL field component ─────────────────────────────────────
@@ -5168,7 +5170,10 @@ export default function NodeConfigPanel({ node, nodes, edges, onConfigChange, on
                     <span className="flex-1 min-w-0">
                       <span className="wf-choice__title block truncate">{a.name}</span>
                       <span className="wf-choice__meta block truncate">
-                        {a.platform?.toUpperCase()} • {a.model}
+                        {/* An app-served assistant often has no model id (empty = the app's own default): show the platform label, not the raw "plugin" key. */}
+                        {a.platform === PLUGIN_AI_PLATFORM
+                          ? `${getAIPlatformMeta(a.platform).label} • ${a.model || tr('Mặc định của ứng dụng')}`
+                          : `${a.platform?.toUpperCase()} • ${a.model}`}
                       </span>
                     </span>
                     {isActive && <CheckCircleIcon className="w-[18px] h-[18px] flex-shrink-0 text-[color:var(--wf-focus)]" />}

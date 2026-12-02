@@ -188,6 +188,16 @@ export function registerTelegramUserIpc(): void {
     }
   });
 
+  // ── Avatars of 1:1 chats shown in the conversation list without one (a newly added account) ──
+  ipcMain.handle('telegramUser:hydrateAvatars', async (_event, params: { accountId: string; chatIds: string[] }) => {
+    try {
+      return await TelegramUser.hydrateUserAvatars(params.accountId, Array.isArray(params.chatIds) ? params.chatIds : []);
+    } catch (err: any) {
+      Logger.error(`[telegramUser:hydrateAvatars] ${err.message}`);
+      return { success: false, error: err.message };
+    }
+  });
+
   // ── Get bot commands (via users.getFullUser → botInfo.commands) ─────────
   ipcMain.handle('telegramUser:getBotCommands', async (_event, params: { accountId: string; botId: string }) => {
     try {
@@ -622,6 +632,27 @@ export function registerTelegramUserIpc(): void {
   // Results of the polls currently shown (messages.getPollResults)
   ipcMain.handle('telegramUser:refreshPollResults', async (_event, params: { accountId: string; chatId: string; messageIds: string[] }) => {
     try { return await TelegramUser.refreshPollResults(params.accountId, params.chatId, params.messageIds); }
+    catch (err: any) { return { success: false, error: err.message }; }
+  });
+
+  // Vote in a poll (messages.sendVote): options = base64 option bytes, empty = take the vote back
+  ipcMain.handle('telegramUser:votePoll', async (_event, params: { accountId: string; chatId: string; messageId: string; options: string[] }) => {
+    try { return await TelegramUser.votePoll(params.accountId, params.chatId, params.messageId, params.options || []); }
+    catch (err: any) { return { success: false, error: err.message }; }
+  });
+
+  // Who voted in a public poll (messages.getPollVotes), one page, of one option when given
+  ipcMain.handle('telegramUser:getPollVoters', async (_event, params: { accountId: string; chatId: string; messageId: string; option?: string; offset?: string; limit?: number }) => {
+    try {
+      return await TelegramUser.getPollVoters(params.accountId, params.chatId, params.messageId, {
+        option: params.option, offset: params.offset, limit: params.limit,
+      });
+    } catch (err: any) { return { success: false, error: err.message }; }
+  });
+
+  // Supergroup upgraded from a basic group: link the old group's history (channels.getFullChannel, once per session)
+  ipcMain.handle('telegramUser:linkUpgradedGroup', async (_event, params: { accountId: string; chatId: string }) => {
+    try { return await TelegramUser.linkUpgradedGroup(params.accountId, params.chatId); }
     catch (err: any) { return { success: false, error: err.message }; }
   });
 

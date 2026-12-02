@@ -19,6 +19,7 @@ import {
     accountParams, mapConversation, mapMessage, messageParams, notFound, offsetPage, pageShape, threadParams,
     threadTypeSchema, allowPrivateTargets,
 } from './common';
+import { isLocalMediaUrl, localMediaUrlToPath } from '../../../shared/media/localMediaUrl';
 import { tr } from '../../../shared/i18n';
 
 export interface ChatRouteDeps {
@@ -27,7 +28,9 @@ export interface ChatRouteDeps {
 
 const conversationSchema = s.object({
     thread_id: s.string(), account_id: s.string(), channel: s.string(), type: s.string(), display_name: s.string(),
-    alias: s.string(), avatar_url: s.string(), phone: s.string(), is_friend: s.boolean(), unread_count: s.int(),
+    alias: s.string(), avatar_url: s.string(),
+    has_avatar_file: s.boolean().optional().describe(tr('Ảnh đại diện là file app lưu trên máy (avatar_url để trống): lấy ảnh bằng getConversationAvatar')),
+    phone: s.string(), is_friend: s.boolean(), unread_count: s.int(),
     last_message: s.string(), last_message_time: s.int(), is_muted: s.boolean(), mute_until: s.int(),
     is_in_others: s.boolean(), has_mention: s.boolean(),
 });
@@ -60,8 +63,9 @@ const sendBody = s.object({
     attachments: s.array(attachmentInput).max(10).optional(),
     sticker_id: s.union(s.string(), s.int()).optional(),
     link: s.object({ url: s.string().format('uri'), text: s.string().max(2000).optional() }).optional(),
-    quote_msg_id: s.string().optional().describe(tr('Trả lời tin nhắn này')),
+    quote_msg_id: s.string().optional().describe(tr('Trả lời tin nhắn này. Bot Telegram trả lời được cả tin trong nhóm mà bot không lưu (id tin của nhóm)')),
     mentions: s.array(mentionSchema).max(50).optional(),
+    topic_id: s.string().max(32).optional().describe(tr('Telegram: gửi vào chủ đề (forum topic) này, lấy từ `topic_id` của tin; 1 (General) gửi như tin thường. Kênh khác bỏ qua')),
 });
 
 export async function threadTypeOf(ctx: ApiContext, accountId: string, threadId: string, explicit?: ThreadType): Promise<ThreadType> {
@@ -79,6 +83,23 @@ export async function loadMessage(ctx: ApiContext, accountId: string, threadId: 
     const row = res?.message;
     if (!row || String(row.thread_id) !== String(threadId)) notFound(`tin nhắn ${msgId}`);
     return row;
+}
+
+/**
+ * Message a send answers (`quote_msg_id`). A Telegram bot may answer a group message it never stored (privacy mode, or only the
+ * owner's user account reads the group): supergroup message ids are the same for every member, so a numeric id becomes a bare
+ * reference that the bot sends as reply_parameters.
+ */
+async function quotedMessage(ctx: ApiContext, acc: AccountInfo, threadId: string, msgId: string): Promise<any> {
+    try {
+        return await loadMessage(ctx, acc.id, threadId, msgId);
+    } catch (err) {
+        const id = String(msgId).replace(/^tg_/, '');
+        if (err instanceof ApiError && err.status === 404 && acc.channel === CHANNELS.TELEGRAM_BOT && /^\d{1,12}$/.test(id)) {
+            return { msg_id: id, thread_id: threadId };
+        }
+        throw err;
+    }
 }
 
 /** Turn an attachment input into a file on the machine (only files created by the server or allowed library files). */
@@ -154,6 +175,20 @@ export function chatRoutes(deps: ChatRouteDeps): RouteDef[] {
                     labels: labels?.labels || [],
                     pinned: (pins?.threadIds || []).map(String).includes(String(ctx.params.threadId)),
                 };
+            },
+        }),
+        route({
+            method: 'GET', path: '/accounts/:accountId/conversations/:threadId/avatar', scope: 'media:read', tags: ['Media'], operationId: 'getConversationAvatar',
+            summary: tr('Ảnh đại diện của một hội thoại mà app đã lưu trên máy (hội thoại có has_avatar_file)'),
+            params: threadParams,
+            rawResponse: { contentType: 'image/jpeg', description: tr('Ảnh đại diện'), file: true },
+            handler: async ctx => {
+                const acc = await ctx.account(ctx.params.accountId);
+                const res = await ctx.call('db:getContactById', { zaloId: acc.id, contactId: ctx.params.threadId });
+                const avatar = String(res?.contact?.avatar_url || '');
+                const filePath = isLocalMediaUrl(avatar) ? localMediaUrlToPath(avatar, { windows: process.platform === 'win32' }) : '';
+                if (!filePath || !/\.(?:jpe?g|png|webp|gif)$/i.test(filePath)) throw new ApiError(404, 'NOT_FOUND', tr('Hội thoại này chưa có ảnh đại diện lưu trên máy'));
+                return streamFile(ctx, filePath);
             },
         }),
         route({
@@ -262,9 +297,11 @@ export function chatRoutes(deps: ChatRouteDeps): RouteDef[] {
             }),
             handler: async ctx => {
                 const acc = await ctx.account(ctx.params.accountId);
-                const res = await ctx.call('db:searchMessages', { zaloId: acc.id, query: ctx.query.q });
-                let rows: any[] = res?.results || [];
-                if (ctx.query.thread_id) rows = rows.filter(r => String(r.thread_id) === String(ctx.query.thread_id));
+                // The conversation filter runs in the DB: filtering the account's first page afterwards missed most matches of a busy chat
+                const res = await ctx.call('db:searchMessages', {
+                    zaloId: acc.id, query: ctx.query.q, threadId: ctx.query.thread_id || undefined, limit: ctx.query.limit,
+                });
+                const rows: any[] = res?.results || [];
                 return rows.slice(0, ctx.query.limit).map(mapMessage);
             },
         }),
@@ -309,10 +346,12 @@ export function chatRoutes(deps: ChatRouteDeps): RouteDef[] {
                 if (!b.text && !(b.attachments?.length) && b.sticker_id === undefined && !b.link) {
                     throw new ApiError(400, 'VALIDATION_ERROR', tr('Cần ít nhất một trong text, attachments, sticker_id, link'));
                 }
+                // Telegram forum topic; undefined (General, other channels) = the ordinary send
+                const topicId = actions.telegramTopicId(acc, b.topic_id);
                 actions.requireOnline(acc);
                 const threadId = ctx.params.threadId;
                 const threadType = await threadTypeOf(ctx, acc.id, threadId, b.thread_type);
-                const quoteRow = b.quote_msg_id ? await loadMessage(ctx, acc.id, threadId, b.quote_msg_id) : undefined;
+                const quoteRow = b.quote_msg_id ? await quotedMessage(ctx, acc, threadId, b.quote_msg_id) : undefined;
                 const files = [];
                 for (const a of b.attachments || []) files.push(await resolveAttachment(ctx, deps, a));
 
@@ -323,7 +362,7 @@ export function chatRoutes(deps: ChatRouteDeps): RouteDef[] {
                     const file = files[index];
                     const isPlainImage = file.kind === 'image' && !file.caption;
                     if (!isPlainImage) {
-                        const res = await actions.sendFile(ctx, acc, { threadId, threadType, filePath: file.path, kind: file.kind, caption: file.caption, quoteRow });
+                        const res = await actions.sendFile(ctx, acc, { threadId, threadType, filePath: file.path, kind: file.kind, caption: file.caption, quoteRow, topicId });
                         sent.push({ type: file.kind, ...extractSentId(res) });
                         index++;
                         continue;
@@ -332,25 +371,25 @@ export function chatRoutes(deps: ChatRouteDeps): RouteDef[] {
                     while (end < files.length && files[end].kind === 'image' && !files[end].caption) end++;
                     const run = files.slice(index, end);
                     if (run.length === 1) {
-                        const res = await actions.sendFile(ctx, acc, { threadId, threadType, filePath: run[0].path, kind: 'image', quoteRow });
+                        const res = await actions.sendFile(ctx, acc, { threadId, threadType, filePath: run[0].path, kind: 'image', quoteRow, topicId });
                         sent.push({ type: 'image', ...extractSentId(res) });
                     } else {
-                        const res = await actions.sendImages(ctx, acc, { threadId, threadType, filePaths: run.map(f => f.path), quoteRow });
+                        const res = await actions.sendImages(ctx, acc, { threadId, threadType, filePaths: run.map(f => f.path), quoteRow, topicId });
                         sent.push({ type: 'image', count: run.length, ...extractSentId(res) });
                     }
                     index = end;
                 }
                 if (b.sticker_id !== undefined) {
-                    const res = await actions.sendSticker(ctx, acc, threadId, threadType, b.sticker_id);
+                    const res = await actions.sendSticker(ctx, acc, threadId, threadType, b.sticker_id, topicId);
                     sent.push({ type: 'sticker', ...extractSentId(res) });
                 }
                 if (b.link) {
-                    const res = await actions.sendLink(ctx, acc, threadId, threadType, b.link.url, b.link.text);
+                    const res = await actions.sendLink(ctx, acc, threadId, threadType, b.link.url, b.link.text, topicId);
                     sent.push({ type: 'link', ...extractSentId(res) });
                 }
                 if (b.text) {
                     const res = await actions.sendText(ctx, acc, {
-                        threadId, threadType, text: b.text, quoteRow: files.length ? undefined : quoteRow, mentions: b.mentions,
+                        threadId, threadType, text: b.text, quoteRow: files.length ? undefined : quoteRow, mentions: b.mentions, topicId,
                     });
                     sent.push({ type: 'text', ...extractSentId(res) });
                 }
@@ -509,11 +548,15 @@ export function chatRoutes(deps: ChatRouteDeps): RouteDef[] {
             method: 'POST', path: '/accounts/:accountId/conversations/:threadId/typing', scope: 'chat:send', tags, operationId: 'sendTyping',
             summary: tr('Hiện trạng thái "đang gõ"'),
             params: threadParams,
-            body: s.object({ thread_type: threadTypeSchema.optional() }).optional(),
+            body: s.object({
+                thread_type: threadTypeSchema.optional(),
+                topic_id: s.string().max(32).optional().describe(tr('Bot Telegram: hiện "đang gõ" trong chủ đề (forum topic) này. Kênh khác bỏ qua')),
+            }).optional(),
             handler: async ctx => {
                 const acc = await ctx.account(ctx.params.accountId);
+                const topicId = actions.telegramTopicId(acc, ctx.body?.topic_id);
                 const threadType = await threadTypeOf(ctx, acc.id, ctx.params.threadId, ctx.body?.thread_type);
-                await actions.typing(ctx, acc, ctx.params.threadId, threadType);
+                await actions.typing(ctx, acc, ctx.params.threadId, threadType, topicId);
                 return { typing: true };
             },
         }),
@@ -565,11 +608,16 @@ export function chatRoutes(deps: ChatRouteDeps): RouteDef[] {
                 let filePath = '';
                 try {
                     const lp = typeof row.local_paths === 'string' ? JSON.parse(row.local_paths || '{}') : (row.local_paths || {});
-                    filePath = String(lp?.main || lp?.file || '');
+                    filePath = actions.storedMediaPath(lp);
                 } catch { filePath = ''; }
                 if (!filePath && acc.channel === CHANNELS.ZALO && (kind === 'image' || kind === 'video' || kind === 'file' || kind === 'voice')) {
                     const dl = await ctx.call('file:downloadMessageMedia', { zaloId: acc.id, msgId: String(row.msg_id), threadId: String(row.thread_id), kind }, { timeoutMs: 300_000 });
                     filePath = String(dl?.localPath || '');
+                }
+                // Telegram (user or bot): file not on disk (history message, background download pending or failed, file removed)
+                // → the app's own Telegram download, waited for like Zalo above
+                if (isAccountChannel(acc, CHANNELS.TELEGRAM_USER, CHANNELS.TELEGRAM_BOT) && !fileOnDisk(filePath) && actions.hasTelegramMedia(row)) {
+                    filePath = await actions.downloadTelegramMedia(ctx, acc, row);
                 }
                 if (!filePath) throw new ApiError(404, 'NOT_FOUND', tr('Tin này không có file trên máy (hoặc link đã hết hạn)'));
                 return streamFile(ctx, filePath);
@@ -583,6 +631,16 @@ const VOICE_MSG_TYPES = ['chat.voice', 'voice', 'audio'];
 
 function fmtMb(bytes: number): string {
     return `${(bytes / (1024 * 1024)).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`;
+}
+
+/** The stored path still points at a file (relative media/... paths resolve through FileStorageService, like streamFile). */
+function fileOnDisk(filePath: string): boolean {
+    if (!filePath) return false;
+    let abs = filePath;
+    try {
+        abs = require('../../file/FileStorageService').default.resolveAbsolutePath(filePath);
+    } catch { /* test */ }
+    return !!abs && fs.existsSync(abs);
 }
 
 /**

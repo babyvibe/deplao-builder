@@ -66,6 +66,10 @@ function truncate(data: any): { data: any; truncated: boolean } {
     }
 }
 
+/** How long a message already published is not published again (internal events repeat it, see isRepeatedMessage). */
+const MESSAGE_REPEAT_MS = 10 * 60_000;
+const MESSAGE_REPEAT_KEEP = 5000;
+
 export class EventHub {
     private listeners = new Set<EventListener>();
     private unsubscribers: Array<() => void> = [];
@@ -73,6 +77,8 @@ export class EventHub {
     private lastPrune = 0;
     private consumerCache: { at: number; value: boolean } | null = null;
     private memorySeq = 0;
+    /** Messages published lately: "<account>:<thread>:<msg_id>" → when. */
+    private recentMessages = new Map<string, number>();
 
     constructor(private readonly deps: EventHubDeps) {}
 
@@ -146,7 +152,31 @@ export class EventHub {
 
     async process(source: string, data: any): Promise<ApiEvent[]> {
         const partials = await normalizeEvent(source, data, this.deps.helpers);
-        return partials.map(p => this.publish(p));
+        return partials.filter(p => !this.isRepeatedMessage(p)).map(p => this.publish(p));
+    }
+
+    /**
+     * The app re-emits a message it already announced so the UI can refresh it: Telegram when a replay merges attachments
+     * (a mention, a link preview), its own sends when the server echo arrives. For webhooks and apps that is the same
+     * message.received / message.sent again, which made bots answer twice: each message id is published once.
+     */
+    private isRepeatedMessage(partial: PartialEvent): boolean {
+        if (partial.type !== 'message.received' && partial.type !== 'message.sent') return false;
+        const message = partial.data?.message;
+        if (!message?.msg_id) return false;
+        const key = `${partial.account_id || ''}:${message.thread_id || ''}:${message.msg_id}`;
+        const now = Date.now();
+        const seen = this.recentMessages.get(key);
+        if (seen !== undefined && now - seen < MESSAGE_REPEAT_MS) return true;
+        this.recentMessages.delete(key);
+        this.recentMessages.set(key, now);
+        if (this.recentMessages.size > MESSAGE_REPEAT_KEEP) {
+            for (const [k, at] of this.recentMessages) {
+                if (this.recentMessages.size <= MESSAGE_REPEAT_KEEP && now - at < MESSAGE_REPEAT_MS) break;
+                this.recentMessages.delete(k);
+            }
+        }
+        return false;
     }
 
     /** Emit a normalized event (used for plugins, webhook pings, tests). */

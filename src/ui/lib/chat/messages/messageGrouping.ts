@@ -9,8 +9,22 @@ import { parseContent } from '@/lib/chat/messages/messageParser';
 import { isZinstantMsgType } from '../../../../shared/zalo/zaloZinstant';
 import { fbPollUpdateFromAttachments } from '../../../../shared/facebook/facebookSpecialMessages';
 
-/** Extracts the groupLayoutId from a photo message sent as a group (is_group_layout=1) */
+const groupLayoutIds = new WeakMap<object, string | null>();
+
+/**
+ * Extracts the groupLayoutId from a photo message sent as a group (is_group_layout=1). Kept per message object (a store update
+ * replaces the object it changes): the albums are regrouped on every new message, each lookup parses the content JSON.
+ */
 export function getGroupLayoutId(msg: any): string | null {
+  if (!msg || typeof msg !== 'object') return null;
+  const cached = groupLayoutIds.get(msg);
+  if (cached !== undefined) return cached;
+  const layoutId = readGroupLayoutId(msg);
+  groupLayoutIds.set(msg, layoutId);
+  return layoutId;
+}
+
+function readGroupLayoutId(msg: any): string | null {
   if (!isMediaType(msg.msg_type, msg.content, msg.attachments)) return null;
   if (isTelegram(msg.channel)) {
     // Telegram's grouped_id is authoritative for a mixed media album.
@@ -234,10 +248,24 @@ export interface MsgTypeInfo {
 }
 
 /** Message type + text content parsed for each message (JSON.parse once per message, not on every render). */
+/**
+ * Type info per message OBJECT (a store update replaces the object of a message it changes), separately for "drawn as an
+ * album" or not. The list is rebuilt on every new message / reaction / read mark; parsing every message's JSON again each
+ * time (isCardType, isMediaType, parseContent…) took ~20 ms per new message in a 200-message conversation.
+ */
+const msgTypeInfoCache = new WeakMap<object, { album?: MsgTypeInfo; single?: MsgTypeInfo }>();
+
 export function buildMsgTypeCache(msgs: any[], groupedFirstMsgs: Record<string, any[]>): Map<string, MsgTypeInfo> {
   const cache = new Map<string, MsgTypeInfo>();
 
   msgs.forEach((msg) => {
+    const inAlbum = !!groupedFirstMsgs[msg.msg_id];
+    const cachedInfo = msg && typeof msg === 'object' ? msgTypeInfoCache.get(msg) : undefined;
+    const reused = inAlbum ? cachedInfo?.album : cachedInfo?.single;
+    if (reused) {
+      cache.set(msg.msg_id, reused);
+      return;
+    }
     const mt = msg.msg_type || '';
     const mc = msg.content || '';
 
@@ -261,10 +289,16 @@ export function buildMsgTypeCache(msgs: any[], groupedFirstMsgs: Record<string, 
       ? ''
       : parseContent(mc, mt, msg.channel);
 
-    cache.set(msg.msg_id, {
+    const info: MsgTypeInfo = {
       isCard, isEcard, isSticker, isRtf, isPoll, isVideo, isVoice,
       isGroupMedia, isMedia, isFile, isZinstant, content
-    });
+    };
+    cache.set(msg.msg_id, info);
+    if (msg && typeof msg === 'object') {
+      const entry = cachedInfo || {};
+      if (inAlbum) entry.album = info; else entry.single = info;
+      if (!cachedInfo) msgTypeInfoCache.set(msg, entry);
+    }
   });
 
   return cache;

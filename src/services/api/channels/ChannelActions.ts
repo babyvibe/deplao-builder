@@ -50,6 +50,27 @@ export function unsupported(acc: AccountInfo, action: string): never {
     throw new ApiError(422, 'CHANNEL_UNSUPPORTED', tr('Kênh {{channel}} không hỗ trợ {{action}}', { channel: acc.channel, action }));
 }
 
+/**
+ * Forum topic of a send (`topic_id`). Only Telegram has topics; other channels ignore the value. The General topic (id 1) is the
+ * group's main timeline and goes out like an ordinary message, as in the composer (isTelegramForumGeneral).
+ */
+export function telegramTopicId(acc: AccountInfo, topicId: unknown): string | undefined {
+    if (acc.channel !== CHANNELS.TELEGRAM_USER && acc.channel !== CHANNELS.TELEGRAM_BOT) return undefined;
+    const id = topicId === undefined || topicId === null ? '' : String(topicId).trim();
+    if (!id) return undefined;
+    if (!/^\d{1,12}$/.test(id)) throw new ApiError(400, 'VALIDATION_ERROR', tr('topic_id của Telegram là số'));
+    return id === '1' ? undefined : id;
+}
+
+/**
+ * reply_parameters of a Telegram bot send. The quoted row may be a bare `{ msg_id }` reference to a group message only the
+ * owner's user account stored (see quotedMessage in routes/chat.ts): supergroup message ids are the same for every member.
+ */
+function botReplyTo(quoteRow: any): { replyToMessageId?: string } {
+    const id = quoteRow ? String(quoteRow.msg_id ?? '').replace(/^tg_/, '') : '';
+    return /^\d{1,12}$/.test(id) ? { replyToMessageId: id } : {};
+}
+
 /** Copy of buildQuotePayload (MessageInput.tsx): a Zalo quote needs the original message object. */
 export function buildQuotePayload(msg: any): string | null {
     if (!msg) return null;
@@ -97,6 +118,8 @@ export interface SendTextInput {
     text: string;
     quoteRow?: any;
     mentions?: Mention[];
+    /** Telegram forum topic (see telegramTopicId); other channels ignore it. */
+    topicId?: string;
 }
 
 export async function sendText(ctx: ApiContext, acc: AccountInfo, input: SendTextInput): Promise<any> {
@@ -125,6 +148,17 @@ export async function sendText(ctx: ApiContext, acc: AccountInfo, input: SendTex
             });
         }
         case CHANNELS.TELEGRAM_USER:
+            // A forum topic goes through the composer's topic path: a plain send would land in General
+            if (input.topicId) {
+                return ctx.call('telegramUser:sendTopicMessage', {
+                    accountId: acc.id,
+                    chatId: input.threadId,
+                    topicRootMessageId: input.topicId,
+                    text: input.text,
+                    mentions: toUidMentions(input.mentions),
+                    replyToMsgId: input.quoteRow ? String(input.quoteRow.msg_id).replace(/^tg_/, '') : undefined,
+                });
+            }
             return ctx.call('telegramUser:sendMessage', {
                 accountId: acc.id,
                 chatId: input.threadId,
@@ -138,6 +172,8 @@ export async function sendText(ctx: ApiContext, acc: AccountInfo, input: SendTex
                 chatId: input.threadId,
                 text: input.text,
                 mentions: toUidMentions(input.mentions),
+                ...(input.topicId ? { messageThreadId: input.topicId } : {}),
+                ...botReplyTo(input.quoteRow),
             });
         default:
             return unsupported(acc, 'gửi tin nhắn');
@@ -154,6 +190,8 @@ export interface SendFileInput {
     kind: FileKind;
     caption?: string;
     quoteRow?: any;
+    /** Telegram forum topic (see telegramTopicId); other channels ignore it. */
+    topicId?: string;
 }
 
 export async function sendFile(ctx: ApiContext, acc: AccountInfo, input: SendFileInput): Promise<any> {
@@ -192,6 +230,17 @@ export async function sendFile(ctx: ApiContext, acc: AccountInfo, input: SendFil
                 ...(input.quoteRow ? { replyToMessageId: String(input.quoteRow.msg_id) } : {}),
             }, { timeoutMs: 300_000 });
         case CHANNELS.TELEGRAM_USER:
+            if (input.topicId) {
+                return ctx.call('telegramUser:sendTopicFile', {
+                    accountId: acc.id,
+                    chatId: input.threadId,
+                    topicRootMessageId: input.topicId,
+                    filePath: input.filePath,
+                    caption: input.caption || '',
+                    fileType: input.kind,
+                    replyToMsgId: input.quoteRow ? String(input.quoteRow.msg_id).replace(/^tg_/, '') : undefined,
+                }, { timeoutMs: 300_000 });
+            }
             return ctx.call('telegramUser:sendFile', {
                 accountId: acc.id,
                 chatId: input.threadId,
@@ -200,14 +249,16 @@ export async function sendFile(ctx: ApiContext, acc: AccountInfo, input: SendFil
                 fileType: input.kind,
                 replyToMsgId: input.quoteRow ? String(input.quoteRow.msg_id).replace(/^tg_/, '') : undefined,
             }, { timeoutMs: 300_000 });
-        case CHANNELS.TELEGRAM_BOT:
+        case CHANNELS.TELEGRAM_BOT: {
+            const topic = { ...(input.topicId ? { messageThreadId: input.topicId } : {}), ...botReplyTo(input.quoteRow) };
             if (input.kind === 'image') {
-                return ctx.call('telegram:sendPhoto', { accountId: acc.id, chatId: input.threadId, photoPath: input.filePath, caption: input.caption || '' }, { timeoutMs: 180_000 });
+                return ctx.call('telegram:sendPhoto', { accountId: acc.id, chatId: input.threadId, photoPath: input.filePath, caption: input.caption || '', ...topic }, { timeoutMs: 180_000 });
             }
             if (input.kind === 'video') {
-                return ctx.call('telegram:sendVideo', { accountId: acc.id, chatId: input.threadId, videoPath: input.filePath, caption: input.caption || '' }, { timeoutMs: 300_000 });
+                return ctx.call('telegram:sendVideo', { accountId: acc.id, chatId: input.threadId, videoPath: input.filePath, caption: input.caption || '', ...topic }, { timeoutMs: 300_000 });
             }
-            return ctx.call('telegram:sendDocument', { accountId: acc.id, chatId: input.threadId, filePath: input.filePath, caption: input.caption || '' }, { timeoutMs: 300_000 });
+            return ctx.call('telegram:sendDocument', { accountId: acc.id, chatId: input.threadId, filePath: input.filePath, caption: input.caption || '', ...topic }, { timeoutMs: 300_000 });
+        }
         default:
             return unsupported(acc, 'gửi file');
     }
@@ -224,6 +275,8 @@ export async function sendImages(ctx: ApiContext, acc: AccountInfo, input: {
     filePaths: string[];
     caption?: string;
     quoteRow?: any;
+    /** Telegram forum topic (see telegramTopicId); other channels ignore it. */
+    topicId?: string;
 }): Promise<any> {
     requireOnline(acc);
     const type = threadTypeNum(input.threadType);
@@ -259,6 +312,7 @@ export async function sendImages(ctx: ApiContext, acc: AccountInfo, input: {
                 filePaths: files,
                 caption: input.caption || '',
                 replyToMsgId: input.quoteRow ? String(input.quoteRow.msg_id).replace(/^tg_/, '') : undefined,
+                ...(input.topicId ? { topicRootMessageId: input.topicId } : {}),
             }, { timeoutMs: 300_000 });
         case CHANNELS.TELEGRAM_BOT:
             return ctx.call('telegram:sendPhotoAlbum', {
@@ -266,6 +320,8 @@ export async function sendImages(ctx: ApiContext, acc: AccountInfo, input: {
                 chatId: input.threadId,
                 photoPaths: files,
                 caption: input.caption || '',
+                ...(input.topicId ? { messageThreadId: input.topicId } : {}),
+                ...botReplyTo(input.quoteRow),
             }, { timeoutMs: 300_000 });
         default:
             return unsupported(acc, 'gửi ảnh');
@@ -309,24 +365,27 @@ async function sendZaloVideo(ctx: ApiContext, acc: AccountInfo, input: SendFileI
     return res;
 }
 
-export async function sendSticker(ctx: ApiContext, acc: AccountInfo, threadId: string, threadType: ThreadType, stickerId: string | number): Promise<any> {
+export async function sendSticker(ctx: ApiContext, acc: AccountInfo, threadId: string, threadType: ThreadType, stickerId: string | number, topicId?: string): Promise<any> {
     requireOnline(acc);
     if (acc.channel === CHANNELS.ZALO) {
         return ctx.call('zalo:sendSticker', { auth: await zaloAuth(ctx, acc.id), stickerId, threadId, type: threadTypeNum(threadType) });
     }
     if (acc.channel === CHANNELS.TELEGRAM_USER) {
-        return ctx.call('telegramUser:sendSticker', { accountId: acc.id, chatId: threadId, stickerId: String(stickerId) });
+        return ctx.call('telegramUser:sendSticker', {
+            accountId: acc.id, chatId: threadId, stickerId: String(stickerId),
+            ...(topicId ? { topicRootMessageId: topicId } : {}),
+        });
     }
     return unsupported(acc, 'gửi sticker');
 }
 
-export async function sendLink(ctx: ApiContext, acc: AccountInfo, threadId: string, threadType: ThreadType, url: string, text?: string): Promise<any> {
+export async function sendLink(ctx: ApiContext, acc: AccountInfo, threadId: string, threadType: ThreadType, url: string, text?: string, topicId?: string): Promise<any> {
     requireOnline(acc);
     if (acc.channel === CHANNELS.ZALO) {
         return ctx.call('zalo:sendLink', { auth: await zaloAuth(ctx, acc.id), url, threadId, type: threadTypeNum(threadType), message: text || '' });
     }
     // Other channels: the link is a plain text message.
-    return sendText(ctx, acc, { threadId, threadType, text: text ? `${text}\n${url}` : url });
+    return sendText(ctx, acc, { threadId, threadType, text: text ? `${text}\n${url}` : url, topicId });
 }
 
 // ─── Actions on existing messages ────────────────────────────────────────────────
@@ -449,7 +508,7 @@ export async function markRead(ctx: ApiContext, acc: AccountInfo, threadId: stri
     }
 }
 
-export async function typing(ctx: ApiContext, acc: AccountInfo, threadId: string, threadType: ThreadType): Promise<void> {
+export async function typing(ctx: ApiContext, acc: AccountInfo, threadId: string, threadType: ThreadType, topicId?: string): Promise<void> {
     requireOnline(acc);
     switch (acc.channel) {
         case CHANNELS.ZALO:
@@ -460,6 +519,12 @@ export async function typing(ctx: ApiContext, acc: AccountInfo, threadId: string
             return;
         case CHANNELS.TELEGRAM_USER:
             await ctx.call('telegramUser:sendTyping', { accountId: acc.id, chatId: threadId });
+            return;
+        case CHANNELS.TELEGRAM_BOT:
+            // Bot API sendChatAction: the status lasts about 5 s or until the bot's next message
+            await ctx.call('telegram:sendChatAction', {
+                accountId: acc.id, chatId: threadId, action: 'typing', ...(topicId ? { messageThreadId: topicId } : {}),
+            });
             return;
         default:
             unsupported(acc, 'hiệu ứng đang gõ');
@@ -558,6 +623,43 @@ export async function forward(ctx: ApiContext, acc: AccountInfo, row: any, targe
         default:
             throw new ApiError(502, 'UPSTREAM_ERROR', tr('Không tải được tệp của tin nhắn (link đã hết hạn?) nên không chuyển tiếp được'));
     }
+}
+
+/** Attachment types that carry a downloadable file, on both the user-account and the bot rows. */
+const TELEGRAM_FILE_ATTACHMENTS = ['photo', 'video', 'gif', 'file', 'sticker', 'video_note', 'audio', 'voice'];
+
+/** The Telegram row has a file to download (not only text, a poll, a link card or mention / album markers). */
+export function hasTelegramMedia(row: any): boolean {
+    let list: any = row?.attachments;
+    if (typeof list === 'string') {
+        try { list = JSON.parse(list || '[]'); } catch { list = []; }
+    }
+    return (Array.isArray(list) ? list : [list]).some((att: any) => TELEGRAM_FILE_ATTACHMENTS.includes(String(att?.type || '')));
+}
+
+/** File stored in local_paths: Zalo / Facebook use main / file, Telegram keeps videos under `video` and voice / audio under `voice`. */
+export function storedMediaPath(localPaths: any): string {
+    let lp = localPaths;
+    if (typeof lp === 'string') {
+        try { lp = JSON.parse(lp || '{}'); } catch { lp = {}; }
+    }
+    return String(lp?.main || lp?.file || lp?.video || lp?.voice || '');
+}
+
+/**
+ * Downloads a Telegram message's file with the app's own download and waits for it, like file:downloadMessageMedia for Zalo.
+ * User account: the shared per-account download queue (the bubble's repair), `urgent` because the caller waits for this one
+ * file like a click on the download button. Bot: Bot API getFile. Returns the stored path ('' when none).
+ */
+export async function downloadTelegramMedia(ctx: ApiContext, acc: AccountInfo, row: any): Promise<string> {
+    if (acc.channel !== CHANNELS.TELEGRAM_USER && acc.channel !== CHANNELS.TELEGRAM_BOT) return '';
+    requireOnline(acc);
+    const chatId = String(row.thread_id);
+    const messageId = String(row.msg_id).replace(/^tg_/, '');
+    const res = acc.channel === CHANNELS.TELEGRAM_USER
+        ? await ctx.call('telegramUser:repairMessageMedia', { accountId: acc.id, chatId, messageId, urgent: true }, { timeoutMs: 300_000 })
+        : await ctx.call('telegram:downloadMessageMedia', { accountId: acc.id, chatId, messageId }, { timeoutMs: 300_000 });
+    return storedMediaPath(res?.localPaths) || String(res?.localPath || '');
 }
 
 export async function editMessage(ctx: ApiContext, acc: AccountInfo, row: any, text: string): Promise<any> {

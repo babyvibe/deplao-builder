@@ -9,14 +9,30 @@
  * zalo:removeFriend, db:removeFriend, zalo:getUserInfo, zalo:findUser, db:searchContactByPhone.
  */
 import { s } from '../schema';
-import { AccountInfo, ApiContext, route, RouteDef } from '../types';
+import { AccountInfo, ApiContext, ApiError, route, RouteDef } from '../types';
 import { CHANNELS, requireOnline, unsupported } from '../channels/ChannelActions';
-import { accountParams, mapConversation, offsetPage, pageShape, scrub } from './common';
+import { accountParams, isAvatarFile, mapConversation, offsetPage, pageShape, scrub, withoutMachinePaths } from './common';
+import { streamFile } from './chat';
 import { foldSearchText } from '../../../shared/chat/searchFold';
+import { isLocalMediaUrl, localMediaUrlToPath } from '../../../shared/media/localMediaUrl';
 import { tr } from '../../../shared/i18n';
 
 const groupParams = s.object({ accountId: s.id(), groupId: s.id().describe(tr('ID nhóm (thread_id)')) });
 const userParams = s.object({ accountId: s.id(), userId: s.id().describe(tr('ID người dùng trên kênh')) });
+const AVATAR_FILE = /\.(?:jpe?g|png|webp|gif)$/i;
+
+/**
+ * Members as they leave the app. An avatar kept as a file on this machine is not given by its path (the API never returns
+ * one): `avatar` is "" and `has_avatar_file` is true, the picture itself comes from getGroupMemberAvatar.
+ */
+function publicMembers(list: any): any {
+    if (!Array.isArray(list)) return list;
+    return list.map(m => {
+        if (!m || typeof m !== 'object') return m;
+        const out = withoutMachinePaths(m);
+        return isAvatarFile(m.avatar) ? { ...out, avatar: '', has_avatar_file: true } : out;
+    });
+}
 
 async function zaloCall(ctx: ApiContext, acc: AccountInfo, channel: string, payload: Record<string, any>, timeoutMs?: number) {
     requireOnline(acc);
@@ -62,6 +78,7 @@ export function groupRoutes(): RouteDef[] {
         route({
             method: 'GET', path: '/accounts/:accountId/groups/:groupId/members', scope: 'chat:read', tags, operationId: 'listGroupMembers',
             summary: tr('Thành viên nhóm (Zalo: danh sách đã lưu; Telegram: lấy từ kênh)'),
+            description: tr('Ảnh đại diện app lưu trên máy không trả đường dẫn: avatar để trống, has_avatar_file = true, lấy ảnh bằng getGroupMemberAvatar.'),
             params: groupParams,
             query: s.object({ limit: s.int().min(1).max(1000).default(200) }),
             handler: async ctx => {
@@ -69,10 +86,25 @@ export function groupRoutes(): RouteDef[] {
                 if (acc.channel === CHANNELS.TELEGRAM_USER) {
                     requireOnline(acc);
                     const r = await ctx.call('telegramUser:getGroupMembers', { accountId: acc.id, chatId: ctx.params.groupId, limit: ctx.query.limit });
-                    return scrub(r?.members ?? r);
+                    return publicMembers(scrub(r?.members ?? r));
                 }
                 const r = await ctx.call('db:getGroupMembers', { zaloId: acc.id, groupId: ctx.params.groupId });
-                return (r?.members || []).slice(0, ctx.query.limit);
+                return publicMembers((r?.members || []).slice(0, ctx.query.limit));
+            },
+        }),
+        route({
+            method: 'GET', path: '/accounts/:accountId/groups/:groupId/members/:userId/avatar', scope: 'media:read', tags, operationId: 'getGroupMemberAvatar',
+            summary: tr('Ảnh đại diện của một thành viên nhóm mà app đã lưu trên máy (thành viên có has_avatar_file)'),
+            params: s.object({ accountId: s.id(), groupId: s.id().describe(tr('ID nhóm (thread_id)')), userId: s.id().describe(tr('ID thành viên')) }),
+            rawResponse: { contentType: 'image/jpeg', description: tr('Ảnh đại diện'), file: true },
+            handler: async ctx => {
+                const acc = await ctx.account(ctx.params.accountId);
+                const r = await ctx.call('db:getGroupMembers', { zaloId: acc.id, groupId: ctx.params.groupId });
+                const member = (r?.members || []).find((m: any) => String(m?.member_id) === String(ctx.params.userId));
+                const avatar = String(member?.avatar || '');
+                const filePath = isLocalMediaUrl(avatar) ? localMediaUrlToPath(avatar, { windows: process.platform === 'win32' }) : '';
+                if (!filePath || !AVATAR_FILE.test(filePath)) throw new ApiError(404, 'NOT_FOUND', tr('Thành viên này chưa có ảnh đại diện lưu trên máy'));
+                return streamFile(ctx, filePath);
             },
         }),
         route({

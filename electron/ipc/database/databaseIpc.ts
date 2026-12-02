@@ -176,11 +176,13 @@ export function registerDatabaseIpc() {
         }
     });
 
-    ipcMain.handle('db:searchMessages', async (_event, { zaloId, query }) => {
+    // zaloIds: every account of the merged inbox; threadId: the search box of the chat window; limit / offset: "Xem thêm" pages
+    ipcMain.handle('db:searchMessages', async (_event, { zaloId, zaloIds, query, threadId, limit, offset }) => {
         try {
             if (isEmployeeMode()) return { success: true };
-            const results = await DatabaseService.getInstance().searchMessagesAsync(zaloId, query);
-            return { success: true, results };
+            const ownerIds = Array.isArray(zaloIds) && zaloIds.length > 0 ? zaloIds.map(String) : [String(zaloId ?? '')];
+            const page = await DatabaseService.getInstance().searchMessagesPageAsync({ ownerIds, query, threadId, limit, offset });
+            return { success: true, results: page.rows, hasMore: page.hasMore, indexingPercent: page.indexingPercent };
         } catch (error: any) {
             return { success: false, error: error.message };
         }

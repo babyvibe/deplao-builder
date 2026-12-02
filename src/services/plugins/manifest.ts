@@ -19,7 +19,7 @@ export type PluginRuntime = 'web' | 'local' | 'remote';
 export type PluginPermission =
     | 'storage' | 'ui:pages' | 'ui:chat-panel' | 'ui:composer' | 'ui:microphone'
     | 'workflow:nodes' | 'events:emit' | 'network' | 'schedules'
-    | 'cloudflare:workers';
+    | 'cloudflare:workers' | 'ai:provide' | 'system:programs';
 
 export const PLUGIN_PERMISSIONS: ReadonlyArray<{ id: PluginPermission; label: string }> = [
     { id: 'storage', label: tr('Lưu dữ liệu riêng của ứng dụng trên máy này') },
@@ -34,6 +34,10 @@ export const PLUGIN_PERMISSIONS: ReadonlyArray<{ id: PluginPermission; label: st
     { id: 'schedules', label: tr('Chạy định kỳ khi Deplao đang mở') },
     // deplao.cloudflare (backend only): the Cloudflare token is not given to the app; resource names = the pluginShortName prefix.
     { id: 'cloudflare:workers', label: tr('Triển khai Worker và cơ sở dữ liệu D1 lên tài khoản Cloudflare đã kết nối trong Deplao (chỉ tài nguyên mang tên của ứng dụng này), gắn tên miền con cho Worker đó khi bạn đồng ý') },
+    // contributes.aiProviders: the backend answers completions for every Deplao AI feature, so it sees prompts and chat text.
+    { id: 'ai:provide', label: tr('Cung cấp trợ lý AI cho Deplao (dùng trong gợi ý trả lời, workflow, ứng dụng khác)') },
+    // Disclosure only: a local backend is plain Node and can already spawn processes; this tells the user it will.
+    { id: 'system:programs', label: tr('Chạy chương trình đã cài trên máy, ví dụ Claude Code') },
 ];
 
 /** Scopes a plugin may not request (self-granting permissions / machine administration). */
@@ -47,7 +51,7 @@ export const RESERVED_SHORT_NAMES: readonly string[] = [
 ];
 
 /** "nhạy cảm" (sensitive) scope: highlighted in red on the permission approval screen. */
-const RISKY = new Set(['chat:send', 'chat:manage', 'contacts:write', 'crm:write', 'campaigns:run', 'workflow:write', 'integrations:execute', 'integrations:manage', 'erp:write', 'accounts:manage', 'network', 'cloudflare:workers', 'ui:microphone']);
+const RISKY = new Set(['chat:send', 'chat:manage', 'contacts:write', 'crm:write', 'campaigns:run', 'workflow:write', 'integrations:execute', 'integrations:manage', 'erp:write', 'accounts:manage', 'network', 'cloudflare:workers', 'ui:microphone', 'ai:provide', 'system:programs']);
 
 export type SettingFieldType = 'string' | 'number' | 'integer' | 'boolean';
 
@@ -125,6 +129,14 @@ export interface RouteContribution {
     description?: string;
 }
 export interface ScheduleContribution { id: string; cron: string; handler: string; description?: string }
+/** AI provider served by the backend export `aiProviders[id]` (needs the ai:provide permission, runtime local). */
+export interface AiProviderContribution {
+    id: string;
+    label: string;
+    description?: string;
+    /** true = employees and external API keys may use assistants on this provider; default false (personal plans). */
+    sharedUse?: boolean;
+}
 
 export interface PluginManifest {
     id: string;
@@ -152,6 +164,7 @@ export interface PluginManifest {
         routes?: RouteContribution[];
         schedules?: ScheduleContribution[];
         events?: string[];
+        aiProviders?: AiProviderContribution[];
     };
 }
 
@@ -287,6 +300,10 @@ export function validateManifest(raw: any, opts: { dir?: string; appVersion?: st
     const has = (p: string) => perms.includes(p);
     // deplao.cloudflare exists only in the backend running on the machine (PluginApiBridge rejects calls from the UI).
     if (has('cloudflare:workers') && runtime !== 'local') c.add('permissions', tr('quyền "cloudflare:workers" chỉ dùng với runtime local (deplao.cloudflare ở backend)'));
+    // Both describe code running on this machine: a web plugin has no backend and a remote one runs elsewhere.
+    for (const p of ['ai:provide', 'system:programs']) {
+        if (has(p) && runtime !== 'local') c.add('permissions', tr('quyền "{{p}}" chỉ dùng với runtime local (backend chạy trên máy này)', { p }));
+    }
 
     if (raw.accounts !== undefined && raw.accounts !== 'all') {
         if (!Array.isArray(raw.accounts) || raw.accounts.length > 200 || raw.accounts.some((a: any) => !str(a, 200))) c.add('accounts', tr('"all" hoặc mảng id tài khoản'));
@@ -431,6 +448,20 @@ export function validateManifest(raw: any, opts: { dir?: string; appVersion?: st
             events.forEach((e, i) => {
                 if (!EVENT_NAME_RE.test(String(e))) c.add(`contributes.events[${i}]`, tr('chữ thường, số, _ . -'));
             });
+
+            // The provider id ends up in plugin://<pluginId>/<providerId> (ai_assistants.base_url): the id regex keeps "/" out.
+            const aiProviders = list('aiProviders', 5);
+            if (aiProviders.length) {
+                if (!has('ai:provide')) c.add('contributes.aiProviders', tr('cần quyền "ai:provide"'));
+                if (runtime !== 'local') c.add('contributes.aiProviders', tr('chỉ dùng với runtime local (web và remote không có backend chạy trên máy này)'));
+            }
+            aiProviders.forEach((p, i) => {
+                if (!CONTRIB_ID_RE.test(String(p?.id || ''))) c.add(`contributes.aiProviders[${i}].id`, tr('chữ thường, số, "-"'));
+                if (!str(p?.label, 60)) c.add(`contributes.aiProviders[${i}].label`, tr('bắt buộc, ≤ 60 ký tự'));
+                if (p?.description !== undefined && (typeof p.description !== 'string' || p.description.length > 200)) c.add(`contributes.aiProviders[${i}].description`, tr('tối đa 200 ký tự'));
+                if (p?.sharedUse !== undefined && typeof p.sharedUse !== 'boolean') c.add(`contributes.aiProviders[${i}].sharedUse`, 'true | false');
+            });
+            uniq('contributes.aiProviders', aiProviders.map(p => String(p?.id)));
         }
     }
 

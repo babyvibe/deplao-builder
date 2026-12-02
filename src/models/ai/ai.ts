@@ -1,4 +1,5 @@
-export type AIPlatform = 'openai' | 'gemini' | 'claude' | 'deepseek' | 'grok' | 'mistral' | '9router' | 'openrouter';
+/** 'plugin' = served by an installed plugin (base URL `plugin://<pluginId>/<providerId>`, no API key). */
+export type AIPlatform = 'openai' | 'gemini' | 'claude' | 'deepseek' | 'grok' | 'mistral' | '9router' | 'openrouter' | 'plugin';
 
 export interface AIAssistant {
     id: string;
@@ -15,6 +16,8 @@ export interface AIAssistant {
     contextMessageCount: number;
     enabled: boolean;
     isDefault: boolean;
+    /** Assistant that answers once when this one fails (limit, sign-in, offline...); its own fallback is ignored. */
+    fallbackAssistantId: string | null;
     createdAt: number;
     updatedAt: number;
 }

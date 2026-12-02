@@ -1,5 +1,11 @@
 import axios from 'axios';
+import { randomUUID } from 'crypto';
 import { normalizeAIModel } from '../../shared/ai/aiModelCatalog';
+import {
+  PLUGIN_AI_PLATFORM, isPluginAiErrorCode,
+  type AiRequestOrigin, type PluginAiCompleteResult, type PluginAiMessage,
+} from '../../shared/ai/pluginAiProvider';
+import { PluginAiError, requirePluginAiProvider } from './pluginAiBridge';
 
 export interface AIProviderMessage { role: string; content: string; }
 export interface AICompletionRequest {
@@ -10,6 +16,8 @@ export interface AICompletionRequest {
   maxTokens: number;
   temperature?: number;
   baseUrl?: string | null;
+  /** Who asked (feature, assistant, workflow run...). Only plugin providers receive it. */
+  origin?: AiRequestOrigin;
 }
 export interface AICompletionResponse {
   result: string;
@@ -108,12 +116,58 @@ function geminiPayload(messages: AIProviderMessage[], model: string, maxTokens: 
   };
 }
 
+/** How long Deplao waits for a plugin provider; the plugin receives it as req.deadlineMs. */
+const PLUGIN_AI_DEADLINE_MS = 180_000;
+
+function pluginMessages(messages: AIProviderMessage[]): PluginAiMessage[] {
+  return messages
+    .filter(message => typeof message.content === 'string' && message.content.trim())
+    .map((message): PluginAiMessage => ({
+      role: message.role === 'system'
+        ? 'system'
+        : (message.role === 'assistant' || message.role === 'model' ? 'assistant' : 'user'),
+      content: message.content,
+    }));
+}
+
+/** Plugin platform: base URL `plugin://<pluginId>/<providerId>`, no API key; the plugin platform's bridge runs it. */
+async function requestPluginCompletion(
+  request: AICompletionRequest, model: string, maxTokens: number, temperature: number,
+): Promise<AICompletionResponse> {
+  const { bridge, pluginId, providerId } = requirePluginAiProvider(request.baseUrl);
+  let response: PluginAiCompleteResult;
+  try {
+    response = await bridge.complete(pluginId, providerId, {
+      requestId: randomUUID(),
+      // Empty model = the provider's default.
+      ...(model ? { model } : {}),
+      messages: pluginMessages(request.messages),
+      maxTokens,
+      temperature,
+      origin: request.origin ?? { feature: 'chat' },
+      deadlineMs: Date.now() + PLUGIN_AI_DEADLINE_MS,
+    });
+  } catch (err: any) {
+    // Retry and fallback decisions read the code, so anything else that gets through counts as AI_UNAVAILABLE.
+    if (err instanceof PluginAiError) throw err;
+    throw new PluginAiError(isPluginAiErrorCode(err?.code) ? err.code : 'AI_UNAVAILABLE', String(err?.message || err), err?.retryAfterMs);
+  }
+  const promptTokens = Math.max(0, Number(response?.usage?.input) || 0);
+  const completionTokens = Math.max(0, Number(response?.usage?.output) || 0);
+  return {
+    result: typeof response?.text === 'string' ? response.text.trim() : '',
+    model: response?.model || model,
+    promptTokens, completionTokens, totalTokens: promptTokens + completionTokens,
+  };
+}
+
 /** Provider-specific request and response adaptation shared by Assistants and Workflow. */
 export async function requestAICompletion(request: AICompletionRequest): Promise<AICompletionResponse> {
   const platform = String(request.platform || 'openai').toLowerCase();
   const model = normalizeAIModel(platform, request.model);
   const maxTokens = Math.max(1, Math.floor(Number(request.maxTokens) || 500));
   const temperature = Number.isFinite(Number(request.temperature)) ? Number(request.temperature) : 0.7;
+  if (platform === PLUGIN_AI_PLATFORM) return requestPluginCompletion(request, model, maxTokens, temperature);
   const url = endpoint(platform, model, request.apiKey, request.baseUrl);
 
   if (platform === 'gemini') {

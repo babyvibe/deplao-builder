@@ -7,6 +7,7 @@
 import { s, Schema } from '../schema';
 import { ApiContext, ApiScope, HttpMethod, route, RouteDef } from '../types';
 import { tr } from '../../../shared/i18n';
+import { ErpRouteDeps, resolveTaskAttachments } from './erpAttachments';
 
 type InputBuilder = (ctx: ApiContext) => any;
 
@@ -21,6 +22,8 @@ interface ErpOp {
     query?: any;
     body?: Schema<any>;
     input: InputBuilder;
+    /** Checks and rewrites the handler input before the call (e.g. task attachments); may throw an ApiError. */
+    prepare?: (ctx: ApiContext, input: any) => Promise<void>;
     pick?: string;
     description?: string;
     example?: any;
@@ -44,7 +47,9 @@ function erp(op: ErpOp): RouteDef {
         body: op.body,
         examples: op.example ? { request: op.example } : undefined,
         handler: async ctx => {
-            const res = await ctx.call(op.channel, op.input(ctx));
+            const input = op.input(ctx);
+            if (op.prepare) await op.prepare(ctx, input);
+            const res = await ctx.call(op.channel, input);
             if (!res || typeof res !== 'object') return res ?? null;
             const { success, ...rest } = res;
             return op.pick ? (rest as any)[op.pick] ?? null : rest;
@@ -52,7 +57,12 @@ function erp(op: ErpOp): RouteDef {
     });
 }
 
-export function erpRoutes(): RouteDef[] {
+export function erpRoutes(deps: ErpRouteDeps): RouteDef[] {
+    // Task attachments: only uploads of the caller, attachments the task already has, a plugin's own files (erpAttachments.ts).
+    const attachmentsIn = (holder: 'input' | 'patch', taskId?: (input: any) => string) => async (ctx: ApiContext, input: any) => {
+        const list = await resolveTaskAttachments(ctx, deps, input[holder]?.attachments, taskId ? taskId(input) : undefined);
+        if (list !== undefined) input[holder] = { ...input[holder], attachments: list };
+    };
     return [
         // Projects
         erp({ method: 'GET', path: '/erp/projects', channel: 'erp:project:list', scope: 'erp:read', operationId: 'listErpProjects', summary: tr('Dự án'), query: s.object({ archived: s.boolean().default(false) }), input: c => ({ archived: c.query.archived }), pick: 'projects' }),
@@ -67,10 +77,15 @@ export function erpRoutes(): RouteDef[] {
         erp({
             method: 'POST', path: '/erp/tasks', channel: 'erp:task:create', scope: 'erp:write', operationId: 'createErpTask', summary: tr('Tạo công việc'),
             body: s.object({ title: s.string().min(1).max(500) }).passthrough(),
+            description: tr('Tệp đính kèm: `attachments: [{ "upload_id": "..." }]` với file đã tải lên qua POST /media/uploads (ứng dụng: deplao.upload), có thể kèm `file_name`. Ứng dụng được dùng thêm `file_path` cho file trong thư mục dữ liệu của chính nó. Đường dẫn khác trên máy bị từ chối (403 PATH_FORBIDDEN).'),
             example: { title: tr('Gọi lại khách DH2291'), project_id: 'p1', priority: 'high', status: 'todo', due_date: 1760000000000, assignees: ['emp-001'] },
-            input: c => ({ input: c.body }), pick: 'task',
+            input: c => ({ input: c.body }), prepare: attachmentsIn('input'), pick: 'task',
         }),
-        erp({ method: 'PATCH', path: '/erp/tasks/:id', channel: 'erp:task:update', scope: 'erp:write', operationId: 'updateErpTask', summary: tr('Sửa công việc'), params: idParam, body: anyObject(), input: c => ({ id: c.params.id, patch: c.body || {} }), pick: 'task' }),
+        erp({
+            method: 'PATCH', path: '/erp/tasks/:id', channel: 'erp:task:update', scope: 'erp:write', operationId: 'updateErpTask', summary: tr('Sửa công việc'), params: idParam, body: anyObject(),
+            description: tr('`attachments` thay cả danh sách tệp: giữ tệp cũ bằng đúng `file_path` đang có của task, thêm tệp mới bằng `upload_id`. Không gửi `attachments` thì tệp giữ nguyên.'),
+            input: c => ({ id: c.params.id, patch: c.body || {} }), prepare: attachmentsIn('patch', input => String(input.id)), pick: 'task',
+        }),
         erp({ method: 'POST', path: '/erp/tasks/:id/status', channel: 'erp:task:updateStatus', scope: 'erp:write', operationId: 'setErpTaskStatus', summary: tr('Đổi trạng thái công việc'), params: idParam, body: s.object({ status: s.string().min(1).max(30) }), input: c => ({ id: c.params.id, status: c.body.status }), pick: 'task' }),
         erp({ method: 'POST', path: '/erp/tasks/:id/assign', channel: 'erp:task:assign', scope: 'erp:write', operationId: 'assignErpTask', summary: tr('Giao việc cho nhân viên'), params: idParam, body: s.object({ employee_ids: s.array(s.id()).max(100) }), input: c => ({ id: c.params.id, employeeIds: c.body.employee_ids }) }),
         erp({ method: 'DELETE', path: '/erp/tasks/:id', channel: 'erp:task:delete', scope: 'erp:write', operationId: 'deleteErpTask', summary: tr('Xoá công việc'), params: idParam, input: c => ({ id: c.params.id }) }),

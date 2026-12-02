@@ -6,7 +6,9 @@
  *   channels/   per-channel parts (load older messages from the server, load messages to jump to, group members; Telegram: forum topics…)
  * The hook call order keeps the same effect order as the old version (reset on conversation change → pinned bar → restore scroll). See README.md.
  */
-import { useRef } from 'react';
+import { useMemo, useRef } from 'react';
+import { useShallow } from 'zustand/react/shallow';
+import { useEmployeeStore } from '@/store/employee/employeeStore';
 import { useQuickErpAccess } from '@/hooks/erp/useQuickErpAccess';
 import { useTelegramChatReactions } from '@/lib/chat/reactions/reactionChoices';
 import { useReactionHoverPicker } from '../messages/reactions/MessageReactionCorner';
@@ -20,7 +22,6 @@ import { useRowDisplayState } from './hooks/useRowDisplayState';
 import { useMediaViewers } from './hooks/useMediaViewers';
 import { useFileDrop } from './hooks/useFileDrop';
 import { useMessageSelection } from './hooks/useMessageSelection';
-import { useTypingTicker } from './hooks/useTypingTicker';
 import { useMessageGrouping } from './hooks/useMessageGrouping';
 import { useSenderDirectory } from './hooks/useSenderDirectory';
 import { useThreadLifecycle } from './hooks/useThreadLifecycle';
@@ -31,7 +32,8 @@ import { useGroupMembers } from './hooks/useGroupMembers';
 import { useMessageActions } from './hooks/useMessageActions';
 import { useJumpToMessage } from './hooks/useJumpToMessage';
 import { useChannelThreadSync } from './channels';
-import { renderMessageRow } from './rows/MessageRow';
+import { MessageRowItem, latestRowContext, messageRowDeps, messageRowKeys } from './rows/MessageRowItem';
+import { ContactDisplayTracker } from '@/lib/chat/messages/rowMemo';
 import type { MessageRowContext } from './rows/rowContext';
 import { NoThreadSelected } from './parts/NoThreadSelected';
 import { DropOverlay } from './parts/DropOverlay';
@@ -41,7 +43,7 @@ import { ScrollToLatestButton } from './parts/ScrollToLatestButton';
 import { LoadOlderButton } from './parts/LoadOlderButton';
 import { EmptyMessages } from './parts/EmptyMessages';
 import { SelectionBar } from './parts/SelectionBar';
-import { TypingIndicator } from './parts/TypingIndicator';
+import { TypingIndicatorSlot } from './parts/TypingIndicator';
 import { SeenIndicator } from './parts/SeenIndicator';
 import { ChatWindowModals } from './parts/ChatWindowModals';
 import { tr } from '../../../../shared/i18n';
@@ -52,7 +54,7 @@ export default function ChatWindow() {
   const {
     activeAccountId, getActiveAccount, allAccounts, activeThreadId, activeTopicId, activeForumTopicId, activeTopicTitle,
     threadKey, prependMessages, setMessages, setReplyTo, setEditingMsg, removeMessage, updateContact, messagesLoading,
-    msgs, contactList, threadTypingKey, threadSeen, threadGroupInfo, activeContact, channelCap, threadReceipt,
+    msgs, contactList, threadSeen, threadGroupInfo, activeContact, channelCap, threadReceipt,
     telegramGroupAdmins, postReplierPeers, showNotification, searchHighlightQuery,
   } = thread;
 
@@ -94,7 +96,6 @@ export default function ChatWindow() {
   const {
     isSelecting, setIsSelecting, selectedMsgIds, setSelectedMsgIds, dragSelectRef, clickSuppressUntilRef,
   } = useMessageSelection(msgsRef);
-  const typingNow = useTypingTicker(activeAccountId, activeThreadId, threadTypingKey);
 
   // ─── Pinned messages + notes (OPTIMIZED: 1 IPC call instead of 2) ──────────────
   const { pins, setPins, pinnedNotes, setPinnedNotes, ready: pinsReady } = usePinnedData(activeAccountId, activeThreadId, activeContact?.channel);
@@ -146,6 +147,18 @@ export default function ChatWindow() {
     activeAccountId, activeThreadId, activeTopicId, activeContact, messagesLoading, setMessages, showNotification,
   });
 
+  // Memoized rows (rows/MessageRowItem): a stable view of the row context + the version of the contact names / avatars rows show
+  const rowCtxRef = useRef<MessageRowContext | null>(null);
+  const stableRowCtx = useMemo(() => latestRowContext(rowCtxRef), []);
+  const contactTrackerRef = useRef<ContactDisplayTracker | null>(null);
+  if (!contactTrackerRef.current) contactTrackerRef.current = new ContactDisplayTracker();
+  const contactsVersion = contactTrackerRef.current.update(contactList);
+  const rowKeys = useMemo(() => messageRowKeys(msgs), [msgs]);
+  // Rows read these from the store while drawing (employee send state, "handled by" avatars): a change must redraw them
+  const employeeView = useEmployeeStore(useShallow(s => ({
+    mode: s.mode, employees: s.employees, names: s.employeeNameMap, avatars: s.employeeAvatarMap,
+  })));
+
   if (!activeThreadId) {
     return <NoThreadSelected />;
   }
@@ -167,6 +180,18 @@ export default function ChatWindow() {
     scheduleCloseReactionPicker, closeReactionPicker,
     erpAccess,
   };
+  rowCtxRef.current = rowCtx;
+  // Inputs every row shows (a change redraws all rows). Per-row inputs: messageRowDeps. Opening a menu / popup, the reaction bar
+  // of another message, typing, scrolling past the bottom… change none of these, so no row redraws.
+  const rowThreadDeps: unknown[] = [
+    activeAccountId, activeThreadId, activeContact?.channel, channelCap, contactsVersion, groupMembers, telegramGroupAdmins,
+    postReplierPeers, searchHighlightQuery, telegramReactions.reactions, isGroupAdmin, revealedRecallIds, revealedEditIds,
+    isSelecting, isSelecting ? selectedMsgIds : null, erpAccess.event, erpAccess.note, erpAccess.task, erpAccess.calendar,
+    // My own name / avatar (quotes of my messages, poll voters), employee view of the rows
+    allAccounts, employeeView.mode, employeeView.employees, employeeView.names, employeeView.avatars,
+    // "Hôm nay" / "Hôm qua" day labels move on after midnight
+    new Date().toDateString(),
+  ];
 
   return (
     <div
@@ -228,7 +253,7 @@ export default function ChatWindow() {
             The spinner only appears when loading takes longer than ~300 ms (chat-loading-reveal): messages on this machine open almost at once → no flicker of
             "Đang tải..." on each conversation switch; the background layer still covers at once so the list is not seen before scrolling to the bottom. */}
         {loadingSpinner && <div className="absolute inset-0 z-30 flex items-center justify-center bg-background"><div className="chat-loading-reveal flex flex-col items-center gap-3"><div className="w-8 h-8 border-4 border-blue-400 border-t-transparent rounded-full animate-spin"></div><p className="text-sm text-muted-foreground">{tr('Đang tải...')}</p></div></div>}
-        <div ref={messagesContentRef} className="p-4 space-y-1.5">
+        <div ref={messagesContentRef} className="p-4 chat-msg-stack">
         {/* Load More Button: shown on the first (oldest) message. Only when loading is slow, on error, or when older messages are known to remain
             - "có thể còn" (may have more, the default on open) does not show it: scrolling near the top loads them automatically. */}
         {msgs.length > 0 && (loadError || loadingMore || (hasMore && olderKnown)) && (
@@ -238,7 +263,10 @@ export default function ChatWindow() {
         {/* Empty state - no messages yet */}
         {msgs.length === 0 && !initialLoading && !messagesLoading && <EmptyMessages />}
 
-        <ChatHistoryList items={msgs} bottomRef={bottomRef} renderItem={(msg, idx) => renderMessageRow(rowCtx, msg, idx)} />
+        <ChatHistoryList items={msgs} bottomRef={bottomRef} renderItem={(msg, idx) => (
+          <MessageRowItem key={rowKeys[idx]} ctx={stableRowCtx} msg={msg} idx={idx}
+            threadDeps={rowThreadDeps} rowDeps={messageRowDeps(rowCtx, msg, idx)} />
+        )} />
         </div>
       </div>
       )}
@@ -250,9 +278,9 @@ export default function ChatWindow() {
           setErpDraft={setErpDraft} channelCap={channelCap} setForwardMsgs={setForwardMsgs} />
       )}
 
-      {/* Typing indicator: shown above the input, does not overlap the content */}
-      {threadReady && activeAccountId && activeThreadId && typingNow > 0 && (
-        <TypingIndicator activeAccountId={activeAccountId} activeThreadId={activeThreadId} contactList={contactList} />
+      {/* Typing indicator: shown above the input, does not overlap the content (subscribes to typing itself) */}
+      {threadReady && activeAccountId && activeThreadId && (
+        <TypingIndicatorSlot activeAccountId={activeAccountId} activeThreadId={activeThreadId} contactList={contactList} />
       )}
 
       {/* Seen indicator for sent messages */}

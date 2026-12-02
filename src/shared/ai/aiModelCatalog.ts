@@ -1,6 +1,6 @@
 export type AIModelPlatform =
   | 'openai' | 'gemini' | 'claude' | 'deepseek' | 'grok'
-  | 'mistral' | 'openrouter' | '9router';
+  | 'mistral' | 'openrouter' | '9router' | 'plugin';
 
 export interface AIModelOption {
   value: string;
@@ -54,6 +54,8 @@ export const AI_MODEL_OPTIONS: Record<AIModelPlatform, AIModelOption[]> = {
     { value: 'openrouter/auto', label: 'OpenRouter Auto' },
   ],
   '9router': [],
+  // Plugin providers list their own models at runtime (ai:pluginModels); empty model = provider default.
+  plugin: [],
 };
 
 export const DEFAULT_AI_MODELS: Record<AIModelPlatform, string> = Object.fromEntries(
@@ -109,6 +111,8 @@ export function aiModelLabel(platform: string | null | undefined, model: string 
 export function normalizeAIModel(platform: string, requestedModel?: string | null): string {
   const normalizedPlatform = platform.toLowerCase() as AIModelPlatform;
   const requested = String(requestedModel || '').trim();
+  // Plugin providers own their model ids (e.g. "claude-sonnet-5" may be valid there): no catalog aliases.
+  if (normalizedPlatform === 'plugin') return requested;
   if (LEGACY_MODEL_ALIASES[requested] || LEGACY_MODEL_ALIASES[requested.toLowerCase()]) {
     return LEGACY_MODEL_ALIASES[requested] || LEGACY_MODEL_ALIASES[requested.toLowerCase()];
   }

@@ -4,14 +4,34 @@
  */
 import { documentAttachment, isImageDocumentAttachment, isSvgDocumentAttachment } from '../../../../shared/chat/imageDocument';
 
+/**
+ * The JSON object in a message's content, or null. Plain text is skipped without JSON.parse: a failed parse throws, and
+ * classifying every message of a long conversation this way was the slowest part of drawing the chat window.
+ * Same result as JSON.parse + an object check (only an object can carry action / title / href…).
+ */
+function contentObject(content: unknown): any {
+  if (typeof content !== 'string') return null;
+  let i = 0;
+  while (i < content.length) {
+    const c = content.charCodeAt(i);
+    if (c === 32 || c === 9 || c === 10 || c === 13) i++;
+    else break;
+  }
+  if (content.charCodeAt(i) !== 123 /* { */) return null;
+  try {
+    const parsed = JSON.parse(content);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Checks whether the message is a contact card (chat.recommended) */
 export function isCardType(msgType: string, content: string): boolean {
   if (['chat.recommended', 'chat.recommend'].includes(msgType)) return true;
   if (isOaListType(msgType)) return true;
-  try {
-    const parsed = JSON.parse(content);
-    if (parsed?.action && String(parsed.action).includes('recommened')) return true;
-  } catch {}
+  const parsed = contentObject(content);
+  if (parsed?.action && String(parsed.action).includes('recommened')) return true;
   return false;
 }
 
@@ -34,11 +54,9 @@ export function isFileType(msgType: string, content: string, attachmentsStr?: st
     if (isMediaType(msgType, content, attachmentsStr)) return false;
     return true;
   }
-  try {
-    const parsed = JSON.parse(content);
-    if (parsed && typeof parsed === 'object' && parsed.title && parsed.href &&
-        !parsed.params?.rawUrl && !parsed.params?.hd) return true;
-  } catch {}
+  const parsed = contentObject(content);
+  if (parsed && parsed.title && parsed.href &&
+      !parsed.params?.rawUrl && !parsed.params?.hd) return true;
   return false;
 }
 
@@ -50,11 +68,7 @@ export function isStickerType(msgType: string): boolean {
 /** Checks whether the message is a webchat message with action=rtf (a message with rich text formatting) */
 export function isRtfMsg(msgType: string, content: string): boolean {
   if (msgType !== 'webchat') return false;
-  try {
-    const parsed = JSON.parse(content);
-    return parsed?.action === 'rtf';
-  } catch {}
-  return false;
+  return contentObject(content)?.action === 'rtf';
 }
 
 /** Checks whether the message is media (a photo), excluding files and cards */
@@ -79,8 +93,8 @@ export function isMediaType(msgType: string, content: string, attachmentsStr?: s
   }
 
   try {
-    const parsed = JSON.parse(content);
-    if (parsed && typeof parsed === 'object') {
+    const parsed = contentObject(content);
+    if (parsed) {
       // params can be a JSON string or an object
       let paramsObj: any = parsed.params;
       if (typeof paramsObj === 'string') {
@@ -113,17 +127,11 @@ export function isLocationType(msgType: string): boolean {
 export function isBankCardType(msgType: string, content: string): boolean {
   // Check msgType first
   if (msgType === 'chat.webcontent' || msgType === 'webchat') {
-    try {
-      const parsed = JSON.parse(content);
-      if (parsed?.action === 'zinstant.bankcard') return true;
-    } catch {}
+    if (contentObject(content)?.action === 'zinstant.bankcard') return true;
   }
   // Fallback: check the content regardless of msgType (in case Zalo changes msgType)
-  if (content && content.includes('zinstant.bankcard')) {
-    try {
-      const parsed = JSON.parse(content);
-      if (parsed?.action === 'zinstant.bankcard') return true;
-    } catch {}
+  if (content && typeof content === 'string' && content.includes('zinstant.bankcard')) {
+    if (contentObject(content)?.action === 'zinstant.bankcard') return true;
   }
   return false;
 }

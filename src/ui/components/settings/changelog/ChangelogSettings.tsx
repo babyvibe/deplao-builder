@@ -18,6 +18,62 @@ interface VersionEntry {
 // ─── Changelog data - add the new entry at the TOP of the array when there is an update ────────
 const CHANGELOG: VersionEntry[] = [
   {
+    version: '26.12.0',
+    date: '12/2026',
+    type: 'major',
+    highlights: [
+      tr('🗳️ Bình chọn Telegram như app Telegram: bình chọn, rút lại và xem ai đã chọn ngay trong Deplao.'),
+      tr('🧩 Lên siêu nhóm không mất lịch sử: tin của nhóm Telegram cũ hiện tiếp ngay trong siêu nhóm.'),
+      tr('⚡ Khung chat mượt hơn: hội thoại dài, tin mới, cuộn xem tin cũ không còn làm cả app vẽ lại.'),
+      tr('🔍 Tìm tin nhắn đủ hơn: gõ không dấu vẫn ra, tìm cả chú thích ảnh, tên tệp, trong mọi tài khoản.'),
+      tr('✅ Không trả lời, không đếm tin hai lần: mỗi tin chỉ chạy workflow một lần, đổi hội thoại không tự đánh dấu đã đọc.'),
+      tr('📝 Ghi chú, ảnh dán tiện hơn: nút Ghi chú có số ghi chú ngay trên thanh công cụ, ảnh dán xem lớn được trước khi gửi.'),
+    ],
+    changes: [
+      {
+        category: 'new',
+        items: [
+          tr('Telegram: bình chọn ngay trong Deplao như trên app Telegram: chọn một hay nhiều đáp án, đố vui hiện đáp án đúng sai, rút lại bình chọn được; bình chọn công khai xem được ai đã chọn từng đáp án.'),
+          tr('Trợ lý AI dùng được nền tảng AI do ứng dụng đã cài cung cấp: khi tạo trợ lý chọn nhóm Từ ứng dụng, danh sách mô hình và nút kiểm tra kết nối lấy từ ứng dụng.'),
+          tr('Ứng dụng đã cài gửi được thông báo nhỏ lên Deplao.'),
+        ],
+      },
+      {
+        category: 'improved',
+        items: [
+          tr('Khung chat mượt hơn ở hội thoại dài: rê chuột, chuột phải, mở thanh cảm xúc, cuộn, người kia đang nhập, đã xem hay tin mới chỉ vẽ lại đúng tin liên quan thay vì cả khung chat.'),
+          tr('Tin mới ở hội thoại đang mở hay hội thoại khác, thông báo nhỏ và lần kiểm tra kết nối mỗi phút không còn làm cả app vẽ lại; danh sách hội thoại vẽ nhanh hơn.'),
+          tr('Cuộn lên xem tin cũ không còn dựng lại toàn bộ tin đang hiện; bảng emoji mở lần đầu không còn đứng một nhịp; kéo đổi độ rộng cột hội thoại mượt hơn.'),
+          tr('Tìm tin nhắn: hộp thư gộp tìm trong mọi tài khoản, gõ số điện thoại cũng tìm trong tin nhắn, kết quả xếp mới nhất trước và có Tải thêm; ô tìm trong một hội thoại tìm đủ tin của hội thoại đó.'),
+          tr('Telegram: thẻ bình chọn làm lại giống Telegram: ghi rõ bình chọn công khai, ẩn danh hay đố vui, kết quả có phần trăm và thanh màu hợp với khung tin.'),
+          tr('Ảnh dán hay kéo vào ô chat hiện nguyên ảnh thay vì bị cắt vuông; bấm vào ảnh để xem lớn, phóng to và lướt qua các ảnh trước khi gửi.'),
+          tr('Nút Ghi chú nằm ngay trên thanh công cụ ô chat thay vì trong menu ba chấm; hội thoại có ghi chú đã lưu hiện số ghi chú màu cam, mở hội thoại là biết.'),
+          tr('API và ứng dụng: gửi tin vào chủ đề Telegram (topic_id); bot Telegram trả lời đúng chủ đề, hiện đang soạn và tải được tệp của tin khi cần; ứng dụng cắt được khung hình video.'),
+        ],
+      },
+      {
+        category: 'fixed',
+        items: [
+          tr('Sửa Telegram: nhóm thường nâng cấp lên siêu nhóm bị mất hết lịch sử chat. Nay tin của nhóm cũ hiện tiếp ngay trong siêu nhóm như Telegram (chỉ xem), nhóm cũ không còn nằm riêng trong danh sách.'),
+          tr('Sửa workflow trả lời hai lần cho cùng một tin (tin Telegram trong siêu nhóm, kênh có @nhắc tên, link hay ảnh; tin Facebook về hai đường): mỗi tin chỉ chạy workflow một lần.'),
+          tr('Sửa tin Telegram trong siêu nhóm, kênh có @nhắc tên, link hay ảnh bị tính chưa đọc, kêu chuông và báo hai lần.'),
+          tr('Sửa đổi tài khoản, đổi hội thoại hay quay lại cửa sổ làm hội thoại tự bị đánh dấu đã đọc (lỡ tin mới) ở mọi kênh; giữ phím Tab không còn mở và đọc liên tiếp nhiều hội thoại.'),
+          tr('Sửa Telegram: tin cuối được sửa (vd bot sửa "đang xử lý" thành câu trả lời) mà dòng hội thoại vẫn hiện chữ cũ.'),
+          tr('Sửa Telegram: tài khoản vừa thêm không hiện avatar các hội thoại 1-1 trong danh sách, phải mở từng hội thoại; nay avatar tải dần theo các dòng đang xem.'),
+          tr('Sửa tìm kiếm tin nhắn bỏ sót rất nhiều tin: chỉ mục tìm kiếm được dựng lại (tự chạy nền vài phút sau khi mở app), gõ không dấu ra đúng chữ có dấu (cong ra Cộng, nguyen ra Nguyễn), tìm được cả chú thích ảnh, tên tệp, tiêu đề link.'),
+          tr('Sửa nút Thêm tệp của task (Quản lý công việc) không đính kèm được tệp chọn từ máy.'),
+        ],
+      },
+      {
+        category: 'security',
+        items: [
+          tr('Ứng dụng và API không còn đính kèm được tệp bất kỳ trên máy vào task: chỉ tệp đã tải lên, tệp trong thư mục của chính ứng dụng hoặc tệp task đang có.'),
+          tr('Tin nhắn, sự kiện và danh sách thành viên trả qua API, ứng dụng không còn kèm đường dẫn tệp trên máy (ảnh trích dẫn Telegram, avatar thành viên).'),
+        ],
+      },
+    ],
+  },
+  {
     version: '26.11.3',
     date: '11/2026',
     type: 'minor',

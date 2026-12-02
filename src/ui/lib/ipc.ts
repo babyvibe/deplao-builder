@@ -15,6 +15,7 @@ import type { TelegramCoveredStickerSet, TelegramStickerFileKind, TelegramSticke
 import type { UrlAuthInfo } from '../../shared/telegram/telegramMiniApp';
 import type { CampaignEngagementResponse, OutreachStats } from '../../shared/analytics/messageEngagement';
 import type { CampaignCloneParams, CampaignCloneResponse } from '../../shared/crm/campaignCopy';
+import type { PluginAiModelOption, PluginAiProviderInfo, PluginAiStatus } from '../../shared/ai/pluginAiProvider';
 import type {
   EmployeeCredentialsEvent,
   EmployeeResyncEvent,
@@ -756,6 +757,8 @@ declare global {
       };
       file: {
         openDialog: (options?: any) => Promise<any>;
+        /** Path on disk of a File from <input type="file"> or a drop ('' when it has none): Electron has no File.path. */
+        pathForFile?: (file: File) => string;
         saveImage: (params: any) => Promise<any>;
         getAppDataPath: () => Promise<any>;
         openPath: (filePath: string) => Promise<any>;
@@ -892,6 +895,11 @@ declare global {
         saveAssistant:   (assistant: any) => Promise<{ success: boolean; id?: string; error?: string }>;
         deleteAssistant: (id: string) => Promise<{ success: boolean; error?: string }>;
         testAssistant:   (id: string) => Promise<{ success: boolean; message?: string }>;
+        /** Providers that installed apps (plugins) offer to assistants with platform = 'plugin'; an employee workspace lists none (its AI runs on Boss). */
+        pluginProviders?: () => Promise<{ success: boolean; providers: PluginAiProviderInfo[]; error?: string }>;
+        /** Sign-in / plan state of one provider (`ref` = plugin://<pluginId>/<providerId>); `code` is an AI_* error code. */
+        pluginStatus?:   (ref: string) => Promise<{ success: boolean; status?: PluginAiStatus; error?: string; code?: string }>;
+        pluginModels?:   (ref: string) => Promise<{ success: boolean; models: PluginAiModelOption[]; error?: string; code?: string }>;
         getFiles:        (assistantId: string) => Promise<{ success: boolean; files: any[]; error?: string }>;
         uploadFile:      (assistantId: string, filePath: string) => Promise<{ success: boolean; id?: number; fileName?: string; error?: string }>;
         removeFile:      (fileId: number) => Promise<{ success: boolean; error?: string }>;
@@ -1155,6 +1163,8 @@ declare global {
         getActive:      () => Promise<{ success: boolean; listeners: any[]; error?: string }>;
         refreshMessages:(params: { accountId: string }) => Promise<{ success: boolean; inserted?: number; pending?: boolean; error?: string }>;
         fetchSelfAvatar:(accountId: string) => Promise<{ success: boolean; avatarUrl?: string; error?: string }>;
+        /** Avatars of 1:1 chats on screen without one: new avatar URLs by chat id; retry = account not connected yet. */
+        hydrateAvatars: (params: { accountId: string; chatIds: string[] }) => Promise<{ success: boolean; avatars?: Record<string, string>; retry?: boolean; error?: string }>;
         // Message operations
         editMessage:    (params: { accountId: string; chatId: string; messageId: string; text: string }) => Promise<{ success: boolean; error?: string }>;
         deleteMessages: (params: { accountId: string; chatId: string; messageIds: string[] }) => Promise<{ success: boolean; error?: string }>;
@@ -1253,6 +1263,15 @@ declare global {
         refreshPollResults?: (params: { accountId: string; chatId: string; messageIds: string[] }) => Promise<{
           success: boolean; error?: string; updates?: Array<{ msgId: string; attachments: string }>;
         }>;
+        /** Vote in a poll: options = the base64 `option` of the chosen answers, [] = take the vote back; attachments = the poll's new attachments */
+        votePoll?: (params: { accountId: string; chatId: string; messageId: string; options: string[] }) => Promise<{ success: boolean; attachments?: string; error?: string }>;
+        /** Who voted in a public poll (messages.getPollVotes): one page, of one option when `option` (base64 bytes) is given */
+        getPollVoters?: (params: { accountId: string; chatId: string; messageId: string; option?: string; offset?: string; limit?: number }) => Promise<{
+          success: boolean; count?: number; nextOffset?: string; error?: string;
+          voters?: Array<{ id: string; name: string; avatar: string; options: string[]; date: number }>;
+        }>;
+        /** Supergroup upgraded from a basic group: links the old group's history; linked = new link (reload the messages) */
+        linkUpgradedGroup?: (params: { accountId: string; chatId: string }) => Promise<{ success: boolean; oldChatId?: string; linked?: boolean; error?: string }>;
         downloadRichMedia?: (params: { accountId: string; chatId: string; messageId: string; mediaId?: string }) => Promise<{ success: boolean; localPaths?: Record<string, string>; error?: string }>;
         /** Link cards of old records: fetch attachments again in batches (≤ 100 messages / conversation), without downloading media */
         refreshMessageAttachments?: (params: { accountId: string; chatId: string; messageIds: string[] }) => Promise<{

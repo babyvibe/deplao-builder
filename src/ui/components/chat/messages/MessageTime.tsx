@@ -11,7 +11,7 @@ import React from 'react';
 import { outgoingStatusLabel, type OutgoingStatus } from '@/lib/chat/messages/messageStatus';
 import { ZALO_TTL_EXPIRED_LABEL, isZaloTtlExpired, zaloAutoDeleteLabel, zaloTtlExpiresAt } from '../../../../shared/zalo/zaloAutoDelete';
 import { disappearingLabel } from '../../../../shared/facebook/facebookDisappearing';
-import { tr, appLocale } from '../../../../shared/i18n';
+import { tr, dateTimeFormat } from '../../../../shared/i18n';
 
 /** Status of MY sent message being drawn (ChatWindow provides it per message); null = no tick drawn (received messages / channel does not support it). */
 export const MessageStatusContext = React.createContext<OutgoingStatus | null>(null);
@@ -101,19 +101,23 @@ export function inlineTimeSpacerClass(hasStatus: boolean, ttl?: number | null): 
 
 export function formatBubbleTime(timestamp?: number | string | null): string {
   const n = Number(timestamp);
-  if (!n || !Number.isFinite(n)) return '';
+  if (!n || !Number.isFinite(n) || Math.abs(n) > MAX_DATE_MS) return '';
   // 24-hour in every language: the space kept for the time at the end of the last text line (inlineTimeSpacerClass)
-  // fits "15:50", a 12-hour "03:50 PM" would overlap the text
-  return new Date(n).toLocaleTimeString(appLocale(), { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  // fits "15:50", a 12-hour "03:50 PM" would overlap the text. Cached formatter: every message row formats its time.
+  return dateTimeFormat(BUBBLE_TIME).format(n);
 }
+/** Largest time a Date can hold (a bigger number is an invalid date, which Intl cannot format). */
+const MAX_DATE_MS = 8.64e15;
+const BUBBLE_TIME: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' };
+const FULL_DATE_TIME: Intl.DateTimeFormatOptions = {
+  weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit',
+};
 
 /** Full date and time for the tooltip when hovering over the sent time (e.g. "Thứ Ba, 20 tháng 10, 2026 lúc 11:11:27" (Tuesday, 20 October 2026, 11:11:27)). */
 export function formatFullDateTime(timestamp?: number | string | null): string {
   const n = Number(timestamp);
-  if (!n || !Number.isFinite(n)) return '';
-  return new Date(n).toLocaleString(appLocale(), {
-    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit',
-  });
+  if (!n || !Number.isFinite(n) || Math.abs(n) > MAX_DATE_MS) return '';
+  return dateTimeFormat(FULL_DATE_TIME).format(n);
 }
 
 /**

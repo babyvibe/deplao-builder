@@ -7,7 +7,8 @@
  * Protocol (every message is an object with t):
  *   host → worker  { t:'req', id, method, params }   activate | deactivate | node.execute | route.handle
  *                                                   | schedule.run | composer.command | ping
- *   worker → host  { t:'res', id, result } | { t:'res', id, error:{ code, message, status } }
+ *                                                   | ai.complete | ai.status | ai.models
+ *   worker → host  { t:'res', id, result } | { t:'res', id, error:{ code, message, status, retryAfterMs } }
  *   worker → host  { t:'call', id, method, params }  deplao.* (API, storage, log, events...)
  *   host → worker  { t:'ret', id, result } | { t:'ret', id, error }
  *   host → worker  { t:'note', method, params }     event | settings.changed
@@ -130,6 +131,12 @@ const SPECIAL: Record<string, any> = {
         list: (prefix = '', limit = 100) => hostCall('storage.list', { prefix, limit }),
         dataDir: () => DATA_DIR,
     },
+    // Encrypted secrets (permission storage): the host stores them under a reserved prefix that storage.get / list never expose.
+    secrets: {
+        get: (key: string) => hostCall('secrets.get', { key }),
+        set: (key: string, value: string) => hostCall('secrets.set', { key, value }),
+        delete: (key: string) => hostCall('secrets.delete', { key }),
+    },
     settings: {
         get: () => Promise.resolve({ ...currentSettings }),
         onChange: (cb: (s: any) => void) => { settingsHandlers.add(cb); return () => settingsHandlers.delete(cb); },
@@ -164,6 +171,12 @@ const SPECIAL: Record<string, any> = {
         upload: (name: string, data: Buffer | string, mime = '') => hostCall('media.upload', {
             name, mime, dataBase64: Buffer.isBuffer(data) ? data.toString('base64') : Buffer.from(String(data)).toString('base64'),
         }),
+        // JPEG stills of a video in the plugin data folder or Deplao's media folder; the host validates the path and the numbers.
+        extractFrames: (input: { path: string; everySec?: number; max?: number }) => hostCall('media.extractFrames', input ?? {}),
+    }),
+    // Like media, the group keeps working as an operationId namespace: deplao.ui.<operationId>(params).
+    ui: apiGroup({
+        notify: (input: { title: string; body?: string; level?: 'info' | 'warning' | 'error' }) => hostCall('ui.notify', input ?? {}),
     }),
     system: {
         info: () => hostCall('system.info'),
@@ -223,6 +236,28 @@ function ctxFor(extra: Record<string, any> = {}) {
     return { deplao, pluginId: PLUGIN_ID, dataDir: DATA_DIR, dev: IS_DEV, settings: { ...currentSettings }, ...extra };
 }
 
+// ── AI providers (contributes.aiProviders) ─────────────────────────────────
+// Errors keep the code the plugin threw (AI_LIMIT, AI_AUTH...); the host maps any other code to AI_UNAVAILABLE.
+
+async function aiProvider(id: any): Promise<any> {
+    const b = await loadBackend();
+    const p = b?.aiProviders?.[id];
+    if (!p || typeof p !== 'object' || typeof p.complete !== 'function') {
+        throw Object.assign(new Error(`Backend không có aiProviders["${id}"].complete`), { code: 'AI_UNAVAILABLE' });
+    }
+    return p;
+}
+
+/** Only the documented fields go back to the host, so a provider cannot ship large or odd objects over RPC. */
+function aiResult(out: any): { text: string; model?: string; usage?: { input?: number; output?: number } } {
+    if (!out || typeof out !== 'object' || typeof out.text !== 'string') {
+        throw Object.assign(new Error('aiProviders.complete phải trả về { text: string }'), { code: 'AI_UNAVAILABLE' });
+    }
+    const count = (v: any) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.round(v) : undefined);
+    const usage = out.usage && typeof out.usage === 'object' ? { input: count(out.usage.input), output: count(out.usage.output) } : undefined;
+    return { text: out.text, model: typeof out.model === 'string' && out.model ? out.model : undefined, usage };
+}
+
 async function handle(method: string, params: any): Promise<any> {
     switch (method) {
         case 'ping':
@@ -232,7 +267,10 @@ async function handle(method: string, params: any): Promise<any> {
             const b = await loadBackend();
             if (typeof b?.activate === 'function') await b.activate(ctxFor());
             if (params?.prevVersion && typeof b?.onUpgrade === 'function') await b.onUpgrade(params.prevVersion, ctxFor());
-            return { ok: true, nodes: Object.keys(b?.nodes || {}), routes: Object.keys(b?.routes || {}), handlers: Object.keys(b?.handlers || {}) };
+            return {
+                ok: true, nodes: Object.keys(b?.nodes || {}), routes: Object.keys(b?.routes || {}), handlers: Object.keys(b?.handlers || {}),
+                aiProviders: Object.keys(b?.aiProviders || {}),
+            };
         }
         case 'deactivate': {
             if (backend && typeof backend.deactivate === 'function') await backend.deactivate(ctxFor());
@@ -266,6 +304,21 @@ async function handle(method: string, params: any): Promise<any> {
             if (typeof fn !== 'function') throw new Error(`Backend không có commands["${params?.id}"]`);
             return (await fn(params?.context || {}, ctxFor())) ?? null;
         }
+        case 'ai.complete': {
+            const p = await aiProvider(params?.providerId);
+            return aiResult(await p.complete(params?.req || {}, ctxFor({ providerId: params?.providerId })));
+        }
+        case 'ai.status': {
+            // status() and models() are optional: a provider without sign-in is ready, and an empty list means "provider default".
+            const p = await aiProvider(params?.providerId);
+            if (typeof p.status !== 'function') return { ready: true };
+            return (await p.status(ctxFor({ providerId: params?.providerId }))) ?? { ready: false };
+        }
+        case 'ai.models': {
+            const p = await aiProvider(params?.providerId);
+            if (typeof p.models !== 'function') return [];
+            return (await p.models(ctxFor({ providerId: params?.providerId }))) ?? [];
+        }
         default:
             throw new Error(`Phương thức không hỗ trợ: ${method}`);
     }
@@ -297,7 +350,14 @@ function onMessage(raw: any): void {
         const id = msg.id;
         handle(String(msg.method), msg.params)
             .then(result => send({ t: 'res', id, result }))
-            .catch((err: any) => send({ t: 'res', id, error: { code: err?.code || 'PLUGIN_ERROR', message: err?.message || String(err), status: err?.status } }));
+            .catch((err: any) => send({
+                t: 'res', id,
+                error: {
+                    code: err?.code || 'PLUGIN_ERROR', message: err?.message || String(err), status: err?.status,
+                    // AI providers may say when a plan limit resets (AI_LIMIT); the host passes it on to PluginAiError.
+                    retryAfterMs: Number.isFinite(err?.retryAfterMs) ? err.retryAfterMs : undefined,
+                },
+            }));
     } else if (msg.t === 'ret' && typeof msg.id === 'number') {
         const call = calls.get(msg.id);
         if (!call) return;

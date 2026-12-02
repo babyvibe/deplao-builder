@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, webFrame } from 'electron';
+import { contextBridge, ipcRenderer, webFrame, webUtils } from 'electron';
 import type { TelegramForumTopicContext } from '../src/models/telegram/telegram';
 // import type: the preload does not require other files at runtime (channel constants are type-checked with typeof below).
 import type { CloudflareIpc, CLOUD_CHANGED_EVENT, CLOUD_CLEANUP_PROGRESS_EVENT, CLOUD_RESTORE_PROGRESS_EVENT } from '../src/shared/cloud/cloudContracts';
@@ -477,6 +477,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // ─── File ────────────────────────────────────────────────────────
   file: {
     openDialog: (options: any) => ipcRenderer.invoke('file:openDialog', options),
+    /**
+     * Path on disk of a File the page got from <input type="file"> or a drop; '' when it has none. Electron no longer
+     * has File.path: webUtils works only here, in the preload.
+     */
+    pathForFile: (file: File): string => {
+      try { return webUtils.getPathForFile(file) || ''; } catch { return ''; }
+    },
     saveImage: (params: any) => ipcRenderer.invoke('file:saveImage', params),
     getAppDataPath: () => ipcRenderer.invoke('file:getAppDataPath'),
     openPath: (filePath: string) => ipcRenderer.invoke('file:openPath', filePath),
@@ -582,6 +589,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
     saveAssistant:   (assistant: any) => ipcRenderer.invoke('ai:saveAssistant', { assistant }),
     deleteAssistant: (id: string) => ipcRenderer.invoke('ai:deleteAssistant', { id }),
     testAssistant:   (id: string) => ipcRenderer.invoke('ai:testAssistant', { id }),
+    // Providers offered by installed apps (plugins) to assistants with platform = 'plugin'; `ref` = plugin://<pluginId>/<providerId>
+    pluginProviders: () => ipcRenderer.invoke('ai:pluginProviders'),
+    pluginStatus:    (ref: string) => ipcRenderer.invoke('ai:pluginStatus', { ref }),
+    pluginModels:    (ref: string) => ipcRenderer.invoke('ai:pluginModels', { ref }),
     getFiles:        (assistantId: string) => ipcRenderer.invoke('ai:getFiles', { assistantId }),
     uploadFile:      (assistantId: string, filePath: string) => ipcRenderer.invoke('ai:uploadFile', { assistantId, filePath }),
     removeFile:      (fileId: number) => ipcRenderer.invoke('ai:removeFile', { fileId }),
@@ -892,6 +903,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     refreshMessages:(params: { accountId: string }) => ipcRenderer.invoke('telegramUser:refreshMessages', params),
     fetchSelfAvatar:(accountId: string) => ipcRenderer.invoke('telegramUser:fetchSelfAvatar', accountId),
     refreshContactAvatar:(params: { accountId: string; chatId: string }) => ipcRenderer.invoke('telegramUser:refreshContactAvatar', params),
+    hydrateAvatars:     (params: { accountId: string; chatIds: string[] }) => ipcRenderer.invoke('telegramUser:hydrateAvatars', params),
     getBotCommands:(params: { accountId: string; botId: string }) => ipcRenderer.invoke('telegramUser:getBotCommands', params),
     requestWebView:(params: { accountId: string; botId: string; url: string; fromBotMenu?: boolean; peerId?: string; themeParams?: Record<string, string> }) => ipcRenderer.invoke('telegramUser:requestWebView', params),
     requestMainWebView:(params: { accountId: string; botId: string; startParam?: string; peerId?: string; themeParams?: Record<string, string> }) => ipcRenderer.invoke('telegramUser:requestMainWebView', params),
@@ -956,6 +968,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     readPostDiscussion: (params: { accountId: string; chatId: string; rootId: string; readMaxId: number; channelId?: string; postId?: string }) => ipcRenderer.invoke('telegramUser:readPostDiscussion', params),
     refreshPostStats:  (params: { accountId: string; chatId: string; messageIds: string[]; increment?: boolean }) => ipcRenderer.invoke('telegramUser:refreshPostStats', params),
     refreshPollResults: (params: { accountId: string; chatId: string; messageIds: string[] }) => ipcRenderer.invoke('telegramUser:refreshPollResults', params),
+    votePoll:          (params: { accountId: string; chatId: string; messageId: string; options: string[] }) => ipcRenderer.invoke('telegramUser:votePoll', params),
+    getPollVoters:     (params: { accountId: string; chatId: string; messageId: string; option?: string; offset?: string; limit?: number }) => ipcRenderer.invoke('telegramUser:getPollVoters', params),
+    linkUpgradedGroup: (params: { accountId: string; chatId: string }) => ipcRenderer.invoke('telegramUser:linkUpgradedGroup', params),
     downloadRichMedia: (params: { accountId: string; chatId: string; messageId: string; mediaId?: string }) => ipcRenderer.invoke('telegramUser:downloadRichMedia', params),
     refreshMessageAttachments: (params: { accountId: string; chatId: string; messageIds: string[] }) => ipcRenderer.invoke('telegramUser:refreshMessageAttachments', params),
     repairEmptyMessages:(params: { accountId: string; chatId: string; messageIds: string[] }) => ipcRenderer.invoke('telegramUser:repairEmptyMessages', params),
@@ -1241,6 +1256,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
       // ─── Plugin ──────────────────────────────────────────────────
       'plugins:changed',
       'plugins:event',
+      'plugins:notify',
       // ─── Cloudflare ──────────────────────────────────────────────
       ...CLOUD_EVENT_CHANNELS,
     ];

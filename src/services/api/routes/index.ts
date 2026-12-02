@@ -1,7 +1,7 @@
 /**
  * Index of the v1 routes. To add a new group: create a file in routes/, then declare it here.
  */
-import type { RouteDef } from '../types';
+import type { Principal, RouteDef } from '../types';
 import type { UploadStore } from '../UploadStore';
 import { systemRoutes } from './system';
 import { accountRoutes } from './accounts';
@@ -22,6 +22,8 @@ import { employeeRoutes } from './employees';
 
 export interface RouteDeps {
     uploads: UploadStore;
+    /** Folders whose files a caller may attach by path (a plugin: its own data folder); none by default. */
+    ownFolders?: (principal: Principal) => string[];
     /** Extra routes (events, webhooks, plugins) provided by ApiPlatform. */
     extra?: Array<() => RouteDef[]>;
 }
@@ -40,7 +42,7 @@ export function buildRoutes(deps: RouteDeps): RouteDef[] {
         crmRoutes(),
         workflowRoutes(),
         integrationRoutes(),
-        erpRoutes(),
+        erpRoutes({ uploads: deps.uploads, ownFolders: deps.ownFolders }),
         aiRoutes(),
         mediaRoutes({ uploads: deps.uploads }),
         employeeRoutes(),

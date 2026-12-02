@@ -1,7 +1,8 @@
 /**
  * PluginsPlatform: connects the plugin module to the app:
  *   PluginManager (lifecycle) ↔ PluginApiBridge (deplao.*) ↔ ApiPlatform (v1 router, events)
- *   ↔ PluginNodeRegistry (workflow) ↔ PluginScheduler (cron) ↔ renderer (contributions, UI events).
+ *   ↔ PluginNodeRegistry (workflow) ↔ PluginScheduler (cron) ↔ renderer (contributions, UI events)
+ *   ↔ PluginAiProviderRegistry (AI providers, reached by the AI core through pluginAiBridge).
  *
  * Does nothing until init(); start() only starts enabled plugins, and does not create tables if plugins were never used.
  */
@@ -15,6 +16,8 @@ import PluginManager, { PluginRecord, RuntimeContext } from './PluginManager';
 import { PluginApiBridge, OperationInfo } from './PluginApiBridge';
 import PluginNodeRegistry, { NODE_TIMEOUT_MS } from './PluginNodeRegistry';
 import { PluginScheduler } from './PluginScheduler';
+import { PluginAiProviderRegistry } from './PluginAiProviderRegistry';
+import { setPluginAiBridge } from '../ai/pluginAiBridge';
 import { pluginRoutes } from './PluginRoutes';
 import { ForkFn, PluginSandbox, TIMEOUTS } from './PluginSandbox';
 import { RemotePluginClient } from './RemotePluginClient';
@@ -61,6 +64,7 @@ class PluginsPlatform {
     readonly manager: PluginManager;
     readonly scheduler: PluginScheduler;
     readonly bridge: PluginApiBridge;
+    readonly aiProviders: PluginAiProviderRegistry;
     private notify: ((channel: string, payload: any) => void) | null = null;
     private fork: ForkFn | undefined;
     private uiSubs = new Map<string, () => void>();
@@ -81,6 +85,11 @@ class PluginsPlatform {
                 try { return require('../cloudflare/restoreGate').automationsPausedAfterRestore(); } catch { return false; }
             },
         });
+        this.aiProviders = new PluginAiProviderRegistry({
+            installed: () => this.manager.list(),
+            runtimeFor: id => this.manager.runtimeFor(id),
+            log: (id, level, msg) => this.manager.logs.append(id, level, msg),
+        });
         const platform = () => ApiPlatform.getInstance();
         this.bridge = new PluginApiBridge({
             manager: this.manager,
@@ -93,6 +102,8 @@ class PluginsPlatform {
                 platform().getInvoker().invoke(channel, [payload], principal, { requestId: 'plugin', timeoutMs, pluginGrant: grant }),
             uploads: () => platform().uploads,
             appVersion: () => appVersion(),
+            // deplao.ui.notify: the renderer shows it (event plugins:notify); the bridge already validated and rate-limited it.
+            notifyUi: payload => this.notify?.('plugins:notify', payload),
         });
     }
 
@@ -124,10 +135,12 @@ class PluginsPlatform {
             onActivated: rec => {
                 PluginNodeRegistry.getInstance().register(rec);
                 this.scheduler.register(rec);
+                this.aiProviders.register(rec);
             },
             onDeactivated: rec => {
                 PluginNodeRegistry.getInstance().unregister(rec.id);
                 this.scheduler.unregister(rec.id);
+                this.aiProviders.unregister(rec.id);
                 this.bridge.cleanup(rec.id);
                 this.dropUiSubs(rec.id);
             },
@@ -142,9 +155,14 @@ class PluginsPlatform {
             return runtime.call('node.execute', { type, cfg, run }, NODE_TIMEOUT_MS);
         });
 
+        // Assistants on the plugin platform (base_url plugin://<id>/<provider>) reach plugins only through this bridge.
+        setPluginAiBridge(this.aiProviders);
+
         const api = ApiPlatform.getInstance();
         api.addRouteProvider(() => pluginRoutes(this.manager));
         api.addPrincipalResolver(owner => (owner.startsWith('plugin:') ? this.manager.principalFor(owner.slice(7)) : undefined));
+        // A plugin may hand over files of its own data folder by path (ERP task attachments), like media.extractFrames.
+        api.addOwnFolderResolver(principal => (principal.kind === 'plugin' ? [this.manager.storage.dataDir(principal.id)] : []));
     }
 
     /** Whether the plugin should run on this machine / in this workspace. */

@@ -32,6 +32,14 @@ export const SDK_CHEATSHEET: Array<[string, string]> = [
   ['deplao.settings.get() / onChange(cb)', tr('Đọc cài đặt người dùng nhập ở trang Ứng dụng, API & Webhook.')],
   ['deplao.backend.call(name, params)', tr('Gọi lệnh trong backend của ứng dụng (commands).')],
   ['deplao.media.upload(file)', tr('Tải file lên để gửi kèm tin nhắn.')],
+  ['deplao.secrets.get / set / delete', tr('Lưu khoá bí mật của ứng dụng, mã hoá trên máy, deplao.storage không đọc được (backend, cần quyền storage).')],
+  ['deplao.ui.notify({ title, body, level })', tr('Hiện thông báo trong Deplao từ backend, mỗi ứng dụng tối đa 1 thông báo trong 5 giây.')],
+  ['deplao.ui.pickFolder({ title })', tr('Mở hộp thoại chọn thư mục, trả { path } hoặc null (chỉ trang giao diện, ứng dụng chạy local).')],
+  ['deplao.media.extractFrames({ path, everySec, max })', tr('Tách khung hình JPEG từ video để AI xem (backend, tối đa 24 khung).')],
+  ['contributes.aiProviders: [{ id, label, sharedUse }]', tr('Khai báo nguồn AI mà ứng dụng cung cấp, tối đa 5 (runtime local, cần quyền ai:provide).')],
+  ['exports.aiProviders[id] = { complete, status, models }', tr('Backend trả lời cho gợi ý trả lời, workflow, khung AI và ứng dụng khác. Lỗi thì ném Error có code AI_LIMIT, AI_AUTH, AI_TIMEOUT...')],
+  ['permissions: ["ai:provide"]', tr('Cho ứng dụng làm nguồn AI của Deplao và tạo trợ lý của chính nó (hiện màu đỏ khi duyệt quyền).')],
+  ['permissions: ["system:programs"]', tr('Báo cho người dùng biết ứng dụng chạy chương trình đã cài trên máy, ví dụ Claude Code (hiện màu đỏ khi duyệt quyền).')],
 ];
 
 /** Open /docs at the right section in the browser (the API server turns itself on if it is off). */

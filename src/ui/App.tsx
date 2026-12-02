@@ -27,6 +27,7 @@ import { useErpReminderAttention } from './store/erp/erpReminderAttentionStore';
 import { erpReminderLeadText } from '../shared/erp/erpReminderText';
 import FriendRequestNotification, { FriendRequestNotifData } from './components/common/notifications/FriendRequestNotification';
 import InAppMessageToasts from './components/common/notifications/InAppMessageToasts';
+import GlobalNotificationToast from './components/common/notifications/GlobalNotificationToast';
 import { useInAppNotifyStore } from './store/chat/inAppNotifyStore';
 import QuickChatModal from './components/chat/quick/QuickChatModal';
 import AccountInitPanel from './components/common/accounts/AccountInitPanel';
@@ -44,8 +45,10 @@ import { useMessagesSyncedReload } from './hooks/chat/useMessagesSyncedReload';
 import { useFacebookViewingChat } from './hooks/chat/useFacebookViewingChat';
 import useIsMobile from './hooks/layout/useIsMobile';
 import { useCampaignAutoStopNotice } from './hooks/crm/useCampaignAutoStopNotice';
+import { usePluginNotifications } from './hooks/plugins/usePluginNotifications';
 import ipc, { buildZaloAuth } from './lib/ipc';
-import { reportUiSettledWhenReady } from '@/lib/app/startupSettled';
+import { onUiSettled, reportUiSettledWhenReady } from '@/lib/app/startupSettled';
+import { scheduleEmojiGlyphWarmup } from '@/lib/chat/composer/emojiWarmup';
 import { liveReadSync } from './lib/chat/read/liveReadSync';
 import { getFilteredUnreadCount } from './lib/notifications/badgeUtils';
 import DataAccessor, { isReadFailure } from './lib/data/DataAccessor';
@@ -227,7 +230,7 @@ async function loadEmployeeConversationsForAccounts(accounts: Array<{ zalo_id: s
 
 export default function App() {
   const {
-    view, setView, notification, hideNotification,
+    view, setView,
     erpPermissionDialog, hideErpPermissionDialog,
     addAccountModalOpen, setAddAccountModalOpen,
     showConversationInfo, toggleConversationInfo,
@@ -237,7 +240,7 @@ export default function App() {
     openQuickChat, quickChatOpen, theme, fontSizeScale,
     sidebarExpanded
   } = useAppStore(useShallow(s => ({
-    view: s.view, setView: s.setView, notification: s.notification, hideNotification: s.hideNotification,
+    view: s.view, setView: s.setView,
     erpPermissionDialog: s.erpPermissionDialog, hideErpPermissionDialog: s.hideErpPermissionDialog,
     addAccountModalOpen: s.addAccountModalOpen, setAddAccountModalOpen: s.setAddAccountModalOpen,
     showConversationInfo: s.showConversationInfo, toggleConversationInfo: s.toggleConversationInfo,
@@ -251,6 +254,8 @@ export default function App() {
   const setActivePluginPanel = useAppStore(s => s.setActivePluginPanel);
   // Plugin: sidebar pages, chat panel, composer buttons of enabled plugins (empty if there is no plugin).
   useEffect(() => initPluginStore(), []);
+  // deplao.ui.notify from an app backend → toast
+  usePluginNotifications();
   const { setAccounts, updateListenerActive, accounts } = useAccountStore(useShallow(s => ({
     setAccounts: s.setAccounts, updateListenerActive: s.updateListenerActive, accounts: s.accounts,
   })));
@@ -266,9 +271,12 @@ export default function App() {
   const postDiscussionOpen = useChatStore(s => (
     !!s.postDiscussion && s.postDiscussion.accountId === activeAccountId && s.postDiscussion.channelId === activeThreadId
   ));
-  const activeContact = useChatStore(s => (
-    activeAccountId && activeThreadId ? s.contacts[activeAccountId]?.find(c => c.contact_id === activeThreadId) : undefined
-  ));
+  // Only the fields the panels below read: the whole contact object changes with every message / read mark of the open
+  // conversation, and a new value here re-renders the entire app
+  const activeContact = useChatStore(useShallow(s => {
+    const c = activeAccountId && activeThreadId ? s.contacts[activeAccountId]?.find(item => item.contact_id === activeThreadId) : undefined;
+    return { contact_type: c?.contact_type, phone: c?.phone, alias: c?.alias, display_name: c?.display_name };
+  }));
   const [initializing, setInitializing] = useState(true);
   const [lockEnabled, setLockEnabled] = useState(false);
   const [isLocked, setIsLocked] = useState(false);
@@ -300,6 +308,7 @@ export default function App() {
     }).catch(() => {});
   }, []);
 
+  const sidebarColumnRef = useRef<HTMLDivElement>(null);
   const handleSidebarResizeStart = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
     sidebarResizingRef.current = true;
@@ -307,22 +316,32 @@ export default function App() {
     const startX = e.clientX;
     const startWidth = sidebarWidth;
     let lastX = startX;
+    let frame = 0;
+    const widthAt = (x: number) => Math.max(MIN_SIDEBAR_WIDTH, Math.min(MAX_SIDEBAR_WIDTH, startWidth + (x - startX)));
+    // While dragging the column is resized directly, once per frame; the width state is set on release. Setting it on every
+    // mouse move re-rendered the whole app (conversation list, chat window…) dozens of times per second.
     const onMouseMove = (ev: MouseEvent) => {
       if (!sidebarResizingRef.current) return;
       lastX = ev.clientX;
-      const delta = ev.clientX - startX;
-      const newWidth = Math.max(MIN_SIDEBAR_WIDTH, Math.min(MAX_SIDEBAR_WIDTH, startWidth + delta));
-      setSidebarWidth(newWidth);
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (sidebarColumnRef.current) sidebarColumnRef.current.style.width = `${widthAt(lastX)}px`;
+      });
     };
     const onMouseUp = () => {
       sidebarResizingRef.current = false;
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
       setSidebarResizing(false);
       document.removeEventListener('mousemove', onMouseMove);
       document.removeEventListener('mouseup', onMouseUp);
       document.body.style.cursor = '';
       document.body.style.userSelect = '';
       // Persist final width to DB + localStorage
-      const finalWidth = Math.max(MIN_SIDEBAR_WIDTH, Math.min(MAX_SIDEBAR_WIDTH, startWidth + (lastX - startX)));
+      const finalWidth = widthAt(lastX);
+      if (sidebarColumnRef.current) sidebarColumnRef.current.style.width = `${finalWidth}px`;
+      setSidebarWidth(finalWidth);
       try { localStorage.setItem('deplao:sidebar-width', String(Math.round(finalWidth))); } catch {}
       DataAccessor.setSetting('sidebar_width', String(Math.round(finalWidth))).catch(() => {});
     };
@@ -1208,7 +1227,8 @@ export default function App() {
         const threadId = data?.message?.threadId || '';
         const isSelf = !!data?.message?.isSelf;
         const suppressNotification = data?.message?._silentNotification === true
-          || data?.message?._commentOnly === true; // comment in a discussion group not joined yet
+          || data?.message?._commentOnly === true // comment in a discussion group not joined yet
+          || data?.message?._repeat === true; // a message already announced (it flashed the first time)
         // No flash for my own messages, muted conversations or ones in the "Khác" (Other) folder
         if (isSelf || suppressNotification) return;
         const { isMuted, isInOthers, isZaloHidden } = useAppStore.getState();
@@ -1414,6 +1434,8 @@ export default function App() {
     ipc.app?.rendererReady?.();
     // Conversation list finished loading + the browser is idle → tell main to start heavy background work (Telegram catch-up sync of old messages…)
     reportUiSettledWhenReady();
+    // Then, well after startup and in idle moments: lay the emoji panel's glyphs out once so its first opening does not freeze
+    onUiSettled(() => scheduleEmojiGlyphWarmup());
     setInitializing(false);
     // Running as "Run as administrator": Windows blocks dragging files from File Explorer into the app → tell the user once
     ipc.app?.isElevated?.().then((elevated) => {
@@ -1759,7 +1781,7 @@ export default function App() {
               {/* Responsive: On small screens, show either list OR chat (Telegram-style) */}
               {(!isMobile || !mobileShowChat) && (
                 <>
-                  <div data-sidebar data-sidebar-width={sidebarWidth} style={{ width: sidebarWidth, flexShrink: 0 }} className="relative">
+                  <div ref={sidebarColumnRef} data-sidebar data-sidebar-width={sidebarWidth} style={{ width: sidebarWidth, flexShrink: 0 }} className="relative">
                     <RenderErrorBoundary name="conversation-list" resetKeys={[activeAccountId]}>
                       <ConversationList />
                     </RenderErrorBoundary>
@@ -1917,69 +1939,8 @@ export default function App() {
         <AddAccountModal onClose={() => setAddAccountModalOpen(false)} />
       )}
 
-      {/* Global Notification */}
-      {notification && (
-        <div
-          onClick={hideNotification}
-          className={`fixed top-6 right-6 z-50 max-w-sm w-[calc(100vw-3rem)] cursor-pointer
-            flex items-start gap-3 pl-4 pr-3 py-3.5 rounded-2xl shadow-2xl transition-all
-            ${theme === 'light'
-              ? 'bg-white border border-gray-200 shadow-gray-300/50'
-              : 'bg-background border border-border/70 shadow-black/60'
-            }`}
-          style={{
-            borderLeftWidth: '0.25rem',
-            borderLeftStyle: 'solid',
-            borderLeftColor:
-              notification.type === 'success' ? '#22c55e'
-              : notification.type === 'error'   ? '#ef4444'
-              : notification.type === 'warning' ? '#f59e0b'
-              : '#3b82f6',
-          }}
-        >
-          {/* Icon badge */}
-          <div className={`flex-shrink-0 w-7 h-7 rounded-full flex items-center justify-center text-sm font-bold mt-0.5
-            ${notification.type === 'success' ? 'bg-green-500/15 text-green-500'
-            : notification.type === 'error'   ? 'bg-red-500/15 text-red-500'
-            : notification.type === 'warning' ? 'bg-amber-500/15 text-amber-500'
-            : 'bg-blue-500/15 text-blue-500'}`}>
-            {notification.type === 'success' ? '✓'
-            : notification.type === 'error'   ? '✕'
-            : notification.type === 'warning' ? '!'
-            : 'i'}
-          </div>
-
-          {/* Text */}
-          <div className="flex-1 min-w-0 pt-0.5">
-            <p className={`text-[10px] font-semibold uppercase tracking-widest mb-0.5
-              ${notification.type === 'success' ? 'text-green-500'
-              : notification.type === 'error'   ? 'text-red-500'
-              : notification.type === 'warning' ? 'text-amber-500'
-              : 'text-blue-500'}`}>
-              {notification.type === 'success' ? tr('Thành công')
-              : notification.type === 'error'   ? tr('Lỗi')
-              : notification.type === 'warning' ? tr('Cảnh báo')
-              : tr('Thông báo')}
-            </p>
-            <p className={`text-sm leading-snug font-medium break-words
-              ${theme === 'light' ? 'text-gray-800' : 'text-foreground'}`}>
-              {notification.message}
-            </p>
-          </div>
-
-          {/* Close */}
-          <button
-            onClick={(e) => { e.stopPropagation(); hideNotification(); }}
-            className={`flex-shrink-0 mt-0.5 w-6 h-6 flex items-center justify-center rounded-full transition-colors
-              ${theme === 'light'
-                ? 'text-muted-foreground hover:text-muted-foreground hover:bg-gray-100'
-                : 'text-muted-foreground hover:text-foreground/80 hover:bg-muted/60'}`}>
-            <svg width="9" height="9" viewBox="0 0 10 10" fill="currentColor">
-              <path d="M6.06 5l2.47-2.47A.75.75 0 007.47 1.47L5 3.94 2.53 1.47A.75.75 0 001.47 2.53L3.94 5 1.47 7.47a.75.75 0 001.06 1.06L5 6.06l2.47 2.47a.75.75 0 001.06-1.06L6.06 5z"/>
-            </svg>
-          </button>
-        </div>
-      )}
+      {/* Global Notification (subscribes to the store itself) */}
+      <GlobalNotificationToast />
 
       {erpPermissionDialog && (
         <div className="fixed inset-0 z-[70] bg-black/65 backdrop-blur-sm flex items-center justify-center p-4" onClick={hideErpPermissionDialog}>

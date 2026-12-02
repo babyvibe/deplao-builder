@@ -75,6 +75,10 @@ export function registerTelegramIpc(): void {
     parseMode?: string;
     replyMarkup?: Record<string, any>;
     mentions?: Array<{ uid: string; pos: number; len: number }>;
+    /** Forum topic (Bot API message_thread_id) */
+    messageThreadId?: string;
+    /** Message of the same chat this one answers */
+    replyToMessageId?: string;
   }) => {
     try {
       return await TelegramBotChannel.sendMessage(params);
@@ -90,9 +94,11 @@ export function registerTelegramIpc(): void {
     chatId: string;
     photoPath: string;
     caption?: string;
+    messageThreadId?: string;
+    replyToMessageId?: string;
   }) => {
     try {
-      return await TelegramBotChannel.sendPhoto(params.accountId, params.chatId, params.photoPath, params.caption);
+      return await TelegramBotChannel.sendPhoto(params.accountId, params.chatId, params.photoPath, params.caption, params.messageThreadId, params.replyToMessageId);
     } catch (err: any) {
       Logger.error(`[telegram:sendPhoto] ${err.message}`);
       return { success: false, error: err.message };
@@ -105,9 +111,11 @@ export function registerTelegramIpc(): void {
     chatId: string;
     photoPaths: string[];
     caption?: string;
+    messageThreadId?: string;
+    replyToMessageId?: string;
   }) => {
     try {
-      return await TelegramBotChannel.sendPhotoAlbum(params.accountId, params.chatId, params.photoPaths, params.caption);
+      return await TelegramBotChannel.sendPhotoAlbum(params.accountId, params.chatId, params.photoPaths, params.caption, params.messageThreadId, params.replyToMessageId);
     } catch (err: any) {
       Logger.error(`[telegram:sendPhotoAlbum] ${err.message}`);
       return { success: false, error: err.message };
@@ -137,10 +145,10 @@ export function registerTelegramIpc(): void {
 
   // ── Send video ─────────────────────────────────────────────────────────
   ipcMain.handle('telegram:sendVideo', async (_event, params: {
-    accountId: string; chatId: string; videoPath: string; caption?: string;
+    accountId: string; chatId: string; videoPath: string; caption?: string; messageThreadId?: string; replyToMessageId?: string;
   }) => {
     try {
-      return await TelegramBotChannel.sendVideo(params.accountId, params.chatId, params.videoPath, params.caption);
+      return await TelegramBotChannel.sendVideo(params.accountId, params.chatId, params.videoPath, params.caption, params.messageThreadId, params.replyToMessageId);
     } catch (err: any) {
       Logger.error(`[telegram:sendVideo] ${err.message}`);
       return { success: false, error: err.message };
@@ -149,10 +157,10 @@ export function registerTelegramIpc(): void {
 
   // ── Send document/file ─────────────────────────────────────────────────
   ipcMain.handle('telegram:sendDocument', async (_event, params: {
-    accountId: string; chatId: string; filePath: string; caption?: string;
+    accountId: string; chatId: string; filePath: string; caption?: string; messageThreadId?: string; replyToMessageId?: string;
   }) => {
     try {
-      return await TelegramBotChannel.sendDocument(params.accountId, params.chatId, params.filePath, params.caption);
+      return await TelegramBotChannel.sendDocument(params.accountId, params.chatId, params.filePath, params.caption, params.messageThreadId, params.replyToMessageId);
     } catch (err: any) {
       Logger.error(`[telegram:sendDocument] ${err.message}`);
       return { success: false, error: err.message };
@@ -239,6 +247,18 @@ export function registerTelegramIpc(): void {
       return await TelegramBotChannel.editMessage(params.accountId, params.chatId, params.messageId, params.text);
     } catch (err: any) {
       Logger.error(`[telegram:editMessage] ${err.message}`);
+      return { success: false, error: err.message };
+    }
+  });
+
+  // ── Download the media of a stored message now (API v1 GET …/media) ──
+  ipcMain.handle('telegram:downloadMessageMedia', async (_event, params: {
+    accountId: string; chatId: string; messageId: string;
+  }) => {
+    try {
+      return await TelegramBotChannel.downloadMessageMedia(String(params?.accountId || ''), String(params?.chatId || ''), String(params?.messageId || ''));
+    } catch (err: any) {
+      Logger.error(`[telegram:downloadMessageMedia] ${err.message}`);
       return { success: false, error: err.message };
     }
   });
@@ -365,8 +385,8 @@ export function registerTelegramIpc(): void {
     catch (err: any) { return { success: false, error: err.message }; }
   });
 
-  ipcMain.handle('telegram:sendChatAction', async (_event, params: { accountId: string; chatId: string; action?: string }) => {
-    try { return await TelegramBotChannel.sendChatAction(params.accountId, params.chatId, params.action || 'typing'); }
+  ipcMain.handle('telegram:sendChatAction', async (_event, params: { accountId: string; chatId: string; action?: string; messageThreadId?: string }) => {
+    try { return await TelegramBotChannel.sendChatAction(params.accountId, params.chatId, params.action || 'typing', params.messageThreadId); }
     catch (err: any) { return { success: false, error: err.message }; }
   });
 

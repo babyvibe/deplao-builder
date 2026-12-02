@@ -21,10 +21,12 @@ import { shouldFetchAvatar, markAvatarFetched, markAvatarSuccess, resetAvatarCac
 import * as BotIngress from './TelegramBotIngressService';
 import type { BotAccount, NormalizedUpdate, BotUpdateConsumer } from './TelegramBotIngressService';
 import { getTelegramMessagePreview } from '../messages/TelegramMessagePreview';
+import { refreshTelegramPreviewAfterEdit } from '../messages/telegramEditPreview';
 import { isTelegramBotToken } from '../../../shared/accounts/storedCredential';
 import { telegramSentTimestamp } from '../../../utils/time/serverClock';
 import { tr } from '../../../shared/i18n';
 import { isLocalMediaUrl, localMediaUrlToPath } from '../../../shared/media/localMediaUrl';
+import { isTelegramMetaAttachment } from '../../../shared/telegram/telegramAttachmentTypes';
 
 const TELEGRAM_API = 'https://api.telegram.org';
 const REQUEST_TIMEOUT = 30000;
@@ -71,6 +73,8 @@ export interface TelegramMessage {
   isSelf: boolean;
   attachments?: any[];
   replyToMessageId?: string;
+  /** Forum topic (messages.topic_id, same column as the user-account path); empty = the chat's main timeline. */
+  topicId?: string;
 }
 
 function normalizeBotPollAttachment(poll: any): any {
@@ -119,6 +123,57 @@ function getBotMentionAttachments(text: string, entities: any): any[] {
       };
     })
     .filter((mention: any) => mention.length > 0 && mention.offset + mention.length <= String(text || '').length);
+}
+
+/** Album marker shared with the user-account path: the UI groups Telegram media by this `telegram_grouped_media` item. */
+function botAlbumAttachments(message: any): any[] {
+  return message?.media_group_id ? [{ type: 'telegram_grouped_media', grouped_id: String(message.media_group_id) }] : [];
+}
+
+/** The attachment to download: the largest size of a photo, otherwise the first media item (never a mention or album marker). */
+function botDownloadAttachment(msgType: string, attachments: any[]): any | undefined {
+  const media = (attachments || []).filter((att: any) => att?.file_id && !isTelegramMetaAttachment(att));
+  return msgType === 'photo' ? media[media.length - 1] : media[0];
+}
+
+/** Bot API message_thread_id of a send: a forum topic id (positive integer); anything else posts to the main timeline. */
+function botThreadId(messageThreadId?: string | number | null): number | undefined {
+  const id = Number(messageThreadId);
+  return Number.isSafeInteger(id) && id > 0 ? id : undefined;
+}
+
+/** Same for the multipart (media) sends. */
+function appendBotThread(form: any, messageThreadId?: string): void {
+  const id = botThreadId(messageThreadId);
+  if (id) form.append('message_thread_id', String(id));
+}
+
+/**
+ * Bot API reply_parameters for a reply to message `replyTo` of the same chat. Supergroup message ids are the same for every
+ * member, so a bot can answer a message only the owner's user account stored. The send still goes out if that message is gone.
+ */
+export function botReplyParameters(replyTo?: string | number | null): { message_id: number; allow_sending_without_reply: true } | undefined {
+  const id = Number(replyTo);
+  return Number.isSafeInteger(id) && id > 0 ? { message_id: id, allow_sending_without_reply: true } : undefined;
+}
+
+/** Same for the multipart (media) sends. */
+function appendBotReply(form: any, replyTo?: string): void {
+  const reply = botReplyParameters(replyTo);
+  if (reply) form.append('reply_parameters', JSON.stringify(reply));
+}
+
+/**
+ * Message a Bot API message answers, '' for none. Inside a forum topic Telegram also points reply_to_message at the topic root
+ * (its creation message) when the message is no reply at all: that is topic routing, not a quote (same rule as the user-account path).
+ */
+export function botRepliedMessageId(message: any): string {
+  const replied = message?.reply_to_message?.message_id;
+  if (!replied) return '';
+  const id = String(replied);
+  const topicId = BotIngress.botMessageTopicId(message);
+  if (topicId && (id === topicId || !!message.reply_to_message.forum_topic_created)) return '';
+  return id;
 }
 
 // ─── Ingress consumer (inbox handler) ───────────────────────────────────────
@@ -277,12 +332,11 @@ async function handleInboundMessage(account: BotAccount, message: any): Promise<
   // Bot API puts entities for captions in caption_entities, not entities.
   const entities = message.text ? message.entities : message.caption_entities;
   attachments.push(...getBotMentionAttachments(content, entities));
+  attachments.push(...botAlbumAttachments(message));
 
-  // Reply-to
-  let replyToMessageId: string | undefined;
-  if (message.reply_to_message?.message_id) {
-    replyToMessageId = String(message.reply_to_message.message_id);
-  }
+  // Reply-to (the topic root Telegram adds inside a forum topic is not a reply, see botRepliedMessageId)
+  const topicId = BotIngress.botMessageTopicId(message);
+  const replyToMessageId = botRepliedMessageId(message) || undefined;
 
   const tgMsg: TelegramMessage = {
     accountId: account.accountId,
@@ -297,14 +351,15 @@ async function handleInboundMessage(account: BotAccount, message: any): Promise<
     isSelf: false, // Bot never sends via polling
     attachments,
     replyToMessageId,
+    topicId: topicId || undefined,
   };
 
   // Save to DB
   await saveMessage(tgMsg, account.botToken);
 
-  // Download media (background, non-blocking)
-  // For photos, use the largest size (last element in array)
-  const downloadAtt = msgType === 'photo' ? attachments[attachments.length - 1] : attachments[0];
+  // Download media (background, non-blocking). Photos: the largest size. Mention / album markers come after the media
+  // items, so the last attachment is not always the largest photo.
+  const downloadAtt = botDownloadAttachment(msgType, attachments);
   if (downloadAtt?.file_id) {
     const fileId = downloadAtt.file_id;
     const fileName = downloadAtt.file_name || `${msgType}_${messageId}`;
@@ -313,7 +368,8 @@ async function handleInboundMessage(account: BotAccount, message: any): Promise<
     });
   }
 
-  // Broadcast event to UI
+  // Broadcast event to UI. No topicId here: the renderer files a message that has one under that topic's own cache, and a
+  // bot chat has no topic view, so it would vanish from the open chat. The row keeps topic_id (API reads / events).
   EventBroadcaster.emit('event:message', {
     zaloId: account.accountId,
     channel: 'telegram_bot',
@@ -364,9 +420,10 @@ async function saveMessage(msg: TelegramMessage, botToken?: string): Promise<voi
     let quoteData: string | undefined;
     if (msg.replyToMessageId) {
       try {
+        // msg_id is only unique inside one chat; thread + channel also pin the unique index (no scan of the chat)
         const orig = db.queryOne<any>(
-          `SELECT content, msg_type, sender_id FROM messages WHERE msg_id = ? AND owner_zalo_id = ?`,
-          [msg.replyToMessageId, msg.accountId]
+          `SELECT content, msg_type, sender_id FROM messages WHERE msg_id = ? AND owner_zalo_id = ? AND thread_id = ? AND channel = 'telegram_bot'`,
+          [msg.replyToMessageId, msg.accountId, msg.threadId]
         );
         if (orig) {
           quoteData = JSON.stringify({
@@ -381,8 +438,8 @@ async function saveMessage(msg: TelegramMessage, botToken?: string): Promise<voi
 
     db.run(`
       INSERT OR IGNORE INTO messages
-        (msg_id, owner_zalo_id, thread_id, thread_type, sender_id, content, msg_type, timestamp, is_sent, attachments, status, channel, reply_to_id, quote_data)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'telegram_bot', ?, ?)
+        (msg_id, owner_zalo_id, thread_id, thread_type, sender_id, content, msg_type, timestamp, is_sent, attachments, status, channel, reply_to_id, quote_data, topic_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'telegram_bot', ?, ?, ?)
     `, [
       msg.messageId,
       msg.accountId,
@@ -397,6 +454,7 @@ async function saveMessage(msg: TelegramMessage, botToken?: string): Promise<voi
       msg.isSelf ? 'sent' : 'received',
       msg.replyToMessageId || null,
       quoteData || null,
+      msg.topicId || null,
     ]);
 
     // Store the original caption in messages; use a stable media label for the
@@ -642,12 +700,11 @@ async function downloadBotMedia(
   accountId: string,
   messageId: string,
   threadId: string,
-): Promise<void> {
+): Promise<Record<string, string>> {
   let lastError: unknown;
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
-      await downloadBotMediaOnce(botToken, fileId, filename, msgType, accountId, messageId, threadId);
-      return;
+      return await downloadBotMediaOnce(botToken, fileId, filename, msgType, accountId, messageId, threadId);
     } catch (error: any) {
       lastError = error;
       if (attempt < 3) {
@@ -667,7 +724,7 @@ async function downloadBotMediaOnce(
   accountId: string,
   messageId: string,
   threadId: string,
-): Promise<void> {
+): Promise<Record<string, string>> {
   const db = DatabaseService.getInstance();
   if (!db) throw new Error('Database unavailable');
 
@@ -721,9 +778,58 @@ async function downloadBotMediaOnce(
     });
 
     Logger.log(`[TelegramBotChannel] Downloaded ${msgType} for msg ${messageId}: ${localPath}`);
+    return localPaths;
   } catch (err: any) {
     Logger.warn(`[TelegramBotChannel] downloadBotMedia error: ${err.message}`);
     throw err;
+  }
+}
+
+export type BotMediaDownloadResult = { success: boolean; localPath?: string; localPaths?: Record<string, string>; error?: string };
+
+/** On-demand downloads in flight: callers asking for the same message share one download. */
+const mediaDownloadsInFlight = new Map<string, Promise<BotMediaDownloadResult>>();
+
+/**
+ * Download the media of one stored bot message now and wait for it (API v1 GET …/media). The inbound path only tries in
+ * the background, so a message whose download failed then, or whose file was removed, never got its file back.
+ * Bot API getFile serves files up to 20 MB.
+ */
+export function downloadMessageMedia(accountId: string, chatId: string, messageId: string): Promise<BotMediaDownloadResult> {
+  const key = `${accountId}:${chatId}:${messageId}`;
+  const running = mediaDownloadsInFlight.get(key);
+  if (running) return running;
+  const task = downloadMessageMediaNow(accountId, chatId, messageId)
+    .finally(() => mediaDownloadsInFlight.delete(key));
+  mediaDownloadsInFlight.set(key, task);
+  return task;
+}
+
+async function downloadMessageMediaNow(accountId: string, chatId: string, messageId: string): Promise<BotMediaDownloadResult> {
+  const bot = registeredAccounts.get(accountId);
+  // Worded like the other offline errors so the API answers 409 ACCOUNT_OFFLINE
+  if (!bot?.botToken) return { success: false, error: tr('Tài khoản chưa kết nối') };
+  const db = DatabaseService.getInstance();
+  if (!db) return { success: false, error: 'Database unavailable' };
+  // channel pinned too: the lookup seeks the unique (msg_id, owner, channel, thread) index instead of scanning the chat
+  const row = db.queryOne<any>(
+    `SELECT msg_type, attachments FROM messages WHERE msg_id = ? AND owner_zalo_id = ? AND thread_id = ? AND channel = 'telegram_bot'`,
+    [messageId, accountId, chatId],
+  );
+  if (!row) return { success: false, error: tr('Không tìm thấy tin nhắn') };
+  let attachments: any[] = [];
+  try {
+    const parsed = JSON.parse(row.attachments || '[]');
+    attachments = Array.isArray(parsed) ? parsed : [];
+  } catch { attachments = []; }
+  const msgType = String(row.msg_type || 'file');
+  const target = botDownloadAttachment(msgType, attachments);
+  if (!target) return { success: false, error: tr('Không tìm thấy tệp của tin nhắn') };
+  try {
+    const localPaths = await downloadBotMedia(bot.botToken, String(target.file_id), target.file_name || `${msgType}_${messageId}`, msgType, accountId, messageId, chatId);
+    return { success: true, localPath: localPaths.main || localPaths.video || localPaths.voice || localPaths.file, localPaths };
+  } catch (err: any) {
+    return { success: false, error: err?.response?.data?.description || err?.message || String(err) };
   }
 }
 
@@ -795,6 +901,10 @@ export interface TelegramBotSendMessageParams {
   /** Native Telegram reply_markup payload (ReplyKeyboardMarkup/InlineKeyboardMarkup). */
   replyMarkup?: Record<string, any>;
   mentions?: Array<{ uid: string; pos: number; len: number }>;
+  /** Forum topic to post into (Bot API message_thread_id); empty = the chat's main timeline (General). */
+  messageThreadId?: string;
+  /** Message of the same chat this one answers (see botReplyParameters). */
+  replyToMessageId?: string;
 }
 
 /**
@@ -810,13 +920,17 @@ export async function sendMessage(
   const params: TelegramBotSendMessageParams = typeof accountOrParams === 'string'
     ? { accountId: accountOrParams, chatId: legacyChatId || '', text: legacyText || '', parseMode: legacyParseMode }
     : accountOrParams;
-  const { accountId, chatId, text, parseMode, replyMarkup, mentions } = params;
+  const { accountId, chatId, text, parseMode, replyMarkup, mentions, messageThreadId, replyToMessageId } = params;
   const bot = registeredAccounts.get(accountId);
   if (!bot) return { success: false, error: 'Bot not active' };
   if (!bot.botToken) return { success: false, error: 'Bot token missing' };
 
   try {
     const payload: Record<string, any> = { chat_id: chatId, text };
+    const messageThread = botThreadId(messageThreadId);
+    if (messageThread) payload.message_thread_id = messageThread;
+    const reply = botReplyParameters(replyToMessageId);
+    if (reply) payload.reply_parameters = reply;
     const mentionAttachments = (mentions || [])
       .map((mention) => ({
         type: 'telegram_mention',
@@ -877,6 +991,9 @@ export async function sendMessage(
       timestamp: sentTimestamp,
       isSelf: true,
       attachments: mentionAttachments,
+      // The topic and the reply Telegram actually made (the result says so), not merely the ones asked for
+      topicId: BotIngress.botMessageTopicId(result) || undefined,
+      replyToMessageId: botRepliedMessageId(result) || undefined,
     });
 
     // Emit event so UI updates (self-sent messages won't come via polling)
@@ -941,6 +1058,8 @@ async function saveSentBotMessage(
     timestamp: sentTimestamp,
     isSelf: true,
     attachments,
+    topicId: BotIngress.botMessageTopicId(sentResult) || undefined,
+    replyToMessageId: botRepliedMessageId(sentResult) || undefined,
   });
 
   try {
@@ -993,6 +1112,8 @@ async function recordSentBotPhoto(accountId: string, chatId: string, bot: BotAcc
         height: p.height,
         file_size: p.file_size,
       }));
+      // Items of one sendMediaGroup share a media_group_id: the same album marker as a received album, so they show as one
+      photoAttachments.push(...botAlbumAttachments(result));
       await saveMessage({
         accountId,
         threadId: chatId,
@@ -1005,6 +1126,8 @@ async function recordSentBotPhoto(accountId: string, chatId: string, bot: BotAcc
         timestamp: sentTimestamp,
         isSelf: true,
         attachments: photoAttachments,
+        topicId: BotIngress.botMessageTopicId(result) || undefined,
+        replyToMessageId: botRepliedMessageId(result) || undefined,
       });
 
       // Emit event FIRST so UI adds message to store
@@ -1035,8 +1158,8 @@ async function recordSentBotPhoto(accountId: string, chatId: string, bot: BotAcc
       } catch {}
 
       // Download photo AFTER event is emitted (so message is in store when localPath arrives)
-      if (photoAttachments.length > 0) {
-        const largestPhoto = photoAttachments[photoAttachments.length - 1];
+      const largestPhoto = botDownloadAttachment('photo', photoAttachments);
+      if (largestPhoto) {
         downloadBotMedia(bot.botToken, largestPhoto.file_id, `photo_${msgId}.jpg`, 'photo', accountId, msgId, chatId).catch(() => {});
       }
     }
@@ -1047,7 +1170,7 @@ async function recordSentBotPhoto(accountId: string, chatId: string, bot: BotAcc
 /**
  * Send a photo through the Telegram Bot
  */
-export async function sendPhoto(accountId: string, chatId: string, photoPath: string, caption?: string): Promise<{ success: boolean; messageId?: string; error?: string }> {
+export async function sendPhoto(accountId: string, chatId: string, photoPath: string, caption?: string, messageThreadId?: string, replyToMessageId?: string): Promise<{ success: boolean; messageId?: string; error?: string }> {
   const bot = registeredAccounts.get(accountId);
   if (!bot) return { success: false, error: 'Bot not active' };
   if (!bot.botToken) return { success: false, error: 'Bot token missing' };
@@ -1056,6 +1179,8 @@ export async function sendPhoto(accountId: string, chatId: string, photoPath: st
     const FormDataNode = require('form-data');
     const form = new FormDataNode();
     form.append('chat_id', chatId);
+    appendBotThread(form, messageThreadId);
+    appendBotReply(form, replyToMessageId);
     appendBotUpload(form, 'photo', photoPath);
     if (caption) form.append('caption', caption);
 
@@ -1089,10 +1214,12 @@ export async function sendPhotoAlbum(
   chatId: string,
   photoPaths: string[],
   caption?: string,
+  messageThreadId?: string,
+  replyToMessageId?: string,
 ): Promise<{ success: boolean; messageId?: string; messageIds?: string[]; error?: string }> {
   const photos = photoPaths.filter(Boolean);
   if (photos.length === 0) return { success: false, error: tr('Không có ảnh để gửi') };
-  if (photos.length === 1) return sendPhoto(accountId, chatId, photos[0], caption);
+  if (photos.length === 1) return sendPhoto(accountId, chatId, photos[0], caption, messageThreadId, replyToMessageId);
   const bot = registeredAccounts.get(accountId);
   if (!bot) return { success: false, error: 'Bot not active' };
   if (!bot.botToken) return { success: false, error: 'Bot token missing' };
@@ -1103,15 +1230,19 @@ export async function sendPhotoAlbum(
     for (let start = 0; start < photos.length; start += BOT_ALBUM_MAX) {
       const chunk = photos.slice(start, start + BOT_ALBUM_MAX);
       const chunkCaption = start === 0 ? caption : undefined;
+      // Only the first part of a long album answers the message; the rest follow it
+      const chunkReply = start === 0 ? replyToMessageId : undefined;
       if (chunk.length === 1) {
         // sendMediaGroup needs at least 2 items.
-        const single = await sendPhoto(accountId, chatId, chunk[0], chunkCaption);
+        const single = await sendPhoto(accountId, chatId, chunk[0], chunkCaption, messageThreadId, chunkReply);
         if (!single.success) return { success: false, error: single.error, messageIds };
         if (single.messageId) messageIds.push(single.messageId);
         continue;
       }
       const form = new FormDataNode();
       form.append('chat_id', chatId);
+      appendBotThread(form, messageThreadId);
+      appendBotReply(form, chunkReply);
       const media = chunk.map((photoPath, index) => {
         const item: Record<string, string> = { type: 'photo' };
         if (photoPath.startsWith('http://') || photoPath.startsWith('https://')) {
@@ -1147,7 +1278,7 @@ export async function sendPhotoAlbum(
 /**
  * Send a video through the Telegram Bot
  */
-export async function sendVideo(accountId: string, chatId: string, videoPath: string, caption?: string): Promise<ActionResult> {
+export async function sendVideo(accountId: string, chatId: string, videoPath: string, caption?: string, messageThreadId?: string, replyToMessageId?: string): Promise<ActionResult> {
   const bot = registeredAccounts.get(accountId);
   if (!bot) return { success: false, error: 'Bot not active' };
   if (!bot.botToken) return { success: false, error: 'Bot token missing' };
@@ -1156,6 +1287,8 @@ export async function sendVideo(accountId: string, chatId: string, videoPath: st
     const FormDataNode = require('form-data');
     const form = new FormDataNode();
     form.append('chat_id', chatId);
+    appendBotThread(form, messageThreadId);
+    appendBotReply(form, replyToMessageId);
     appendBotUpload(form, 'video', videoPath);
     if (caption) form.append('caption', caption);
     const res = await axios.post(`${TELEGRAM_API}/bot${bot.botToken}/sendVideo`, form, {
@@ -1182,7 +1315,7 @@ export async function sendVideo(accountId: string, chatId: string, videoPath: st
 /**
  * Send a document/file through the Telegram Bot
  */
-export async function sendDocument(accountId: string, chatId: string, filePath: string, caption?: string): Promise<ActionResult> {
+export async function sendDocument(accountId: string, chatId: string, filePath: string, caption?: string, messageThreadId?: string, replyToMessageId?: string): Promise<ActionResult> {
   const bot = registeredAccounts.get(accountId);
   if (!bot) return { success: false, error: 'Bot not active' };
   if (!bot.botToken) return { success: false, error: 'Bot token missing' };
@@ -1191,6 +1324,8 @@ export async function sendDocument(accountId: string, chatId: string, filePath: 
     const FormDataNode = require('form-data');
     const form = new FormDataNode();
     form.append('chat_id', chatId);
+    appendBotThread(form, messageThreadId);
+    appendBotReply(form, replyToMessageId);
     appendBotUpload(form, 'document', filePath);
     if (caption) form.append('caption', caption);
     const res = await axios.post(`${TELEGRAM_API}/bot${bot.botToken}/sendDocument`, form, {
@@ -1367,9 +1502,43 @@ export async function editMessage(accountId: string, chatId: string, messageId: 
       message_id: messageId,
       text,
     }, { timeout: REQUEST_TIMEOUT });
-    return { success: !!res.data?.ok, error: res.data?.ok ? undefined : res.data?.description || 'Telegram API error' };
+    if (!res.data?.ok) return { success: false, error: res.data?.description || 'Telegram API error' };
+    recordBotEdit(accountId, chatId, messageId, text);
+    return { success: true };
   } catch (err: any) {
-    return { success: false, error: err.message };
+    // Telegram answers refusals with HTTP 400 + description ("message is not modified", "message can't be edited")
+    return { success: false, error: err.response?.data?.description || err.message };
+  }
+}
+
+/**
+ * Telegram sends a bot no update for its own edits: update the stored copy (API reads, search) the way the user-account
+ * path does on UpdateEditMessage, tell the open chat (event:messageEdited skips a text it already shows), and let the
+ * conversation row follow when it showed that message.
+ */
+function recordBotEdit(accountId: string, chatId: string, messageId: string, text: string): void {
+  const db = DatabaseService.getInstance();
+  if (!db) return;
+  try {
+    const row = db.queryOne<any>(
+      `SELECT content, edit_history FROM messages WHERE msg_id = ? AND owner_zalo_id = ? AND thread_id = ? AND channel = 'telegram_bot'`,
+      [messageId, accountId, chatId],
+    );
+    if (!row || String(row.content || '') === text) return;
+    let history: any[] = [];
+    try {
+      const parsed = JSON.parse(row.edit_history || '[]');
+      history = Array.isArray(parsed) ? parsed : [];
+    } catch { history = []; }
+    if (row.content) history.push({ oldBody: String(row.content), editedAt: Date.now(), editCount: history.length + 1 });
+    db.run(
+      `UPDATE messages SET content = ?, is_edited = 1, edit_history = ? WHERE msg_id = ? AND owner_zalo_id = ? AND thread_id = ? AND channel = 'telegram_bot'`,
+      [text, JSON.stringify(history), messageId, accountId, chatId],
+    );
+    EventBroadcaster.emit('event:messageEdited', { zaloId: accountId, msgId: messageId, newText: text, threadId: chatId });
+    refreshTelegramPreviewAfterEdit(db, { accountId, chatId, msgId: messageId, oldContent: String(row.content || ''), channel: 'telegram_bot' });
+  } catch (err: any) {
+    Logger.warn(`[TelegramBotChannel] recordBotEdit failed: ${err.message}`);
   }
 }
 
@@ -1544,13 +1713,15 @@ export async function sendLocation(accountId: string, chatId: string, latitude: 
 /**
  * Show the typing indicator
  */
-export async function sendChatAction(accountId: string, chatId: string, action: string): Promise<ActionResult> {
+export async function sendChatAction(accountId: string, chatId: string, action: string, messageThreadId?: string): Promise<ActionResult> {
   const bot = registeredAccounts.get(accountId);
   if (!bot) return { success: false, error: 'Bot not active' };
   try {
-    const res = await axios.post(`${TELEGRAM_API}/bot${bot.botToken}/sendChatAction`, {
-      chat_id: chatId, action: action || 'typing',
-    }, { timeout: 5000 });
+    const payload: Record<string, any> = { chat_id: chatId, action: action || 'typing' };
+    // Inside a forum topic the status shows in that topic only
+    const messageThread = botThreadId(messageThreadId);
+    if (messageThread) payload.message_thread_id = messageThread;
+    const res = await axios.post(`${TELEGRAM_API}/bot${bot.botToken}/sendChatAction`, payload, { timeout: 5000 });
     return { success: !!res.data?.ok, error: res.data?.ok ? undefined : res.data?.description || 'Telegram API error' };
   } catch (err: any) {
     return { success: false, error: err.response?.data?.description || err.message };
