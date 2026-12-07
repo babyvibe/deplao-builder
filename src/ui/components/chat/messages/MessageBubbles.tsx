@@ -16,6 +16,7 @@ import { openChatLink } from '@/lib/chat/links/chatLinks';
 import ipc, { buildZaloAuth } from '@/lib/ipc';
 import DataAccessor from '@/lib/data/DataAccessor';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
+import { useFacebookSticker } from '@/lib/media/facebookSticker';
 import { ensureMediaLocal } from '@/lib/media/employeeMediaSync';
 import { formatPhone } from '@/lib/contacts/phoneUtils';
 import PhoneDisplay from '../../common/inputs/PhoneDisplay';
@@ -143,53 +144,32 @@ export function getRecalledPreviewMessage(msg: MessageItem, originalContent: str
 }
 
 // ── StickerBubble ─────────────────────────────────────────────────────────────
+/** A sticker that could not be shown: the retry button (Telegram, Facebook). `children`: what sits over it (the time badge). */
+export function StickerRetryButton({ emoji, onRetry, children }: { emoji?: string; onRetry: () => void; children?: React.ReactNode }) {
+  return (
+    <div className="relative w-fit">
+      <button type="button" onClick={onRetry} title={tr('Bấm để tải lại sticker')} aria-label={tr('Tải lại sticker')}
+        className="w-28 h-28 rounded-xl bg-muted/30 border border-input/30 flex flex-col items-center justify-center gap-1 hover:bg-muted/50 transition-colors">
+        <span className="text-4xl leading-none">{emoji || '🎭'}</span>
+        <span className="text-[10px] text-muted-foreground">{tr('Bấm để tải lại')}</span>
+      </button>
+      {children}
+    </div>
+  );
+}
+
 function StickerBubble({ msg }: { msg: any }) {
   const [stickerUrl, setStickerUrl] = React.useState<string | null>(null);
   const [failed, setFailed] = React.useState(false);
   const [unsupported, setUnsupported] = React.useState(false);
+  // Facebook: the saved copy, else the Messenger link while the main process downloads the file (history pages are saved without it)
+  const facebookSticker = useFacebookSticker(msg, isFacebook(msg.channel));
 
   React.useEffect(() => {
     let cancelled = false;
 
-    // ── Facebook sticker: check local_paths first (same as MediaBubble) ─
-    if (isFacebook(msg.channel)) {
-      // Check the local file first (already downloaded by the main process)
-      try {
-        const lp: Record<string, string> = typeof msg.local_paths === 'string'
-          ? JSON.parse(msg.local_paths || '{}') : (msg.local_paths || {});
-        const localFile = lp.main || (Object.values(lp)[0] as string) || '';
-        if (localFile) {
-          const localUrl = toLocalMediaUrl(localFile);
-          if (localUrl) {
-            setFailed(false);
-            setStickerUrl(localUrl);
-            return;
-          }
-        }
-      } catch {}
-
-      // E2EE sticker: check whether there is a directPath to download
-      try {
-        const atts = JSON.parse(msg.attachments || '[]');
-        const hasDirectPath = atts[0]?.directPath;
-        const hasUrl = atts[0]?.url;
-        if (msg.isE2EE && !hasDirectPath && !hasUrl) {
-          console.log(`[StickerBubble] E2EE sticker without URL/directPath - bridge limitation, marking unsupported`);
-          if (!cancelled) setUnsupported(true);
-          return;
-        }
-        // Has a directPath → waiting for the main process to download → keep the loading state
-        if (msg.isE2EE && hasDirectPath && !stickerUrl) {
-          // The loading state switches automatically when event:localPath updates local_paths
-        }
-      } catch {}
-
-      // No local file → the FB CDN URL needs auth, so do not try to load it directly.
-      // When the main process finishes the download, event:localPath updates the store
-      // → component re-renders → finds local_paths → shows the sticker.
-      if (!cancelled && !stickerUrl) setFailed(true);
-      return;
-    }
+    // ── Facebook sticker: useFacebookSticker ─────────────────────────────
+    if (isFacebook(msg.channel)) return;
 
     // ── Telegram sticker: from local_paths (already downloaded) ───────────────
     if (isTelegram(msg.channel)) {
@@ -315,7 +295,20 @@ function StickerBubble({ msg }: { msg: any }) {
     return () => { cancelled = true; };
   }, [msg.content, msg.local_paths, msg.attachments]);
 
-  if (unsupported) {
+  // Facebook: useFacebookSticker decides (saved copy, else the link while it downloads, else waiting / retry button)
+  if (isFacebook(msg.channel) && facebookSticker.state !== 'unsupported') {
+    if (facebookSticker.state === 'failed') return <StickerRetryButton onRetry={facebookSticker.retry} />;
+    if (!facebookSticker.src) {
+      return (
+        <div className="w-28 h-28 rounded-xl bg-muted/50 flex items-center justify-center animate-pulse">
+          <span className="text-2xl">🎭</span>
+        </div>
+      );
+    }
+    return <img key={facebookSticker.src} src={facebookSticker.src} alt={tr('sticker')} className="w-28 h-28 object-contain rounded-xl"
+      onError={facebookSticker.onError} />;
+  }
+  if (unsupported || isFacebook(msg.channel)) {
     return (
       <div className="w-28 h-28 rounded-xl bg-muted/30 border border-input/30 flex flex-col items-center justify-center gap-1">
         <span className="text-2xl opacity-40">🎭</span>

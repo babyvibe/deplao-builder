@@ -3,12 +3,15 @@
  * Facebook account + a time range → main downloads the history of every conversation active in the range (through the bridge, page by page,
  * no message limit), runs in the background, with progress via `event:fbHistorySync`. Replaces the old "Đồng bộ lại hội thoại Facebook"
  * (which only fetched the list of 50 conversations + the last messages of a few recent conversations).
+ * The same progress events come from the automatic catch-up of messages missed while Deplao was off or disconnected (`kind: 'catchup'`):
+ * the button pulses, the open conversation shows what it saved, and a toast reports the missed messages it found.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import ipc from '@/lib/ipc';
-import { DataAccessor } from '@/lib/data/DataAccessor';
 import { reloadAccountContacts } from '@/lib/chat/conversations/accountContacts';
+import { reloadNewestPage } from '@/lib/chat/realtime/messagesSyncedReload';
+import { getFilteredUnreadCount } from '@/lib/notifications/badgeUtils';
 import { isFacebook } from '@/lib/channels/channelHelper';
 import { useAppStore } from '@/store/app/appStore';
 import { useAccountStore } from '@/store/accounts/accountStore';
@@ -46,18 +49,27 @@ const fmtCountdown = (ms: number) => {
   return `${m}:${String(total % 60).padStart(2, '0')}`;
 };
 
-/** After syncing: reload the conversation list + the open conversation of that account. */
-async function reloadAfterSync(accountId: string) {
-  try { await reloadAccountContacts(accountId); } catch { /* keep the current list */ }
+/** Messages saved into the open conversation during a sync show within this long (history pages do not come as live messages). */
+const LIVE_RELOAD_MS = 1_500;
+
+/** The conversation open on screen for this account, if any. */
+function openThreadOf(accountId: string): string | null {
   const chat = useChatStore.getState();
-  const threadId = chat.activeThreadId;
-  if (!threadId || useAccountStore.getState().activeAccountId !== accountId) return;
+  if (!chat.activeThreadId || chat.activeTopicId) return null;
+  return useAccountStore.getState().activeAccountId === accountId ? chat.activeThreadId : null;
+}
+
+/**
+ * After syncing: reload the conversation list (unread counts may have changed: taskbar badge too) and the newest page of the open
+ * conversation of that account, merged into what is shown (reloadNewestPage leaves a slice opened at the first unread one alone).
+ */
+async function reloadAfterSync(accountId: string) {
   try {
-    const res = await DataAccessor.getMessages({ zaloId: accountId, threadId, limit: 50, offset: 0 });
-    const messages = res?.messages ?? res?.items ?? [];
-    const latest = useChatStore.getState();
-    if (messages.length && latest.activeThreadId === threadId) latest.setMessages(accountId, threadId, [...messages].reverse());
-  } catch { /* the next open will read it again */ }
+    await reloadAccountContacts(accountId);
+    ipc.app?.setBadge(getFilteredUnreadCount());
+  } catch { /* keep the current list */ }
+  const threadId = openThreadOf(accountId);
+  if (threadId) await reloadNewestPage(accountId, threadId).catch(() => {});
 }
 
 function MessengerGlyph({ className = '' }: { className?: string }) {
@@ -101,7 +113,8 @@ export default function FacebookSyncButton() {
     const ids = fbAccounts.map(a => a.zalo_id);
     const has = (id?: string | null): id is string => !!id && ids.includes(id);
     if (has(pickedId)) return pickedId;
-    const running = ids.find(id => isFbHistorySyncActive(statuses[id]));
+    // A popup sync running for another account; an automatic catch-up does not take the popup over
+    const running = ids.find(id => isFbHistorySyncActive(statuses[id]) && statuses[id]?.kind !== 'catchup');
     if (running) return running;
     if (mergedInboxMode && has(mergedInboxFilterAccount)) return mergedInboxFilterAccount;
     if (has(activeAccountId)) return activeAccountId;
@@ -111,6 +124,8 @@ export default function FacebookSyncButton() {
   const account = accounts.find(a => a.zalo_id === targetId);
   const status = targetId ? statuses[targetId] : undefined;
   const running = isFbHistorySyncActive(status);
+  // An automatic catch-up runs: a popup sync can still start (it replaces the catch-up)
+  const catchUpRunning = running && status?.kind === 'catchup';
   const pausedMs = running && status?.pausedUntil ? status.pausedUntil - nowTick : 0;
   useEffect(() => {
     if (!open || !running || !status?.pausedUntil) return;
@@ -122,16 +137,47 @@ export default function FacebookSyncButton() {
 
   useEffect(() => {
     if (!ipc.on) return;
-    return ipc.on(FB_HISTORY_SYNC_EVENT, (data: FbHistorySyncStatus) => {
+    const savedSoFar = new Map<string, number>();
+    const liveTimers = new Map<string, number>();
+    const reloadOpenSoon = (accountId: string, threadId: string) => {
+      if (liveTimers.has(accountId)) return;
+      liveTimers.set(accountId, window.setTimeout(() => {
+        liveTimers.delete(accountId);
+        if (openThreadOf(accountId) === threadId) void reloadNewestPage(accountId, threadId).catch(() => {});
+      }, LIVE_RELOAD_MS));
+    };
+    const unsubscribe = ipc.on(FB_HISTORY_SYNC_EVENT, (data: FbHistorySyncStatus) => {
       if (!data?.accountId) return;
-      setStatuses(prev => ({ ...prev, [data.accountId]: data }));
-      if (data.stage === 'completed' || data.stage === 'cancelled') {
-        void reloadAfterSync(data.accountId);
-        if (!openRef.current && data.stage === 'completed') showNotification(data.message || tr('Đã đồng bộ tin nhắn Facebook'), 'success');
-      } else if (data.stage === 'failed' && !openRef.current) {
-        showNotification(data.error || tr('Đồng bộ tin nhắn Facebook thất bại'), 'error');
+      const accountId = data.accountId;
+      setStatuses(prev => ({ ...prev, [accountId]: data }));
+      const catchUp = data.kind === 'catchup';
+      const savedBefore = savedSoFar.get(accountId) ?? 0;
+      savedSoFar.set(accountId, isFbHistorySyncActive(data) ? data.messagesSaved : 0);
+      const ended = data.stage === 'completed' || data.stage === 'cancelled' || data.stage === 'failed';
+      if (ended) {
+        const pending = liveTimers.get(accountId);
+        if (pending) window.clearTimeout(pending);
+        liveTimers.delete(accountId);
+        if (data.stage !== 'failed' || data.messagesSaved > 0) void reloadAfterSync(accountId);
+      }
+      if (data.stage === 'completed') {
+        if (!openRef.current && (!catchUp || data.messagesSaved > 0)) {
+          showNotification(catchUp
+            ? tr('Đã tải {{v1}} tin nhắn Facebook bị lỡ', { v1: fmt(data.messagesSaved) })
+            : data.message || tr('Đã đồng bộ tin nhắn Facebook'), 'success');
+        }
+      } else if (data.stage === 'failed') {
+        // A catch-up tries again by itself: no error for something the user did not start
+        if (!openRef.current && !catchUp) showNotification(data.error || tr('Đồng bộ tin nhắn Facebook thất bại'), 'error');
+      } else if (data.messagesSaved > savedBefore && data.lastSavedThreadId && data.lastSavedThreadId === openThreadOf(accountId)) {
+        reloadOpenSoon(accountId, data.lastSavedThreadId);
       }
     });
+    return () => {
+      if (typeof unsubscribe === 'function') unsubscribe();
+      for (const timer of liveTimers.values()) window.clearTimeout(timer);
+      liveTimers.clear();
+    };
   }, [showNotification]);
 
   useEffect(() => {
@@ -191,7 +237,9 @@ export default function FacebookSyncButton() {
         onClick={() => setOpen(true)}
         className={`relative w-9 h-9 flex items-center justify-center transition-colors ${open || runningAccount ? 'text-blue-400 bg-muted' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
         title={runningAccount
-          ? tr('Đang đồng bộ tin nhắn Facebook ({{v1}}): {{v2}}', { v1: runningAccount.full_name || runningAccount.zalo_id, v2: statuses[runningAccount.zalo_id]?.message || '' })
+          ? statuses[runningAccount.zalo_id]?.kind === 'catchup'
+            ? tr('Đang tải tin nhắn Facebook bị lỡ ({{v1}}): {{v2}}', { v1: runningAccount.full_name || runningAccount.zalo_id, v2: statuses[runningAccount.zalo_id]?.message || '' })
+            : tr('Đang đồng bộ tin nhắn Facebook ({{v1}}): {{v2}}', { v1: runningAccount.full_name || runningAccount.zalo_id, v2: statuses[runningAccount.zalo_id]?.message || '' })
           : tr('Đồng bộ tin nhắn Facebook')}
         aria-label={tr('Đồng bộ tin nhắn Facebook')}
       >
@@ -253,6 +301,9 @@ export default function FacebookSyncButton() {
                     {running && status.currentThreadName && (
                       <p className="mt-1 text-[11px] text-muted-foreground truncate">{trx('Đang tải: {{currentThreadName}}', { currentThreadName: status.currentThreadName })}</p>
                     )}
+                    {status.kind === 'catchup' && (
+                      <p className="mt-1 text-[11px] text-muted-foreground">{tr('Tự tải tin bị lỡ khi Deplao tắt hoặc mất kết nối')}</p>
+                    )}
                     {pausedMs > 0 && (
                       <p className="mt-1 text-[11px] text-muted-foreground">
                         {trx('⏸ {{v1}} · còn {{v2}}', { v1: PAUSE_TEXT[status.pauseReason || 'pace'] || PAUSE_TEXT.pace, v2: fmtCountdown(pausedMs) })}
@@ -291,7 +342,7 @@ export default function FacebookSyncButton() {
                 </>
               )}
 
-              {!running && (
+              {(!running || catchUpRunning) && (
                 <div className={status && status.stage !== 'idle' ? 'pt-3 border-t border-border/60' : ''}>
                   <SyncRangePicker
                     preset={rangePreset}
@@ -305,7 +356,7 @@ export default function FacebookSyncButton() {
                 </div>
               )}
 
-              {!running && (
+              {(!running || catchUpRunning) && (
                 <div className="bg-orange-500/10 border border-orange-500/30 rounded-xl p-3 flex gap-2.5 items-start">
                   <span className="text-orange-400 mt-0.5"><AlertIcon className="w-4 h-4" /></span>
                   <div className="min-w-0">
@@ -335,7 +386,15 @@ export default function FacebookSyncButton() {
               >
                 {running ? tr('Ẩn') : tr('Đóng')}
               </button>
-              {running ? (
+              {catchUpRunning && (
+                <button
+                  onClick={handleCancel}
+                  className="px-4 py-2 rounded-xl text-sm font-medium text-red-400 hover:text-red-300 hover:bg-muted transition-colors"
+                >
+                  {tr('Dừng')}
+                </button>
+              )}
+              {running && !catchUpRunning ? (
                 <button onClick={handleCancel} className="px-5 py-2 rounded-xl text-sm font-semibold transition-colors bg-red-600 hover:bg-red-700 text-white">
                   {tr('Huỷ đồng bộ')}
                 </button>
@@ -347,7 +406,7 @@ export default function FacebookSyncButton() {
                   className="px-5 py-2 rounded-xl text-sm font-semibold transition-colors bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-60 flex items-center gap-2"
                 >
                   {busy && <Spinner size={3} />}
-                  {status && status.stage !== 'idle' ? tr('Đồng bộ lại') : tr('Bắt đầu đồng bộ')}
+                  {status && status.stage !== 'idle' && !catchUpRunning ? tr('Đồng bộ lại') : tr('Bắt đầu đồng bộ')}
                 </button>
               )}
             </div>

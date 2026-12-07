@@ -1,12 +1,16 @@
 import React, {useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
+import { pickGalleryThumb } from '@/lib/chat/media/mediaGallery';
+import { isVideoType } from '@/lib/chat/messages/messageTypeUtils';
+import { QuoteVideoMark } from '../messages/QuoteVideoMark';
 import {
   focusComposerSoon, noteComposerPress, overlayOpen, rememberComposerBlur, returnComposerFocusAfterClick,
 } from '@/lib/chat/composer/composerFocus';
 import {useChatStore, type MessageItem} from '@/store/chat/chatStore';
+import { useChatDisplayStore } from '@/store/chat/chatDisplayStore';
 import { forgetReplyDraft, getReplyDraft, replyDraftKey, saveReplyDraft } from '@/lib/chat/composer/replyDrafts';
 import { isConversationTab } from '@/lib/chat/composer/conversationTab';
-import { liveReadSync } from '@/lib/chat/read/liveReadSync';
+import { openConversation } from '@/lib/chat/conversations/openConversation';
 import { fetchDroppedImages, isImageFile, readDropPayload, type DropPayload } from '@/lib/chat/media/dropFiles';
 import ClipboardImageStrip from './ClipboardImageStrip';
 import { useConversationNoteCount } from '@/hooks/chat/useConversationNoteCount';
@@ -382,6 +386,8 @@ export default function MessageInput() {
   const sendTypingEvent = useCallback(() => {
     // Comments section: "đang gõ" (typing) of the group shows on the main line of the discussion group → do not send
     if (!activeAccountId || !activeThreadId || commentMode) return;
+    // Cài đặt → Hội thoại → Ẩn "Đang soạn tin"
+    if (useChatDisplayStore.getState().hideTyping) return;
     const now = Date.now();
     // Throttle: send at most once per 4 seconds
     if (now - lastTypingSentRef.current < 4000) return;
@@ -1078,20 +1084,9 @@ export default function MessageInput() {
         const contactId = next.contact_id;
         const threadType = next.contact_type === 'group' ? 1 : 0;
 
-        // Set active thread + clear unread (like ConversationList.handleSelect)
-        store.setActiveThread(contactId, threadType);
-        store.clearUnread(zaloId, contactId);
-        DataAccessor.markAsRead({ zaloId, contactId }).catch(() => {});
-        // Deliberately switching to a conversation → report it as read to the platform, as when clicking in the list (previously only on this machine)
-        void liveReadSync.syncOpenedThread({ accountId: zaloId, threadId: contactId, threadType });
-
-        // Load latest 50 messages from DB so ChatWindow is not blank
-        DataAccessor.getMessages({ zaloId, threadId: contactId, limit: 50, offset: 0 }).then((res: any) => {
-          if (res?.messages?.length > 0) {
-            const msgs = [...res.messages].reverse();
-            useChatStore.getState().setMessages(zaloId, contactId, msgs);
-          }
-        }).catch(() => {});
+        // Opened exactly like a click in the list (ConversationList.handleSelect through openConversation): the first unread message
+        // with its divider, the read state from what the chat window shows (useReadProgress), reported to the platform at once
+        openConversation({ accountId: zaloId, threadId: contactId, threadType });
         return;
       }
 
@@ -3236,14 +3231,25 @@ export default function MessageInput() {
           <div className="flex-1 border-l-2 border-blue-500 pl-2 min-w-0 flex items-center gap-2">
             <div className="flex-1 min-w-0">
               <p className="text-xs text-blue-400 font-medium">{tr('Trả lời')}</p>
-              <p className="text-xs text-muted-foreground truncate">{parseReplyContent(replyTo.content, replyTo.msg_type, replyTo.channel, replyTo.attachments)}</p>
+              <p className="pv-message text-xs text-muted-foreground truncate">{parseReplyContent(replyTo.content, replyTo.msg_type, replyTo.channel, replyTo.attachments)}</p>
             </div>
-            {isImageMsg(replyTo.msg_type, replyTo.content) && (() => {
+            {isVideoType(replyTo.msg_type) ? (() => {
+              const thumb = pickGalleryThumb(replyTo);
+              const src = thumb.localPath ? toLocalMediaUrl(thumb.localPath) : thumb.url;
+              return src ? (
+                <div className="relative w-10 h-10 flex-shrink-0 overflow-hidden rounded border border-input">
+                  <img src={src} alt="" className="pv-media w-full h-full object-cover"
+                    onError={(e) => { const box = e.currentTarget.parentElement; if (box) box.style.display = 'none'; }} />
+                  <QuoteVideoMark />
+                </div>
+              ) : null;
+            })() : isImageMsg(replyTo.msg_type, replyTo.content) && (() => {
               const imgs = extractReplyImages(replyTo.content, replyTo.attachments);
               return imgs.length > 0 ? (
                 <div className="flex gap-1 flex-shrink-0">
                   {imgs.slice(0, 3).map((url, i) => (
-                    <img key={i} src={url} alt="" className="w-10 h-10 rounded object-cover border border-input" />
+                    <img key={i} src={url} alt="" className="pv-media w-10 h-10 rounded object-cover border border-input"
+                      onError={(e) => { e.currentTarget.style.display = 'none'; }} />
                   ))}
                   {imgs.length > 3 && <div className="w-10 h-10 rounded bg-accent flex items-center justify-center text-xs text-foreground/80">+{imgs.length - 3}</div>}
                 </div>

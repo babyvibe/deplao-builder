@@ -6,9 +6,8 @@
 import React, { useEffect, useState } from 'react';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { useAppStore } from '@/store/app/appStore';
-import { useChatStore } from '@/store/chat/chatStore';
 import ipc from '@/lib/ipc';
-import DataAccessor from '@/lib/data/DataAccessor';
+import { openConversation } from '@/lib/chat/conversations/openConversation';
 import { Button } from '@/components/ui';
 import { CloseIcon, MessageIcon } from '@/components/common/icons';
 import { accountLabel } from '../../quick/quickActions';
@@ -27,21 +26,12 @@ interface RingingCall {
   video: boolean;
 }
 
-/** Open a conversation from any screen (like a reminder notification): switch account, select the conversation, load messages, go back to the chat screen. */
+/**
+ * Open a conversation from any screen (like a reminder notification): exactly like a click in the conversation list (openConversation:
+ * switch account, the chat screen, the first unread message); the caller's name / photo shows while the list has no row for them yet.
+ */
 function openChatAnywhere(accountId: string, threadId: string, name: string, avatar: string): void {
-  const chat = useChatStore.getState();
-  if (!(chat.contacts[accountId] || []).some(contact => contact.contact_id === threadId)) {
-    chat.updateContact(accountId, { contact_id: threadId, display_name: name, avatar_url: avatar, contact_type: 'user', channel: 'telegram_user' } as any);
-  }
-  useAccountStore.getState().setActiveAccount(accountId);
-  chat.setActiveThread(threadId, 0);
-  chat.clearUnread(accountId, threadId);
-  DataAccessor.markAsRead({ zaloId: accountId, contactId: threadId }).catch(() => {});
-  DataAccessor.getMessages({ zaloId: accountId, threadId, limit: 50, offset: 0 }).then((res: any) => {
-    const messages = res?.messages || [];
-    if (messages.length > 0) useChatStore.getState().setMessages(accountId, threadId, [...messages].reverse());
-  }).catch(() => {});
-  useAppStore.getState().setView('chat');
+  openConversation({ accountId, threadId, threadType: 0, info: { display_name: name, avatar_url: avatar, channel: 'telegram_user' } });
 }
 
 function CallCard({ call, onDone }: { call: RingingCall; onDone: () => void }) {

@@ -6,7 +6,7 @@
  *   channels/   per-channel parts (load older messages from the server, load messages to jump to, group members; Telegram: forum topics…)
  * The hook call order keeps the same effect order as the old version (reset on conversation change → pinned bar → restore scroll). See README.md.
  */
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useEmployeeStore } from '@/store/employee/employeeStore';
 import { useQuickErpAccess } from '@/hooks/erp/useQuickErpAccess';
@@ -26,7 +26,9 @@ import { useMessageGrouping } from './hooks/useMessageGrouping';
 import { useSenderDirectory } from './hooks/useSenderDirectory';
 import { useThreadLifecycle } from './hooks/useThreadLifecycle';
 import { useOlderMessages } from './hooks/useOlderMessages';
+import { useNewerMessages } from './hooks/useNewerMessages';
 import { useScrollFollow } from './hooks/useScrollFollow';
+import { useReadProgress } from './hooks/useReadProgress';
 import { useThreadMediaMaintenance } from './hooks/useThreadMediaMaintenance';
 import { useGroupMembers } from './hooks/useGroupMembers';
 import { useMessageActions } from './hooks/useMessageActions';
@@ -34,6 +36,8 @@ import { useJumpToMessage } from './hooks/useJumpToMessage';
 import { useChannelThreadSync } from './channels';
 import { MessageRowItem, latestRowContext, messageRowDeps, messageRowKeys } from './rows/MessageRowItem';
 import { ContactDisplayTracker } from '@/lib/chat/messages/rowMemo';
+import { displayedAnchorId, isTempRow } from '@/lib/chat/messages/messageWindow';
+import { Spinner } from '@/components/common/PageLoading';
 import type { MessageRowContext } from './rows/rowContext';
 import { NoThreadSelected } from './parts/NoThreadSelected';
 import { DropOverlay } from './parts/DropOverlay';
@@ -54,7 +58,7 @@ export default function ChatWindow() {
   const {
     activeAccountId, getActiveAccount, allAccounts, activeThreadId, activeTopicId, activeForumTopicId, activeTopicTitle,
     threadKey, prependMessages, setMessages, setReplyTo, setEditingMsg, removeMessage, updateContact, messagesLoading,
-    msgs, contactList, threadSeen, threadGroupInfo, activeContact, channelCap, threadReceipt,
+    msgs, hasNewer, unreadAnchorId: storeUnreadAnchorId, contactList, threadSeen, threadGroupInfo, activeContact, channelCap, threadReceipt,
     telegramGroupAdmins, postReplierPeers, showNotification, searchHighlightQuery,
   } = thread;
 
@@ -62,8 +66,11 @@ export default function ChatWindow() {
   const list = useMessageListState();
   const {
     bottomRef, messagesContainerRef, messagesContentRef, pinnedBarWrapperRef, loadingMore, hasMore, olderKnown, loadError,
-    atBottom, isViewingHistory, loadingLatest, threadReady, initialLoading, loadingSpinner,
+    atBottom, isViewingHistory, loadingLatest, threadReady, initialLoading, loadingSpinner, loadingNewer,
   } = list;
+  // The slice does not reach the newest message (opened at the first unread one, a jump, scrolled far up): scroll / resize handlers
+  // read it from this ref
+  list.hasNewerRef.current = hasNewer;
 
   // Task management: "Thêm vào lịch" (Add to calendar) / "Lưu vào ghi chú" (Save to notes) from a message (right-click a message, or select several messages)
   const erpAccess = useQuickErpAccess();
@@ -110,13 +117,19 @@ export default function ChatWindow() {
     groupedFirstMsgs, groupedSkipIds, pollSkipIds, fbPollCardRows, groupedStickerFirstMsgs, groupedStickerSkipIds,
     dayStartIds, msgIndexById, findMsgById, msgTypeCache, getRowMsgIds,
   } = useMessageGrouping(msgs);
+  // The row the "Tin nhắn chưa đọc" bar is drawn above: the first unread message, or the row that shows it (album / sticker run)
+  const unreadAnchorId = useMemo(() => displayedAnchorId(
+    storeUnreadAnchorId, msgs,
+    (id) => groupedSkipIds.has(id) || pollSkipIds.has(id) || groupedStickerSkipIds.has(id),
+    [groupedFirstMsgs, groupedStickerFirstMsgs],
+  ), [storeUnreadAnchorId, msgs, groupedSkipIds, pollSkipIds, groupedStickerSkipIds, groupedFirstMsgs, groupedStickerFirstMsgs]);
   const {
     contactMap, getContact, groupMembers, getGroupMember, erpSourceOf, isGroupAdmin, resolveQuoteAuthor, resolveStarSender,
   } = useSenderDirectory({ contactList, threadGroupInfo, activeAccountId, activeThreadId, activeContact, allAccounts, findMsgById });
 
   // ─── Conversation lifecycle, loading older messages, stick to bottom / keep scroll position ─────────────────────────────────────────────────────
   useThreadLifecycle(list, {
-    activeAccountId, activeThreadId, threadKey, msgs, messagesLoading, pinsReady,
+    activeAccountId, activeThreadId, threadKey, msgs, messagesLoading, pinsReady, unreadAnchorId,
     onThreadSwitch: () => {
       // Reset selection mode when switching threads
       setIsSelecting(false);
@@ -126,10 +139,13 @@ export default function ChatWindow() {
       closeReactionPicker();
     },
   });
-  const { handleLoadMore, maybeLoadOlder } = useOlderMessages(list, {
+  const { handleLoadMore, maybeLoadOlder, mapReplyQuotes, fixupMissingQuotes } = useOlderMessages(list, {
     activeAccountId, activeThreadId, activeTopicId, getActiveAccount, prependMessages,
   });
-  useScrollFollow(list, { activeAccountId, activeThreadId, activeContact, msgs, pins, pinnedNotes, maybeLoadOlder });
+  const { maybeLoadNewer } = useNewerMessages(list, {
+    activeAccountId, activeThreadId, activeTopicId, hasNewer, getActiveAccount, mapReplyQuotes, fixupMissingQuotes,
+  });
+  useScrollFollow(list, { activeAccountId, activeThreadId, activeContact, msgs, pins, pinnedNotes, maybeLoadOlder, maybeLoadNewer });
 
   // ─── Background work when opening a conversation: broken images / preloading media, group members + unknown senders ────────────────────
   useThreadMediaMaintenance({ threadReady, activeAccountId, activeThreadId, msgs });
@@ -146,6 +162,15 @@ export default function ChatWindow() {
   const { handleScrollToMsg, handleReturnToLatest } = useJumpToMessage(list, {
     activeAccountId, activeThreadId, activeTopicId, activeContact, messagesLoading, setMessages, showNotification,
   });
+  // Read as far as the user scrolls; everything once the newest message is on screen (lib/chat/read/readProgress)
+  useReadProgress(list, { activeAccountId, activeThreadId, activeTopicId, msgs, msgIndexById, hasNewer, messagesLoading });
+  // Sending from a slice that does not reach the newest message: back to the newest messages (the message being sent stays) and
+  // to the bottom, like Telegram
+  const sendingWhileDetached = hasNewer && msgs.some(isTempRow);
+  useEffect(() => {
+    if (sendingWhileDetached) void handleReturnToLatest();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sendingWhileDetached]);
 
   // Memoized rows (rows/MessageRowItem): a stable view of the row context + the version of the contact names / avatars rows show
   const rowCtxRef = useRef<MessageRowContext | null>(null);
@@ -178,7 +203,7 @@ export default function ChatWindow() {
     handleReact, handleCancelReaction, handleScrollToMsg,
     telegramReactions, reactionPickerMsgId, openReactionPicker, armReactionPicker,
     scheduleCloseReactionPicker, closeReactionPicker,
-    erpAccess,
+    erpAccess, unreadAnchorId,
   };
   rowCtxRef.current = rowCtx;
   // Inputs every row shows (a change redraws all rows). Per-row inputs: messageRowDeps. Opening a menu / popup, the reaction bar
@@ -237,15 +262,17 @@ export default function ChatWindow() {
       {/* z-30: above the message's reaction chip (absolute z-20, comes AFTER the button in the DOM, so it used to cover the button); below the reaction
           picker and the "Đang tải..." (Loading...) layer (z-30, later in the DOM), the file drop layer (z-40), dialogs (z-50). Card background + border +
           shadow clearly visible on the conversation background in both themes (the old bg-muted/80 was almost the same color as the light background #eceef3). */}
-      {threadReady && !atBottom && (
+      {threadReady && (!atBottom || hasNewer) && (
         <ScrollToLatestButton isViewingHistory={isViewingHistory} handleReturnToLatest={handleReturnToLatest}
-          bottomRef={bottomRef} loadingLatest={loadingLatest} />
+          bottomRef={bottomRef} loadingLatest={loadingLatest} detached={hasNewer}
+          unreadCount={Number(activeContact?.unread_count) || 0} />
       )}
 
       {/* Messages container: always rendered when a thread is active, the skeleton shows inside while loading */}
       {/* Avoids a "double flash" caused by the container mounting / unmounting when switching threads */}
       {activeAccountId && activeThreadId && (
-      <div ref={messagesContainerRef} className="flex-1 overflow-y-auto [overflow-anchor:auto] relative" style={{ willChange: 'scroll-position' }}>
+      // chat-scroll-area: the wallpaper of Cài đặt → Hội thoại (index.css [data-chat-wallpaper]) paints here
+      <div ref={messagesContainerRef} className="chat-scroll-area flex-1 overflow-y-auto [overflow-anchor:auto] relative" style={{ willChange: 'scroll-position' }}>
         <StickyDayPill containerRef={messagesContainerRef} />
         {/* "Đang tải..." (Loading...) layer when opening a conversation: z-30, above the reaction chip / 👍 button (z-20), the sticky date label (z-20) and the scroll-down button
             (z-30, earlier in the DOM); below the composer popup (z-30, later in the DOM), the file drop layer (z-40), dialogs (z-50).
@@ -267,6 +294,10 @@ export default function ChatWindow() {
           <MessageRowItem key={rowKeys[idx]} ctx={stableRowCtx} msg={msg} idx={idx}
             threadDeps={rowThreadDeps} rowDeps={messageRowDeps(rowCtx, msg, idx)} />
         )} />
+        {/* Newer page loading below a slice that does not reach the newest message (only when the page is slow) */}
+        {hasNewer && loadingNewer && (
+          <div className="flex justify-center py-3"><Spinner size={4} /></div>
+        )}
         </div>
       </div>
       )}

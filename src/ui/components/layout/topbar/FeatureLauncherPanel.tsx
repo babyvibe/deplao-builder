@@ -174,7 +174,8 @@ export default function FeatureLauncherPanel({ onClose }: FeatureLauncherPanelPr
     { id: 'erp-settings', section: 'Quản lý công việc', label: tr('Cài đặt công việc'), description: tr('Gửi thông báo công việc qua Zalo cho nhân viên'), icon: <SettingsIcon />, onClick: () => openView('erp', 'nav:erp', { subView: 'settings' }) },
 
     // Settings navigation from Settings.tsx.
-    { id: 'settings-conversation', section: 'Cài đặt', label: tr('Hội thoại'), description: tr('Tùy chỉnh cách hiển thị và xử lý hội thoại'), icon: <ChatIcon />, onClick: () => openSettings('conversation') },
+    { id: 'settings-chat', section: 'Cài đặt', label: tr('Hội thoại'), description: tr('Chống nhìn trộm, ẩn đang soạn tin / đã xem, dịch tin, hình nền'), icon: <ChatIcon />, onClick: () => openSettings('chat') },
+    { id: 'settings-conversation', section: 'Cài đặt', label: tr('Tin nhắn nhanh/Nhãn'), description: tr('Mẫu tin nhắn nhanh và nhãn hội thoại'), icon: <ChatIcon />, onClick: () => openSettings('conversation') },
     { id: 'settings-appearance', section: 'Cài đặt', label: tr('Giao diện'), description: tr('Theme, cỡ chữ và các tùy chỉnh hiển thị'), icon: <PaletteIcon />, onClick: () => openSettings('appearance') },
     { id: 'settings-notifications', section: 'Cài đặt', label: tr('Thông báo'), description: tr('Cấu hình âm thanh và thông báo desktop'), icon: <BellIcon />, onClick: () => openSettings('notifications') },
     { id: 'settings-account', section: 'Cài đặt', label: tr('Tài khoản'), description: tr('Quản lý tài khoản, phiên đăng nhập và kết nối'), icon: <KeyIcon />, onClick: () => openSettings('accounts') },

@@ -1,7 +1,8 @@
 /**
  * telegramReadHistory.ts: Telegram (MTProto) "read" updates, in the correct direction:
  *  - Inbox (updateReadHistoryInbox / updateReadChannelInbox): I have read the incoming messages of the conversation up to max_id (on the phone /
- *    another app), with still_unread_count = the number of messages still unread according to Telegram → the conversation's unread count.
+ *    another app), with still_unread_count = the number of messages still unread according to Telegram → the conversation's unread count,
+ *    and max_id → its read mark (contacts.read_inbox_max_id).
  *  - Outbox (updateReadHistoryOutbox / updateReadChannelOutbox): THE OTHER SIDE has read my sent messages up to max_id → the sent messages become
  *    'read' ("✓ Đã xem" (seen)).
  * The old code did it the other way round: when a customer read my messages, MY unread count was cleared (in normal groups, anyone reading cleared it), and when I
@@ -18,6 +19,8 @@ export interface TelegramReadUpdate {
   maxId: number;
   /** Inbox: the number of messages still unread according to Telegram. */
   stillUnreadCount?: number;
+  /** Read inside one forum topic (top_msg_id): the conversation's own read mark does not move. */
+  topicId?: number;
 }
 
 /** The newest message of the conversation considered when changing state (like DatabaseService.markAsRead): the whole conversation is not scanned. */
@@ -59,6 +62,8 @@ export function parseTelegramReadUpdate(update: any, peerToChatId: (peer: any) =
   if (direction === 'inbox') {
     const still = Number(update.stillUnreadCount);
     if (Number.isFinite(still) && still >= 0) read.stillUnreadCount = Math.floor(still);
+    const topicId = Number(update.topMsgId);
+    if (Number.isFinite(topicId) && topicId > 0) read.topicId = topicId;
   }
   return read;
 }
@@ -87,8 +92,8 @@ export function applyTelegramReadUpdate(db: TelegramReadDb, accountId: string, r
   );
   if (read.direction === 'outbox') return result;
 
-  const contact = db.queryOne<{ unread_count: number | null; has_mention: number | null }>(
-    `SELECT unread_count, has_mention FROM contacts
+  const contact = db.queryOne<{ unread_count: number | null; has_mention: number | null; read_inbox_max_id: number | null }>(
+    `SELECT unread_count, has_mention, read_inbox_max_id FROM contacts
      WHERE owner_zalo_id = ? AND contact_id = ? AND channel = 'telegram_user'`,
     [accountId, read.chatId],
   );
@@ -96,11 +101,13 @@ export function applyTelegramReadUpdate(db: TelegramReadDb, accountId: string, r
   const unread = read.stillUnreadCount ?? 0;
   const unreadChanged = Number(contact.unread_count || 0) !== unread;
   const clearMention = unread === 0 && Number(contact.has_mention || 0) !== 0;
-  if (!unreadChanged && !clearMention) return result;
+  // Telegram's read mark goes with the count it belongs to (the window opened at the first unread message starts after it)
+  const markChanged = !read.topicId && Number(contact.read_inbox_max_id || 0) !== read.maxId;
+  if (!unreadChanged && !clearMention && !markChanged) return result;
   db.run(
-    `UPDATE contacts SET unread_count = ?${clearMention ? ', has_mention = 0' : ''}
+    `UPDATE contacts SET unread_count = ?${clearMention ? ', has_mention = 0' : ''}${markChanged ? ', read_inbox_max_id = ?' : ''}
      WHERE owner_zalo_id = ? AND contact_id = ? AND channel = 'telegram_user'`,
-    [unread, accountId, read.chatId],
+    [unread, ...(markChanged ? [read.maxId] : []), accountId, read.chatId],
   );
   if (unreadChanged) result.unread = unread;
   result.mentionCleared = clearMention;

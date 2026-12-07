@@ -27,6 +27,21 @@ export interface ReadRequest {
 
 export const IDLE_CLOSE_MS = 10_000;
 
+/**
+ * SQL function `deplao_fold` of the worker connection: the same fold as shared/chat/searchFold foldSearchText (copied, this folder
+ * imports only Node). Without it a search using it fails here and runs again on the main thread.
+ */
+export function foldSqlText(value: unknown): string {
+    if (value === null || value === undefined) return '';
+    return String(value)
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/đ/g, 'd')
+        .replace(/Đ/g, 'D')
+        .toLowerCase()
+        .trim();
+}
+
 export interface ReadOps {
     run(req: ReadRequest): unknown;
     closeAll(): void;

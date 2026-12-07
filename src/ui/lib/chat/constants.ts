@@ -13,8 +13,8 @@ export const MESSAGE_RESTORE_LIMIT = 50;
 /** Number of messages when searching / inside a conversation */
 export const MESSAGE_SEARCH_LIMIT = 80;
 
-/** Number of messages loaded when scrolling around one specific message */
-export const MESSAGE_AROUND_LIMIT = 200;
+/** Number of messages loaded around one specific message (a jump): scrolling down / up loads the rest page by page */
+export const MESSAGE_AROUND_LIMIT = 80;
 
 /** Number of contacts/messages per page when querying the DB */
 export const PAGE_SIZE = 200;
@@ -30,6 +30,12 @@ export const MESSAGE_LOAD_MORE_LIMIT = 40;
 
 /** When scrolled up this many px from the top of the list, older messages load automatically (loads before reaching the top) */
 export const LOAD_OLDER_PREFETCH_PX = 800;
+
+/** Newer messages loaded per page when scrolling down a slice that does not reach the newest message (opened at the first unread message, a jump) */
+export const MESSAGE_LOAD_NEWER_LIMIT = 40;
+
+/** Within this many px of the bottom of such a slice, the next newer page loads */
+export const LOAD_NEWER_PREFETCH_PX = 800;
 
 /** Max number of pages when loading old messages */
 export const MAX_PAGES = 100;

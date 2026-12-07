@@ -255,6 +255,56 @@ export class DataAccessor {
     });
   }
 
+  /**
+   * Opening a conversation at its first unread message: a window around it (oldest → newest), the message the
+   * "Tin nhắn chưa đọc" divider sits above (null = none) and whether more messages remain on each side.
+   */
+  static async getUnreadWindow(params: { zaloId: string; threadId: string; unread: number; before?: number; after?: number }): Promise<{
+    success: boolean; error?: string; messages: any[]; anchorMsgId: string | null; hasOlder: boolean; hasNewer: boolean;
+    /** Telegram: unread messages still missing from the DB after the read mark (lib/chat/messages/serverGaps) */
+    missing: number;
+  }> {
+    const empty = { messages: [] as any[], anchorMsgId: null, hasOlder: false, hasNewer: false, missing: 0 };
+    if (isEmployee()) {
+      const res = await rest().get('/api/query/messages/unread-window', { ...params });
+      if (!res.success) return { ...restFail(res), ...empty };
+      const data: any = res.data || {};
+      return {
+        success: true,
+        messages: Array.isArray(data.items) ? data.items : [],
+        anchorMsgId: data.anchorMsgId ? String(data.anchorMsgId) : null,
+        hasOlder: !!data.hasOlder,
+        hasNewer: !!data.hasNewer,
+        missing: Math.max(0, Number(data.missing) || 0),
+      };
+    }
+    const res = await window.electronAPI.db.getUnreadWindow(params);
+    if (!res?.success) return { success: false, error: res?.error, ...empty };
+    return {
+      success: true,
+      messages: Array.isArray(res.messages) ? res.messages : [],
+      anchorMsgId: res.anchorMsgId ? String(res.anchorMsgId) : null,
+      hasOlder: !!res.hasOlder,
+      hasNewer: !!res.hasNewer,
+      missing: Math.max(0, Number(res.missing) || 0),
+    };
+  }
+
+  /** Scrolling down a window that does not reach the newest message: messages at or after `after`, oldest first. */
+  static async getMessagesAfter(params: { zaloId: string; threadId: string; after: number; limit?: number }): Promise<{
+    success: boolean; error?: string; messages: any[];
+  }> {
+    if (isEmployee()) {
+      const res = await rest().get('/api/query/messages/after', { ...params });
+      if (!res.success) return { ...restFail(res), messages: [] };
+      const data: any = res.data || {};
+      return { success: true, messages: Array.isArray(data.items) ? data.items : [] };
+    }
+    const res = await window.electronAPI.db.getMessagesAfter(params);
+    if (!res?.success) return { success: false, error: res?.error, messages: [] };
+    return { success: true, messages: Array.isArray(res.messages) ? res.messages : [] };
+  }
+
   static async getFileMessages(params: {
     zaloId: string;
     threadId: string;
@@ -442,14 +492,10 @@ export class DataAccessor {
       if (!res.success) return { ...restFail(res), items: [] as any[] };
       return { success: true, items: restItems(res) };
     }
-    const allRes = await window.electronAPI.db.getContacts(zaloId); const all = allRes?.contacts ?? allRes ?? [];
-    const q = query.toLowerCase();
-    const filtered = (all || []).filter((c: any) =>
-      (c.display_name || '').toLowerCase().includes(q) ||
-      (c.phone || '').includes(q) ||
-      (c.contact_id || '').includes(q)
-    );
-    return { success: true, items: filtered };
+    // This machine's DB: every conversation of the account (also pages the list has not loaded), word by word, accent-insensitive
+    const res: any = await window.electronAPI.db.getContactsFiltered({ zaloId, search: query, limit: 50 });
+    if (res?.success === false) return { success: false, error: res.error || tr('Không đọc được hội thoại'), items: [] as any[] };
+    return { success: true, items: Array.isArray(res?.contacts) ? res.contacts : [] };
   }
 
   static async getConversationById(zaloId: string, contactId: string) {
@@ -1222,11 +1268,33 @@ export class DataAccessor {
     };
   }
 
-  static async markAsRead(params: { zaloId: string; contactId: string }) {
+  /** keepMark: my own message came back; a conversation marked "chưa đọc" (by hand / after an AI reply) stays so. */
+  static async markAsRead(params: { zaloId: string; contactId: string; keepMark?: boolean }) {
     if (isEmployee()) {
       return restWriteResult(await rest().post('/api/command/messages/mark-read', params));
     }
     return window.electronAPI.db.markAsRead(params);
+  }
+
+  /**
+   * Read up to a message (scrolling through unread messages without reaching the newest): the unread count only goes down,
+   * to the number of messages after that one. `unread` = the new count (null = unknown).
+   */
+  static async markReadUpTo(params: { zaloId: string; contactId: string; timestamp: number; msgId: string }): Promise<{
+    success: boolean; error?: string; unread?: number | null;
+  }> {
+    if (isEmployee()) {
+      return restWriteResult(await rest().post('/api/command/messages/mark-read-up-to', params));
+    }
+    return window.electronAPI.db.markReadUpTo(params);
+  }
+
+  /** "Đánh dấu chưa đọc" kept in the (Boss) DB until the conversation is read in Deplao. */
+  static async setMarkedUnread(params: { zaloId: string; contactId: string }) {
+    if (isEmployee()) {
+      return restWriteResult(await rest().post('/api/command/conversations/mark-unread', params));
+    }
+    return window.electronAPI.db.setMarkedUnread(params);
   }
 
   /** threadId (optional): Boss emits event:undo with the conversation → the Boss UI / other employees update the right row. */

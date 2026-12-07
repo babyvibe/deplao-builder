@@ -1,7 +1,10 @@
 /**
  * Multi-select: turn on select mode; hold the mouse and drag across messages to select a whole range (added up across several drags). ESC exits.
+ * Dragging selects messages only while Cài đặt → Hội thoại → "Kéo chuột để chọn nhiều tin" is on (the default); off, a drag
+ * selects text like anywhere else and select mode comes from the message menu ("Chọn tin nhắn").
  */
 import React, { useEffect, useRef, useState } from 'react';
+import { useChatDisplayStore } from '@/store/chat/chatDisplayStore';
 
 export function useMessageSelection(msgsRef: React.MutableRefObject<any[]>) {
   const [isSelecting, setIsSelecting] = useState(false);
@@ -19,6 +22,8 @@ export function useMessageSelection(msgsRef: React.MutableRefObject<any[]>) {
     const handlePointerMove = (e: PointerEvent) => {
       const drag = dragSelectRef.current;
       if (!drag.startMsgId) return;
+      // Read at the moment of the drag: turning the setting off needs no re-render of the chat
+      if (!useChatDisplayStore.getState().dragSelect) return;
 
       // Find the message element under the cursor
       const elements = document.elementsFromPoint(e.clientX, e.clientY);

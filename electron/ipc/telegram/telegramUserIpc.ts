@@ -447,8 +447,13 @@ export function registerTelegramUserIpc(): void {
     catch (err: any) { return { success: false, error: err.message }; }
   });
 
-  ipcMain.handle('telegramUser:readChatHistory', async (_event, params: { accountId: string; chatId: string; historyOnly?: boolean }) => {
-    try { return await TelegramUser.readChatHistory(params.accountId, params.chatId, { historyOnly: params.historyOnly === true }); }
+  ipcMain.handle('telegramUser:readChatHistory', async (_event, params: { accountId: string; chatId: string; historyOnly?: boolean; maxId?: number }) => {
+    try {
+      return await TelegramUser.readChatHistory(params.accountId, params.chatId, {
+        historyOnly: params.historyOnly === true,
+        ...(Number(params.maxId) > 0 ? { maxId: Number(params.maxId) } : {}),
+      });
+    }
     catch (err: any) { return { success: false, error: err.message }; }
   });
 
@@ -457,8 +462,9 @@ export function registerTelegramUserIpc(): void {
     catch (err: any) { return { success: false, error: err.message }; }
   });
 
-  ipcMain.handle('telegramUser:getMessages', async (_event, params: { accountId: string; chatId: string; limit?: number; offsetId?: number; topicRootMessageId?: string; returnMessages?: boolean }) => {
-    try { return await TelegramUser.getMessages(params.accountId, params.chatId, { limit: params.limit, offsetId: params.offsetId, topicRootMessageId: params.topicRootMessageId, returnMessages: params.returnMessages }); }
+  // addOffset < 0: one page around offsetId (the page after a gap in the DB, lib/chat/messages/serverGaps)
+  ipcMain.handle('telegramUser:getMessages', async (_event, params: { accountId: string; chatId: string; limit?: number; offsetId?: number; addOffset?: number; topicRootMessageId?: string; returnMessages?: boolean }) => {
+    try { return await TelegramUser.getMessages(params.accountId, params.chatId, { limit: params.limit, offsetId: params.offsetId, addOffset: params.addOffset, topicRootMessageId: params.topicRootMessageId, returnMessages: params.returnMessages }); }
     catch (err: any) { return { success: false, error: err.message }; }
   });
 
@@ -594,6 +600,12 @@ export function registerTelegramUserIpc(): void {
 
   ipcMain.handle('telegramUser:setDialogPin', async (_event, params: { accountId: string; chatId: string; pinned: boolean }) => {
     try { return await TelegramUser.setDialogPin(params.accountId, params.chatId, params.pinned); }
+    catch (err: any) { return { success: false, error: err.message }; }
+  });
+
+  // Pinned chats of the Telegram main list, in Telegram's order (the conversation list shows them pinned)
+  ipcMain.handle('telegramUser:getPinnedDialogs', async (_event, params: { accountId: string }) => {
+    try { return await TelegramUser.getPinnedDialogs(params.accountId); }
     catch (err: any) { return { success: false, error: err.message }; }
   });
 

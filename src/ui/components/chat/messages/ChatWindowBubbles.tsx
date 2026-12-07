@@ -22,7 +22,9 @@ import {COLOR_EMOJI_TEXT_FONT, convertZaloEmojis} from '@/lib/chat/messages/emoj
 import {findLinkRanges, findUrlRanges, getMentionRanges, linkifyText, type MentionRange} from '@/lib/chat/messages/messageParser';
 import { openChatLink } from '@/lib/chat/links/chatLinks';
 import {isMediaType, isOaListType} from '@/lib/chat/messages/messageTypeUtils';
-import {TgsBubble} from './MessageBubbles';
+import {albumCaption, photoCaption, telegramFileCaption, zaloLinkText} from '@/lib/chat/messages/messageCaption';
+import {MessageTranslationBlock} from '../window/rows/MessageTranslationBlock';
+import {StickerRetryButton, TgsBubble} from './MessageBubbles';
 import OaListBubble from '../zalo/messages/OaListBubble';
 import { ZaloReminderCard } from '../zalo/messages/ZaloReminderCard';
 import { parseZaloReminderCard } from '../../../../shared/zalo/zaloReminderCard';
@@ -50,6 +52,8 @@ import {ensureMessageImage, useEnsureMessageImage} from '@/lib/media/ensureMessa
 import {attachVideoSource} from '@/lib/media/videoSource';
 import {getGroupLayoutId} from '@/lib/chat/messages/messageGrouping';
 import {useInView} from '@/lib/media/inView';
+import {repairFacebookMessageMedia} from '@/lib/media/facebookMediaRepair';
+import {useFacebookSticker} from '@/lib/media/facebookSticker';
 import Logger from '../../../../utils/Logger';
 import { tr } from '../../../../shared/i18n';
 
@@ -62,8 +66,6 @@ type TelegramMediaRepairResult = {
 };
 
 const telegramMediaRepairInFlight = new Map<string, Promise<TelegramMediaRepairResult>>();
-/** Facebook media repairs in flight (fb:repairMessageMedia), shared by the bubbles of one message. */
-const facebookMediaRepairInFlight = new Map<string, Promise<{ success: boolean; localPaths?: Record<string, string>; error?: string } | null>>();
 
 /**
  * Standard bubble surface for message types that draw their own frame (image / album with caption, file, link, contact card, call):
@@ -148,28 +150,18 @@ export function useTelegramMediaRepair(msg: any, shouldAutoRepair: boolean) {
             attemptedKeyRef.current = repairKey;
             setRepairing(true);
             try {
-                let request = facebookMediaRepairInFlight.get(repairKey);
-                if (!request) {
-                    request = (ipc.fb?.repairMessageMedia({accountId, messageId}) ?? Promise.resolve(null))
-                        .finally(() => facebookMediaRepairInFlight.delete(repairKey));
-                    facebookMediaRepairInFlight.set(repairKey, request);
-                }
-                const result: any = await request;
+                // Shared with the sticker bubble (lib/media/facebookMediaRepair), which also puts the result into the store
+                const result = await repairFacebookMessageMedia(accountId, threadId, messageId);
                 if (result?.success && result.localPaths) {
-                    useChatStore.getState().updateMessageLocalPath(accountId, threadId, messageId, result.localPaths);
-                    if (Number(msg?.media_expired) === 1) useChatStore.getState().setMessageMediaExpired(accountId, threadId, messageId, false);
                     setRepairedAt(Date.now());
                     return result.localPaths;
                 }
                 if (result?.expired) {
                     // The bubble shows "expired" from now on instead of retrying
-                    useChatStore.getState().setMessageMediaExpired(accountId, threadId, messageId, true);
                     console.info('[FacebookMedia] MEDIA_EXPIRED', {accountId, threadId, messageId});
                     return null;
                 }
                 console.warn('[FacebookMedia] REPAIR_FAILED', {accountId, threadId, messageId, reason: result?.error || 'unknown'});
-            } catch (error: any) {
-                console.warn('[FacebookMedia] REPAIR_FAILED', {accountId, threadId, messageId, reason: error?.message || String(error)});
             } finally {
                 setRepairing(false);
             }
@@ -481,10 +473,7 @@ export function FileBubble({msg, isSent, onOpenImage}: { msg: any; isSent: boole
     };
     // For Telegram, `message.message` is the document's caption and is stored in
     // content. Do not parse other channels' JSON as the file caption.
-    const rawCaption = isTelegramUser(msg.channel) ? String(msg.content || '').trim() : '';
-    const caption = rawCaption && !rawCaption.startsWith('{') && rawCaption !== fileTitle
-        ? rawCaption
-        : '';
+    const caption = telegramFileCaption(msg, fileTitle);
     const fileTime = ownTimestamp(msg);
 
     const fileCard = (
@@ -584,6 +573,7 @@ export function FileBubble({msg, isSent, onOpenImage}: { msg: any; isSent: boole
             {fileCard}
             <div className={`rounded-lg px-3 py-2 text-sm whitespace-pre-wrap break-words ${surface}`}>
                 {linkifyText(caption)}
+                <MessageTranslationBlock msg={msg} text={caption} isSent={isSent}/>
                 <BubbleTime timestamp={fileTime}/>
             </div>
         </div>
@@ -675,9 +665,8 @@ export function MediaBubble({msg, onView, isSent, allContacts, groupMembersList,
         if (!localUrl && fbLocalUrls.length > 0) localUrl = fbLocalUrls[0];
     }
 
-    // Parse remote URL + caption
+    // Parse remote URL
     let remoteUrl = '';
-    let caption = '';
     try {
         const parsed = JSON.parse(msg.content || '{}');
         if (parsed && typeof parsed === 'object') {
@@ -691,19 +680,26 @@ export function MediaBubble({msg, onView, isSent, allContacts, groupMembersList,
             }
             // JPEG XL image (message saved before the fix) → the JPG version on the CDN
             remoteUrl = toZaloJpgUrl(paramsObj?.hd || paramsObj?.rawUrl || parsed.href || parsed.thumb || '');
-            if (parsed.title && typeof parsed.title === 'string') {
-                const t = parsed.title.trim();
-                if (t && !t.startsWith('http')) caption = t;
-            }
         }
     } catch {
-        // Not JSON (Telegram/Facebook) — content is plain text caption
-        const rawContent = (msg.content || '').trim();
-        // Only use as caption if it's not a media placeholder emoji
-        if (rawContent && !rawContent.startsWith('🖼️') && !rawContent.startsWith('🎬') && !rawContent.startsWith('🎞️') && !rawContent.startsWith('🎨') && !rawContent.startsWith('📎')) {
-            caption = rawContent;
-        }
+        // Not JSON (Telegram/Facebook): the content is the caption, no URL in it
     }
+    // Caption: Zalo `title`, Telegram / Facebook plain-text content that is not a media label (lib/chat/messages/messageCaption)
+    const caption = photoCaption(msg);
+    // Caption + its translation (Cài đặt → Hội thoại → Dịch tin nhắn), the same in every layout below
+    const captionNode = caption ? (
+        <>
+            <TextWithMentions
+                text={caption}
+                channel={msg.channel}
+                allContacts={allContacts}
+                groupMembersList={groupMembersList}
+                mentionRanges={getMentionRanges(msg.attachments)}
+                onMentionClick={onMentionClick}
+            />
+            <MessageTranslationBlock msg={msg} text={caption} isSent={!!isSent}/>
+        </>
+    ) : null;
     if (!remoteUrl) {
         try {
             const attachments = JSON.parse(msg.attachments || '[]');
@@ -953,14 +949,7 @@ export function MediaBubble({msg, onView, isSent, allContacts, groupMembersList,
                 {expiredNode}
                 <div className={`rounded-lg px-3 py-2 text-sm break-words ${surface}`}>
                     <TextWithInlineTime timestamp={mediaTime}>
-                        <TextWithMentions
-                            text={caption}
-                            channel={msg.channel}
-                            allContacts={allContacts}
-                            groupMembersList={groupMembersList}
-                            mentionRanges={getMentionRanges(msg.attachments)}
-                            onMentionClick={onMentionClick}
-                        />
+                        {captionNode}
                     </TextWithInlineTime>
                 </div>
             </div>
@@ -971,16 +960,7 @@ export function MediaBubble({msg, onView, isSent, allContacts, groupMembersList,
     if (linkPreview && (caption || webpageMeta) && (previewBroken || loadFailed || !displayUrl)) {
         return (
             <div className={postLayout ? 'px-3 pt-2 text-sm break-words' : `rounded-lg px-3 py-2 text-sm break-words ${surface}`}>
-                {caption && (
-                    <TextWithMentions
-                        text={caption}
-                        channel={msg.channel}
-                        allContacts={allContacts}
-                        groupMembersList={groupMembersList}
-                        mentionRanges={getMentionRanges(msg.attachments)}
-                        onMentionClick={onMentionClick}
-                    />
-                )}
+                {captionNode}
                 {/* Broken or unloaded preview image: the card still keeps the site name, title, description */}
                 {webpageMeta && <TelegramLinkPreviewCard meta={webpageMeta} className={caption ? 'mt-1.5' : ''}/>}
                 <BubbleTime timestamp={mediaTime}/>
@@ -1035,14 +1015,7 @@ export function MediaBubble({msg, onView, isSent, allContacts, groupMembersList,
                 {failedNode}
                 <div className={`rounded-lg px-3 py-2 text-sm break-words ${surface}`}>
                     <TextWithInlineTime timestamp={mediaTime}>
-                        <TextWithMentions
-                            text={caption}
-                            channel={msg.channel}
-                            allContacts={allContacts}
-                            groupMembersList={groupMembersList}
-                            mentionRanges={getMentionRanges(msg.attachments)}
-                            onMentionClick={onMentionClick}
-                        />
+                        {captionNode}
                     </TextWithInlineTime>
                 </div>
             </div>
@@ -1135,14 +1108,7 @@ export function MediaBubble({msg, onView, isSent, allContacts, groupMembersList,
                 </div>
                 {caption && (
                     <div className="px-3 pt-2 text-sm break-words">
-                        <TextWithMentions
-                            text={caption}
-                            channel={msg.channel}
-                            allContacts={allContacts}
-                            groupMembersList={groupMembersList}
-                            mentionRanges={getMentionRanges(msg.attachments)}
-                            onMentionClick={onMentionClick}
-                        />
+                        {captionNode}
                     </div>
                 )}
             </div>
@@ -1183,16 +1149,7 @@ export function MediaBubble({msg, onView, isSent, allContacts, groupMembersList,
         return (
             <div className={postLayout ? 'flex flex-col px-3 pt-2 text-sm break-words' : `flex flex-col rounded-lg px-3 py-2 text-sm break-words ${surface}`}
                  style={postLayout ? undefined : {width: Math.max(shellWidth, 220) + 44, maxWidth: '100%'}}>
-                {caption && (
-                    <TextWithMentions
-                        text={caption}
-                        channel={msg.channel}
-                        allContacts={allContacts}
-                        groupMembersList={groupMembersList}
-                        mentionRanges={getMentionRanges(msg.attachments)}
-                        onMentionClick={onMentionClick}
-                    />
-                )}
+                {captionNode}
                 <TelegramLinkPreviewCard meta={webpageMeta} className={caption ? 'mt-1.5' : ''}>{imgNode}</TelegramLinkPreviewCard>
                 <BubbleTime timestamp={mediaTime}/>
             </div>
@@ -1233,14 +1190,7 @@ export function MediaBubble({msg, onView, isSent, allContacts, groupMembersList,
             </div>
             <div className="px-3 py-2 text-sm break-words" style={{maxWidth: `max(${CAPTION_BUBBLE_MAX_WIDTH}, ${shellWidth}px)`}}>
                 <TextWithInlineTime timestamp={mediaTime}>
-                    <TextWithMentions
-                        text={caption}
-                        channel={msg.channel}
-                        allContacts={allContacts}
-                        groupMembersList={groupMembersList}
-                        mentionRanges={getMentionRanges(msg.attachments)}
-                        onMentionClick={onMentionClick}
-                    />
+                    {captionNode}
                 </TextWithInlineTime>
             </div>
         </div>
@@ -1853,13 +1803,8 @@ export function MediaGroupBubble({
             }
         });
     }, [groupMsgs]);
-    const telegramCaptionMessage = React.useMemo(() => {
-        return sorted.find((message) => {
-            if (!isTelegram(message.channel)) return false;
-            const text = String(message.content || '').trim();
-            return text && !/^(?:🖼️\s*)?(?:Hình ảnh|Image)$/i.test(text);
-        });
-    }, [sorted]);
+    // Telegram puts the album caption on one of its photos (lib/chat/messages/messageCaption)
+    const caption = React.useMemo(() => albumCaption(sorted), [sorted]);
     // The album's time = the latest time among its images. groupMsgs[0] is the row's message in ChatWindow:
     // for a Telegram channel post, ChatWindow already prints the time in the post footer → do not print it again.
     const albumTime = React.useMemo(() => {
@@ -1895,19 +1840,20 @@ export function MediaGroupBubble({
                     </div>
                 ))}
                 {/* Album without a caption: time floats at the bottom right of the image grid */}
-                {!telegramCaptionMessage && <MediaTimeBadge timestamp={albumTime}/>}
+                {!caption && <MediaTimeBadge timestamp={albumTime}/>}
             </div>
-            {telegramCaptionMessage && (
+            {caption && (
                 <div className={postLayout ? 'px-3 pt-2' : 'px-3 py-2'}>
                     <TextWithInlineTime timestamp={albumTime} className="text-sm whitespace-pre-wrap break-words">
                         <TextWithMentions
-                            text={String(telegramCaptionMessage.content || '').trim()}
-                            channel={telegramCaptionMessage.channel}
+                            text={caption.text}
+                            channel={caption.msg.channel}
                             allContacts={allContacts}
                             groupMembersList={groupMembersList}
-                            mentionRanges={getMentionRanges(telegramCaptionMessage.attachments)}
+                            mentionRanges={getMentionRanges(caption.msg.attachments)}
                             onMentionClick={onMentionClick}
                         />
+                        <MessageTranslationBlock msg={caption.msg} text={caption.text} isSent={!!isSent}/>
                     </TextWithInlineTime>
                 </div>
             )}
@@ -2284,6 +2230,8 @@ export function StickerBubble({msg, onOpenSet}: { msg: any; onOpenSet?: () => vo
     // History only auto-downloads the media of messages < 24 hours old, and channel comments do not auto-download → old stickers wait forever (the 🎭 box flickers). Request a download
     // like images / videos (repairMessageMedia, same download queue). If it cannot play (broken file, player out of room) → retry.
     const telegramRepair = useTelegramMediaRepair(msg, false);
+    // Facebook: the saved copy, else the Messenger link while the main process downloads the file (history pages are saved without it)
+    const facebookSticker = useFacebookSticker(msg, isFacebook(msg.channel));
     const telegramFile = isTelegram(msg.channel) ? telegramStickerFile(msg, realtimeLocalPaths) : '';
     const needsTelegramFile = isTelegramUser(msg.channel) && !telegramFile;
     const autoRepairKeyRef = React.useRef('');
@@ -2416,37 +2364,8 @@ export function StickerBubble({msg, onOpenSet}: { msg: any; onOpenSet?: () => vo
             return;
         }
 
-        // ── Facebook sticker ────────────────────────────────────────────────
-        if (isFacebook(msg.channel)) {
-            // Check the local file first (already downloaded by the main process)
-            try {
-                const lp: Record<string, string> = typeof msg.local_paths === 'string'
-                    ? JSON.parse(msg.local_paths || '{}') : (msg.local_paths || {});
-                const localFile = lp.main || (Object.values(lp)[0] as string) || '';
-                if (localFile) {
-                    const localUrl = toLocalMediaUrl(localFile);
-                    if (localUrl) {
-                        // Reset the earlier failed flag (set on the first effect run when there was no local_paths yet)
-                        setFailed(false);
-                        setStickerUrl(localUrl);
-                        return;
-                    }
-                }
-            } catch {
-            }
-
-            // E2EE sticker without a directPath → unsupported (the bridge does not provide it)
-            const atts = extractAttachments(msg);
-            const hasDirectPath = atts[0]?.directPath;
-            if (!hasDirectPath && !atts[0]?.url) {
-                if (!cancelled) setUnsupported(true);
-                return;
-            }
-
-            // Has a directPath but no local file yet → downloading, keep the loading state
-            if (!cancelled && !stickerUrl) setFailed(true);
-            return;
-        }
+        // ── Facebook sticker: useFacebookSticker ────────────────────────────
+        if (isFacebook(msg.channel)) return;
 
         // ── Zalo sticker ────────────────────────────────────────────────────
         const load = async () => {
@@ -2538,7 +2457,26 @@ export function StickerBubble({msg, onOpenSet}: { msg: any; onOpenSet?: () => vo
         </div>
     );
 
-    if (unsupported) {
+    // Facebook: useFacebookSticker decides (saved copy, else the link while it downloads, else waiting / retry button)
+    if (isFacebook(msg.channel) && facebookSticker.state !== 'unsupported') {
+        if (facebookSticker.state === 'failed') {
+            return (
+                <StickerRetryButton onRetry={facebookSticker.retry}>
+                    <MediaTimeBadge timestamp={stickerTime}/>
+                </StickerRetryButton>
+            );
+        }
+        return withTime(facebookSticker.src ? (
+            <img key={facebookSticker.src} src={facebookSticker.src} alt={tr('sticker')}
+                 className="w-28 h-28 object-contain rounded-xl" onError={facebookSticker.onError}/>
+        ) : (
+            <div className="w-28 h-28 rounded-xl bg-muted/50 flex items-center justify-center animate-pulse">
+                <span className="text-2xl">🎭</span>
+            </div>
+        ));
+    }
+
+    if (unsupported || isFacebook(msg.channel)) {
         return withTime(
             <div
                 className="w-28 h-28 rounded-xl bg-muted/30 border border-input/30 flex flex-col items-center justify-center gap-1">
@@ -2552,14 +2490,9 @@ export function StickerBubble({msg, onOpenSet}: { msg: any; onOpenSet?: () => vo
         if (isTelegramUser(msg.channel)) {
             const emoji = getTelegramStickerMedia(msg) && extractAttachments(msg).find((item: any) => item?.is_sticker || item?.type === 'sticker')?.emoji;
             return (
-                <div className="relative w-fit">
-                    <button type="button" onClick={retrySticker} title={tr('Bấm để tải lại sticker')} aria-label={tr('Tải lại sticker')}
-                            className="w-28 h-28 rounded-xl bg-muted/30 border border-input/30 flex flex-col items-center justify-center gap-1 hover:bg-muted/50 transition-colors">
-                        <span className="text-4xl leading-none">{emoji || '🎭'}</span>
-                        <span className="text-[10px] text-muted-foreground">{tr('Bấm để tải lại')}</span>
-                    </button>
+                <StickerRetryButton emoji={emoji} onRetry={retrySticker}>
                     <MediaTimeBadge timestamp={stickerTime}/>
-                </div>
+                </StickerRetryButton>
             );
         }
         return (
@@ -2713,6 +2646,7 @@ export function CardBubble({msg, isSent, onOpenProfile, allContacts, groupMember
     const action = String(parsed.action || '');
     if (action === 'recommened.link' || action === 'recommended.link') {
         return <LinkBubble
+            msg={msg}
             parsed={parsed}
             isSent={isSent}
             channel={msg.channel}
@@ -2732,8 +2666,10 @@ export function CardBubble({msg, isSent, onOpenProfile, allContacts, groupMember
 
 // ─── LinkBubble - shows a link preview message like Zalo ────────────────────
 export function LinkBubble({
-    parsed, isSent, channel, allContacts, groupMembersList, mentionRanges, onMentionClick, timestamp,
+    msg, parsed, isSent, channel, allContacts, groupMembersList, mentionRanges, onMentionClick, timestamp,
 }: {
+    /** The message (what was typed with the link gets a translation); not passed = no translation. */
+    msg?: any;
     parsed: any;
     isSent: boolean;
     channel?: string;
@@ -2761,16 +2697,8 @@ export function LinkBubble({
     const thumb = String(parsed.thumb || '');
 
     // chat.recommended may contain "text + url" in the title.
-    // Prefer splitting out the text the user typed, so the message meaning displays correctly.
-    const stripKnownLinks = (txt: string): string => {
-        let out = txt;
-        if (href) out = out.split(href).join(' ');
-        if (mediaTitle) out = out.split(mediaTitle).join(' ');
-        out = out.replace(/https?:\/\/\S+/gi, ' ');
-        return out.replace(/\s+/g, ' ').trim();
-    };
-
-    const userCaption = stripKnownLinks(rawTitle);
+    // Prefer splitting out the text the user typed, so the message meaning displays correctly (lib/chat/messages/messageCaption).
+    const userCaption = zaloLinkText(parsed);
     const displayTitle = userCaption || rawTitle || mediaTitle || href;
     const primaryUrl = (href || mediaTitle || description).trim();
     const urlLine = primaryUrl && primaryUrl !== displayTitle ? primaryUrl : '';
@@ -2812,6 +2740,8 @@ export function LinkBubble({
                         />
                     </p>
                 )}
+                {/* Translation of what was typed with the link (none when the message is only the link) */}
+                {msg && userCaption && <MessageTranslationBlock msg={msg} text={userCaption} isSent={isSent}/>}
 
                 {urlLine && (
                     <p className="text-xs text-blue-500 leading-relaxed line-clamp-2 break-word">
@@ -3484,11 +3414,14 @@ export function TextWithMentions({
 
 export function RtfBubble({
                               msg,
+                              isSent,
                               allContacts,
                               groupMembersList,
                               onMentionClick,
                           }: {
     msg: any;
+    /** Mine: no auto-translate (MessageTranslationBlock). */
+    isSent?: boolean;
     allContacts?: any[];
     groupMembersList?: any[];
     onMentionClick?: (userId: string, e: React.MouseEvent) => void;
@@ -3510,7 +3443,10 @@ export function RtfBubble({
     if (!title) return <span className="text-xs opacity-60">{tr('[Tin nhắn định dạng]')}</span>;
 
     return (
-        <span>{applyRtfStyles(title, styles, mentions, onMentionClick)}</span>
+        <>
+            <span>{applyRtfStyles(title, styles, mentions, onMentionClick)}</span>
+            <MessageTranslationBlock msg={msg} text={title} isSent={!!isSent}/>
+        </>
     );
 }
 

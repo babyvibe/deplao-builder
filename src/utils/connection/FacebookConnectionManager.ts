@@ -44,6 +44,11 @@ class FacebookConnectionManager {
     return this.connections.get(accountId) || null;
   }
 
+  /** Every running account, connected or not (the reconnect after the computer wakes up looks at all of them). */
+  public static entries(): Array<[string, FacebookService]> {
+    return Array.from(this.connections.entries());
+  }
+
   /**
    * Disconnect 1 account
    */

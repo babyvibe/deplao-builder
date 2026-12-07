@@ -10,8 +10,10 @@ import { isTelegram } from '@/lib/channels/channelHelper';
 import {
   extractMediaUrl, extractQuoteImage, getQuotedMediaCaption, isTelegramQuotePlaceholder, parseQuoteMsg, telegramQuoteMedia,
 } from '@/lib/chat/messages/messageParser';
-import { isMediaType } from '@/lib/chat/messages/messageTypeUtils';
+import { isMediaType, isVideoType } from '@/lib/chat/messages/messageTypeUtils';
+import { pickGalleryThumb } from '@/lib/chat/media/mediaGallery';
 import { QuotedStickerPreview } from '../../messages/ChatWindowBubbles';
+import { QuoteVideoMark } from '../../messages/QuoteVideoMark';
 import type { MessageRowContext, RowLocals } from './rowContext';
 import { tr } from '../../../../../shared/i18n';
 
@@ -69,6 +71,11 @@ export function QuotePreview({ ctx, msg, isSent, quoteShell, isNoBubbleMsg, post
         }
         if (!quotedImgUrl && isMediaType(origMsg.msg_type, origMsg.content, origMsg.attachments)) {
           lookupImgUrl = extractMediaUrl(origMsg);
+        } else if (isVideoType(origMsg.msg_type)) {
+          // Video: the thumbnail (the downloaded one first); a quote's own picture may be gone with the CDN link
+          const thumb = pickGalleryThumb(origMsg);
+          const local = thumb.localPath ? toLocalMediaUrl(thumb.localPath) : '';
+          if (local || !quotedImgUrl) lookupImgUrl = local || thumb.url || '';
         }
         // Get the content from the original message if q.msg is empty
         if (!q.msg && origMsg.content) {
@@ -90,7 +97,8 @@ export function QuotePreview({ ctx, msg, isSent, quoteShell, isNoBubbleMsg, post
       ? telegramQuoteMedia(q.msgType, q.attach && q.attach !== '[]' ? q.attach : origAttachments)
       : null;
     const tgSticker = !!tgQuote?.sticker && !!telegramStickerImg;
-    const finalImgUrl = quotedImgUrl || lookupImgUrl || tgQuote?.thumb || (tgSticker ? telegramStickerImg : '');
+    const quotedVideo = isVideoType(q.msgType);
+    const finalImgUrl = (quotedVideo && lookupImgUrl) || quotedImgUrl || lookupImgUrl || tgQuote?.thumb || (tgSticker ? telegramStickerImg : '');
     const quoteAuthor = resolveQuoteAuthor(q);
     // Telegram: quote frame in the quoted person's color (left bar + light background + name in the same color); the quoted text
     // long text does not widen the bubble (w-0 min-w-full, only the quoted person's name counts), minimum 13rem, like Telegram
@@ -150,7 +158,7 @@ export function QuotePreview({ ctx, msg, isSent, quoteShell, isNoBubbleMsg, post
           const quoteLabel = quoteCaption || quoteDisplayText.replace(/^\[(.*)\]$/, '$1');
           return (
             <div className="flex items-center gap-2 min-w-0">
-              <div className={`w-10 h-10 flex-shrink-0 overflow-hidden rounded bg-foreground/5 [&_img]:w-full [&_img]:h-full ${tgSticker ? '[&_img]:object-contain' : '[&_img]:object-cover'}`}>
+              <div className={`relative w-10 h-10 flex-shrink-0 overflow-hidden rounded bg-foreground/5 [&_img]:w-full [&_img]:h-full ${tgSticker ? '[&_img]:object-contain' : '[&_img]:object-cover'}`}>
                 {isQuotedSticker ? (
                   <QuotedStickerPreview content={quotedStickerContent} />
                 ) : (
@@ -161,6 +169,7 @@ export function QuotePreview({ ctx, msg, isSent, quoteShell, isNoBubbleMsg, post
                     onError={(e) => { const box = e.currentTarget.parentElement; if (box) box.style.display = 'none'; }}
                   />
                 )}
+                {quotedVideo && !isQuotedSticker && <QuoteVideoMark />}
               </div>
               <div className="min-w-0 flex-1">
                 {quoteAuthor && <p className={`font-semibold truncate ${quotePeer !== null ? 'chat-peer-name' : 'text-foreground'}`}>{quoteAuthor}</p>}

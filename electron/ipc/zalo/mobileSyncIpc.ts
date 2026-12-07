@@ -16,14 +16,14 @@ function isEmployeeMode(): boolean {
 export function registerMobileSyncIpc() {
     const service = MobileSyncService.getInstance();
 
-    // ─── Start syncing messages from the phone (time range fromTs/toTs, ms; leave empty = everything) ──
-    ipcMain.handle('zalo:mobileSync:start', async (_event, { zaloId, fromTs, toTs }) => {
+    // ─── Start syncing messages from the phone (time range fromTs/toTs, ms; leave empty = everything; method 'v2' | 'backup') ──
+    ipcMain.handle('zalo:mobileSync:start', async (_event, { zaloId, fromTs, toTs, method }) => {
         try {
             if (!zaloId) return { success: false, error: tr('Thiếu tài khoản') };
             if (isEmployeeMode()) {
                 return { success: false, error: tr('Chỉ chủ tài khoản (máy đang đăng nhập Zalo) mới đồng bộ được từ điện thoại') };
             }
-            return await service.start(zaloId, { fromTs, toTs });
+            return await service.start(zaloId, { fromTs, toTs, method: method === 'backup' ? 'backup' : 'v2' });
         } catch (err: any) {
             Logger.error(`[mobileSyncIpc] start error: ${err.message}`);
             return { success: false, error: err.message };

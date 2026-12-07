@@ -308,10 +308,11 @@ export class FacebookSendService {
     let refusedEncrypted = '';
 
     // ═════════════════════════════════════════════════════════════════════
-    // USER ROUTING — E2EE, unless this session has already established that
-    // this particular 1:1 is a normal REST conversation.
+    // USER ROUTING — E2EE, unless the 1:1 replies through the normal chat
+    // (the person wrote there last, or Deplao learnt it is normal):
+    // FacebookService.preferredSendWay.
     // ═════════════════════════════════════════════════════════════════════
-    if (isUserMessage && !service.isKnownNonE2EEThread(threadId)) {
+    if (isUserMessage && service.preferredSendWay(threadId) === 'e2ee') {
       if (!service.isE2EEConnected()) {
         try { await service.retryE2EE(); } catch {}
       }
@@ -481,7 +482,7 @@ export class FacebookSendService {
       return service.sendE2EESticker(normalizeChatJid(threadId), imagePath, mime);
     };
 
-    if (isUserMessage && !service.isKnownNonE2EEThread(threadId)) {
+    if (isUserMessage && service.preferredSendWay(threadId) === 'e2ee') {
       if (!service.isE2EEConnected()) {
         try { await service.retryE2EE(); } catch {}
       }

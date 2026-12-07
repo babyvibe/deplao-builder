@@ -1,9 +1,11 @@
 /**
  * Scrolling of the message list: the pinned bar gets taller / shorter, content changes size (photos / videos finish loading), scroll position (bottom, leaving the bottom
  * when scrolling up), new messages (mine, or when at the bottom) → scroll to the bottom, scroll events from elsewhere (AI suggestions, library sent),
- * and keeps the current position when older messages are inserted at the top.
+ * and keeps the current position when older messages are inserted at the top. A slice that does not reach the newest message (hasNewer) never sticks to
+ * its bottom; opened at the "Tin nhắn chưa đọc" divider, the divider stays under the top while the content grows, until the user scrolls / clicks.
  */
-import { useEffect, useLayoutEffect } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
+import { compareMessageOrder, type OrderedMessage } from '../../../../../shared/chat/messageOrder';
 import type { MessageListState } from './useMessageListState';
 
 export function useScrollFollow(list: MessageListState, deps: {
@@ -14,13 +16,18 @@ export function useScrollFollow(list: MessageListState, deps: {
   pins: any[];
   pinnedNotes: any[];
   maybeLoadOlder: () => void;
+  maybeLoadNewer: () => void;
 }) {
   const {
     messagesContainerRef, messagesContentRef, pinnedBarWrapperRef, prevPinnedBarHeightRef, prevLastMsgIdRef,
     savedScrollHeightRef, savedScrollTopRef, shouldRestoreScrollRef, isInitialThreadLoadRef, initialScrollDoneRef,
-    nearBottomRef, scrollToBottom, setAtBottom, threadReady,
+    nearBottomRef, scrollToBottom, setAtBottom, threadReady, hasNewerRef, unreadAnchorLockRef, positionUnreadDivider,
+    releaseUnreadAnchorLock, appendedNewerLastIdRef, unreadAnchorOffsetRef, unreadDividerOffset,
   } = list;
-  const { activeAccountId, activeThreadId, activeContact, msgs, pins, pinnedNotes, maybeLoadOlder } = deps;
+  const { activeAccountId, activeThreadId, activeContact, msgs, pins, pinnedNotes, maybeLoadOlder, maybeLoadNewer } = deps;
+  // Last row seen by the auto-scroll below: only a row NEWER than it is a new message (dropping the newest rows after an older page
+  // also changes the last row)
+  const prevLastRowRef = useRef<OrderedMessage | null>(null);
 
   useLayoutEffect(() => {
     if (!threadReady) return;
@@ -50,7 +57,12 @@ export function useScrollFollow(list: MessageListState, deps: {
     // pushed away and then jump back. Compares the distance to the bottom, not scrollHeight: when the scroll container gets shorter (the bar
     // pinned / "Đã xem" (Seen) / "đang nhập" (typing) appear late, the composer gets taller) scrollHeight stays the same but the bottom is covered.
     const ro = new ResizeObserver(() => {
-      if (!nearBottomRef.current) return;
+      // Opened at the unread divider: keep it under the top while photos / videos load
+      if (unreadAnchorLockRef.current) {
+        if (!positionUnreadDivider()) releaseUnreadAnchorLock();
+        return;
+      }
+      if (!nearBottomRef.current || hasNewerRef.current) return;
       if (el.scrollHeight - el.scrollTop - el.clientHeight <= 1) return;
       el.scrollTop = el.scrollHeight;
     });
@@ -74,19 +86,37 @@ export function useScrollFollow(list: MessageListState, deps: {
       rafId = requestAnimationFrame(() => {
         rafId = 0;
         const { scrollTop, scrollHeight, clientHeight } = el;
+        // Held at the unread divider and moved away from it (scrollbar drag, keys, a jump to a message): no longer held
+        if (unreadAnchorLockRef.current) {
+          const offset = unreadDividerOffset();
+          if (offset === null || Math.abs(offset - unreadAnchorOffsetRef.current) > 2) releaseUnreadAnchorLock();
+        }
         // Only scrolling UP (the user / jumping to an old message) leaves the bottom. Content that grows taller also fires a scroll event (anchor
         // scrolling) or pushes the bottom further away while scrollTop does not decrease. If it were recalculated here, the ResizeObserver would see "not at
-        // bottom" and the conversation would be pushed up every time.
-        if (scrollHeight - scrollTop - clientHeight < 150) nearBottomRef.current = true;
+        // bottom" and the conversation would be pushed up every time. The bottom of a slice that does not reach the newest message is not "the bottom".
+        if (hasNewerRef.current) nearBottomRef.current = false;
+        else if (scrollHeight - scrollTop - clientHeight < 150) nearBottomRef.current = true;
         else if (scrollTop < lastScrollTop) nearBottomRef.current = false;
         lastScrollTop = scrollTop;
         const newAtBottom = scrollHeight - scrollTop - clientHeight < 60;
         if (newAtBottom !== lastAtBottom) { lastAtBottom = newAtBottom; setAtBottom(newAtBottom); }
         maybeLoadOlder();
+        maybeLoadNewer();
       });
     };
+    // The user takes over (wheel, click / touch in the list): the opening position at the unread divider is no longer held
+    const releaseLock = () => { if (unreadAnchorLockRef.current) releaseUnreadAnchorLock(); };
     el.addEventListener('scroll', onScroll, { passive: true });
-    return () => { el.removeEventListener('scroll', onScroll); if (rafId) cancelAnimationFrame(rafId); };
+    el.addEventListener('wheel', releaseLock, { passive: true });
+    el.addEventListener('pointerdown', releaseLock, { passive: true });
+    el.addEventListener('touchstart', releaseLock, { passive: true });
+    return () => {
+      el.removeEventListener('scroll', onScroll);
+      el.removeEventListener('wheel', releaseLock);
+      el.removeEventListener('pointerdown', releaseLock);
+      el.removeEventListener('touchstart', releaseLock);
+      if (rafId) cancelAnimationFrame(rafId);
+    };
   }, [activeThreadId]);
 
   // ─── Scroll to bottom when the AI suggestions bar appears / disappears ──────────
@@ -112,7 +142,10 @@ export function useScrollFollow(list: MessageListState, deps: {
     const lastMsg = msgs[msgs.length - 1];
     const lastMsgId = lastMsg.msg_id;
     if (lastMsgId !== prevLastMsgIdRef.current) {
+      // The previous last row of THIS conversation (the id is reset on a conversation switch)
+      const prevLastRow = prevLastMsgIdRef.current ? prevLastRowRef.current : null;
       prevLastMsgIdRef.current = lastMsgId;
+      prevLastRowRef.current = { timestamp: Number(lastMsg.timestamp) || 0, msg_id: String(lastMsgId ?? '') };
       if (!shouldRestoreScrollRef.current) {
         const isInitial = isInitialThreadLoadRef.current;
         isInitialThreadLoadRef.current = false;
@@ -121,6 +154,12 @@ export function useScrollFollow(list: MessageListState, deps: {
           // determined. Checking with a separate query here is useless, because the DB returns the messages with the same timestamp too (timestamp <= before).
           return;
         }
+        // Not a new message: a page of newer messages loaded below (scrolling down), or the newest rows dropped after an older page
+        if (appendedNewerLastIdRef.current && appendedNewerLastIdRef.current === String(lastMsgId)) {
+          appendedNewerLastIdRef.current = '';
+          return;
+        }
+        if (prevLastRow && !String(lastMsgId).startsWith('temp_') && compareMessageOrder(prevLastRowRef.current, prevLastRow) <= 0) return;
         // Realtime messages
         const isOutgoing =
           lastMsg?.is_sent === 1 ||

@@ -11,9 +11,13 @@ import {
   normalizeAiSuggestKinds, normalizeComposerSuggestionCount, type AiSuggestKind, type AiSuggestKinds,
 } from '@/lib/chat/composer/aiReplySuggestions';
 import { tr } from '../../../shared/i18n';
+import { normalizeFontName } from '@/lib/app/appFont';
 
 type AppView = 'chat' | 'friends' | 'settings' | 'dashboard' | 'crm' | 'workflow' | 'integration' | 'analytics' | 'erp' | 'plugin';
+/** The theme in use (what the CSS sees as html[data-theme]). */
 export type AppTheme = 'dark' | 'light';
+/** The theme chosen in Cài đặt → Giao diện: 'system' follows Windows / macOS (light or dark, live). */
+export type AppThemeMode = AppTheme | 'system';
 
 export interface GroupMember {
   userId: string;
@@ -158,10 +162,17 @@ interface AppStore {
   /** Accounts that have unlocked hidden conversations (correct PIN entered): zaloId → unlock time (ms), this machine only */
   hiddenUnlocked: Record<string, number>;
 
+  /** Light or dark in use; with themeMode 'system' it follows the OS (App listens to prefers-color-scheme). */
   theme: AppTheme;
-  setTheme: (theme: AppTheme) => void;
+  themeMode: AppThemeMode;
+  setTheme: (theme: AppThemeMode) => void;
+  /** Re-reads the OS theme while themeMode is 'system'. */
+  syncSystemTheme: () => void;
   fontSizeScale: number;
   setFontSizeScale: (scale: number) => void;
+  /** App font family ('' = the system font), lib/app/appFont loads it. */
+  fontFamily: string;
+  setFontFamily: (name: string) => void;
 
   setView: (view: AppView) => void;
   setLoading: (loading: boolean) => void;
@@ -316,12 +327,33 @@ const loadFontSizeScale = (): number => {
 };
 
 // ─── theme persists in localStorage ─────────────────────────────────────────
-const loadTheme = (): AppTheme => {
+// electron/preload.ts (boot screen) reads the same key before the app loads: keep both in step.
+const loadThemeMode = (): AppThemeMode => {
   try {
     const stored = localStorage.getItem('app_theme');
-    if (stored === 'light' || stored === 'dark') return stored;
+    if (stored === 'light' || stored === 'dark' || stored === 'system') return stored;
   } catch {}
   return 'light';
+};
+
+/** Light / dark of Windows / macOS (Electron follows the OS: nativeTheme.themeSource is left at 'system'). */
+export const systemTheme = (): AppTheme => {
+  try {
+    return typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  } catch {
+    return 'light';
+  }
+};
+
+const resolveTheme = (mode: AppThemeMode): AppTheme => (mode === 'system' ? systemTheme() : mode);
+
+const FONT_FAMILY_KEY = 'app_fontFamily';
+const loadFontFamily = (): string => {
+  try {
+    return normalizeFontName(localStorage.getItem(FONT_FAMILY_KEY) || '');
+  } catch {
+    return '';
+  }
 };
 
 // ─── notifSettings persists in localStorage (not account-specific) ──────────
@@ -483,7 +515,9 @@ export const useAppStore = create<AppStore>((set, get) => ({
   mutedThreads: {},
   notifSettings: loadNotifSettings(),
   notifSettingsOverrides: loadNotifOverrides(),
-  theme: loadTheme(),
+  themeMode: loadThemeMode(),
+  theme: resolveTheme(loadThemeMode()),
+  fontFamily: loadFontFamily(),
   fontSizeScale: loadFontSizeScale(),
   groupInfoCache: {},
   othersConversations: {},
@@ -840,9 +874,24 @@ export const useAppStore = create<AppStore>((set, get) => ({
     set({ notifSettingsOverrides: overrides });
   },
 
-  setTheme: (theme) => {
-    try { localStorage.setItem('app_theme', theme); } catch {}
-    set({ theme });
+  setTheme: (mode) => {
+    try { localStorage.setItem('app_theme', mode); } catch {}
+    set({ themeMode: mode, theme: resolveTheme(mode) });
+  },
+
+  syncSystemTheme: () => {
+    if (get().themeMode !== 'system') return;
+    const theme = systemTheme();
+    if (theme !== get().theme) set({ theme });
+  },
+
+  setFontFamily: (name) => {
+    const fontFamily = normalizeFontName(name);
+    try {
+      if (fontFamily) localStorage.setItem(FONT_FAMILY_KEY, fontFamily);
+      else localStorage.removeItem(FONT_FAMILY_KEY);
+    } catch {}
+    set({ fontFamily });
   },
 
   setFontSizeScale: (scale) => {

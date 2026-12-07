@@ -575,9 +575,9 @@ class EventBroadcaster {
             if (bossDbPath) {
                 DatabaseService.getInstance().withDbPath(bossDbPath, () => {
                     DatabaseService.getInstance().saveMessage(zaloId, message);
-                    // markAsRead + updateContactProfile also in the correct DB
+                    // markAsRead + updateContactProfile also in the correct DB; my own message keeps a "chưa đọc" mark (AI reply)
                     if (message.isSelf && message.threadId) {
-                        try { DatabaseService.getInstance().markAsRead(zaloId, message.threadId); } catch {}
+                        try { DatabaseService.getInstance().markAsRead(zaloId, message.threadId, { keepMark: true }); } catch {}
                     }
                     if (!message.isSelf && message.type !== 1) {
                         const dName: string = (message.data as any)?.dName || '';
@@ -662,10 +662,10 @@ class EventBroadcaster {
             // ── The following DB operations are SKIPPED when bossDbPath is set ──
             // (they were already done inside the withDbPath block above)
             if (!bossDbPath) {
-                // If it is my own message (isSelf) → mark as read at once
+                // If it is my own message (isSelf) → mark as read at once (a "chưa đọc" mark stays: AI reply)
                 if (message.isSelf && message.threadId) {
                     try {
-                        await DatabaseService.getInstance().markAsRead(zaloId, message.threadId);
+                        DatabaseService.getInstance().markAsRead(zaloId, message.threadId, { keepMark: true });
                     } catch {}
                 }
 

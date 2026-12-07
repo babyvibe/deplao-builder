@@ -31,6 +31,7 @@ import { posLookupNode, posLookupQuery, refusedPosLookup, vietnamLocalPhone } fr
 import { evaluateCondition, isBotCommandText, looseText, matchCategory, parseBotCommand, workflowLocale } from './workflowText';
 import { MAX_LOOP_ITERATIONS_PER_RUN, forEachBodyNodeIds, forEachItemLimit, forEachVariableName, parseForEachList } from './forEachLoop';
 import { paymentFromEvent } from '../integrations/paymentWebhook';
+import { markConversationUnread } from '../chat/unread/markedUnread';
 import { matchesPosWebhookTrigger } from '../integrations/posWebhook';
 import { sameZaloReactionMeaning, zaloReactionEventFields } from '../../shared/zalo/zaloReactions';
 import { tr } from '../../shared/i18n';
@@ -211,6 +212,8 @@ interface ExecutionContext {
   _wfName: string;
   /** Id of this run (WorkflowRunLog.id); AI plugin providers receive it in the request origin. */
   runId?: string;
+  /** The conversation that started the run was already marked unread after an AI reply (once per run). */
+  aiReplyMarked?: boolean;
 }
 
 /** State of one run, shared between the main node chain and the bodies of the logic.forEach loops. */
@@ -1854,6 +1857,7 @@ class WorkflowEngineService {
           });
         }
       }
+      if (!run.simulate && OUTBOUND_SEND_RE.test(node.type)) this.markAiReplyUnread(node, renderedConfig, output, context);
       if (node.type === 'ai.generateText') {
         Logger.info(`[WorkflowEngine] AI chat output stored: keys=${output ? Object.keys(output).join(',') : 'null'}, result="${typeof output === 'object' && output ? (output.result || '').substring(0, 200) : String(output).substring(0, 200)}"`);
       }
@@ -5009,6 +5013,36 @@ class WorkflowEngineService {
   }
 
   /** Resolve target thread IDs from cfg, supports both threadIds (JSON array) and the old threadId (string) */
+  /**
+   * A send node after "AI tạo nội dung" (ai.generateText) that answered the conversation which started the run: the answer goes
+   * out from the account itself, so the conversation turns read and the owner never looks at it. It is marked unread instead
+   * (services/chat/unread/markedUnread, Cài đặt → Hội thoại → "AI trả lời xong thì để chưa đọc"). Once per run; sends to other
+   * conversations or from another account (lists, a staff group, forwards) are left alone.
+   */
+  private markAiReplyUnread(node: WorkflowNode, cfg: Record<string, any>, output: any, ctx: ExecutionContext): void {
+    try {
+      if (ctx.aiReplyMarked || (output && typeof output === 'object' && output.success === false)) return;
+      if (!ctx._wfNodes.some(n => n.type === 'ai.generateText' && ctx.nodes[n.id])) return;
+      const trigger = ctx.trigger || {};
+      const threadId = String(trigger.threadId || trigger.chatId || '').trim();
+      const owner = String(trigger.zaloId || trigger.fbAccountId || trigger.accountId || '').trim();
+      if (!threadId || !owner) return;
+      const isZalo = node.type.startsWith('zalo.');
+      const isTelegram = /^(tg|tgbot\.action)\./.test(node.type);
+      // The account the node sent from (same rules as the send cases)
+      const sender = String(isZalo ? ctx.pageId : (cfg.accountId || owner)).trim();
+      if (sender !== owner && this.resolveFBAccountId(sender) !== this.resolveFBAccountId(owner)) return;
+      const targets = isTelegram
+        ? [String(cfg.chatId || trigger.chatId || trigger.threadId || '')]
+        : this.resolveTargetThreadIds(cfg, trigger.threadId);
+      if (!targets.map(String).includes(threadId)) return;
+      ctx.aiReplyMarked = true;
+      markConversationUnread(owner, threadId, 'ai_reply');
+    } catch (err: any) {
+      Logger.warn(`[WorkflowEngine] AI reply unread mark failed: ${err.message}`);
+    }
+  }
+
   private resolveTargetThreadIds(cfg: Record<string, any>, triggerThreadId?: string): string[] {
     if (cfg.threadIds) {
       try {

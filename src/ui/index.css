@@ -12,6 +12,11 @@
    tailwind.config.js. Never hard-code gray-* / hex colours in components.
    Contract + usage: src/ui/components/ui/README.md
    ═══════════════════════════════════════════════════════════════════════════ */
+:root {
+  /* App font: lib/app/appFont puts a chosen family in front of this stack (inline on <html>). */
+  --app-font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
 :root,
 html[data-theme="dark"] {
   color-scheme: dark;
@@ -134,7 +139,7 @@ html[data-theme="light"] {
   body {
     margin: 0;
     padding: 0;
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-family: var(--app-font-family);
     background-color: rgb(var(--background));
     color: rgb(var(--foreground));
     overflow: hidden;
@@ -1980,4 +1985,113 @@ button.wf-proposal-card:hover { border-color: var(--wf-focus); }
   border-radius: 9999px;
   background: var(--wf-card);
   border: 1px solid var(--wf-card-border);
+}
+
+/* ─── Cài đặt → Hội thoại (hooks/chat/useChatDisplay) ───────────────────────────
+   Anti-peeking: what is hidden is blurred until the pointer is over it or over its row (`pv-reveal`). */
+html[data-pv-names] .pv-name,
+html[data-pv-preview] .pv-preview,
+html[data-pv-messages] .msg-bubble {
+  filter: blur(0.35rem);
+  transition: filter 0.15s ease;
+}
+html[data-pv-avatars] .pv-avatar {
+  filter: blur(0.5rem) grayscale(1);
+  transition: filter 0.15s ease;
+}
+html[data-pv-names] .pv-reveal:hover .pv-name,
+html[data-pv-names] .pv-name:hover,
+html[data-pv-preview] .pv-reveal:hover .pv-preview,
+html[data-pv-preview] .pv-preview:hover,
+html[data-pv-messages] .pv-reveal:hover .msg-bubble,
+html[data-pv-messages] .msg-bubble:hover,
+html[data-pv-avatars] .pv-reveal:hover .pv-avatar,
+html[data-pv-avatars] .pv-avatar:hover {
+  filter: none;
+}
+/* Message content outside the bubbles follows "Ẩn tin nhắn trong cuộc trò chuyện" too: the pinned bar and list, shared
+   photos / files / links of the info panel, the group board… `pv-message` = text, `pv-media` = pictures (blurred harder,
+   a thumbnail is small). */
+html[data-pv-messages] .pv-message {
+  filter: blur(0.35rem);
+  transition: filter 0.15s ease;
+}
+html[data-pv-messages] .pv-media {
+  filter: blur(0.6rem);
+  transition: filter 0.15s ease;
+}
+html[data-pv-messages] .pv-reveal:hover .pv-message,
+html[data-pv-messages] .pv-message:hover,
+html[data-pv-messages] .pv-reveal:hover .pv-media,
+html[data-pv-messages] .pv-media:hover {
+  filter: none;
+}
+/* Message text size: the bubble's text-sm scaled (names and times inside keep their own sizes). */
+html[data-msg-scale] .msg-bubble {
+  font-size: calc(0.875rem * var(--msg-font-scale, 1));
+  line-height: 1.45;
+}
+/* Chat wallpaper: on the message scroll area (`chat-scroll-area`, the background stays while the messages scroll) and the
+   same look on the swatches of the settings page (`chat-wp-swatch`). Patterns use the theme colours; gradients have a light
+   and a dark version. Day labels and notices already sit on their own pills. */
+html[data-chat-wallpaper="dots"] .chat-scroll-area,
+.chat-wp-swatch[data-wp="dots"] {
+  background-color: rgb(var(--background));
+  background-image: radial-gradient(rgb(var(--foreground) / 0.14) 1px, transparent 1.6px);
+  background-size: 18px 18px;
+}
+html[data-chat-wallpaper="grid"] .chat-scroll-area,
+.chat-wp-swatch[data-wp="grid"] {
+  background-color: rgb(var(--background));
+  background-image:
+    linear-gradient(rgb(var(--foreground) / 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(var(--foreground) / 0.06) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+html[data-chat-wallpaper="waves"] .chat-scroll-area,
+.chat-wp-swatch[data-wp="waves"] {
+  background-color: rgb(var(--background));
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='28' viewBox='0 0 80 28'%3E%3Cpath d='M0 14 Q20 3 40 14 T80 14' fill='none' stroke='%23000' stroke-opacity='0.09' stroke-width='1.5'/%3E%3C/svg%3E");
+  background-size: 80px 28px;
+}
+html[data-theme="dark"][data-chat-wallpaper="waves"] .chat-scroll-area,
+html[data-theme="dark"] .chat-wp-swatch[data-wp="waves"] {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='28' viewBox='0 0 80 28'%3E%3Cpath d='M0 14 Q20 3 40 14 T80 14' fill='none' stroke='%23fff' stroke-opacity='0.08' stroke-width='1.5'/%3E%3C/svg%3E");
+}
+html[data-chat-wallpaper="mint"] .chat-scroll-area,
+.chat-wp-swatch[data-wp="mint"] {
+  background: linear-gradient(160deg, #dcf4e9 0%, #e8f6f0 45%, #e2eefa 100%);
+}
+html[data-theme="dark"][data-chat-wallpaper="mint"] .chat-scroll-area,
+html[data-theme="dark"] .chat-wp-swatch[data-wp="mint"] {
+  background: linear-gradient(160deg, #10241f 0%, #132a26 45%, #111c26 100%);
+}
+html[data-chat-wallpaper="sunset"] .chat-scroll-area,
+.chat-wp-swatch[data-wp="sunset"] {
+  background: linear-gradient(160deg, #ffeee0 0%, #ffe1e5 50%, #ece4fa 100%);
+}
+html[data-theme="dark"][data-chat-wallpaper="sunset"] .chat-scroll-area,
+html[data-theme="dark"] .chat-wp-swatch[data-wp="sunset"] {
+  background: linear-gradient(160deg, #2a1b1d 0%, #2a1826 50%, #1d1a2e 100%);
+}
+html[data-chat-wallpaper="night"] .chat-scroll-area,
+.chat-wp-swatch[data-wp="night"] {
+  background:
+    radial-gradient(rgb(255 255 255 / 0.9) 1px, transparent 1.6px) 0 0 / 56px 56px,
+    radial-gradient(rgb(255 255 255 / 0.6) 1px, transparent 1.6px) 28px 28px / 56px 56px,
+    linear-gradient(170deg, #c8d2f1 0%, #d8d0ef 100%);
+}
+html[data-theme="dark"][data-chat-wallpaper="night"] .chat-scroll-area,
+html[data-theme="dark"] .chat-wp-swatch[data-wp="night"] {
+  background:
+    radial-gradient(rgb(255 255 255 / 0.35) 1px, transparent 1.6px) 0 0 / 56px 56px,
+    radial-gradient(rgb(255 255 255 / 0.2) 1px, transparent 1.6px) 28px 28px / 56px 56px,
+    linear-gradient(170deg, #0c1224 0%, #171634 100%);
+}
+/* A picture from the computer, tinted a little toward the theme so text outside the bubbles stays readable. */
+html[data-chat-wallpaper="image"] .chat-scroll-area {
+  background:
+    linear-gradient(rgb(var(--background) / 0.2), rgb(var(--background) / 0.2)),
+    var(--chat-wallpaper-image) center / cover no-repeat,
+    rgb(var(--background));
 }

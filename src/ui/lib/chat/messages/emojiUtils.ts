@@ -26,13 +26,14 @@ export const ZALO_CODE_TO_EMOJI: Record<string, string> = {
 };
 
 /**
- * Font stack of message text that should draw emoji in color (Telegram): the app's text fonts FIRST, color emoji fonts
- * after, so a symbol such as ❤ or ✈ without the emoji selector is drawn in color instead of the monochrome Segoe UI Symbol
- * (Windows). Emoji fonts must never come first: they also hold digits, "#", "*" and the space (keycap emoji), so on macOS
- * Apple Color Emoji drew wide digits and spaces while the letters fell back to a serif font.
+ * Font stack of message text that should draw emoji in color (Telegram): the app's text fonts FIRST (--app-font-family: the
+ * font chosen in Cài đặt → Giao diện, then the system stack), color emoji fonts after, so a symbol such as ❤ or ✈ without
+ * the emoji selector is drawn in color instead of the monochrome Segoe UI Symbol (Windows). Emoji fonts must never come
+ * first: they also hold digits, "#", "*" and the space (keycap emoji), so on macOS Apple Color Emoji drew wide digits and
+ * spaces while the letters fell back to a serif font.
  */
 export const COLOR_EMOJI_TEXT_FONT =
-  '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji"';
+  'var(--app-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif), "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji"';
 
 /** Converts a Zalo reaction code → Unicode emoji (used for display) */
 export function zaloCodeToEmoji(code: string): string {

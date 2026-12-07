@@ -1,6 +1,7 @@
 /**
  * Text message content: text with an @name / link (or a Telegram rich-format message), a Telegram link card, "(đã chỉnh sửa)" (edited) +
- * the old content, an expired self-deleting appointment, space for the send time on the same line + a "Tạo lịch hẹn" (Create appointment) button when the message has a date / time.
+ * the old content, an expired self-deleting appointment, the translation (MessageTranslationBlock), space for the send time on the same
+ * line + a "Tạo lịch hẹn" (Create appointment) button when the message has a date / time.
  */
 import { inlineTimeSpacerClass, TtlExpiredNote } from '../../messages/MessageTime';
 import ScheduleChip from './ScheduleChip';
@@ -10,6 +11,7 @@ import MessengerFormattedText from '../../facebook/MessengerFormattedText';
 import { isFacebook } from '@/lib/channels/channelHelper';
 import { getTelegramWebpageMeta, TelegramLinkPreviewCard } from '../../telegram/messages/TelegramLinkPreview';
 import TelegramRichMessageBody from '../../telegram/messages/TelegramRichMessageBody';
+import { MessageTranslationBlock } from './MessageTranslationBlock';
 import type { MessageRowContext, RowLocals } from './rowContext';
 import { tr, appLocale } from '../../../../../shared/i18n';
 
@@ -72,6 +74,8 @@ export function TextMessageBody({ ctx, msg, isSent, content, richBlocks, telegra
       )}
       {/* Expired self-deleting message: Zalo deletes it on Zalo devices, Deplao keeps the content (FR-ZL05.6) */}
       <TtlExpiredNote ttl={(msg as any).ttl} sentAt={msg.timestamp} />
+      {/* Translation (menu "Dịch" or "Tự dịch tin đến"); the send time then sits on the line below it */}
+      {content ? <MessageTranslationBlock msg={msg} text={content} isSent={isSent} /> : null}
       {/* Leave room at the end of the last line for the send time at the bottom right (inlineTime); if there is no room, wrap to a new line.
           A message with an upcoming date / time ("mai 9h", "20 phút nữa"): the "Tạo lịch hẹn" (Create appointment) button right below, on the same line as the send time */}
       {(() => {

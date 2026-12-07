@@ -23,8 +23,10 @@ loại tin), `forward/forwardSend.ts` (chuyển tiếp / Lưu vào My Documents)
 | --- | --- |
 | `useOpenThread` | Phần store của hội thoại đang mở (luôn có selector) |
 | `useMessageListState` | Ref / state dùng chung của danh sách tin (khung cuộn, cờ sẵn sàng, phân trang) |
-| `useThreadLifecycle` | Đổi hội thoại: đặt lại trạng thái, cổng "sẵn sàng", cuộn xuống đáy lần đầu |
-| `useOlderMessages` | Tải tin cũ khi cuộn gần đỉnh (DB, hết thì hỏi server của kênh) |
+| `useThreadLifecycle` | Đổi hội thoại: đặt lại trạng thái, cổng "sẵn sàng", vị trí lần đầu (vạch "Tin nhắn chưa đọc" hoặc đáy) |
+| `useOlderMessages` | Tải tin cũ khi cuộn gần đỉnh (DB, hết thì hỏi server của kênh); quá 300 dòng thì bỏ tin mới nhất |
+| `useNewerMessages` | Khung chưa tới tin mới nhất (`hasNewer`): tải tin mới hơn khi cuộn gần đáy, quá 300 dòng thì bỏ tin cũ nhất |
+| `useReadProgress` | Đọc dần như Telegram: đọc tới tin đang hiện, đọc hết khi tin mới nhất hiện |
 | `useScrollFollow` | Bám đáy, theo dõi vị trí cuộn, giữ chỗ đang xem khi chèn tin cũ |
 | `useJumpToMessage` | Nhảy tới tin (ghim, trích dẫn, tìm kiếm, tin đánh dấu), về tin mới nhất |
 | `useMessageGrouping` | Memo gom tin để vẽ |
@@ -39,7 +41,7 @@ loại tin), `forward/forwardSend.ts` (chuyển tiếp / Lưu vào My Documents)
 
 - **Thứ tự gọi hook trong `ChatWindow.tsx` là thứ tự chạy effect.** Layout effect phải giữ: đặt lại khi đổi hội thoại
   (`useThreadLifecycle`) rồi thanh ghim, rồi khôi phục vị trí cuộn khi chèn tin cũ (cả hai trong `useScrollFollow`).
-  `useOlderMessages` gọi trước `useScrollFollow` (cần `maybeLoadOlder`).
+  `useOlderMessages` rồi `useNewerMessages` gọi trước `useScrollFollow` (cần `maybeLoadOlder` / `maybeLoadNewer`).
 - Hook đọc store luôn dùng selector (không `useChatStore()` trống): khung chat vẽ lại cả danh sách tin.
 - Hàng tin không tự subscribe store: mọi thứ hàng cần đi qua `MessageRowContext` (`rows/rowContext.ts`). Hàng cần thêm
   dữ liệu: thêm tên vào nhóm tương ứng trong `rowContext.ts` rồi thêm vào `rowCtx` ở `ChatWindow.tsx`.
@@ -54,6 +56,38 @@ loại tin), `forward/forwardSend.ts` (chuyển tiếp / Lưu vào My Documents)
   hàng (trích dẫn, video, chữ, cảm xúc…) là component bình thường.
 - Giá trị tính cho một hàng truyền xuống các phần bằng `Pick<RowLocals, ...>` (`rows/rowContext.ts`).
 
+## Mở ở tin chưa đọc, khung tin, đọc dần
+
+Như Telegram, cho Zalo / Telegram / Facebook (trừ topic forum, cửa sổ QuickChat, hội thoại đổi tài khoản tự mở lại).
+
+- **Mở:** mọi đường mở (bấm danh sách, Tab, thông báo, nhắc lịch, cuộc gọi Telegram) đi qua
+  `ConversationList.handleSelect` (`openConversation`). `lib/chat/messages/openThreadPage.ts`: còn tin chưa đọc thì lấy
+  khung quanh tin chưa đọc đầu tiên (`DataAccessor.getUnreadWindow`: 10 tin trước, 30 tin từ mốc; mốc = tin thứ N tính từ
+  mới nhất trên `idx_messages_thread_cursor`), không thì trang mới nhất. Lúc mở không đánh dấu đã đọc.
+- **Khung tin** (`lib/chat/messages/messageWindow.ts`, `chatStore.messageWindows`): `hasNewer` = khung chưa tới tin mới
+  nhất ("tách"). Khung tách thì tin mới tới không chèn vào (`addMessage`, nút ↓ đếm), các chỗ tải lại trang mới nhất bỏ qua
+  (`isMessageWindowDetached`), gửi tin thì về tin mới nhất trước. Hai đầu giới hạn `MESSAGE_WINDOW_MAX` (300) dòng.
+- **Vạch:** `rows/UnreadDivider.tsx` trên dòng mốc (album / dòng ẩn: `displayedAnchorId`). Vị trí đầu đặt vạch cách mép
+  trên 8 px và giữ ở đó 4 s khi ảnh tải (`useMessageListState.positionUnreadDivider`); lăn chuột, bấm, chạm hoặc vạch bị
+  dời thì thả.
+- **Đọc dần** (`hooks/useReadProgress.ts`, quy tắc thuần `lib/chat/read/readProgress.ts`): tin mới nhất đang hiện thì đọc hết
+  như cũ (DB, cờ @, `liveReadSync`); chưa tới thì số chưa đọc = số tin sau tin cuối đã hiện (`DataAccessor.markReadUpTo`),
+  Telegram báo `readChatHistory({ maxId })`, Zalo / Facebook chờ tới tin mới nhất ("Đã xem" tính cả hội thoại). Ghi sau
+  0,7 s và ngay khi rời hội thoại / cửa sổ.
+- **Tin mới tới hội thoại đang mở** (`useZaloEvents`, `useChatEvents`): chỉ đọc luôn khi `isLatestOnScreen`; đang đọc tin
+  cũ hơn thì tính chưa đọc, không kêu khi cửa sổ đang dùng.
+- **Telegram thiếu lịch sử:** `contacts.read_inbox_max_id` giữ mốc "đã đọc tới" của Telegram (ghi từ danh sách hội thoại,
+  update đã đọc, `markAsRead`, `markReadUpTo`, cùng quy tắc với số chưa đọc). Mốc khung không vượt quá tin cuối đã đọc. DB
+  thiếu tin chưa đọc thì lúc mở tải một trang quanh mốc từ Telegram (`loadMessagesAroundReadMark`: 10 + 50 tin, chờ tối
+  đa 2,5 s, mỗi mốc một lần). Số còn thiếu ghi vào `lib/chat/messages/serverGaps.ts`; cuộn xuống thì
+  `fetchNewerFromServer` hỏi Telegram trước trang DB (kênh / siêu nhóm: chỉ khi mã tin nhảy quá `TELEGRAM_ID_GAP`). Đọc
+  dần trừ số tin nhận giữa mốc cũ và mốc mới, không đếm lại phần DB còn thiếu.
+
+Test: `src/__tests__/database/unreadWindow.test.ts`, `src/__tests__/chat/messages/messageWindow.test.ts`,
+`src/__tests__/chat/conversations/{readProgress,liveReadSync,incomingUnreadState}.test.ts`,
+`src/__tests__/chat/chatWindowChannels.test.ts`,
+`src/__tests__/telegram/{telegramReadMarkPage,telegramHistoryGaps,telegramReadHistory,telegramDialogUnreadKept}.test.ts`.
+
 ## Thêm kênh chat mới
 
 1. `src/configs/channels/channelConfig.ts`: khả năng của kênh (cảm xúc, chuyển tiếp, ghim…).
@@ -61,6 +95,7 @@ loại tin), `forward/forwardSend.ts` (chuyển tiếp / Lưu vào My Documents)
 3. `channels/<kênh>/chatWindow.ts`: một `ChatWindowChannel` (`channels/types.ts`), chỉ khai báo những gì kênh làm khác
    khung chat chung, rồi đăng ký trong `channels/index.ts`:
    - `fetchOlderFromServer`: DB hết tin cũ thì xin server một trang (lỗi tạm thời ném ra để hiện "Lỗi - Thử lại")
+   - `fetchNewerFromServer`: DB thiếu tin chưa đọc thì cuộn xuống xin server trang ngay sau tin mới nhất của khung
    - `ensureMessage`: tin không có trong DB khi nhảy tới (tin ghim, trích dẫn)
    - `fetchGroupMembers` / `membersNeedRefresh`: thành viên nhóm từ server
    - `resolveUnknownSenders`: tên + ảnh người gửi chưa biết

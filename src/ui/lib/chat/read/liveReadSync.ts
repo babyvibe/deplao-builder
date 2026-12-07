@@ -8,6 +8,8 @@
  *    → remembered, reported when the user acts again (`noteUserActivity`).
  *  - The window regains focus while a conversation is open → reported when the user acts (`noteThreadShown`): on app start, nothing is
  *    reported until the user touches it.
+ *  - Scrolling through the unread messages of a conversation opened at its first unread message (readProgress) → Telegram is told
+ *    how far (`noteReadUpTo`, ReadHistory max_id); Zalo / Facebook only when the newest message is reached.
  * Before (from 26.8.1) Telegram / Facebook only reported when a conversation was tapped: while chatting, the phone still showed unread,
  * and the customer did not see "đã xem"; Zalo reported based on the newest message even if it was the user's own / a system message, so Zalo did not receive it.
  */
@@ -18,6 +20,7 @@ import { MOBILE_BREAKPOINT } from '@/hooks/layout/useIsMobile';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { useAppStore } from '@/store/app/appStore';
 import { getMessageCacheKey, useChatStore } from '@/store/chat/chatStore';
+import { useChatDisplayStore } from '@/store/chat/chatDisplayStore';
 import {
   LIVE_READ_DELAY_MS, PRESENCE_RESUME_DELAY_MS, isUserPresent, minReadIntervalMs, newerIncoming, newestIncoming,
   readSyncDelay, supportsPlatformRead, zaloSeenPayload,
@@ -41,9 +44,12 @@ export interface LiveReadEnv {
   /** Newest message in the DB (Zalo needs a real message from the customer as the mark when memory has none). */
   dbRows(ref: ReadThreadRef): Promise<ReadonlyArray<ReadRow>>;
   zaloSeen(ref: ReadThreadRef, payload: ReturnType<typeof zaloSeenPayload>): Promise<IpcResult>;
-  telegramRead(ref: ReadThreadRef, opts: { historyOnly: boolean }): Promise<IpcResult>;
+  /** maxId: read up to that message only (scrolling through unread messages); without it, everything. */
+  telegramRead(ref: ReadThreadRef, opts: { historyOnly: boolean; maxId?: number }): Promise<IpcResult>;
   telegramTopicRead(ref: ReadThreadRef, readMaxId?: string): Promise<IpcResult>;
   facebookRead(ref: ReadThreadRef): Promise<IpcResult>;
+  /** Cài đặt → Hội thoại → Ẩn "Đã xem": nothing is reported (and nothing remembered, so turning it off reports again). */
+  seenHidden?(): boolean;
 }
 
 interface PendingRead {
@@ -63,8 +69,18 @@ export function createLiveReadSync(env: LiveReadEnv) {
   /** Mark already reported for each conversation: the time it was reported + the id of the newest received message reported. */
   const synced = new Map<string, { at: number; marker: string }>();
   const busy = new Set<string>();
+  /** Telegram read up to one message (scrolling through unread messages), not sent yet: the furthest mark of one conversation. */
+  let partial: { ref: ReadThreadRef; maxId: number } | null = null;
+  let partialTimer: unknown = null;
 
   const keyOf = (ref: ReadThreadRef) => `${ref.accountId}|${ref.threadId}|${ref.topicId || ''}`;
+
+  const stopPartialTimer = () => {
+    if (partialTimer !== null) {
+      env.clearTimer(partialTimer);
+      partialTimer = null;
+    }
+  };
 
   const stopTimer = () => {
     if (timer !== null) {
@@ -97,6 +113,7 @@ export function createLiveReadSync(env: LiveReadEnv) {
     const { ref } = read;
     const channel = env.channelOf(ref.accountId);
     if (!supportsPlatformRead(channel)) return;
+    if (env.seenHidden?.()) return;
     const key = keyOf(ref);
     let target = read.latest || newestIncoming(opts.rows ?? env.storeRows(ref), ref.accountId);
     if (!target && channel === 'zalo') target = newestIncoming(await env.dbRows(ref).catch(() => []), ref.accountId);
@@ -104,6 +121,11 @@ export function createLiveReadSync(env: LiveReadEnv) {
     if (!target && (channel === 'zalo' || !opts.force)) return;
     const marker = target ? target.msgId : `open:${env.now()}`;
     if (!opts.force && synced.get(key)?.marker === marker) return;
+    // Reading everything covers a partial mark of the same conversation still waiting
+    if (partial && keyOf(partial.ref) === key) {
+      partial = null;
+      stopPartialTimer();
+    }
 
     busy.add(key);
     try {
@@ -140,7 +162,71 @@ export function createLiveReadSync(env: LiveReadEnv) {
 
   const supported = (ref: ReadThreadRef) => supportsPlatformRead(env.channelOf(ref.accountId));
 
+  async function sendPartial(read: { ref: ReadThreadRef; maxId: number }): Promise<void> {
+    if (env.seenHidden?.()) return;
+    const key = keyOf(read.ref);
+    busy.add(key);
+    try {
+      const result = await env.telegramRead(read.ref, { historyOnly: true, maxId: read.maxId });
+      if (!result || result.success !== false) remember(key, `upto:${read.maxId}`);
+    } catch {
+      // best effort: the next mark (or reading everything) reports it again
+    } finally {
+      busy.delete(key);
+    }
+  }
+
+  function flushPartial(): void {
+    stopPartialTimer();
+    const read = partial;
+    if (!read) return;
+    if (busy.has(keyOf(read.ref))) {
+      schedulePartial(LIVE_READ_DELAY_MS);
+      return;
+    }
+    partial = null;
+    void sendPartial(read);
+  }
+
+  function schedulePartial(baseDelay: number): void {
+    if (!partial) return;
+    const last = synced.get(keyOf(partial.ref));
+    const delay = readSyncDelay(env.now(), last?.at || 0, minReadIntervalMs(env.channelOf(partial.ref.accountId)), baseDelay);
+    stopPartialTimer();
+    partialTimer = env.setTimer(() => {
+      partialTimer = null;
+      flushPartial();
+    }, delay);
+  }
+
   return {
+    /**
+     * Read up to one message while scrolling through unread messages (Telegram only: Zalo / Facebook "đã xem" covers the whole
+     * conversation, it is reported once the newest message is on screen). Marks are paced like other reads (one report per
+     * conversation per few seconds, the furthest mark wins); `now` sends at once (leaving the conversation).
+     */
+    noteReadUpTo(ref: ReadThreadRef, msgId: string, opts: { now?: boolean } = {}): void {
+      if (env.channelOf(ref.accountId) !== 'telegram_user' || ref.topicId) return;
+      const maxId = Number(msgId);
+      if (!Number.isSafeInteger(maxId) || maxId <= 0 || maxId > 0x7fffffff) return;
+      if (partial && keyOf(partial.ref) !== keyOf(ref)) {
+        // The mark of the conversation left behind goes out now: the user did read that far
+        const previous = partial;
+        partial = null;
+        stopPartialTimer();
+        void sendPartial(previous);
+      }
+      if (!partial) {
+        // Already reported that far (scrolling back up and down again)
+        const last = synced.get(keyOf(ref))?.marker || '';
+        if (last.startsWith('upto:') && Number(last.slice(5)) >= maxId) return;
+        partial = { ref, maxId };
+      } else if (maxId > partial.maxId) partial.maxId = maxId;
+      else if (!opts.now) return;
+      if (opts.now) flushPartial();
+      else if (partialTimer === null) schedulePartial(LIVE_READ_DELAY_MS);
+    },
+
     /**
      * A message from someone else arrives in the conversation on screen (focused window): the caller has already checked. `msg` is null when
      * the message has no id (the newest message in memory is used when reporting).
@@ -184,7 +270,10 @@ export function createLiveReadSync(env: LiveReadEnv) {
     },
 
     /** Test: internal state. */
-    _debug: () => ({ pending: pending ? { ...pending } : null, hasTimer: timer !== null, lastInputAt }),
+    _debug: () => ({
+      pending: pending ? { ...pending } : null, hasTimer: timer !== null, lastInputAt,
+      partial: partial ? { ...partial } : null, hasPartialTimer: partialTimer !== null,
+    }),
   };
 }
 
@@ -230,7 +319,9 @@ const browserEnv: LiveReadEnv = {
     return ipc.zalo.sendSeenEvent({ auth: buildZaloAuth(account, ref.accountId), messages: [payload], type: ref.threadType });
   },
   telegramRead(ref, opts) {
-    return ipc.telegramUser?.readChatHistory({ accountId: ref.accountId, chatId: ref.threadId, historyOnly: opts.historyOnly }) ?? notConnected();
+    return ipc.telegramUser?.readChatHistory({
+      accountId: ref.accountId, chatId: ref.threadId, historyOnly: opts.historyOnly, ...(opts.maxId ? { maxId: opts.maxId } : {}),
+    }) ?? notConnected();
   },
   telegramTopicRead(ref, readMaxId) {
     return ipc.telegramUser?.readForumTopic({ accountId: ref.accountId, chatId: ref.threadId, topMsgId: String(ref.topicId), readMaxId }) ?? notConnected();
@@ -238,6 +329,7 @@ const browserEnv: LiveReadEnv = {
   facebookRead(ref) {
     return ipc.fb?.markAsRead({ accountId: ref.accountId, threadId: ref.threadId }) ?? notConnected();
   },
+  seenHidden: () => useChatDisplayStore.getState().hideSeen,
 };
 
 export const liveReadSync = createLiveReadSync(browserEnv);

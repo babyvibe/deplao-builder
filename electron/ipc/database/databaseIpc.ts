@@ -3,6 +3,7 @@ import DatabaseService from '../../../src/services/database/DatabaseService';
 import FileStorageService from '../../../src/services/file/FileStorageService';
 import WorkflowEngineService from '../../../src/services/workflow/WorkflowEngineService';
 import EventBroadcaster from '../../../src/services/event/EventBroadcaster';
+import { markConversationUnread } from '../../../src/services/chat/unread/markedUnread';
 import MediaCacheService from '../../../src/services/cache/MediaCacheService';
 import { proxyToBoss, proxyToBossWithResult } from '../network/proxyHelper';
 import Logger from '../../../src/utils/Logger';
@@ -35,6 +36,11 @@ function withCloudDbPaused<T>(reason: string, fn: () => Promise<T>): Promise<T> 
         cloudDb = null;
     }
     return cloudDb ? cloudDb.pauseFor(reason, fn) : fn();
+}
+
+/** The Telegram listener, loaded when first needed (opening a Telegram conversation whose DB lacks unread messages). */
+function telegramListener(): typeof import('../../../src/services/telegram/TelegramUserListener') {
+    return require('../../../src/services/telegram/TelegramUserListener') as typeof import('../../../src/services/telegram/TelegramUserListener');
 }
 
 // Copy the whole src folder → dest (async, recursive).
@@ -110,6 +116,49 @@ export function registerDatabaseIpc() {
         try {
             if (isEmployeeMode()) return { success: true };
             const messages = await DatabaseService.getInstance().getMessagesAroundAsync(zaloId, threadId, timestamp, limit);
+            return { success: true, messages };
+        } catch (error: any) {
+            return { success: false, error: error.message };
+        }
+    });
+
+    // Opening a conversation at its first unread message (shared/chat/unreadWindow): the window around it, read in the worker.
+    // Telegram lacking the first unread messages after its read mark (fillReadMark): the page around the mark is loaded from
+    // Telegram first (2.5 s at most), then the window is read again. `missing`: unread messages still not in the DB (the chat
+    // window asks Telegram while scrolling down, lib/chat/messages/serverGaps)
+    ipcMain.handle('db:getUnreadWindow', async (_event, { zaloId, threadId, unread, before, after }: { zaloId: string; threadId: string; unread: number; before?: number; after?: number }) => {
+        try {
+            if (isEmployeeMode()) return { success: true };
+            const clamp = (value: unknown, fallback: number) => Math.min(Math.max(Math.floor(Number(value) || fallback), 0), 100);
+            const read = () => DatabaseService.getInstance().getUnreadWindowAsync(
+                zaloId, threadId, Math.max(1, Math.floor(Number(unread) || 1)), clamp(before, 10), clamp(after, 30));
+            let window = await read();
+            if (window.fillReadMark && window.readMaxId) {
+                // Best effort: Telegram slow or failing → open from what the DB has
+                try {
+                    const filled = await telegramListener().loadMessagesAroundReadMark(zaloId, String(threadId), window.readMaxId);
+                    if (filled.inserted > 0) window = await read();
+                } catch { /* keep the DB window */ }
+            }
+            return {
+                success: true,
+                messages: window.messages,
+                anchorMsgId: window.anchorMsgId,
+                hasOlder: window.hasOlder,
+                hasNewer: window.hasNewer,
+                missing: window.missing || 0,
+            };
+        } catch (error: any) {
+            return { success: false, error: error.message };
+        }
+    });
+
+    // Scrolling down a window that does not reach the newest message: the next messages, oldest first
+    ipcMain.handle('db:getMessagesAfter', async (_event, { zaloId, threadId, after, limit = 40 }: { zaloId: string; threadId: string; after: number; limit?: number }) => {
+        try {
+            if (isEmployeeMode()) return { success: true };
+            const safeLimit = Math.min(Math.max(Math.floor(Number(limit) || 40), 1), 200);
+            const messages = await DatabaseService.getInstance().getMessagesAfterAsync(zaloId, threadId, Math.max(0, Math.floor(Number(after) || 0)), safeLimit);
             return { success: true, messages };
         } catch (error: any) {
             return { success: false, error: error.message };
@@ -226,13 +275,44 @@ export function registerDatabaseIpc() {
 
     // Writes on Boss (Boss UI, employee proxy / REST) emit an event like the matching REST command → the Boss UI + employees
     // assigned the account get the update at once. Employees (isEmployeeMode) do not emit: Boss emits after writing and relays it back.
-    ipcMain.handle('db:markAsRead', async (_event, { zaloId, contactId }) => {
+    // keepMark: my own message came back (services/chat/unread/markedUnread): a conversation marked "chưa đọc" stays so.
+    ipcMain.handle('db:markAsRead', async (_event, { zaloId, contactId, keepMark }) => {
         try {
-            if (isEmployeeMode()) proxyToBoss('db:markAsRead', { zaloId, contactId });
-            DatabaseService.getInstance().markAsRead(zaloId, contactId);
+            if (isEmployeeMode()) proxyToBoss('db:markAsRead', { zaloId, contactId, keepMark: !!keepMark });
+            const stillMarked = DatabaseService.getInstance().markAsRead(zaloId, contactId, { keepMark: !!keepMark });
             // Read status is shared data → other machines clear the unread count (before, Boss reading could not clear the employee's count)
-            if (!isEmployeeMode()) EventBroadcaster.emit('db:unreadChanged', { zaloId, contactId, unread: 0 });
-            return { success: true };
+            if (!isEmployeeMode() && !stillMarked) EventBroadcaster.emit('db:unreadChanged', { zaloId, contactId, unread: 0, markedUnread: 0 });
+            return { success: true, markedUnread: stillMarked };
+        } catch (error: any) {
+            return { success: false, error: error.message };
+        }
+    });
+
+    // Read up to one message while scrolling through unread messages (like Telegram): the unread count becomes what is left after
+    // it. Shared data like db:markAsRead: other machines get the new count (source read_progress).
+    ipcMain.handle('db:markReadUpTo', async (_event, { zaloId, contactId, timestamp, msgId }: { zaloId: string; contactId: string; timestamp: number; msgId: string }) => {
+        try {
+            if (isEmployeeMode()) return { success: false, error: 'employee mode: use REST' };
+            const result = DatabaseService.getInstance().markReadUpTo(zaloId, contactId, Number(timestamp) || 0, String(msgId || ''));
+            if (result?.changed) EventBroadcaster.emit('db:unreadChanged', { zaloId, contactId, unread: result.unread, source: 'read_progress' });
+            return { success: true, unread: result ? result.unread : null };
+        } catch (error: any) {
+            return { success: false, error: error.message };
+        }
+    });
+
+    // "Đánh dấu chưa đọc" kept in the DB (services/chat/unread/markedUnread): the menu of every channel, the API, AI replies
+    // (reason ai_reply follows Cài đặt → Hội thoại). Emits db:unreadChanged { markedUnread: 1 } to the Boss UI and employees.
+    ipcMain.handle('db:setMarkedUnread', async (_event, params: { zaloId: string; contactId: string; reason?: string }) => {
+        try {
+            const zaloId = String(params?.zaloId || '');
+            const contactId = String(params?.contactId || '');
+            const reason = params?.reason === 'ai_reply' ? 'ai_reply' : 'manual';
+            if (isEmployeeMode()) {
+                proxyToBoss('db:setMarkedUnread', { zaloId, contactId, reason });
+                return { success: true, marked: true };
+            }
+            return { success: true, ...markConversationUnread(zaloId, contactId, reason) };
         } catch (error: any) {
             return { success: false, error: error.message };
         }

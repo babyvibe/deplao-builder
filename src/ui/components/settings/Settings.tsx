@@ -15,11 +15,13 @@ import { showConfirm } from '../common/ConfirmDialog';
 import { extractApiError } from '@/lib/app/apiError';
 import {
   BellIcon, BookIcon, BriefcaseIcon, CheckIcon, ClipboardIcon, CloudIcon, FolderIcon, GlobeIcon, HardDriveIcon, MessageIcon,
-  MoonIcon, PaletteIcon, ShieldIcon, SunIcon, TerminalIcon, UserIcon, UsersIcon,
+  MonitorIcon, MoonIcon, PaletteIcon, ShieldIcon, SunIcon, TagIcon, TerminalIcon, UserIcon, UsersIcon,
 } from '../common/icons';
+import AppFontSetting from './appearance/AppFontSetting';
 import IntroductionSettings from './introduction/IntroductionSettings';
 import ChangelogSettings from './changelog/ChangelogSettings';
 import ConversationSettings from './conversation/ConversationSettings';
+import ChatSettings from './chat/ChatSettings';
 import EmployeeSettings from './employees/EmployeeSettings';
 import WorkspaceSettings from './workspace/WorkspaceSettings';
 import ProxySettings from './proxy/ProxySettings';
@@ -41,7 +43,8 @@ import { tr } from '../../../shared/i18n';
 import { useUiLanguages } from '@/hooks/i18n/useUiLanguages';
 import { trx } from '@/lib/i18n/trx';
 
-type SettingsTab = 'notifications' | 'accounts' | 'storage' | 'cloud' | 'conversation' | 'employees' | 'workspace' | 'introduction' | 'changelog' | 'appearance' | 'proxy' | 'security' | 'logs';
+// 'chat' = Hội thoại (how chats look, anti-peeking, statuses sent); 'conversation' = Tin nhắn nhanh/Nhãn (its id predates the split).
+type SettingsTab = 'notifications' | 'accounts' | 'storage' | 'cloud' | 'chat' | 'conversation' | 'employees' | 'workspace' | 'introduction' | 'changelog' | 'appearance' | 'proxy' | 'security' | 'logs';
 
 interface NavItem { id: SettingsTab; icon: React.ReactNode; label: string; requiredPerm?: string }
 
@@ -49,7 +52,8 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: tr('Chung'),
     items: [
-      { id: 'conversation',  icon: <MessageIcon className="w-4 h-4" />, label: tr('Hội thoại') },
+      { id: 'chat',          icon: <MessageIcon className="w-4 h-4" />, label: tr('Hội thoại') },
+      { id: 'conversation',  icon: <TagIcon className="w-4 h-4" />, label: tr('Tin nhắn nhanh/Nhãn') },
       { id: 'notifications', icon: <BellIcon className="w-4 h-4" />, label: tr('Thông báo') },
       { id: 'appearance',    icon: <PaletteIcon className="w-4 h-4" />, label: tr('Giao diện') },
       { id: 'security',      icon: <ShieldIcon className="w-4 h-4" />, label: tr('Bảo mật') },
@@ -82,7 +86,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
 ];
 
 export default function Settings() {
-  const [activeTab, setActiveTab] = useState<SettingsTab>('conversation');
+  const [activeTab, setActiveTab] = useState<SettingsTab>('chat');
   const [introSubtab, setIntroSubtab] = useState<string | null>(null);
   // Internet & Cloud: the section opened by nav:settings { tab: 'cloud', subtab: 'address' | 'sync' } ('media' / 'db' old ids → 'sync')
   const [cloudSubtab, setCloudSubtab] = useState<CloudSection | null>(null);
@@ -261,7 +265,7 @@ export default function Settings() {
     <>
     <div className="flex h-full overflow-hidden">
       {/* ─── Left menu ─── */}
-      <nav aria-label={tr('Cài đặt')} className="flex w-52 flex-shrink-0 flex-col overflow-y-auto border-r border-border bg-card pb-4 pt-4">
+      <nav aria-label={tr('Cài đặt')} className="flex w-55 flex-shrink-0 flex-col overflow-y-auto border-r border-border bg-card pb-4 pt-4">
         <p className="px-5 text-base font-semibold text-foreground">{tr('Cài đặt')}</p>
         {visibleGroups.map(group => (
           <div key={group.label} className="pt-4">
@@ -312,6 +316,7 @@ export default function Settings() {
             onReset={handleResetStoragePath}
           />
         )}
+        {activeTab === 'chat' && <ChatSettings />}
         {activeTab === 'conversation' && <ConversationSettings />}
         {activeTab === 'security' && <LockScreenSettings />}
         {activeTab === 'logs' && <LogViewer />}
@@ -433,10 +438,26 @@ const THEME_PREVIEW = {
   light: { bg: '#eceef3', panel: '#ffffff', line: '#dde1e7', primary: '#1f6bf2' },
 } as const;
 
+type ThemePreview = (typeof THEME_PREVIEW)[keyof typeof THEME_PREVIEW];
+
+function ThemePreviewBox({ preview, className, style }: { preview: ThemePreview; className?: string; style?: React.CSSProperties }) {
+  return (
+    <div className={cn('flex h-20 gap-1.5 overflow-hidden rounded-lg p-1.5', className)} style={{ backgroundColor: preview.bg, ...style }}>
+      <div className="w-7 rounded-md" style={{ backgroundColor: preview.panel }} />
+      <div className="flex flex-1 flex-col justify-end gap-1.5 rounded-md p-1.5" style={{ backgroundColor: preview.panel }}>
+        <div className="h-2 w-3/4 rounded-full" style={{ backgroundColor: preview.line }} />
+        <div className="h-2 w-1/2 self-end rounded-full" style={{ backgroundColor: preview.primary }} />
+        <div className="h-2 w-2/3 rounded-full" style={{ backgroundColor: preview.line }} />
+      </div>
+    </div>
+  );
+}
+
 function ThemeCard({ label, icon, preview, active, onSelect }: {
   label: string;
   icon: React.ReactNode;
-  preview: (typeof THEME_PREVIEW)[keyof typeof THEME_PREVIEW];
+  /** 'system': half light, half dark (follows Windows / macOS). */
+  preview: ThemePreview | 'system';
   active: boolean;
   onSelect: () => void;
 }) {
@@ -452,14 +473,15 @@ function ThemeCard({ label, icon, preview, active, onSelect }: {
         active ? 'border-primary' : 'border-border hover:border-border-strong',
       )}
     >
-      <div className="flex h-20 gap-1.5 overflow-hidden rounded-lg p-1.5" style={{ backgroundColor: preview.bg }}>
-        <div className="w-7 rounded-md" style={{ backgroundColor: preview.panel }} />
-        <div className="flex flex-1 flex-col justify-end gap-1.5 rounded-md p-1.5" style={{ backgroundColor: preview.panel }}>
-          <div className="h-2 w-3/4 rounded-full" style={{ backgroundColor: preview.line }} />
-          <div className="h-2 w-1/2 self-end rounded-full" style={{ backgroundColor: preview.primary }} />
-          <div className="h-2 w-2/3 rounded-full" style={{ backgroundColor: preview.line }} />
+      {preview === 'system' ? (
+        <div className="relative">
+          <ThemePreviewBox preview={THEME_PREVIEW.light} />
+          <ThemePreviewBox preview={THEME_PREVIEW.dark} className="absolute inset-0"
+            style={{ clipPath: 'polygon(58% 0, 100% 0, 100% 100%, 42% 100%)' }} />
         </div>
-      </div>
+      ) : (
+        <ThemePreviewBox preview={preview} />
+      )}
       <div className="mt-2 flex items-center gap-1.5 px-1 text-sm">
         <span className={active ? 'text-primary' : 'text-muted-foreground'}>{icon}</span>
         <span className={cn('flex-1', active ? 'font-medium text-foreground' : 'text-muted-foreground')}>{label}</span>
@@ -470,7 +492,7 @@ function ThemeCard({ label, icon, preview, active, onSelect }: {
 }
 
 function AppearancePage() {
-  const theme = useAppStore(s => s.theme);
+  const themeMode = useAppStore(s => s.themeMode);
   const setTheme = useAppStore(s => s.setTheme);
   const fontSizeScale = useAppStore(s => s.fontSizeScale);
   const setFontSizeScale = useAppStore(s => s.setFontSizeScale);
@@ -486,7 +508,7 @@ function AppearancePage() {
   const { current: currentLanguage, options: languageOptions, change: changeLanguage } = useUiLanguages();
 
   return (
-    <SettingsPage title={tr('Giao diện')} description={tr('Màu nền và cỡ chữ, áp dụng ngay.')}>
+    <SettingsPage title={tr('Giao diện')} description={tr('Màu nền, phông và cỡ chữ, áp dụng ngay.')}>
       {languageOptions.length > 1 && (
         <SettingsSection title={tr('Ngôn ngữ')}>
           <SettingsRow
@@ -509,11 +531,15 @@ function AppearancePage() {
       <SettingsSection title={tr('Chủ đề')} flush bodyClassName="p-4">
         <div role="radiogroup" aria-label={tr('Chủ đề')} className="flex flex-wrap gap-3">
           <ThemeCard label={tr('Sáng')} icon={<SunIcon className="h-4 w-4" />} preview={THEME_PREVIEW.light}
-            active={theme === 'light'} onSelect={() => setTheme('light')} />
+            active={themeMode === 'light'} onSelect={() => setTheme('light')} />
           <ThemeCard label={tr('Tối')} icon={<MoonIcon className="h-4 w-4" />} preview={THEME_PREVIEW.dark}
-            active={theme === 'dark'} onSelect={() => setTheme('dark')} />
+            active={themeMode === 'dark'} onSelect={() => setTheme('dark')} />
+          <ThemeCard label={tr('Theo hệ thống')} icon={<MonitorIcon className="h-4 w-4" />} preview="system"
+            active={themeMode === 'system'} onSelect={() => setTheme('system')} />
         </div>
       </SettingsSection>
+
+      <AppFontSetting />
 
       <SettingsSection title={tr('Cỡ chữ')}>
         <SettingsRow

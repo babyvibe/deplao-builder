@@ -88,15 +88,15 @@ export default function PinnedBar({ zaloId, threadId, pins, onPinsChange, onScro
         {effectiveTab === 'msg' && pins.length > 0 ? (
           <button className="flex-1 min-w-0 text-left" onClick={() => onScrollToMsg(pins[0].msg_id)}>
             <p className="text-[11px] font-semibold text-blue-400 leading-tight">{tr('Tin nhắn đã ghim')}</p>
-            <p className="text-xs text-foreground/80 truncate leading-tight mt-0.5">
-              {pins[0].sender_name ? <span className="text-muted-foreground">{pins[0].sender_name}: </span> : null}
+            <p className="pv-message text-xs text-foreground/80 truncate leading-tight mt-0.5">
+              {pins[0].sender_name ? <span className="pv-name text-muted-foreground">{pins[0].sender_name}: </span> : null}
               {renderPreviewLabel(pins[0])}
             </p>
           </button>
         ) : effectiveTab === 'note' && pinnedNotes.length > 0 ? (
           <button className="flex-1 min-w-0 text-left" onClick={() => onNoteClick?.(pinnedNotes[0])}>
             <p className="text-[11px] font-semibold text-yellow-400 leading-tight">{tr('Ghi chú nhóm')}</p>
-            <p className="text-xs text-foreground/80 truncate leading-tight mt-0.5">{pinnedNotes[0].title}</p>
+            <p className="pv-message text-xs text-foreground/80 truncate leading-tight mt-0.5">{pinnedNotes[0].title}</p>
           </button>
         ) : null}
 
@@ -287,7 +287,7 @@ function PinnedListModal({ pins, notes, zaloId, threadId, onClose, onScrollToMsg
               </div>
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-semibold text-foreground">{tr('Ghi chú')}</p>
-                <p className="text-xs text-muted-foreground truncate mt-0.5">{note.title}</p>
+                <p className="pv-message text-xs text-muted-foreground truncate mt-0.5">{note.title}</p>
               </div>
               <button
                 onClick={e => { e.stopPropagation(); onNoteClick?.(note); onClose(); }}
@@ -309,7 +309,7 @@ function PinnedListModal({ pins, notes, zaloId, threadId, onClose, onScrollToMsg
                 {pin.preview_image ? (
                   <img
                     src={pin.preview_image.startsWith('http') ? pin.preview_image : toLocalMediaUrl(pin.preview_image)}
-                    alt="" className="w-9 h-9 object-cover"
+                    alt="" className="pv-media w-9 h-9 object-cover"
                     onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }}
                   />
                 ) : (
@@ -320,8 +320,8 @@ function PinnedListModal({ pins, notes, zaloId, threadId, onClose, onScrollToMsg
               </div>
               <button className="flex-1 min-w-0 text-left py-0.5" onClick={() => { onScrollToMsg(pin.msg_id); onClose(); }}>
                 <p className="text-sm font-semibold text-foreground">{tr('Tin nhắn')}</p>
-                <p className="text-xs text-muted-foreground truncate mt-0.5">
-                  {pin.sender_name ? <span className="text-muted-foreground">{pin.sender_name}: </span> : null}
+                <p className="pv-message text-xs text-muted-foreground truncate mt-0.5">
+                  {pin.sender_name ? <span className="pv-name text-muted-foreground">{pin.sender_name}: </span> : null}
                   {renderPreviewLabel(pin)}
                 </p>
                 <p className="text-[11px] text-subtle-foreground mt-1">

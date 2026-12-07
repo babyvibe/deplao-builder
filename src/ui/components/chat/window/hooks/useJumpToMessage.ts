@@ -1,11 +1,14 @@
 /**
  * Jump to a message: if it is already in the window → scroll to it and flash its border; if not → load the messages around it from the DB (if it is not in the DB
  * either, the channel loads it from the server when possible, channels/: Telegram), then scroll to it and turn on "Về tin nhắn mới nhất" (Back to latest). A jump requested from elsewhere
- * (starred messages) waits until the conversation has finished loading.
+ * (starred messages) waits until the conversation has finished loading. The slice around the message does not reach the newest one (store
+ * messageWindows): scrolling down loads the next pages (useNewerMessages), "Về tin nhắn mới nhất" / ↓ / sending a message loads the newest page.
  */
 import { useEffect, useRef } from 'react';
 import { MESSAGE_AROUND_LIMIT } from '@/lib/chat/constants';
-import { getMessageCacheKey, useChatStore } from '@/store/chat/chatStore';
+import { compareMessagesChronologically, getMessageCacheKey, useChatStore } from '@/store/chat/chatStore';
+import type { MessageWindowState } from '@/lib/chat/messages/messageWindow';
+import { mergeNewestPage } from '@/lib/chat/messages/messagePage';
 import DataAccessor from '@/lib/data/DataAccessor';
 import { chatWindowChannel } from '../channels';
 import type { MessageListState } from './useMessageListState';
@@ -17,14 +20,25 @@ export function useJumpToMessage(list: MessageListState, deps: {
   activeTopicId: string | null;
   activeContact: any;
   messagesLoading: boolean;
-  setMessages: (accountId: string, threadId: string, messages: any[], topicId?: string | null) => void;
+  setMessages: (
+    accountId: string, threadId: string, messages: any[], topicId?: string | null, opts?: { window?: Partial<MessageWindowState> | null },
+  ) => void;
   showNotification: (message: string, type?: 'success' | 'error' | 'info' | 'warning') => void;
 }) {
   const {
     messagesContainerRef, initialScrollDone, nearBottomRef, setHasMore, setOlderKnown, suppressLoadOlderUntilRef,
-    setIsViewingHistory, loadingLatest, setLoadingLatest, threadReady,
+    setIsViewingHistory, loadingLatest, setLoadingLatest, threadReady, newerSeqRef, loadingNewerRef, setLoadingNewer,
+    appendedNewerLastIdRef, releaseUnreadAnchorLock,
   } = list;
   const { activeAccountId, activeThreadId, activeTopicId, activeContact, messagesLoading, setMessages, showNotification } = deps;
+
+  /** The slice is about to be replaced: a newer page still loading for the old one is dropped. */
+  const cancelNewerLoad = () => {
+    newerSeqRef.current++;
+    loadingNewerRef.current = false;
+    setLoadingNewer(false);
+    appendedNewerLastIdRef.current = '';
+  };
 
   // Scroll to the original message when clicking a quote / pinned / search result
   // If the message is not in the DOM (it is on an older page), load the messages around it
@@ -33,6 +47,8 @@ export function useJumpToMessage(list: MessageListState, deps: {
   const handleScrollToMsg = async (msgId: string, altMsgId?: string) => {
     const ids = [msgId, altMsgId].map(id => String(id || '')).filter(id => id && id !== '0');
     if (ids.length === 0) return;
+    // The opening position at the unread divider is no longer held
+    releaseUnreadAnchorLock();
 
     // Helper: highlight + scroll to element
     const scrollAndHighlight = (el: HTMLElement) => {
@@ -117,7 +133,9 @@ export function useJumpToMessage(list: MessageListState, deps: {
       // Replace current messages with the "around" set
       nearBottomRef.current = false; // the new list is not the latest message → do not stick to the bottom
       suppressLoadOlderUntilRef.current = Date.now() + 1500;
-      setMessages(activeAccountId, activeThreadId, mappedAround, activeTopicId);
+      cancelNewerLoad();
+      // Detached from the newest message: scrolling down loads the next pages (a forum topic keeps the old way: the pill only)
+      setMessages(activeAccountId, activeThreadId, mappedAround, activeTopicId, { window: { hasNewer: !activeTopicId } });
       // Async fixup: query DB for original messages not in the loaded batch
       if (missingLookup2.length > 0 && activeAccountId && activeThreadId) {
         (async () => {
@@ -196,10 +214,13 @@ export function useJumpToMessage(list: MessageListState, deps: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [threadReady, initialScrollDone, messagesLoading, activeAccountId, activeThreadId]);
 
-  // Reload the latest messages and scroll to the bottom, used when viewing old messages (isViewingHistory)
+  // Reload the latest messages and scroll to the bottom: viewing old messages (isViewingHistory), a slice that does not reach the newest
+  // message (↓, sending a message from it)
   const handleReturnToLatest = async () => {
     if (!activeAccountId || !activeThreadId || loadingLatest) return;
     setLoadingLatest(true);
+    cancelNewerLoad();
+    releaseUnreadAnchorLock();
     try {
       const res = await DataAccessor.getMessages({
         zaloId: activeAccountId,
@@ -225,7 +246,10 @@ export function useJumpToMessage(list: MessageListState, deps: {
           return m;
         });
         const sorted = [...mappedLatest].reverse();
-        setMessages(activeAccountId, activeThreadId, sorted, activeTopicId);
+        // Messages being sent (temp_) stay; the rows of the slice that touch the newest page too (no gap)
+        const cached = useChatStore.getState().messages[getMessageCacheKey(activeAccountId, activeThreadId, activeTopicId)] || [];
+        const latest = mergeNewestPage(cached, sorted, 50, compareMessagesChronologically);
+        setMessages(activeAccountId, activeThreadId, latest, activeTopicId, { window: { hasNewer: false } });
         setHasMore(res.messages.length >= 50);
         setOlderKnown(false);
         // Async fixup: query DB for original messages not in the loaded batch
@@ -263,6 +287,7 @@ export function useJumpToMessage(list: MessageListState, deps: {
       await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
       const el = messagesContainerRef.current;
       if (el) el.scrollTop = el.scrollHeight;
+      nearBottomRef.current = true;
     } catch (e) {
       console.error('[handleReturnToLatest]', e);
     } finally {

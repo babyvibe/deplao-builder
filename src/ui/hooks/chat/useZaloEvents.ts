@@ -2,7 +2,7 @@ import React, { useEffect } from 'react';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { consumeLocalReaction } from '@/lib/chat/reactions/localReactionRegistry';
 import { useShallow } from 'zustand/react/shallow';
-import { getMessageCacheKey, getMessageCacheKeysForThread, hasMessageForUpdate, MessageItem, useChatStore } from '@/store/chat/chatStore';
+import { getMessageCacheKey, getMessageCacheKeysForThread, hasMessageForUpdate, isMessageWindowDetached, MessageItem, useChatStore } from '@/store/chat/chatStore';
 import { useAppStore, CachedGroupInfo } from '@/store/app/appStore';
 import { useCRMStore } from '@/store/crm/crmStore';
 import { useStarredStore } from '@/store/chat/starredStore';
@@ -17,10 +17,13 @@ import { fetchAllAliases } from '../../lib/zalo/zaloAliasUtils';
 import { channelSupports, type Channel } from '@/../configs/channels/channelConfig';
 import { installLiveReadPresence, isChatPaneVisible, liveReadSync } from '@/lib/chat/read/liveReadSync';
 import { clearRestoredThread, isRestoredThread } from '@/lib/chat/read/restoredThread';
+import { isLatestOnScreen, requestReadCheck } from '@/lib/chat/read/readProgress';
+import { openConversation } from '@/lib/chat/conversations/openConversation';
 import { installTelegramDownloadFocus } from '@/lib/media/telegramDownloadFocus';
 import { CHANNEL, isZalo, isFacebook, isTelegram, isTelegramForumGeneral } from '@/lib/channels/channelHelper';
 import { playNotificationSound, showDesktopNotification, requestNotificationPermission } from '../../lib/notifications/NotificationService';
 import { inAppToastAllowed, useInAppNotifyStore } from '@/store/chat/inAppNotifyStore';
+import { isFreshForNotify } from '@/lib/chat/notifications/inAppNotify';
 import { getFilteredUnreadCount, queueBadgeRefresh } from '@/lib/notifications/badgeUtils';
 import { createCatchUpBatcher, isDeferrableCatchUpMessage } from '@/lib/chat/realtime/catchUpEventBatcher';
 import { noteForumTopicMessage } from '@/lib/chat/telegram/forumTopicsLive';
@@ -776,11 +779,11 @@ export function useZaloEvents() {
   const { updateAccountStatus, updateListenerActive } = useAccountStore(useShallow(s => ({
     updateAccountStatus: s.updateAccountStatus, updateListenerActive: s.updateListenerActive,
   })));
-  const { addMessage, updateContact, incrementUnread, updateMessageReaction, replaceMessageReactions, updateMessageLocalPath, setTyping, setSeen, markReplied, clearUnread, setActiveThread, setMessages } = useChatStore(useShallow(s => ({
+  const { addMessage, updateContact, incrementUnread, updateMessageReaction, replaceMessageReactions, updateMessageLocalPath, setTyping, setSeen, markReplied, clearUnread, setMessages } = useChatStore(useShallow(s => ({
     addMessage: s.addMessage, updateContact: s.updateContact, incrementUnread: s.incrementUnread,
     updateMessageReaction: s.updateMessageReaction, replaceMessageReactions: s.replaceMessageReactions,
     updateMessageLocalPath: s.updateMessageLocalPath, setTyping: s.setTyping, setSeen: s.setSeen,
-    markReplied: s.markReplied, clearUnread: s.clearUnread, setActiveThread: s.setActiveThread,
+    markReplied: s.markReplied, clearUnread: s.clearUnread,
     setMessages: s.setMessages,
   })));
   const { showNotification, setGroupInfo } = useAppStore(useShallow(s => ({
@@ -834,51 +837,12 @@ export function useZaloEvents() {
         return;
       }
 
-      const chatStore = useChatStore.getState();
-      const { activeAccountId, setActiveAccount } = useAccountStore.getState();
+      // Opened exactly like a click in the conversation list (lib/chat/conversations/openConversation → handleSelect): the account
+      // switch, the Chat page (mobile: the chat screen), the first unread message with its divider. The read state (DB, list, @ flag,
+      // badge, the platform) follows what the chat window shows (useReadProgress), reported at once like any conversation opened on purpose.
+      openConversation({ accountId: zaloId, threadId, threadType: Number(threadType) === 1 ? 1 : 0 });
 
-      // 1. Save the thread notification to perAccountThread BEFORE switching account
-      //    → the ConversationList effect([activeAccountId]) will restore this exact thread
-      //    instead of the account's old thread
-      chatStore.saveAccountThread(zaloId, threadId, threadType || 0);
-
-      // 2. Switch to the right account if needed (multi-account)
-      if (activeAccountId !== zaloId) {
-        setActiveAccount(zaloId);
-      }
-
-      // 3. Switch to the Chat tab
-      useAppStore.getState().setView('chat');
-
-      // 4. On mobile: show the chat screen
-      useAppStore.getState().setMobileShowChat(true);
-
-      // 5. Employee mode: do not load contacts from the local DB, let REST/DataAccessor handle it
-      // 6. Navigate to the right thread: use a short setTimeout to make sure
-      //    the ConversationList effect has finished running (if an account switch happened)
-      const applyThread = () => {
-        setActiveThread(threadId, threadType);
-      };
-
-      if (activeAccountId !== zaloId) {
-        // Delay when switching account → wait for the ConversationList effect to finish
-        setTimeout(applyThread, 50);
-      } else {
-        applyThread();
-      }
-
-      // 7. Clear unread, mark as read, update badge
-      DataAccessor.markAsRead({ zaloId, contactId: threadId }).catch(() => {});
-      clearUnread(zaloId, threadId);
-      // Clear @mention flag when messages are read
-      DataAccessor.setContactFlags?.({ zaloId, contactId: threadId, flags: { has_mention: 0 } }).catch(() => {});
-      useChatStore.getState().updateContact(zaloId, { contact_id: threadId, has_mention: 0 } as any);
-      // Clicking a notification = actively opening the conversation → report it as read to the platform, same as clicking in the list
-      // (Zalo: seen the latest incoming message; Telegram: ReadHistory + @ + reaction; Facebook: read receipt)
-      void liveReadSync.syncOpenedThread({ accountId: zaloId, threadId, threadType: Number(threadType) === 1 ? 1 : 0 });
-      ipc.app?.setBadge(Math.max(0, getFilteredUnreadCount()));
-
-      // 8. Auto-fetch user info for the thread if missing (after the contacts have loaded)
+      // Auto-fetch user info for the thread if missing (after the contacts have loaded)
       if (threadType !== 1) { // Not applied to groups
         const accountInfo = useAccountStore.getState().accounts.find(a => a.zalo_id === zaloId);
         const channel = accountInfo?.channel || CHANNEL.ZALO;
@@ -1054,6 +1018,11 @@ export function useZaloEvents() {
     };
     /** The open conversation is being looked at: read here; the platform is told when the user acts (liveReadSync). */
     const readOnScreenThread = (accountId: string, threadId: string, topicId: string | null) => {
+      // Not at its newest message (opened at the first unread one, scrolled up): read as far as the list shows (useReadProgress)
+      if (!isLatestOnScreen(accountId, threadId)) {
+        requestReadCheck();
+        return;
+      }
       clearUnread(accountId, threadId);
       DataAccessor.markAsRead({ zaloId: accountId, contactId: threadId }).catch(() => {});
       const activeContact = (useChatStore.getState().contacts[accountId] || []).find(c => c.contact_id === threadId);
@@ -1493,8 +1462,9 @@ export function useZaloEvents() {
         // A message sent by myself (synced over from another platform)
         // → mark as replied + unread = 0 (do not add unread). Catch-up of my old messages: do not touch
         if (replyState === 1) markReplied(zaloId, threadId);
-        // Employee: the Boss renderer already marked this very message as read in the Boss DB
-        if (!isEmployeeMode()) DataAccessor.markAsRead({ zaloId, contactId: threadId }).catch(() => {});
+        // Employee: the Boss renderer already marked this very message as read in the Boss DB. keepMark: an AI reply comes back
+        // this way too, the "chưa đọc" mark it set must stay
+        if (!isEmployeeMode()) DataAccessor.markAsRead({ zaloId, contactId: threadId, keepMark: true }).catch(() => {});
         // A reply in the open conversation = read → report to the platform if there are still incoming messages not yet reported (e.g. a conversation reopened at
         // startup that was never reported); if reported up to the latest incoming message, liveReadSync does not send it again
         // (replyState is not checked: a message sent from Deplao already updated the last message time before the echo comes back → replyState is usually undefined)
@@ -1525,6 +1495,10 @@ export function useZaloEvents() {
           && quickChatThread.zaloId === zaloId && quickChatThread.threadId === threadId;
         if (inQuickChat) isActiveThread = true;
         const isWindowFocused = windowFocusedRef.current;
+        // On screen but not at its newest message (opened at the first unread one, scrolled up): unread like in Telegram, the ↓ button
+        // counts it; no bell / card while the window is in use (the conversation is on screen)
+        const readingOlder = isActiveThread && !inQuickChat && !isLatestOnScreen(zaloId, threadId);
+        const quietReadingOlder = readingOlder && isWindowFocused;
 
         // ─── Whether the message mentions me (@) ──────────────────────────────
         const msgText = String(content || '');
@@ -1543,9 +1517,9 @@ export function useZaloEvents() {
         );
         const hasMention = hasNativeMention || hasMentionAll || hasMentionUser;
 
-        if (!isActiveThread || !isWindowFocused) {
-        // Other thread (or other account), OR the active thread but the window is minimized / hidden / lost focus
-        // → still counts as unread
+        if (!isActiveThread || !isWindowFocused || readingOlder) {
+        // Other thread (or other account), OR the active thread but the window is minimized / hidden / lost focus, OR the active thread
+        // scrolled away from its newest message → still counts as unread
         incrementUnread(zaloId, threadId);
 
         if (hasMention) {
@@ -1565,7 +1539,8 @@ export function useZaloEvents() {
         // Notification.permission is kept in sync with the macOS system notification authorization (Electron 20+)
         // When the user turns notifications off on macOS → permission = 'denied' → no sound / popup
         const notifAllowed = !('Notification' in window) || Notification.permission === 'granted';
-        if (!suppressNotification && !isMuted(zaloId, threadId) && !isInOthers(zaloId, threadId) && !isZaloHidden(zaloId, threadId)) {
+        if (!suppressNotification && !quietReadingOlder && isFreshForNotify(timestamp)
+          && !isMuted(zaloId, threadId) && !isInOthers(zaloId, threadId) && !isZaloHidden(zaloId, threadId)) {
           if (notifSettings.soundEnabled && notifAllowed) {
             playNotificationSound(notifSettings.volume);
           }
@@ -1993,6 +1968,8 @@ export function useZaloEvents() {
       const threadId = chatState.activeThreadId;
       if (!threadId || useAccountStore.getState().activeAccountId !== zaloId || !threadIds.includes(threadId)) return;
       const topicId = chatState.activeTopicId || undefined;
+      // A slice that does not reach the newest message reads them as the user scrolls down (useNewerMessages)
+      if (isMessageWindowDetached(zaloId, threadId, topicId)) return;
       const PAGE = 50;
       DataAccessor.getMessages({ zaloId, threadId, topicId, limit: PAGE, offset: 0 })
         .then((res: any) => {
@@ -2028,19 +2005,44 @@ export function useZaloEvents() {
 
     const unsubUnreadChanged = afterCatchUp.on('db:unreadChanged', (data: any) => {
       const zaloId = data?.zaloId;
+      // Marked "chưa đọc" (the menu on another machine, the API, an AI reply: services/chat/unread/markedUnread). Someone looking
+      // at this very conversation has already seen the answer → read at once
+      if (zaloId && data?.contactId && data?.source === 'marked_unread' && Number(data?.markedUnread) === 1) {
+        const contactId = String(data.contactId);
+        const chatNow = useChatStore.getState();
+        const contact = (chatNow.contacts[zaloId] || []).find((item) => item.contact_id === contactId);
+        if (!contact) return;
+        const looking = windowFocusedRef.current && isChatPaneVisible() && chatNow.activeThreadId === contactId
+          && useAccountStore.getState().activeAccountId === zaloId && !isRestoredThread(zaloId, contactId)
+          && isLatestOnScreen(zaloId, contactId);
+        if (looking) {
+          chatNow.clearUnread(zaloId, contactId);
+          DataAccessor.markAsRead({ zaloId, contactId }).catch(() => {});
+        } else {
+          chatNow.updateContact(zaloId, {
+            contact_id: contactId, marked_unread: 1,
+            unread_count: Math.max(1, Number(data.unread) || 0, contact.unread_count || 0),
+          });
+        }
+        ipc.app?.setBadge(getFilteredUnreadCount());
+        return;
+      }
       // Read on another machine (the employee's REST mark-read call emits { zaloId, contactId, unread: 0 }): the unread count is
       // shared data on the Boss DB → clear it here too. Only change state when there is an unread count (no extra re-render).
+      // markedUnread 0 = read in Deplao, the "chưa đọc" mark went too; without it (read on a phone, the platform's own count)
+      // a marked conversation stays at 1, like the Boss DB
       if (zaloId && data?.contactId && Number(data?.unread) === 0) {
         const contactId = String(data.contactId);
         const contact = (useChatStore.getState().contacts[zaloId] || []).find((item) => item.contact_id === contactId);
-        if (contact && (contact.unread_count || 0) > 0) {
-          useChatStore.getState().clearUnread(zaloId, contactId);
+        if (contact && ((contact.unread_count || 0) > 0 || contact.marked_unread)) {
+          useChatStore.getState().clearUnread(zaloId, contactId, { keepMark: Number(data?.markedUnread) !== 0 });
           ipc.app?.setBadge(getFilteredUnreadCount());
         }
         return;
       }
-      // Zalo read on another machine up to one message, then a new message arrived (main services/zalo/zaloReadElsewhere): the new message count is still correct
-      if (zaloId && data?.contactId && data?.source === 'zalo_read_elsewhere' && Number(data?.unread) > 0) {
+      // Zalo read on another machine up to one message, then a new message arrived (main services/zalo/zaloReadElsewhere): the new message count is still correct.
+      // Read part of the way through unread messages (Deplao on this or another machine, read_progress): the count only goes down
+      if (zaloId && data?.contactId && (data?.source === 'zalo_read_elsewhere' || data?.source === 'read_progress') && Number(data?.unread) > 0) {
         const contactId = String(data.contactId);
         const unread = Number(data.unread);
         const contact = (useChatStore.getState().contacts[zaloId] || []).find((item) => item.contact_id === contactId);

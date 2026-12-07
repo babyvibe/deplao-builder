@@ -4,6 +4,7 @@
  * Previously, on every keystroke, each contact called matchQuery on 4 fields and normalized the Unicode of both the name and the keyword again
  * (up to 16 NFC / NFD normalizations + regex per contact, plus the friend list). Now each row's search key is computed ONCE when the list changes (buildSearchIndex in useMemo), the keyword is folded once, and matched with includes.
  * Matches more widely than before: accents are removed and "đ" → "d" too ("duc" matches "Đức"), like the group member search box (deplao_fold).
+ * Word by word in any order, like Telegram: "nhanh.vn me" finds "Nhanh.vn - Members 2026" (the DB search, DatabaseService.contactSearchSql, too).
  */
 import { foldSearchText } from '../../../../shared/chat/searchFold';
 
@@ -56,17 +57,35 @@ export function buildSearchIndex<T>(items: readonly T[], fieldsOf: (item: T) => 
   return index;
 }
 
-/** Rows whose key contains the folded keyword (foldForSearch); an empty keyword → no rows. */
+/** Words of a folded keyword (foldForSearch already collapsed the spaces). */
+function wordsOf(needle: string): string[] {
+  return needle.split(' ').filter(Boolean);
+}
+
+/**
+ * Whether a row key matches the folded keyword: every word of it, in any order, inside ONE field (alias, name, phone, code),
+ * so two fields are never glued together.
+ */
+function keyMatches(key: string, needle: string, words: readonly string[]): boolean {
+  // The whole keyword in one piece: a typed keyword never contains the field separator, so this stays inside one field
+  if (key.includes(needle)) return true;
+  if (words.length < 2) return false;
+  for (const word of words) if (!key.includes(word)) return false;
+  return key.split(FIELD_SEPARATOR).some(field => words.every(word => field.includes(word)));
+}
+
+/** Rows whose key matches the folded keyword (foldForSearch), word by word; an empty keyword → no rows. */
 export function filterSearchIndex<T>(index: readonly SearchIndexEntry<T>[], needle: string): T[] {
   if (!needle) return [];
+  const words = wordsOf(needle);
   const out: T[] = [];
-  for (const entry of index) if (entry.key.includes(needle)) out.push(entry.item);
+  for (const entry of index) if (keyMatches(entry.key, needle, words)) out.push(entry.item);
   return out;
 }
 
-/** Whether one row matches the (folded) keyword: for a small list (results of the Boss-side search). */
+/** Whether one row matches the (folded) keyword, word by word: for a small list (results of the DB search). */
 export function matchesSearch(fields: ReadonlyArray<unknown>, needle: string): boolean {
-  return !!needle && searchKeyOf(fields).includes(needle);
+  return !!needle && keyMatches(searchKeyOf(fields), needle, wordsOf(needle));
 }
 
 /** Fields used for searching a conversation / contact. */

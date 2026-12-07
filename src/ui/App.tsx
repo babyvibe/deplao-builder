@@ -43,13 +43,14 @@ import { useZaloEvents } from './hooks/chat/useZaloEvents';
 import { useChatEvents } from './hooks/chat/useChatEvents';
 import { useMessagesSyncedReload } from './hooks/chat/useMessagesSyncedReload';
 import { useFacebookViewingChat } from './hooks/chat/useFacebookViewingChat';
+import { useChatDisplayEffects } from './hooks/chat/useChatDisplay';
 import useIsMobile from './hooks/layout/useIsMobile';
 import { useCampaignAutoStopNotice } from './hooks/crm/useCampaignAutoStopNotice';
 import { usePluginNotifications } from './hooks/plugins/usePluginNotifications';
 import ipc, { buildZaloAuth } from './lib/ipc';
 import { onUiSettled, reportUiSettledWhenReady } from '@/lib/app/startupSettled';
 import { scheduleEmojiGlyphWarmup } from '@/lib/chat/composer/emojiWarmup';
-import { liveReadSync } from './lib/chat/read/liveReadSync';
+import { openConversation } from './lib/chat/conversations/openConversation';
 import { getFilteredUnreadCount } from './lib/notifications/badgeUtils';
 import DataAccessor, { isReadFailure } from './lib/data/DataAccessor';
 import { reloadAccountContacts } from './lib/chat/conversations/accountContacts';
@@ -70,6 +71,7 @@ import { Spinner } from '@/components/common/PageLoading';
 import { GlobeIcon } from '@/components/common/icons';
 import { CHANNEL, isZalo, isNonZalo, isFacebook } from '@/lib/channels/channelHelper';
 import { tr } from '../shared/i18n';
+import { applyAppFont } from '@/lib/app/appFont';
 
 // These pages pull in editors, charts, React Flow and large ERP modules. They
 // are not needed for the first chat frame, so defer them until their view opens.
@@ -250,6 +252,8 @@ export default function App() {
     toggleAIQuickPanel: s.toggleAIQuickPanel, openQuickChat: s.openQuickChat, quickChatOpen: s.quickChatOpen,
     theme: s.theme, fontSizeScale: s.fontSizeScale, sidebarExpanded: s.sidebarExpanded,
   })));
+  const themeMode = useAppStore(s => s.themeMode);
+  const fontFamily = useAppStore(s => s.fontFamily);
   const activePluginPanel = useAppStore(s => s.activePluginPanel);
   const setActivePluginPanel = useAppStore(s => s.setActivePluginPanel);
   // Plugin: sidebar pages, chat panel, composer buttons of enabled plugins (empty if there is no plugin).
@@ -355,6 +359,24 @@ export default function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
+
+  // Theme "Hệ thống": follow Windows / macOS switching between light and dark while the app runs
+  useEffect(() => {
+    if (themeMode !== 'system' || typeof window.matchMedia !== 'function') return;
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const sync = () => useAppStore.getState().syncSystemTheme();
+    sync();
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, [themeMode]);
+
+  // App font (Cài đặt → Giao diện): system font or a Google / installed family in front of it
+  useEffect(() => {
+    void applyAppFont(fontFamily);
+  }, [fontFamily]);
+
+  // ─── Cài đặt → Hội thoại: anti-peeking, message size, wallpaper, Ctrl+Shift+H ─
+  useChatDisplayEffects();
 
   // ─── Sync font size scale to <html> element ──────────────────────────────
   useEffect(() => {
@@ -2003,25 +2025,9 @@ export default function App() {
               openLinkedConversation({ linked_account_id: zaloId, linked_contact_id: threadId, linked_msg_id: current.msgId });
               return;
             }
-            // Switch active thread
-            const { setActiveThread, setMessages, clearUnread } = useChatStore.getState();
-            const { setActiveAccount } = useAccountStore.getState();
-            setActiveAccount(zaloId);
-            setActiveThread(threadId, threadType);
-            clearUnread(zaloId, threadId);
-            // Load messages
-            DataAccessor.markAsRead({ zaloId, contactId: threadId }).catch(() => {});
-            // Opening the conversation from a reminder on purpose → report as read to the platform, as when clicking in the list
-            void liveReadSync.syncOpenedThread({ accountId: zaloId, threadId, threadType });
-            DataAccessor.getMessages({ zaloId, threadId, limit: 50, offset: 0 }).then((res: any) => {
-              const msgs = res?.messages || [];
-              if (msgs.length > 0) {
-                setMessages(zaloId, threadId, [...msgs].reverse());
-              }
-            }).catch(() => {});
-            // Switch to the chat view if currently on another view
-            const { setView } = useAppStore.getState();
-            setView('chat');
+            // Opened exactly like a click in the list (lib/chat/conversations/openConversation): switches account and page, opens at the
+            // first unread message; the read state follows what the chat window shows, reported to the platform at once
+            openConversation({ accountId: zaloId, threadId, threadType: threadType === 1 ? 1 : 0 });
           }}
         />
       )}

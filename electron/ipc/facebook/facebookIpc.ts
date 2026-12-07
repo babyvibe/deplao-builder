@@ -25,6 +25,8 @@ import EventBroadcaster from '../../../src/services/event/EventBroadcaster';
 import Logger from '../../../src/utils/Logger';
 import FacebookService from "../../../src/services/facebook/FacebookService";
 import FacebookHistorySyncService from '../../../src/services/facebook/history/FacebookHistorySyncService';
+import { createFacebookWakeReconnect, type FacebookWakeReconnect } from '../../../src/services/facebook/facebookWakeReconnect';
+import { onSystemPower } from '../../../src/utils/startup/systemIdle';
 import { employeeRoutedIpcMain } from '../network/proxyHelper';
 import { tr } from '../../../src/shared/i18n';
 
@@ -272,6 +274,10 @@ ipcMain.handle('fb:getEncryptedHistoryStatus', async (_event, params: { accountI
 ipcMain.handle('fb:repairMessageMedia', async (_event, params: { accountId: string; messageId: string }) =>
   withFacebookService(params.accountId, service => service.repairMessageMedia(String(params.messageId || ''))));
 
+/** Shared reel / video card: the MP4 of the Facebook video page, read with the account's session (played in the card). */
+ipcMain.handle('fb:resolveSharedVideo', async (_event, params: { accountId: string; url: string; force?: boolean }) =>
+  withFacebookService(params.accountId, service => service.resolveSharedVideo(String(params.url || ''), params.force === true)));
+
 /**
  * Get FacebookService from ConnectionManager, auto-reconnecting if it is not there yet.
  * All handlers call this instead of calling FacebookConnectionManager.get() directly.
@@ -305,7 +311,7 @@ async function getFBServiceOrReconnect(internalId: string): Promise<FacebookServ
   }
 }
 
-type FacebookConnectSource = 'dashboard' | 'startup' | 'startup-retry';
+type FacebookConnectSource = 'dashboard' | 'startup' | 'startup-retry' | 'wake';
 
 /**
  * Connect one account through the same path for the dashboard and automatic
@@ -962,6 +968,8 @@ export function registerFacebookIpc(): void {
   ipcMain.handle('fb:disconnect', async (_event, { accountId }: { accountId: string }) => {
     try {
       const internalId = resolveInternalId(accountId);
+      // A retry still waiting (startup, wake) must not connect the account the user just disconnected
+      clearFacebookStartupRetry(internalId);
       await FacebookConnectionManager.disconnect(internalId);
       DatabaseService.getInstance().updateFBAccountStatus(internalId, 'disconnected');
       return { success: true };
@@ -2186,6 +2194,43 @@ ipcMain.handle('fb:setGroupLink', async (_event, params: {
     return { success: false, error: err.message };
   }
 });
+
+let facebookWake: FacebookWakeReconnect | null = null;
+
+/**
+ * Reconnect the running Facebook accounts right after the computer wakes up, instead of after each MQTT listener's backoff
+ * (src/services/facebook/facebookWakeReconnect.ts). main.ts calls it once, after reconnectAllFBAccounts. Accounts the user
+ * disconnected or removed have no running service and stay disconnected.
+ */
+export function startFacebookWakeReconnect(): void {
+  if (facebookWake) return;
+  facebookWake = createFacebookWakeReconnect({
+    accounts: () => FacebookConnectionManager.entries()
+      .filter(([id]) => {
+        try {
+          return !isFacebookAccountRemoved(DatabaseService.getInstance().getFBAccount(id)?.facebook_id);
+        } catch {
+          return true;
+        }
+      })
+      .map(([id, service]) => ({ id, reconnectAfterWake: (reason: string) => service.reconnectAfterWake(reason) })),
+    connect: async (id) => {
+      clearFacebookStartupRetry(id);
+      try {
+        await connectFacebookAccount(id, 'wake');
+      } catch (err) {
+        // Network not back yet: the same retries as a failed startup (15 s, 1 min, 3 min)
+        scheduleFacebookStartupRetry(id, 0);
+        throw err;
+      }
+    },
+    log: (message) => Logger.log(message),
+  });
+  onSystemPower((ev) => {
+    if (ev !== 'suspend') facebookWake?.trigger(ev);
+  });
+  facebookWake.startFreezeWatch();
+}
 
 /**
  * Auto-reconnect all FB accounts when the app starts.

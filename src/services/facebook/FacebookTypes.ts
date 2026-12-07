@@ -72,6 +72,8 @@ export interface FBThread {
   last_message_preview?: string;
   last_message_at?: number;
   unread_count: number;
+  /** The conversation list answer had an unread count (unread_count 0 is then real, not a missing field). */
+  unread_known?: boolean;
   is_muted: boolean;
   metadata?: Record<string, any>;
   synced_at?: number;

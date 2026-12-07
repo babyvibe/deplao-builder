@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { getMessageCacheKey, useChatStore } from '@/store/chat/chatStore';
+import { useMenuPlacement } from '@/hooks/layout/useMenuPlacement';
+import { compareMessagesChronologically, getMessageCacheKey, isMessageWindowDetached, useChatStore } from '@/store/chat/chatStore';
+import { useChatDisplayStore } from '@/store/chat/chatDisplayStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { useAppStore } from '@/store/app/appStore';
@@ -13,7 +15,6 @@ import DataAccessor, {
 import { useEmployeeStore } from '@/store/employee/employeeStore';
 import { useEmployeeResync } from '@/hooks/accounts/useEmployeeResync';
 import { Button, EmptyState } from '@/components/ui';
-import { liveReadSync } from '@/lib/chat/read/liveReadSync';
 import { clearRestoredThread, markThreadRestored } from '@/lib/chat/read/restoredThread';
 import { getFilteredUnreadCount } from '@/lib/notifications/badgeUtils';
 import { InviteToGroupModal } from '../groups/GroupModals';
@@ -44,7 +45,9 @@ import { useStarredStore } from '@/store/chat/starredStore';
 import type { StarredItem } from '@/lib/chat/messages/starredMessages';
 import { MY_DOCUMENTS_NAME, isMyDocumentsContact, isMyDocumentsThread, myDocumentsGroupSummary, myDocumentsThreadId, myDocumentsTitle, showsMyDocumentsIcon } from '@/lib/chat/zalo/myDocuments';
 import MyDocumentsPanel, { type MyDocumentsPanelEntry } from './MyDocumentsPanel';
-import { isSameMessagePage, newestMessages } from '@/lib/chat/messages/messagePage';
+import { isSameMessagePage, mergeNewestPage } from '@/lib/chat/messages/messagePage';
+import { NEWEST_WINDOW, prepareCachedForOpen, startOpenThreadRead } from '@/lib/chat/messages/openThreadPage';
+import { openingUnreadCount, requestReadCheck } from '@/lib/chat/read/readProgress';
 import { reloadNewestPage } from '@/lib/chat/realtime/messagesSyncedReload';
 import { hiddenViewRows } from '@/lib/chat/zalo/hiddenView';
 import { registerConversationOpener } from '@/lib/chat/conversations/openConversation';
@@ -292,6 +295,23 @@ export default function ConversationList() {
   // Merged inbox (no account filter): My Documents lists of the accounts, opened from the shared "My Documents" row
   const [myDocsPanelOpen, setMyDocsPanelOpen] = useState(false);
   const ctxRef = useRef<HTMLDivElement>(null);
+  // ⋯ / right-click menu of a conversation: kept inside the window (opens above the point when its items do not fit below)
+  const ctxMenuStyle = useMenuPlacement(ctxRef, ctxMenu?.x ?? 0, ctxMenu?.y ?? 0, [ctxMenu?.contactId, ctxMenu?.zaloId]);
+  // Its mute sub-menu opens to the left / upward when there is no room on the right / below
+  const muteRowRef = useRef<HTMLDivElement>(null);
+  const muteSubmenuRef = useRef<HTMLDivElement>(null);
+  const [muteSubmenuSide, setMuteSubmenuSide] = useState({ left: false, up: false });
+  useLayoutEffect(() => {
+    const row = muteRowRef.current;
+    const submenu = muteSubmenuRef.current;
+    if (!muteSubmenuId || !row || !submenu) return;
+    const rect = row.getBoundingClientRect();
+    const next = {
+      left: rect.right + submenu.offsetWidth + 8 > window.innerWidth,
+      up: rect.top + submenu.offsetHeight + 8 > window.innerHeight,
+    };
+    setMuteSubmenuSide(prev => (prev.left === next.left && prev.up === next.up ? prev : next));
+  }, [muteSubmenuId]);
   const filterRef = useRef<HTMLDivElement>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
   // Prevents the activeAccountId useEffect from overriding a manual merged-mode selection
@@ -704,6 +724,14 @@ export default function ConversationList() {
     }).catch(() => {});
   };
 
+  /** Telegram pinned chats (main list, Telegram's order) of the account: an error keeps the current pin set. */
+  const reloadTelegramPins = (zaloId: string) => {
+    ipc.telegramUser?.getPinnedDialogs({ accountId: zaloId }).then((res) => {
+      if (!res?.success || !Array.isArray(res.pinnedIds)) return;
+      setZaloPinsByAccount(prev => ({ ...prev, [zaloId]: new Set<string>(res.pinnedIds!.map(String)) }));
+    }).catch(() => {});
+  };
+
   // Most recent secondary data load per account (per list lifecycle: reopening the list reloads it)
   const sideDataLoadedAtRef = useRef(new Map<string, number>());
 
@@ -728,6 +756,7 @@ export default function ConversationList() {
     if (Date.now() - loadedAt < ACCOUNT_SIDE_DATA_TTL_MS) return;
     sideDataLoadedAtRef.current.set(activeAccountId, Date.now());
     if (isZaloChannel) reloadZaloPins(activeAccountId, auth);
+    else if (isTelegramUser(acc.channel)) reloadTelegramPins(activeAccountId);
 
     // Load local pinned conversations from DB
     reloadLocalPins(activeAccountId);
@@ -849,6 +878,13 @@ export default function ConversationList() {
     window.addEventListener('local-pin-changed', handler);
     return () => window.removeEventListener('local-pin-changed', handler);
   }, [activeAccountId, contacts]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Telegram pinned chats changed (pinned on another device, or a pin from here read back in Telegram's order): main sends the list
+  useEffect(() => ipc.on?.('db:unreadChanged', (data: any) => {
+    if (data?.source !== 'telegram_pins' || !data?.zaloId || !Array.isArray(data?.pinnedIds)) return;
+    const zaloId = String(data.zaloId);
+    setZaloPinsByAccount(prev => ({ ...prev, [zaloId]: new Set<string>(data.pinnedIds.map(String)) }));
+  }), []);
 
   useEffect(() => {
     if (!mergedInboxMode) return;
@@ -1171,14 +1207,19 @@ export default function ConversationList() {
       ? preFiltered.filter(c => (filter !== 'unread' || c.unread_count > 0) && inConversationDateRange(c.last_message_time, dateRange))
       : preFiltered;
 
+    // Telegram: pinned chats in Telegram's order (the pin set keeps it); Zalo pins by last message as before
+    const pinOrder = isTelegramUser(activeAccountObj?.channel)
+      ? new Map([...pinnedThreads].map((id, index) => [id, index] as const))
+      : null;
     // Sort key computed once per conversation (same order): previously each comparison rebuilt the string + looked up a Set
-    const sortKeys = new Map<any, { md: number; lp: number; p: number; out: number; hasDraft: boolean; draftTs: number; time: number }>();
+    const sortKeys = new Map<any, { md: number; lp: number; p: number; pr: number; out: number; hasDraft: boolean; draftTs: number; time: number }>();
     for (const c of liveFiltered) {
       const draftKey = `${activeAccountId}_${c.contact_id}`;
       sortKeys.set(c, {
         md: isMyDocumentsContact(c, activeAccountObj) ? 1 : 0,
         lp: localPinnedThreads.has(c.contact_id) ? 1 : 0,
         p: pinnedThreads.has(c.contact_id) ? 1 : 0,
+        pr: pinOrder?.get(c.contact_id) ?? 0,
         out: filter === 'others' && isTelegramNonMember(c) ? 1 : 0,
         hasDraft: c.contact_id !== activeThreadId && !!drafts[draftKey],
         draftTs: draftTimestamps[draftKey] || 0,
@@ -1190,6 +1231,7 @@ export default function ConversationList() {
       if (ka.md !== kb.md) return kb.md - ka.md;
       if (ka.lp !== kb.lp) return kb.lp - ka.lp;
       if (ka.p !== kb.p) return kb.p - ka.p;
+      if (ka.p && ka.pr !== kb.pr) return ka.pr - kb.pr;
       // Groups/channels the account is no longer in never update; keep them
       // below the archived conversations, under their own heading.
       if (filter === 'others' && ka.out !== kb.out) return ka.out - kb.out;
@@ -1538,6 +1580,10 @@ export default function ConversationList() {
 
     setForumChatId(null);
     setForumAccountId(null);
+    // The conversation on screen clicked again: the list stays where the user is reading (not placed again, not replaced)
+    const before = useChatStore.getState();
+    const reopening = before.activeThreadId === contactId && !before.activeTopicId
+      && (useAccountStore.getState().activeAccountId || activeAccountId) === zaloId;
     // Opened on purpose (also when it is the conversation the account switch brought back)
     clearRestoredThread();
     // Clear topic state so that re-selecting the same forum group shows the topic panel
@@ -1550,16 +1596,15 @@ export default function ConversationList() {
     if (!isMyDocumentsThread(accountOf(zaloId), contactId, selectedContact?.avatar_url)) setMyDocsPanelOpen(false);
     const isTgGroup = threadType === 1 && isTelegramUser(selectedContact?.channel || accChannel);
 
-    // The message in the machine is asked for BEFORE any other command: main handles IPC in order (SQLite is synchronous), so the write commands below (already
-    // read, @ flags) must not cut ahead of db:getMessages. A conversation that already has messages in memory shows them right away; the part scrolled up to
-    // the last time is cut back to the newest page (as when reading from the DB) so the first draw does not have to build hundreds of messages.
+    // The messages on this machine are asked for BEFORE any other command: main handles IPC in order (SQLite is synchronous), so write commands
+    // must not cut ahead of the read. With unread messages, like Telegram: the window around the first unread one, the list placed at the
+    // "Tin nhắn chưa đọc" divider and read as the user scrolls (useReadProgress); otherwise the newest page. Messages already in memory
+    // show right away when the newest page opens (cut back to it so the first draw does not build hundreds of rows).
     const messageKey = getMessageCacheKey(zaloId, contactId);
-    const cachedMessages = useChatStore.getState().messages[messageKey];
-    if (cachedMessages && useChatStore.getState().activeThreadId !== contactId) {
-      const newest = newestMessages(cachedMessages, MESSAGE_LOAD_LIMIT);
-      if (newest !== cachedMessages) setMessages(zaloId, contactId, [...newest]);
-    }
-    const messagesRequest = DataAccessor.getMessages({ zaloId, threadId: contactId, limit: MESSAGE_LOAD_LIMIT, offset: 0 });
+    const openingContact = (useChatStore.getState().contacts[zaloId] || []).find(c => c.contact_id === contactId) || selectedContact;
+    const openingUnread = reopening ? 0 : openingUnreadCount(openingContact);
+    if (!reopening) prepareCachedForOpen(zaloId, contactId, openingUnread);
+    const messagesRequest = startOpenThreadRead(zaloId, contactId, openingUnread);
 
     // Always open chat first (non-blocking) — clear topic state
     useChatStore.setState({
@@ -1571,20 +1616,10 @@ export default function ConversationList() {
       messagesLoading: true,
     });
     if (isMobile) setMobileShowChat(true);
-    DataAccessor.markAsRead({ zaloId, contactId }).catch(() => {});
-    // Report as read to the platform (liveReadSync): Telegram ReadHistory + @ + reaction (channels, groups, forums), Facebook read
-    // receipt: right away; Zalo "đã xem" (seen) once the messages finish loading (needs the latest received message as the mark, below).
-    const openedChannel = selectedContact?.channel || accChannel;
-    if (!isZalo(openedChannel)) void liveReadSync.syncOpenedThread({ accountId: zaloId, threadId: contactId, threadType });
-    clearUnread(zaloId, contactId);
-    // Clear the @mention flag when the conversation is opened: only when the flag is on / unknown, since each write is one DB command + emits an
-    // event for employees + re-sorts the whole conversation list.
-    const openedContact = (useChatStore.getState().contacts[zaloId] || []).find(c => c.contact_id === contactId);
-    if (!openedContact || openedContact.has_mention !== 0) {
-      DataAccessor.setContactFlags?.({ zaloId, contactId, flags: { has_mention: 0 } }).catch(() => {});
-      updateContact(zaloId, { contact_id: contactId, has_mention: 0 } as any);
-    }
-    ipc.app?.setBadge(getFilteredUnreadCount());
+    // Read state (DB, list, @ flag, badge, the platform: Telegram ReadHistory, Facebook receipt, Zalo "đã xem") is decided by the chat
+    // window once the list is placed (useReadProgress): the newest message on screen → everything read, reported at once as before;
+    // opened at the first unread message → read as far as the user scrolls. The conversation on screen clicked again: checked now.
+    if (reopening) requestReadCheck({ opened: true });
     if (!overrideZaloId) loadLabelsIfStale();
 
     // Forum check: DB first → API if null
@@ -1628,8 +1663,8 @@ export default function ConversationList() {
     // (Forum check runs in background above — if detected, forumChatId will be set)
 
     try {
-    const res = await messagesRequest;
-    const dbMessages = res?.messages || res?.items || [];
+    const opened = await messagesRequest;
+    const dbMessages = opened.rows;
     if (dbMessages.length > 0) {
       // Build lookup map for reply_to_id → original message content
       const msgLookup = new Map<string, { content: string; type: string }>();
@@ -1652,10 +1687,18 @@ export default function ConversationList() {
         return m;
       });
       const page = [...mapped].reverse();
-      // Memory already holds this page (reopening the conversation just viewed) → keep the old array, no need to redraw every message right after it appears
-      if (!isSameMessagePage(useChatStore.getState().messages[messageKey], page)) setMessages(zaloId, contactId, page);
-      // Zalo "đã xem" (seen): the latest received message of the page just loaded (excluding my own / system messages): no query to the DB again
-      if (isZalo(openedChannel)) void liveReadSync.syncOpenedThread({ accountId: zaloId, threadId: contactId, threadType }, dbMessages);
+      const current = useChatStore.getState().messages[messageKey];
+      if (reopening) {
+        // Clicked again while on screen: a slice scrolled through unread messages stays; a list at the newest messages takes the page in
+        // (older pages already loaded stay)
+        if (!isMessageWindowDetached(zaloId, contactId)) {
+          const merged = mergeNewestPage(current || [], page, MESSAGE_LOAD_LIMIT, compareMessagesChronologically);
+          if (!isSameMessagePage(current, merged)) setMessages(zaloId, contactId, merged);
+        }
+      } else if (opened.atUnread || !isSameMessagePage(current, page)) {
+        // Memory already holds this page (reopening the conversation just viewed) → keep the old array, no need to redraw every message right after it appears
+        setMessages(zaloId, contactId, page, null, { window: opened.window });
+      }
       // Async fixup: batch query DB for original messages not in the loaded batch
       if (missingLookup.length > 0) {
         (async () => {
@@ -1881,6 +1924,9 @@ export default function ConversationList() {
     if (!activeAccountId) { setActiveThread(null); return; }
     const saved = useChatStore.getState().perAccountThread[activeAccountId];
     if (saved?.threadId) {
+      // Shown at its newest messages, as before (not opened at the first unread message: it is not being read); a slice left
+      // detached in memory is dropped so the list is placed once
+      prepareCachedForOpen(activeAccountId, saved.threadId, 0, MESSAGE_RESTORE_LIMIT);
       // Restore UI state only — no read receipt to server
       useChatStore.setState({
         activeThreadId: saved.threadId,
@@ -1896,7 +1942,7 @@ export default function ConversationList() {
       DataAccessor.getMessages({ zaloId: activeAccountId, threadId: saved.threadId, limit: MESSAGE_RESTORE_LIMIT, offset: 0 }).then((res: any) => {
         const msgs = res?.items || res?.messages || [];
         if (msgs.length > 0) {
-          useChatStore.getState().setMessages(activeAccountId, saved.threadId, [...msgs].reverse());
+          useChatStore.getState().setMessages(activeAccountId, saved.threadId, [...msgs].reverse(), null, { window: NEWEST_WINDOW });
         }
         useChatStore.getState().setMessagesLoading(false);
       }).catch(() => { useChatStore.getState().setMessagesLoading(false); });
@@ -2195,7 +2241,9 @@ export default function ConversationList() {
       // App (DB + store, including the @ flag) first, then the platform: Zalo seen + remove the unread mark, Telegram ReadHistory + @ / reaction, Facebook
       void markConversationRead({ accountId: zId, threadId: contactId, threadType });
     } else {
-      useChatStore.getState().updateContact(zId, { contact_id: contactId, unread_count: 1 });
+      // Kept in the DB on every channel (stays after a restart, a read on the phone or my own message); Zalo also marks it on Zalo
+      useChatStore.getState().updateContact(zId, { contact_id: contactId, unread_count: Math.max(1, contact?.unread_count || 0), marked_unread: 1 });
+      DataAccessor.setMarkedUnread({ zaloId: zId, contactId }).catch(() => {});
       if (auth) zaloApi('addUnreadMark', { auth, threadId: contactId, type: threadType }).catch(() => {});
     }
     setCtxMenu(null);
@@ -2356,7 +2404,7 @@ export default function ConversationList() {
     const ctxIsMyDocs = isMyDocumentsContact(contact, accountOf(ctxZaloId));
     return (
       <div ref={ctxRef} className="fixed z-50 bg-card border border-border rounded-xl shadow-2xl py-1 min-w-[190px]"
-        style={{ top: Math.min(ctxMenu.y, window.innerHeight - 320), left: Math.min(ctxMenu.x, window.innerWidth - 210) }}>
+        style={ctxMenuStyle}>
         <CtxItem icon={hasUnread ? <CheckIcon className="w-4 h-4" /> : <CircleIcon className="w-4 h-4" />} label={hasUnread ? tr('Đánh dấu đã đọc') : tr('Đánh dấu chưa đọc')} onClick={() => handleMarkRead(contact.contact_id, hasUnread, ctxZaloId)} />
         {/* Replied / not replied (1:1, does not send a message): if the customer writes again, it becomes not replied again */}
         {threadType === 0 && isUnrepliedConversation(contact) && (
@@ -2367,7 +2415,7 @@ export default function ConversationList() {
         )}
 
         {/* Mute sub-menu */}
-        <div className="relative"
+        <div ref={muteRowRef} className="relative"
           onMouseEnter={() => setMuteSubmenuId(contact.contact_id)}
           onMouseLeave={() => setMuteSubmenuId(null)}>
           {isMuted ? (
@@ -2376,7 +2424,7 @@ export default function ConversationList() {
             <CtxItem icon={<BellOffIcon className="w-4 h-4" />} label={tr('Tắt thông báo')} hasArrow onClick={() => {}} />
           )}
           {!isMuted && muteSubmenuId === contact.contact_id && (
-            <div className="absolute left-full top-0 bg-card border border-border rounded-xl shadow-xl min-w-[200px] py-1 z-50">
+            <div ref={muteSubmenuRef} className={`absolute ${muteSubmenuSide.left ? 'right-full' : 'left-full'} ${muteSubmenuSide.up ? 'bottom-0' : 'top-0'} bg-card border border-border rounded-xl shadow-xl min-w-[200px] py-1 z-50`}>
               {MUTE_OPTIONS.map(opt => (
                 <button key={opt.label} onClick={() => handleMute(contact.contact_id, opt.until(), ctxZaloId)}
                   className="w-full flex items-center px-4 py-2 text-sm text-foreground/80 hover:bg-muted hover:text-foreground text-left transition-colors">
@@ -2468,7 +2516,7 @@ export default function ConversationList() {
             clearUnread(forumAccountId, forumChatId);
             // Send a read receipt for a specific topic (messages.ReadDiscussion)
             // topMessageId = ID of the newest message in the topic → used as readMaxId
-            void import('@/lib/channels/adapters/registry')
+            if (!useChatDisplayStore.getState().hideSeen) void import('@/lib/channels/adapters/registry')
               .then(({ getAdapter }) => (getAdapter('telegram_user') as any).markTopicAsRead({
                 accountId: forumAccountId, threadId: forumChatId, topicId, topMessageId,
               }))
@@ -2632,7 +2680,8 @@ export default function ConversationList() {
                 const aroundMsgs = aroundRes?.messages;
                 if (!aroundMsgs?.length) return;
 
-                setMessages(zaloId, msg.thread_id, aroundMsgs);
+                // A slice around the result: scrolling down loads the newer messages (useNewerMessages)
+                setMessages(zaloId, msg.thread_id, aroundMsgs, null, { window: { hasNewer: true } });
 
                 // Wait for React to render, then scroll
                 await new Promise<void>(resolve => {
@@ -3240,10 +3289,12 @@ export default function ConversationList() {
                 {tr('Không còn là thành viên · không đồng bộ realtime')}
               </div>
             )}
+            {/* content-visibility: rows scrolled out of view skip style / layout / paint (80 px placeholder = the row height;
+                `auto` keeps a row's last real height). Safe here because the row menu and label picker render outside the rows. */}
             <div
-              className={`group/conv relative w-full flex items-center gap-3 px-3 py-2.5 hover:bg-muted transition-colors cursor-pointer ${threadLocalLabelsArr.length > 0 ? 'min-h-[72px]' : 'max-h-[80px] min-h-[80px]'} ${activeThreadId === contact.contact_id && activeAccountId === contact.owner_zalo_id ? 'bg-selected hover:bg-selected' : ''}`}
+              className={`group/conv pv-reveal relative w-full flex items-center gap-3 px-3 py-2.5 hover:bg-muted transition-colors cursor-pointer [content-visibility:auto] [contain-intrinsic-size:auto_80px] ${threadLocalLabelsArr.length > 0 ? 'min-h-[72px]' : 'max-h-[80px] min-h-[80px]'} ${activeThreadId === contact.contact_id && activeAccountId === contact.owner_zalo_id ? 'bg-selected hover:bg-selected' : ''}`}
               onClick={() => { if (mergedInboxMode) { handleMergedClick(contact); } else { handleSelect(contact.contact_id, threadType, contact.owner_zalo_id || activeAccountId); setFilterDropdownOpen(false); } }}>
-              <div className="relative flex-shrink-0">
+              <div className="pv-avatar relative flex-shrink-0">
                 {isMyDocs && showsMyDocumentsIcon(contactAccount, contact.avatar_url, failedAvatars.has(contact.contact_id)) ? (
                   <MyDocumentsIcon />
                 ) : threadType === 1 ? (
@@ -3307,7 +3358,7 @@ export default function ConversationList() {
                     {isMyDocs && <span title={tr('My Documents luôn ở đầu (như Zalo)')}><PinIcon className="w-4 h-4" /></span>}
                     {!isMyDocs && isLocalPinned && <span title={tr('Ghim trong app')}>📍</span>}
                     {!isMyDocs && isPinned && <span title={tr('Ghim Zalo')}><PinIcon className="w-4 h-4" /></span>}
-                    <span className="truncate">{isMyDocs ? myDocumentsTitle(contact, contactAccount) : (contact.alias || contact.display_name || contact.contact_id)}</span>
+                    <span className="pv-name truncate">{isMyDocs ? myDocumentsTitle(contact, contactAccount) : (contact.alias || contact.display_name || contact.contact_id)}</span>
                     {membershipNotice && (
                       <span
                         className="flex-shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium leading-none bg-amber-500/15 text-amber-400"
@@ -3347,7 +3398,7 @@ export default function ConversationList() {
                         }
                       </span>
                     )}
-                    <span className="truncate">
+                    <span className="pv-preview truncate">
                       {(() => {
                         const draftKey = `${contactZaloId}_${contact.contact_id}`;
                         const draftText = contact.contact_id !== activeThreadId ? drafts[draftKey] : undefined;

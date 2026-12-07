@@ -5,6 +5,8 @@
  * - Windows / macOS: app.setLoginItemSettings. Windows writes the Run key (HKCU) with `--autostart`; it does not override a "Tắt" (Off) choice made in
  *   Task Manager when syncing at app start (only when the user turns it on again in Deplao).
  * - Linux: Electron does not support it → an XDG file `~/.config/autostart/deplao.desktop` (AppImage: the path of the .AppImage file).
+ * - Opened by the OS: the window opens like a normal start (as other chat apps do). "Chạy ngầm ở khay" (autoLaunchHidden, off by
+ *   default) keeps it in the tray instead, with one tray notification.
  * - The choice is saved per machine (userData/deplao-config.json: autoLaunch, autoLaunchHidden), not per workspace / DB.
  * - Linux / macOS: an entry created by Deplao that was removed in the OS (Startup Applications, Login Items) → treated as off, not recreated automatically.
  *   Windows always recreates it when missing (a changed install folder makes the old key no longer match, and the two cases cannot be told apart).
@@ -23,7 +25,7 @@ export interface AutoLaunchStatus {
   supported: boolean;
   /** The user's choice (on by default) */
   enabled: boolean;
-  /** When launched automatically, run in the background in the tray (on by default) */
+  /** When launched automatically, stay in the tray without opening the window (off by default) */
   hidden: boolean;
   /** The OS is blocking it: disabled in Task Manager (Windows), waiting for permission (macOS), turned off in Startup Applications (Linux) */
   blocked: boolean;
@@ -103,7 +105,8 @@ export function createAutoLaunch(env: AutoLaunchEnv) {
   };
   const choiceOf = (stored: StoredChoice) => ({
     enabled: stored.autoLaunch !== false,
-    hidden: stored.autoLaunchHidden !== false,
+    // Only an explicit choice keeps the window closed at login; by default it opens like a normal start
+    hidden: stored.autoLaunchHidden === true,
   });
 
   const readDesktopEntry = (): string | null => {

@@ -233,6 +233,7 @@ export function parseThreadNodes(dataGet: string, accountId: string, fbUserId?: 
       const unreadCount = Number.isFinite(rawUnreadCount) && rawUnreadCount > 0
         ? Math.floor(rawUnreadCount)
         : 0;
+      const unreadKnown = (node?.unread_count ?? node?.unreadCount) != null && Number.isFinite(rawUnreadCount);
 
       return {
         id: String(threadId || ''),
@@ -248,6 +249,7 @@ export function parseThreadNodes(dataGet: string, accountId: string, fbUserId?: 
           ? parseInt(node.updated_time_precise, 10) || undefined
           : undefined,
         unread_count: unreadCount,
+        unread_known: unreadKnown,
         is_muted: false,
         metadata: avatarUrl ? { avatar_url: avatarUrl } : undefined,
       } as FBThread;

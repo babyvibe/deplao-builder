@@ -4,7 +4,6 @@ import ipc, { buildZaloAuth } from '@/lib/ipc'
 import DataAccessor, { isReadFailure, readFailureMessage } from '@/lib/data/DataAccessor';
 import { useEmployeeResync } from '@/hooks/accounts/useEmployeeResync';
 import { Button } from '@/components/ui';
-import { useEmployeeStore } from '@/store/employee/employeeStore';
 import { useAppStore } from '@/store/app/appStore';
 import GroupAvatar from '../../common/avatars/GroupAvatar';
 import AddFriendModal from '../../common/profile/AddFriendModal';
@@ -24,16 +23,6 @@ import { highlightParts, isSearchableResult, resultKind, resultText } from '@/li
 import { tr, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 
-// ─── Vietnamese-aware normalization for fuzzy matching ────────────────────────
-function normalizeStr(s: string): string {
-  return s
-    .normalize('NFC')          // unify Unicode representations
-    .toLowerCase()
-    .replace(/[\u200b-\u200f\uFEFF]/g, '') // strip zero-width chars
-    .replace(/\s+/g, ' ')      // normalize all whitespace variants (NBSP U+00A0, etc.) to regular space
-    .trim();
-}
-
 // Contact / friend matching (accent-insensitive, d-stroke counts as d, key precomputed): lib/chat/conversations/conversationSearch.
 // Message results (matched text, accent-insensitive highlight, which rows to show): lib/chat/conversations/messageSearchResults.
 
@@ -50,25 +39,18 @@ function isTelegramUsername(s: string): boolean {
 }
 
 // ─── Highlight matching text ──────────────────────────────────────────────────
+/** Every word of the keyword in the name, accent-insensitive: the words the contact search matched (not only the whole keyword in one piece). */
 export function highlightText(text: string, query: string): React.ReactNode {
   if (!query.trim() || !text) return <>{text}</>;
-  const nText = normalizeStr(text);
-  const nQuery = normalizeStr(query);
-  const parts: React.ReactNode[] = [];
-  let last = 0;
-  let i = nText.indexOf(nQuery, 0);
-  while (i !== -1) {
-    if (i > last) parts.push(<span key={`t${i}`}>{text.slice(last, i)}</span>);
-    parts.push(
-      <span key={`h${i}`} className="text-blue-400 font-semibold">
-        {text.slice(i, i + query.length)}
-      </span>
-    );
-    last = i + query.length;
-    i = nText.indexOf(nQuery, last);
-  }
-  if (last < text.length) parts.push(<span key={'e' + last}>{text.slice(last)}</span>);
-  return parts.length ? <>{parts}</> : <>{text}</>;
+  const parts = highlightParts(text, query);
+  if (!parts.some(part => part.match)) return <>{text}</>;
+  return (
+    <>
+      {parts.map((part, index) => (part.match
+        ? <span key={index} className="text-blue-400 font-semibold">{part.text}</span>
+        : <span key={index}>{part.text}</span>))}
+    </>
+  );
 }
 
 // ─── Parse message preview ────────────────────────────────────────────────────
@@ -146,7 +128,7 @@ function ContactResultItem({ contact, query, onClick, groupInfoCache }: {
 
   return (
     <button onClick={onClick} className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-muted/60 transition-colors text-left group">
-      <div className="flex-shrink-0">
+      <div className="pv-avatar flex-shrink-0">
         {isGroup ? (
           <GroupAvatar
             avatarUrl={contact.avatar_url}
@@ -176,7 +158,7 @@ function ContactResultItem({ contact, query, onClick, groupInfoCache }: {
         )}
       </div>
       <div className="flex-1 min-w-0">
-        <p className="text-sm text-foreground truncate">{highlightText(name, query)}</p>
+        <p className="pv-name text-sm text-foreground truncate">{highlightText(name, query)}</p>
         {isGroup && <p className="text-xs text-muted-foreground mt-0.5">{tr('Nhóm')}</p>}
         {contact._isFriendOnly && <p className="text-xs text-green-500 mt-0.5">{tr('Bạn bè')}</p>}
       </div>
@@ -208,16 +190,18 @@ function MessageResultItem({ msg, query, contacts, onClick, groupInfoCache }: {
   return (
     <button onClick={onClick} className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-muted/60 transition-colors text-left">
       {isGroup ? (
-        <GroupAvatar
-          avatarUrl={contact?.avatar_url}
-          groupInfo={groupInfo}
-          name={convName}
-          id={msg.thread_id}
-          size="search"
-        />
+        <span className="pv-avatar flex-shrink-0">
+          <GroupAvatar
+            avatarUrl={contact?.avatar_url}
+            groupInfo={groupInfo}
+            name={convName}
+            id={msg.thread_id}
+            size="search"
+          />
+        </span>
       ) : (
         contact?.avatar_url && !avatarFailed
-          ? <img src={toLocalMediaUrl(contact.avatar_url)} alt={convName} className="w-11 h-11 rounded-full object-cover flex-shrink-0" onError={() => {
+          ? <img src={toLocalMediaUrl(contact.avatar_url)} alt={convName} className="pv-avatar w-11 h-11 rounded-full object-cover flex-shrink-0" onError={() => {
               setAvatarFailed(true);
               const ownerId = msg.owner_zalo_id;
               if (ownerId) {
@@ -226,14 +210,14 @@ function MessageResultItem({ msg, query, contacts, onClick, groupInfoCache }: {
                   .catch(() => {});
               }
             }} />
-          : <PeerInitials id={msg.thread_id} name={convName} className="w-11 h-11 text-sm" />
+          : <PeerInitials id={msg.thread_id} name={convName} className="pv-avatar w-11 h-11 text-sm" />
       )}
       <div className="flex-1 min-w-0">
         <div className="flex items-center justify-between gap-2">
-          <p className="text-sm text-foreground font-medium truncate">{convName}</p>
+          <p className="pv-name text-sm text-foreground font-medium truncate">{convName}</p>
           <span className="text-xs text-muted-foreground flex-shrink-0">{formatTime(msg.timestamp)}</span>
         </div>
-        <p className="text-xs text-muted-foreground truncate mt-0.5">
+        <p className="pv-preview text-xs text-muted-foreground truncate mt-0.5">
           {!!msg.is_sent && <span className="text-muted-foreground">{tr('Bạn:')} </span>}
           {kindLabel && matched !== null && <span className="text-muted-foreground">{kindLabel} </span>}
           {highlightParts(preview, query).map((part, i) => (part.match
@@ -392,9 +376,8 @@ export default function GlobalSearchPanel({
   const [usernameSearching, setUsernameSearching] = useState(false);
   const [usernamePendingAccounts, setUsernamePendingAccounts] = useState(false);
 
-  // Server-side contact search for employee mode (Boss API has the full DB). On error → keep the previous results (filtered by
-  // the current keyword), mark the error so "Thử lại" (Retry) is shown.
-  const isEmployeeMode = useEmployeeStore(s => s.mode === 'employee');
+  // Contact search in the DB: every conversation of the account, also those the list has not loaded yet (employee: Boss DB). On error →
+  // keep the previous results (filtered by the current keyword), mark the error so "Thử lại" (Retry) is shown.
   const [serverContacts, setServerContacts] = useState<ServerContactResults>(NO_SERVER_CONTACTS);
   const [serverSearchFailed, setServerSearchFailed] = useState(false);
   const contactSearchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -479,9 +462,8 @@ export default function GlobalSearchPanel({
     setMessagesPage(1);
   }, [tab]);
 
-  // ── Server-side contact search for employee mode ─────────────────────────────
-  // In employee mode, contacts are loaded paginated — local filter misses contacts
-  // not yet loaded. Use boss API to search the full DB.
+  // ── Contact search in the DB ─────────────────────────────────────────────────
+  // The list loads conversations page by page: the in-memory filter misses the ones not loaded yet (old groups, a big account).
   const runServerContactSearch = useCallback(async (accountId: string, q: string) => {
     const seq = ++serverSearchSeqRef.current;
     const res: any = await DataAccessor.searchConversations(accountId, q).catch(() => null);
@@ -497,7 +479,7 @@ export default function GlobalSearchPanel({
 
   useEffect(() => {
     if (contactSearchTimerRef.current) clearTimeout(contactSearchTimerRef.current);
-    if (!isEmployeeMode || !query.trim() || !activeAccountId) {
+    if (!query.trim() || !activeAccountId) {
       serverSearchSeqRef.current += 1; // drop the running search
       setServerContacts(NO_SERVER_CONTACTS);
       setServerSearchFailed(false);
@@ -507,7 +489,7 @@ export default function GlobalSearchPanel({
     const q = query.trim();
     contactSearchTimerRef.current = setTimeout(() => { void runServerContactSearch(accountId, q); }, 300);
     return () => { if (contactSearchTimerRef.current) clearTimeout(contactSearchTimerRef.current); };
-  }, [query, activeAccountId, isEmployeeMode, runServerContactSearch]);
+  }, [query, activeAccountId, runServerContactSearch]);
 
   // ── Contact filtering with Vietnamese normalization ──────────────────────────
   // Search key (accent-folded, d-stroke counts as d) of each conversation / friend, computed ONCE when the list changes; each keystroke
@@ -553,16 +535,18 @@ export default function GlobalSearchPanel({
         _isFriendOnly: true, // flag to indicate this is from friends table, no conversation yet
       }));
 
-    // 3. Merge server-side results (employee mode) — dedupe by contact_id.
-    // Results of the previous keyword (a new search is pending / just failed) keep only the contacts that still match the current keyword.
-    const seenIds = new Set([...fromContacts.map(c => c.contact_id), ...fromFriends.map(c => c.contact_id)]);
+    // 3. Merge the DB results (conversations not loaded in the list), one row per account + conversation (merged inbox: the
+    // same Telegram group can be in two accounts). Results of the previous keyword (a new search is pending / just failed)
+    // keep only the contacts that still match the current keyword.
+    const keyOf = (c: any) => `${c.owner_zalo_id || activeAccountId || ''}_${c.contact_id}`;
+    const seenIds = new Set([...fromContacts.map(keyOf), ...fromFriends.map(keyOf)]);
     const serverItems = serverContacts.accountId !== (activeAccountId || '')
       ? []
       : serverContacts.query === deferredQuery.trim()
         ? serverContacts.items
         : serverContacts.items.filter(c => contactMatchesQuery(c, needle));
     const fromServer = serverItems
-      .filter(c => c.contact_id && !seenIds.has(c.contact_id))
+      .filter(c => c.contact_id && !seenIds.has(keyOf(c)))
       .map(c => ({ ...c, _isServerResult: true }));
 
     return [...fromContacts, ...fromFriends, ...fromServer]
@@ -645,7 +629,7 @@ export default function GlobalSearchPanel({
     if (friendIds.length) tasks.push(loadFriends(friendIds));
     const q = query.trim();
     if (q && activeAccountId) {
-      if (serverSearchFailed && isEmployeeMode) tasks.push(runServerContactSearch(activeAccountId, q));
+      if (serverSearchFailed) tasks.push(runServerContactSearch(activeAccountId, q));
       if (msgSearchFailed) tasks.push(runMessageSearch(friendAccountIds, q));
     }
     return Promise.allSettled(tasks);

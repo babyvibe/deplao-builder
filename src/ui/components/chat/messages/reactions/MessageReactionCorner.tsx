@@ -7,7 +7,8 @@
  * REACTION_PICKER_HOVER_DELAY_MS opens the picker (passing over it does not open it). Without `onQuick` clicking opens the picker at once.
  * Leaving the button / picker closes it after REACTION_PICKER_CLOSE_DELAY_MS. Telegram chats draw their reaction chips inside the message
  * (TelegramReactionChips, `hideCounts` here); Facebook: one combined chip in this corner, clicking it shows who reacted.
- * The message row needs a `group/msg` class (the button shows and hides on hover), and the container holding the button must be `relative` (+ `mb-3` when there are reactions).
+ * The message row needs a `group/msg` class (the button shows and hides on hover), and the container holding the button must be `relative`.
+ * Facebook's combined chip hangs under the bubble: the message row keeps the room for it below the whole row (MessageRow).
  */
 import React from 'react';
 import { displayReactionEmoji } from './ReactionComponents';
@@ -126,22 +127,27 @@ export function MessageReactionCorner({
   const total = entries.reduce((sum, [, count]) => sum + count, 0);
   // With reaction chips the block sits in the flow inside the message column, so many reaction types WRAP within
   // the bubble width instead of running past the right edge of the window (the old absolute row had no max width).
-  // Only the hover 👍 button stays pinned to the bubble corner.
-  const inFlow = showCounts;
+  // The one combined chip (Facebook) hangs right under the bubble instead: it does not add to the column's height, so the
+  // sender's avatar stays level with the bubble. Only the hover 👍 button stays pinned to the bubble corner.
+  const inFlow = showCounts && variant === 'chips';
+  const hangs = showCounts && !inFlow;
   // Outer edge at the bottom (a little below the send time), 8 px inside and 16 px outside the frame: right of others' messages
   // (the time ends 10 px inside the right edge, they never overlap), left of yours
   const rootClass = atTime
     ? `absolute -bottom-2 ${isSent ? '-left-4' : '-right-4'} ${pickerOpen ? 'z-30' : 'z-20'} ${REACTION_BUTTON_REVEAL_CLASS}`
-    : `${inFlow ? 'relative mt-1 min-w-0 max-w-full' : 'absolute -bottom-4'} ${pickerOpen ? 'z-30' : 'z-20'}${!showCounts ? ` ${REACTION_BUTTON_REVEAL_CLASS}` : ' transition-opacity duration-100'}${
+    : `${inFlow ? 'relative mt-1 min-w-0 max-w-full' : hangs ? 'absolute top-full mt-1' : 'absolute -bottom-4'} ${pickerOpen ? 'z-30' : 'z-20'}${!showCounts ? ` ${REACTION_BUTTON_REVEAL_CLASS}` : ' transition-opacity duration-100'}${
       inFlow
         ? (isSent ? ' self-start' : ' self-end')
-        : (isSent ? ' left-1.5' : ' right-1.5')
+        : hangs
+          ? (isSent ? ' left-0' : ' right-0')
+          : (isSent ? ' left-1.5' : ' right-1.5')
     }`;
   // The column opens on the button and leans away from the message (outer edge: right of others' messages, left of yours)
   const pickerAlign = atTime ? (isSent ? 'right' : 'left') : (isSent ? 'left' : 'right');
   return (
+    // select-none: the emoji of the hover button / chips / picker must not end up in text copied across messages
     <div
-      className={rootClass}
+      className={`${rootClass} select-none`}
       data-reaction-placement={placement}
       onMouseEnter={onArm}
       onMouseLeave={onLeave}

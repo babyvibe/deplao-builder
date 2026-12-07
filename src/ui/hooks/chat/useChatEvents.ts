@@ -22,7 +22,10 @@ import { useEmployeeStore } from '@/store/employee/employeeStore';
 import { reloadAccountContacts } from '@/lib/chat/conversations/accountContacts';
 import { playNotificationSound, showDesktopNotification } from '../../lib/notifications/NotificationService';
 import { inAppToastAllowed, useInAppNotifyStore } from '@/store/chat/inAppNotifyStore';
+import { isFreshForNotify } from '@/lib/chat/notifications/inAppNotify';
 import { isChatPaneVisible } from '@/lib/chat/read/liveReadSync';
+import { isLatestOnScreen } from '@/lib/chat/read/readProgress';
+import { isRestoredThread } from '@/lib/chat/read/restoredThread';
 import { getFilteredUnreadCount } from '@/lib/notifications/badgeUtils';
 import { applyRepeatedFbMessage } from '@/lib/chat/facebook/repeatedFbMessage';
 import { ImageIcon, PaletteIcon, PaperclipIcon } from '@/components/common/icons';
@@ -368,8 +371,6 @@ export function useChatEvents(): void {
       // Increment unread if not currently viewing this thread and not self-sent
       const currentActive = useChatStore.getState().activeThreadId;
       if (!isSelf) {
-        if (currentActive !== threadId) store.incrementUnread(fbAccountId, threadId);
-
         // ─── Sound + in-app notification + OS popup for FB messages (one single place) ──────────
         // The conversation shown on screen in the window in use → no notification (already seen). A background window still notifies, even
         // when it is the open conversation (previously App.tsx notified this part separately → each FB message rang twice, with 2 popups).
@@ -377,9 +378,24 @@ export function useChatEvents(): void {
         const onScreen = currentActive === threadId
           && useAccountStore.getState().activeAccountId === fbAccountId
           && isChatPaneVisible();
+        let unreadAdded = false;
+        if (currentActive !== threadId) {
+          store.incrementUnread(fbAccountId, threadId);
+          unreadAdded = true;
+        } else if (onScreen && windowFocused && !isRestoredThread(fbAccountId, threadId)) {
+          // The open conversation in the window in use: read at its newest message (the DB counted the message: clear it), unread when
+          // scrolled away from it (opened at the first unread one, scrolled up), like Telegram: the ↓ button counts it
+          if (isLatestOnScreen(fbAccountId, threadId)) {
+            DataAccessor.markAsRead({ zaloId: fbAccountId, contactId: threadId }).catch(() => {});
+          } else {
+            store.incrementUnread(fbAccountId, threadId);
+            unreadAdded = true;
+          }
+        }
         const appState = useAppStore.getState();
         const { isMuted, isInOthers, isZaloHidden, getNotifSettingsForAccount } = appState;
-        if ((!onScreen || !windowFocused)
+        // Only a new message rings: one re-sent by Messenger's sync after a reconnect / history load is just stored
+        if ((!onScreen || !windowFocused) && isFreshForNotify(normalized.timestamp)
           && !isMuted(fbAccountId, threadId) && !isInOthers(fbAccountId, threadId) && !isZaloHidden(fbAccountId, threadId)) {
           const fbNotifSettings = getNotifSettingsForAccount(fbAccountId);
           const notifAllowed = !('Notification' in window) || Notification.permission === 'granted';
@@ -417,7 +433,7 @@ export function useChatEvents(): void {
             );
           }
         }
-        if (currentActive !== threadId) ipc.app?.setBadge(getFilteredUnreadCount());
+        if (unreadAdded) ipc.app?.setBadge(getFilteredUnreadCount());
       }
     });
     if (unsubMsg) unsubscribers.push(unsubMsg);

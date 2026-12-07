@@ -47,7 +47,9 @@ import { formatBubbleTime, formatFullDateTime } from '../../messages/MessageTime
 import { TELEGRAM_POST_WIDTH, TelegramPostLayoutContext, formatTelegramPostCount, pickTelegramPostStats } from './telegramPostLayout';
 import { TelegramPostFooter } from './TelegramPostParts';
 import TelegramRichMessageBody, { getRichMessageBlocks } from '../messages/TelegramRichMessageBody';
+import { MessageTranslationBlock } from '../../window/rows/MessageTranslationBlock';
 import { tr } from '../../../../../shared/i18n';
+import { useChatDisplayStore } from '@/store/chat/chatDisplayStore';
 
 const PAGE_SIZE = 50;
 const POLL_MS = 30_000;
@@ -354,6 +356,8 @@ export default function TelegramPostDiscussion({ accountId, channelId, postId, o
       }
     }
     if (!newest || newest <= readSentRef.current) return;
+    // Cài đặt → Hội thoại → Ẩn "Đã xem"
+    if (useChatDisplayStore.getState().hideSeen) return;
     const previous = readSentRef.current;
     readSentRef.current = newest;
     try {
@@ -701,7 +705,12 @@ export default function TelegramPostDiscussion({ accountId, channelId, postId, o
         node: (
           <div className="flex max-w-xs flex-col gap-1">
             {node}
-            {caption && !caption.startsWith('{') && !/^🎬/.test(caption) && <div className="text-sm break-words"><TextWithMentions text={caption} channel="telegram_user" /></div>}
+            {caption && !caption.startsWith('{') && !/^🎬/.test(caption) && (
+              <div className="text-sm break-words">
+                <TextWithMentions text={caption} channel="telegram_user" />
+                <MessageTranslationBlock msg={comment} text={caption} isSent={isSent} />
+              </div>
+            )}
           </div>
         ),
       };
@@ -715,7 +724,12 @@ export default function TelegramPostDiscussion({ accountId, channelId, postId, o
     }
     return {
       boxed: true,
-      node: <div className="text-sm whitespace-pre-wrap break-words"><TextWithMentions text={String(comment.content || '')} channel="telegram_user" /></div>,
+      node: (
+        <div className="text-sm whitespace-pre-wrap break-words">
+          <TextWithMentions text={String(comment.content || '')} channel="telegram_user" />
+          <MessageTranslationBlock msg={comment} text={String(comment.content || '').trim()} isSent={isSent} />
+        </div>
+      ),
     };
   };
 
@@ -893,6 +907,7 @@ export default function TelegramPostDiscussion({ accountId, channelId, postId, o
           {showText && (
             <div className="px-3 pt-2 text-sm break-words">
               {rich ? <TelegramRichMessageBody msg={post} onOpenImages={openImages} /> : <div className="whitespace-pre-wrap"><TextWithMentions text={caption} channel={post.channel} /></div>}
+              {caption && !caption.startsWith('{') && <MessageTranslationBlock msg={post} text={caption} isSent={false} />}
             </div>
           )}
           <TelegramPostFooter postAuthor={stats?.postAuthor} views={stats?.views || 0} edited={post.is_edited === 1} timestamp={post.timestamp} />

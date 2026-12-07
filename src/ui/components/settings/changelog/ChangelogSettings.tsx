@@ -18,6 +18,78 @@ interface VersionEntry {
 // ─── Changelog data - add the new entry at the TOP of the array when there is an update ────────
 const CHANGELOG: VersionEntry[] = [
   {
+    version: '26.12.1',
+    date: '12/2026',
+    type: 'minor',
+    highlights: [
+      tr('📍 Mở đúng tin chưa đọc như Telegram: vào hội thoại là tới tin chưa đọc đầu tiên, đọc tới đâu tính đã đọc tới đó, lần sau mở lại đúng chỗ.'),
+      tr('🔄 Messenger không lỡ tin: tự kết nối lại khi máy thức dậy, tự tải tin đến lúc Deplao tắt; reel bấm là xem ngay trong app.'),
+      tr('🛡️ Chống nhìn trộm: làm mờ tin nhắn, tên, ảnh đại diện, rê chuột mới hiện; ẩn Đang soạn tin và Đã xem với người bên kia.'),
+      tr('🌐 Dịch tin nhắn: chuột phải chọn Dịch, hoặc bật tự dịch tin đến sang ngôn ngữ bạn chọn.'),
+      tr('🤖 AI trả lời xong vẫn để chưa đọc: hội thoại AI vừa trả lời thay bạn hiện như tin mới để bạn xem lại.'),
+      tr('⚡ Mượt khi máy bận: ổ đĩa quá tải, Telegram tải nhiều tin hay tải tệp không còn làm app khựng.'),
+    ],
+    changes: [
+      {
+        category: 'new',
+        items: [
+          tr('Mở hội thoại có tin chưa đọc thì tới ngay tin chưa đọc đầu tiên như Telegram, có vạch Tin nhắn chưa đọc (Zalo, Telegram, Facebook). Đọc tới đâu tính đã đọc tới đó, Telegram trên điện thoại cũng giảm theo; thoát giữa chừng thì lần sau mở lại đúng chỗ; nút xuống cuối hiện số tin chưa đọc. Zalo, Facebook báo Đã xem khi bạn đọc tới tin mới nhất.'),
+          tr('Chống nhìn trộm (Cài đặt → Hội thoại): làm mờ dòng tin cuối trong danh sách, tin trong khung chat (cả tin ghim, ảnh, tệp, link ở khung bên phải), ảnh đại diện, tên và số điện thoại; rê chuột vào là hiện. Ctrl+Shift+H che hoặc hiện nhanh tất cả; đang che thì thông báo trên màn hình không hiện nội dung tin.'),
+          tr('Ẩn "Đang soạn tin" và ẩn "Đã xem" (mọi kênh): người bên kia không thấy bạn đang gõ hay đã đọc; trong Deplao hội thoại vẫn tính là đã đọc.'),
+          tr('Dịch tin nhắn: chuột phải vào tin chọn Dịch, bản dịch hiện ngay dưới tin; bật Tự dịch tin đến thì tin nhận được trong hội thoại đang mở tự dịch sang ngôn ngữ bạn chọn. Dịch được cả chú thích ảnh, video, tệp và link.'),
+          tr('AI trả lời xong thì để chưa đọc (bật sẵn, Cài đặt → Hội thoại): hội thoại vừa được workflow có bước AI hoặc plugin trợ lý AI trả lời thay bạn hiện như tin chưa đọc, không bị trôi mất.'),
+          tr('Hình nền hội thoại: 6 mẫu (chấm bi, ô lưới, gợn sóng, bạc hà, hoàng hôn, bầu trời đêm) hoặc ảnh từ máy; cỡ chữ tin nhắn chỉnh riêng cho khung chat.'),
+          tr('Phông chữ cho cả ứng dụng (Cài đặt → Giao diện): chọn phông có tiếng Việt hoặc gõ tên phông khác, mất mạng thì dùng phông hệ thống. Giao diện có thêm Theo hệ thống: tự sáng hoặc tối theo Windows, macOS.'),
+          tr('Facebook Messenger tự tải tin bị lỡ khi tắt Deplao, gập máy hay mất mạng: mở lại là tin về đủ, số chưa đọc khớp Messenger (đã đọc trên điện thoại thì không báo lại).'),
+          tr('Facebook Messenger: bấm reel, video được chia sẻ là xem ngay trong Deplao, không phải mở trình duyệt.'),
+        ],
+      },
+      {
+        category: 'improved',
+        items: [
+          tr('Hội thoại dài mượt hơn: hàng nghìn tin chưa đọc vẫn mở ngay, cuộn lên rất xa không còn làm app nặng dần; nhảy tới tin cũ (tìm kiếm, trích dẫn) rồi cuộn xuống thì tải tiếp tin mới hơn.'),
+          tr('Telegram: hội thoại thiếu một đoạn tin (tắt Deplao lâu, mạng chập chờn) thì khi mở hoặc cuộn tới, Deplao tự tải bù đoạn đó từ Telegram; vạch Tin nhắn chưa đọc nằm đúng chỗ như trên Telegram.'),
+          tr('Đánh dấu chưa đọc giữ nguyên tới khi bạn mở hội thoại trong Deplao (mọi kênh): đọc trên điện thoại hay tin bạn tự gửi không còn xoá dấu. Zalo gắn thêm dấu chưa đọc lên Zalo.'),
+          tr('Cài đặt có mục Hội thoại mới (mở đầu tiên) gom chống nhìn trộm, trạng thái gửi cho người khác, dịch tin, hình nền, cỡ chữ tin và phím tắt; mẫu tin nhắn nhanh và nhãn hội thoại chuyển sang mục Tin nhắn nhanh/Nhãn.'),
+          tr('Kéo chuột để chọn nhiều tin nay tắt được (Cài đặt → Hội thoại): tắt thì kéo chuột chỉ bôi đen chữ, chọn nhiều tin bằng Chọn tin nhắn trong menu tin.'),
+          tr('Đồng bộ tin nhắn Zalo từ điện thoại dùng cách mới như Zalo Web: điện thoại gửi đúng các tin trong khoảng đã chọn, không còn phải tạo bản sao lưu cả kho tin (bước hay báo Chuẩn bị dữ liệu thất bại). Vẫn chọn được Cách cũ trong hộp đồng bộ.'),
+          tr('Tự mở cùng máy nay mở luôn cửa sổ Deplao như các app khác, không chỉ chạy ngầm ở khay. Muốn chạy ngầm như trước thì bật Chạy ngầm ở khay ở Cài đặt → Thông báo → Khởi động cùng máy.'),
+          tr('Popup trên màn hình và âm thanh báo tin mới: Telegram báo cả tin mới đến qua bước đồng bộ lại (nhóm đông, vừa rớt mạng); ở mọi kênh, tin tải lại hoặc tin cũ hơn 10 phút không còn kêu, không bật popup; nhiều tin đến cùng lúc chỉ kêu một lần.'),
+          tr('Telegram: hội thoại ghim trên Telegram nay cũng ghim trong Deplao, đúng thứ tự như Telegram; ghim hay bỏ ghim ở máy khác thì Deplao đổi theo.'),
+          tr('Tìm hội thoại theo từng từ như Telegram: không cần gõ liền, đúng thứ tự hay có dấu (gõ 2026 sale ra Sale Team 2026); tìm được cả hội thoại chưa tải trong danh sách.'),
+          tr('App mượt hơn khi Telegram tải nhiều tin hay ổ đĩa đang bận: lưu tin không còn bắt giao diện chờ ổ đĩa, tải lịch sử ghi đĩa ít hơn nhiều, việc chạy nền tự chậm lại khi máy nặng; tin mới vẫn đến ngay.'),
+          tr('Tải, gửi tệp Telegram không còn làm app khựng (phần giải mã chạy ở luồng riêng); danh sách hội thoại dài cuộn nhẹ hơn; Nhật ký ghi rõ cửa sổ nào đang tốn RAM.'),
+          tr('API, ứng dụng: đánh dấu chưa đọc dùng được cho mọi kênh; lý do ai_reply (AI vừa trả lời) làm theo cài đặt AI trả lời xong thì để chưa đọc.'),
+        ],
+      },
+      {
+        category: 'fixed',
+        items: [
+          tr('Sửa trả lời tin video: khung trả lời và phần trích dẫn hiện ảnh thu nhỏ của video kèm dấu phát, không còn ô ảnh lỗi.'),
+          tr('Sửa chuyển tiếp video bị ghi là Hình ảnh: hộp chuyển tiếp ghi đúng loại tin (video, ảnh, tệp, sticker...) và có ảnh thu nhỏ.'),
+          tr('Sửa bôi đen nhiều tin rồi sao chép bị dính emoji của nút thả cảm xúc và nhãn ngày (vd Hôm qua) khi dán: nay chỉ còn nội dung tin.'),
+          tr('Sửa Ctrl+Tab chuyển tài khoản khi có nhiều tài khoản: hàng thẻ tự trượt theo tài khoản đang chọn, không còn che mất các tài khoản phía sau.'),
+          tr('Sửa Facebook Messenger: khách có hai cuộc trò chuyện trên Messenger (chat thường và chat mã hóa) thì tin trả lời từ Deplao có khi rơi sang cuộc trò chuyện khách không đọc. Nay Deplao trả lời đúng cuộc trò chuyện khách vừa nhắn.'),
+          tr('Sửa đăng nhập Facebook Messenger báo lỗi unexpected new screen ở một số tài khoản: Facebook hỏi chọn tài khoản sau mã xác minh thì Deplao tự chọn (một tài khoản) hoặc cho chọn; bước đăng nhập Deplao chưa hỗ trợ thì báo rõ và gợi ý dùng tab Cookie.'),
+          tr('Sửa menu ba chấm của hội thoại bị cắt mất các mục cuối khi mở gần đáy cửa sổ hoặc dùng cỡ chữ lớn: nay menu tự mở lên trên hoặc sang trái cho vừa.'),
+          tr('Sửa nhóm Telegram tự thành đã đọc dù chưa mở, nhất là khi đổi tài khoản: nay tin chưa đọc chỉ mất khi bạn mở hội thoại hoặc đã đọc trên Telegram ở máy khác.'),
+          tr('Sửa nhóm, kênh Telegram đang ghim bị chuyển nhầm vào mục Khác (không kêu, không đếm tin chưa đọc): nay nằm ở danh sách chính, các nhóm đã lỡ vào Khác tự quay về.'),
+          tr('Sửa tin Facebook dạng thẻ (bài đăng, reel, link mà Trang chia sẻ) hiện khác Messenger: mỗi thẻ không còn hiện hai lần, ảnh giữ đúng khung (reel dọc có dấu phát), bài đăng dài được thu gọn kèm Xem thêm.'),
+          tr('Sửa Facebook: có tài khoản không tự kết nối lại sau khi gập máy mở lại, hoặc báo Offline vài phút sau khi mở app dù tin vẫn về, phải bấm Kết nối lại. Nay mọi tài khoản tự kết nối lại ngay khi máy thức dậy, khi Facebook báo lỗi đồng bộ hoặc khi tin thường ngừng về dù chat mã hóa vẫn chạy, và không còn báo Offline sai.'),
+          tr('Sửa Đồng bộ tin nhắn Facebook (thanh trên) không tải các tin đến lúc Deplao tắt: nay tải đủ từ tin mới nhất trở về.'),
+          tr('Sửa sticker Messenger trong tin tải từ lịch sử chỉ hiện chữ "[Sticker]": nay hiện đúng hình và tự lưu về máy.'),
+          tr('Sửa ảnh đại diện người gửi bị lệch xuống dưới ở tin có cảm xúc (Facebook, Zalo): nay nằm ngang hàng với tin.'),
+        ],
+      },
+      {
+        category: 'security',
+        items: [
+          tr('Dịch tin nhắn và phông chữ chỉ gửi dữ liệu ra ngoài khi bạn dùng: Dịch gửi chữ của tin tới Google Dịch (Tự dịch tắt sẵn), phông khác mặc định tải từ Google Fonts. Không gửi tài khoản hay cookie, bản dịch không lưu lại; Điều khoản trên deplaoapp.com đã ghi rõ.'),
+        ],
+      },
+    ],
+  },
+  {
     version: '26.12.0',
     date: '12/2026',
     type: 'major',

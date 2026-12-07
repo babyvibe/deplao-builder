@@ -8,10 +8,13 @@ import { useAppStore } from '@/store/app/appStore';
 import { getAdapter } from '@/lib/channels/adapters/registry';
 import ipc from '@/lib/ipc';
 import type {
-  ChatWindowChannel, EnsureMessageArgs, EnsureMessageResult, FetchGroupMembersArgs, OlderFromServerArgs,
-  OlderFromServerResult, ResolveUnknownSendersArgs, ServerGroupInfo,
+  ChatWindowChannel, EnsureMessageArgs, EnsureMessageResult, FetchGroupMembersArgs, NewerFromServerArgs, NewerFromServerResult,
+  OlderFromServerArgs, OlderFromServerResult, ResolveUnknownSendersArgs, ServerGroupInfo,
 } from '../types';
 import { tr } from '../../../../../../shared/i18n';
+import {
+  isTelegramChannelThread, telegramIdsContiguous, telegramMessageId,
+} from '../../../../../../shared/telegram/telegramHistoryGaps';
 
 async function fetchOlderFromServer(
   { accountId, threadId, topicId, oldest }: OlderFromServerArgs,
@@ -30,6 +33,23 @@ async function fetchOlderFromServer(
   const fetched = tgRes.messages?.length || 0;
   // Telegram returns a full page → there may be more; a short / empty page → reached the start of the history
   return { stored: fetched, hasMore: fetched >= MESSAGE_LOAD_LIMIT };
+}
+
+async function fetchNewerFromServer(
+  { accountId, threadId, newest, dbPage, limit }: NewerFromServerArgs,
+): Promise<NewerFromServerResult | null> {
+  const afterId = telegramMessageId(newest?.msg_id);
+  if (!(afterId > 0)) return null;
+  // A channel / supergroup numbers its messages one by one: a DB page that goes on without a jump lacks nothing
+  if (isTelegramChannelThread(threadId) && dbPage.length > 0
+    && telegramIdsContiguous(afterId, dbPage.map((m) => telegramMessageId(m.msg_id)))) return null;
+  // The page right after the newest loaded message (getHistory offset_id = next id, add_offset = -limit): saved to the DB
+  const pageSize = Math.min(Math.max(Math.floor(limit) || 1, 1), 100);
+  const tgRes: any = await ipc.telegramUser?.getMessages({
+    accountId, chatId: threadId, offsetId: afterId + 1, addOffset: -pageSize, limit: pageSize, returnMessages: false,
+  });
+  if (!tgRes?.success) throw new Error(tgRes?.error || 'Telegram getMessages failed');
+  return { inserted: Number(tgRes.inserted) || 0, hasMore: (Number(tgRes.newer) || 0) >= pageSize };
 }
 
 async function ensureMessage({ accountId, threadId, messageId, notify }: EnsureMessageArgs): Promise<EnsureMessageResult> {
@@ -162,6 +182,7 @@ function resolveUnknownSenders(
 /** Personal Telegram account (MTProto) */
 export const telegramUserChatWindow: ChatWindowChannel = {
   fetchOlderFromServer,
+  fetchNewerFromServer,
   ensureMessage,
   fetchGroupMembers,
   membersNeedRefresh,

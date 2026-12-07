@@ -21,6 +21,10 @@
  *
  * Deadline: a pass longer than `deadlineMs` lets the queue move on (that pass reports a timeout error, but GramJS's real download keeps running to the end):
  * GramJS has no client-side timeout, and a pass stuck on a dead sender used to block every image / sticker / avatar behind it.
+ *
+ * Holding background work: while `holdBackgroundMs()` > 0 (the app is struggling: busy disk / RAM full, utils/startup/ioPressure) a
+ * level-4 pass does not start; the queue looks again when the hold ends, or at once when higher-level work arrives. One account's
+ * background work never waits longer than `maxBackgroundHoldMs` in a row, so it still moves (slowly) under constant pressure.
  */
 
 export type TelegramDownloadUrgency = 'background' | 'visible' | 'urgent';
@@ -71,11 +75,16 @@ export interface TelegramDownloadQueueOptions {
   maxPreemptions?: number;
   now?: () => number;
   onPreempt?: (info: TelegramDownloadPreemptInfo) => void;
+  /** > 0 = background (level 4) passes wait this long before starting. */
+  holdBackgroundMs?: () => number;
+  maxBackgroundHoldMs?: number;
 }
 
 const URGENCY_LEVEL: Record<TelegramDownloadUrgency, number> = { background: 0, visible: 1, urgent: 2 };
 /** Work at level 0–2 (user clicks, the open conversation) makes a running level 3–4 pass yield. */
 const PREEMPTING_RANK = 2;
+/** Level of background work (catch-up, history, other conversations, avatar scan). */
+const BACKGROUND_RANK = 4;
 
 interface Task {
   accountId: string;
@@ -99,6 +108,9 @@ interface Task {
 interface AccountQueue {
   pending: Task[];
   running: Task | null;
+  /** Background work has been held since (0 = not held). */
+  heldSince: number;
+  holdTimer: ReturnType<typeof setTimeout> | null;
 }
 
 function toBytes(value: unknown): number {
@@ -124,6 +136,7 @@ export function createTelegramDownloadQueue(options: TelegramDownloadQueueOption
   const deadlineMs = options.deadlineMs;
   const preemptMinRemainingBytes = options.preemptMinRemainingBytes ?? 1024 * 1024;
   const maxPreemptions = options.maxPreemptions ?? 3;
+  const maxBackgroundHoldMs = options.maxBackgroundHoldMs ?? 30_000;
   const now = options.now ?? (() => Date.now());
   const queues = new Map<string, AccountQueue>();
   const tasks = new Map<string, Task>();
@@ -242,6 +255,20 @@ export function createTelegramDownloadQueue(options: TelegramDownloadQueueOption
     );
   }
 
+  /** ms the background pass must still wait (0 = start it). */
+  function backgroundHold(queue: AccountQueue): number {
+    let hold = 0;
+    try {
+      hold = Math.max(0, Number(options.holdBackgroundMs?.()) || 0);
+    } catch {
+      hold = 0;
+    }
+    if (hold <= 0) return 0;
+    const at = now();
+    if (!queue.heldSince) queue.heldSince = at;
+    return Math.max(0, Math.min(hold, maxBackgroundHoldMs - (at - queue.heldSince)));
+  }
+
   function pump(accountId: string): void {
     const queue = queues.get(accountId);
     if (!queue || queue.running) return;
@@ -250,6 +277,20 @@ export function createTelegramDownloadQueue(options: TelegramDownloadQueueOption
       queues.delete(accountId);
       return;
     }
+    if (rank(queue.pending[index]) >= BACKGROUND_RANK) {
+      const hold = backgroundHold(queue);
+      if (hold > 0) {
+        if (!queue.holdTimer) {
+          queue.holdTimer = setTimeout(() => {
+            queue.holdTimer = null;
+            pump(accountId);
+          }, hold);
+          (queue.holdTimer as { unref?: () => void }).unref?.();
+        }
+        return;
+      }
+    }
+    queue.heldSince = 0;
     const [task] = queue.pending.splice(index, 1);
     start(queue, task);
   }
@@ -294,7 +335,7 @@ export function createTelegramDownloadQueue(options: TelegramDownloadQueueOption
     tasks.set(id, task);
     let queue = queues.get(accountId);
     if (!queue) {
-      queue = { pending: [], running: null };
+      queue = { pending: [], running: null, heldSince: 0, holdTimer: null };
       queues.set(accountId, queue);
     }
     queue.pending.push(task);

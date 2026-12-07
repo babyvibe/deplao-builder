@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import ipc from '@/lib/ipc';
 import type { ChannelCapability } from '@/../configs/channels/channelConfig';
-import { CalendarIcon, CheckSquareIcon, ClipboardListIcon, CloudIcon, FileTextIcon, ReplyIcon, StarIcon } from '@/components/common/icons';
+import { CalendarIcon, CheckSquareIcon, ClipboardListIcon, CloudIcon, FileTextIcon, GlobeIcon, ReplyIcon, StarIcon } from '@/components/common/icons';
 import { getForwardBlockReason } from '@/lib/chat/forward/forwardSupport';
 import { copyImageToClipboard } from '@/lib/chat/media/copyImage';
 import { fileOnThisMachine } from '@/lib/media/employeeMediaSync';
@@ -11,6 +11,10 @@ import TelegramReadReceipts, { type ReadReceiptPerson } from '../telegram/messag
 import { ReactionGrid } from './reactions/ReactionPicker';
 import { displayReactionEmoji } from './reactions/ReactionComponents';
 import { sameReaction, ZALO_QUICK_REACTIONS } from '@/lib/chat/reactions/reactionChoices';
+import {
+  isTranslationShown, toggleMessageTranslation, translationKey, translationSource, useMessageTranslationStore,
+} from '@/lib/chat/translate/messageTranslation';
+import { useChatDisplayStore } from '@/store/chat/chatDisplayStore';
 import { tr } from '../../../../shared/i18n';
 
 
@@ -20,6 +24,8 @@ interface MessageContextMenuProps {
   msg: any;
   /** Album: the photo that was right-clicked (image actions + star act on it, like Zalo). */
   mediaMsg?: any;
+  /** Album: every message of it ("Dịch" translates its caption, which sits on one of the photos). */
+  albumMsgs?: readonly any[] | null;
   isSent: boolean;
   isGroupAdmin?: boolean; // group owner / deputy can recall a member's message
   channelCap?: ChannelCapability;
@@ -135,7 +141,7 @@ function getDefaultFilename(msg: any): string {
 // ─── Component ───────────────────────────────────────────────────────────────
 
 export default function MessageContextMenu({
-  x, y, msg, mediaMsg, isSent, isGroupAdmin, channelCap, onClose, onReply, onForward, onSelectMessages, onUndo, onDelete, onDeleteFromDb, onReact, onPin, onEdit,
+  x, y, msg, mediaMsg, albumMsgs, isSent, isGroupAdmin, channelCap, onClose, onReply, onForward, onSelectMessages, onUndo, onDelete, onDeleteFromDb, onReact, onPin, onEdit,
   isStarred, onToggleStar, onSaveToMyDocuments, onAddToCalendar, onSaveToNote, onCreateTask, showNotification, recalled = false, readOnlyNote, readReceipts,
   onCancelReact, reactionChoices, myReaction = null, reactionMode = 'toggle', reactionTotal = 0, onShowReactions,
 }: MessageContextMenuProps) {
@@ -155,6 +161,12 @@ export default function MessageContextMenu({
   const menuRef = useRef<HTMLDivElement>(null);
   // Image actions (copy / save / folder) and the star target the right-clicked album photo
   const target = mediaMsg || msg;
+  // "Dịch" / "Ẩn bản dịch" (Cài đặt → Hội thoại → Dịch tin nhắn): the translation shows under the text or the caption
+  // (photo / album / video / file, what was typed with a Zalo link); messages with no text have no "Dịch"
+  const translateLang = useChatDisplayStore(s => s.translateLang);
+  const translation = translationSource(msg, albumMsgs);
+  const translationKeyOf = translation ? translationKey(translation.msg, translateLang) : '';
+  const translationShown = useMessageTranslationStore(s => !!translationKeyOf && isTranslationShown(s.items[translationKeyOf]));
 
   useEffect(() => {
     const handleClick = (e: MouseEvent) => {
@@ -370,6 +382,15 @@ export default function MessageContextMenu({
       {/* Copy text: for text and link messages */}
       {!isFile && !isMedia && !isVideo && (
         <MenuItem icon={<ClipboardListIcon className="w-4 h-4" />} label={tr('Sao chép')} onClick={handleCopy} />
+      )}
+
+      {/* Translate the text or the caption (Google Translate, through main) */}
+      {!recalled && translation && (
+        <MenuItem
+          icon={<GlobeIcon className="w-4 h-4" />}
+          label={translationShown ? tr('Ẩn bản dịch') : tr('Dịch')}
+          onClick={() => { toggleMessageTranslation(msg, translateLang, albumMsgs); onClose(); }}
+        />
       )}
 
       {/* Copy link: link messages only */}

@@ -895,7 +895,7 @@ function FacebookMessengerLiteLoginTab({ onSuccess, proxyId }: { onSuccess: () =
     if (!result.success) {
       // A wait interrupted by "Thử cách khác" or cancel: the caller moved on.
       if (result.cancelled) return;
-      setError(result.error || tr('Xác thực Facebook thất bại.'));
+      setError(friendlyMessengerLiteError(result.error) || tr('Xác thực Facebook thất bại.'));
       if (result.expired) resetSession();
       return;
     }
@@ -1164,6 +1164,7 @@ function translateMessengerLiteField(label: string, id: string): string {
     totp_code: tr('Mã xác thực 6 chữ số'), sms_code: tr('Mã xác minh qua SMS'), whatsapp_code: tr('Mã xác minh qua WhatsApp'),
     backup_code: tr('Mã dự phòng'), captcha_code: tr('Mã captcha'), mfatype: tr('Phương thức xác thực'),
     otp_code: tr('Mã xác minh được gửi cho bạn'), contact_point: tr('Nơi nhận mã xác minh'), dialog_action: tr('Lựa chọn'),
+    account: tr('Tài khoản Facebook'),
   };
   return mapped[id] || ({
     'Username or email address': tr('Email hoặc tên người dùng'), Password: tr('Mật khẩu'), 'Six-digit code': tr('Mã xác thực 6 chữ số'),
@@ -1171,6 +1172,24 @@ function translateMessengerLiteField(label: string, id: string): string {
     'One-time code sent to you': tr('Mã xác minh được gửi cho bạn'), 'Phone number or email': tr('Số điện thoại hoặc email'),
     'Backup code': tr('Mã dự phòng'), 'Continue login': tr('Lựa chọn'),
   }[label] || label);
+}
+
+/**
+ * Errors of the login helper written for developers, in plain words: a Facebook login screen the helper does not know yet
+ * (the screen name stays, it tells which step to support), or an account picker it could not read.
+ */
+function friendlyMessengerLiteError(raw: string | undefined): string {
+  const text = String(raw || '');
+  const screen = /(?:unexpected new screen|can't handle new screen)\s+([a-z0-9_.-]+)/i.exec(text);
+  if (screen) {
+    return tr('Facebook yêu cầu một bước đăng nhập Deplao chưa hỗ trợ ({{screen}}). Hãy đăng nhập bằng tab Cookie, hoặc gửi ảnh lỗi này cho Deplao.', {
+      screen: screen[1].replace(/^com\.bloks\.www\./, ''),
+    });
+  }
+  if (/couldn't find accounts on account selection page/i.test(text)) {
+    return tr('Facebook yêu cầu chọn tài khoản nhưng Deplao không đọc được danh sách. Hãy đăng nhập bằng tab Cookie.');
+  }
+  return text;
 }
 
 function translateMessengerLiteOption(value: string): string {

@@ -7,16 +7,18 @@ import { getLocalMediaPath } from '@/lib/media/mediaResolver';
 import FBVideoThumb from '../../media/FBVideoThumb';
 import { ZaloRemoteVideoThumb } from '../../zalo/messages/ZaloMediaExpiry';
 import { getMentionRanges } from '@/lib/chat/messages/messageParser';
+import { videoCaption as videoCaptionOf } from '@/lib/chat/messages/messageCaption';
 import { getTelegramVideoMedia, TelegramVideoPending, TextWithMentions } from '../../messages/ChatWindowBubbles';
 import { getTelegramWebpageMeta, TelegramLinkPreviewCard, TelegramPreviewRefresh } from '../../telegram/messages/TelegramLinkPreview';
+import { MessageTranslationBlock } from './MessageTranslationBlock';
 import type { MessageRowContext, RowLocals } from './rowContext';
 
 /** Telegram video that auto-plays silently in the chat window: only small files (= downloaded automatically), like Telegram. */
 const TELEGRAM_INLINE_AUTOPLAY_MAX_BYTES = 10 * 1024 * 1024;
 
-type VideoMessageBodyProps = { ctx: MessageRowContext } & Pick<RowLocals, 'msg' | 'telegramPostMeta'>;
+type VideoMessageBodyProps = { ctx: MessageRowContext } & Pick<RowLocals, 'msg' | 'telegramPostMeta'> & Partial<Pick<RowLocals, 'isSent'>>;
 
-export function VideoMessageBody({ ctx, msg, telegramPostMeta }: VideoMessageBodyProps) {
+export function VideoMessageBody({ ctx, msg, isSent = false, telegramPostMeta }: VideoMessageBodyProps) {
   const { contactList, groupMembers, openVideoPlayer, searchHighlightQuery, setUserProfilePopup } = ctx;
   let videoPath = '';
   try {
@@ -31,15 +33,8 @@ export function VideoMessageBody({ ctx, msg, telegramPostMeta }: VideoMessageBod
   if (!videoPath && isFacebook(msg.channel)) {
     videoPath = getLocalMediaPath(msg, 'video') || getLocalMediaPath(msg);
   }
-  // Extract caption from content (Telegram video + text)
-  let videoCaption = '';
-  try {
-    const parsed = JSON.parse(msg.content || '{}');
-    videoCaption = typeof parsed === 'string' ? parsed : (parsed.title || parsed.text || parsed.caption || '');
-  } catch { videoCaption = ''; }
-  if (!videoCaption && msg.content && !msg.content.startsWith('{')) videoCaption = msg.content;
-  // Facebook rows keep a list label ("🎬 Video", "📎 name") as content: not a caption
-  if (isFacebook(msg.channel) && /^(🎬|📎|🖼️|🎵|🎨)/u.test(videoCaption.trim())) videoCaption = '';
+  // Caption from the content (Telegram video + text); Facebook list labels ("🎬 Video", "📎 name") are not one (lib/chat/messages/messageCaption)
+  const videoCaption = videoCaptionOf(msg);
   // Zalo has no local file (e.g. a message synced from the phone) → thumbnail + playback from the CDN,
   // shows "Video đã hết hạn" (Video expired) when Zalo no longer keeps the file
   const videoNode = !videoPath && isZalo(msg.channel)
@@ -60,12 +55,15 @@ export function VideoMessageBody({ ctx, msg, telegramPostMeta }: VideoMessageBod
         })();
   // Link preview with a video (e.g. fxTikTok): link on top, site name / title / description card wrapping the video, like Telegram
   const videoWebpage = isTelegramUser(msg.channel) ? getTelegramWebpageMeta(msg) : null;
-  // Caption: clickable link / @name (previously plain text)
+  // Caption: clickable link / @name (previously plain text), then its translation (Cài đặt → Hội thoại → Dịch tin nhắn)
   const captionNode = videoCaption ? (
-    <TextWithMentions text={videoCaption} channel={msg.channel} allContacts={contactList} groupMembersList={groupMembers}
-      mentionRanges={getMentionRanges(msg.attachments)}
-      highlight={searchHighlightQuery}
-      onMentionClick={(uid, e) => setUserProfilePopup({ userId: uid, x: e.clientX, y: e.clientY })} />
+    <>
+      <TextWithMentions text={videoCaption} channel={msg.channel} allContacts={contactList} groupMembersList={groupMembers}
+        mentionRanges={getMentionRanges(msg.attachments)}
+        highlight={searchHighlightQuery}
+        onMentionClick={(uid, e) => setUserProfilePopup({ userId: uid, x: e.clientX, y: e.clientY })} />
+      <MessageTranslationBlock msg={msg} text={videoCaption.trim()} isSent={isSent} />
+    </>
   ) : null;
   // Old record (video link without a card / missing title): ask Telegram to fill it in when shown, batched
   const previewRefresh = isTelegramUser(msg.channel) ? <TelegramPreviewRefresh msg={msg} /> : null;

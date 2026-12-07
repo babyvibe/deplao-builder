@@ -2,7 +2,7 @@
  * Extended chat: conversation actions synced to the channel, loading old history from the server, special messages,
  * Zalo reminders, draft list. Mirrors the UI flow exactly:
  *  - ConversationList.tsx: handleTogglePin, handleMute/handleUnmute, handleMoveToOthers/handleRemoveFromOthers,
- *    handleMarkRead(asRead=false), handleDeleteConversation
+ *    handleMarkRead(asRead=false) (the mark kept in the DB: services/chat/unread/markedUnread), handleDeleteConversation
  *  - ConversationList.tsx / chat window (chat/window/channels): load old messages (telegramUser:getMessages, fb:fetchThreadMessages, zalo:getGroupChatHistory)
  *  - MessageInput.tsx: contact card (zalo:sendCard), voice note (zalo:uploadVoiceFile → zalo:sendVoice); BankCardModal.tsx
  *  - ReminderPanel.tsx: zalo:getListReminder/createReminder/editReminder/removeReminder
@@ -81,21 +81,34 @@ export function chatExtraRoutes(deps: ChatRouteDeps): RouteDef[] {
         // ── Conversation state, sync to the channel ─────────────────────────
         route({
             method: 'POST', path: '/accounts/:accountId/conversations/:threadId/unread', scope: 'chat:manage', tags, operationId: 'markConversationUnread',
-            summary: tr('Đánh dấu chưa đọc (đồng bộ lên Zalo)'),
-            description: tr('Như menu "Đánh dấu chưa đọc": Zalo gắn dấu chưa đọc trên server (`zalo:addUnreadMark`). Bỏ dấu bằng `DELETE …/unread`.'),
+            summary: tr('Đánh dấu chưa đọc'),
+            description: tr('Như menu "Đánh dấu chưa đọc", mọi kênh: hội thoại giữ chưa đọc trong Deplao tới khi được mở hoặc đánh dấu đã đọc (đọc trên điện thoại hay tin tự gửi không xoá dấu). Zalo gắn thêm dấu trên server (`zalo:addUnreadMark`, `synced`). `reason: "ai_reply"` = AI vừa trả lời thay chủ tài khoản: làm theo Cài đặt → Hội thoại → "AI trả lời xong thì để chưa đọc" (tắt thì `skipped: "setting_off"`), không gắn dấu trên Zalo. Bỏ dấu bằng `DELETE …/unread`.'),
             params: threadParams,
+            body: s.object({
+                reason: s.enum(['manual', 'ai_reply'] as const).default('manual').describe(tr('`ai_reply`: AI vừa trả lời trong hội thoại này')),
+            }).optional(),
             handler: async ctx => {
                 const acc = await ctx.account(ctx.params.accountId);
-                if (acc.channel !== CHANNELS.ZALO) return unsupported(acc, 'đánh dấu chưa đọc');
-                const { auth, type } = await zaloThread(ctx, acc, ctx.params.threadId);
-                await ctx.call('zalo:addUnreadMark', { auth, threadId: ctx.params.threadId, type });
-                return { unread: true };
+                const threadId = ctx.params.threadId;
+                const reason = ctx.body?.reason === 'ai_reply' ? 'ai_reply' : 'manual';
+                const res = await ctx.call('db:setMarkedUnread', { zaloId: acc.id, contactId: threadId, reason });
+                if (res?.success === false) throw new ApiError(500, 'INTERNAL_ERROR', String(res.error || ''));
+                if (res?.skipped === 'setting_off') return { unread: false, skipped: 'setting_off' };
+                if (!res?.marked) throw new ApiError(404, 'NOT_FOUND', tr('Không tìm thấy hội thoại'));
+                let synced: boolean | undefined;
+                if (reason === 'manual' && acc.channel === CHANNELS.ZALO && acc.online) {
+                    synced = await trySync(async () => {
+                        const { auth, type } = await zaloThread(ctx, acc, threadId);
+                        await ctx.call('zalo:addUnreadMark', { auth, threadId, type });
+                    });
+                }
+                return { unread: true, unread_count: Number(res.unread) || 1, ...(synced !== undefined ? { synced } : {}) };
             },
         }),
         route({
             method: 'DELETE', path: '/accounts/:accountId/conversations/:threadId/unread', scope: 'chat:manage', tags, operationId: 'clearConversationUnread',
             summary: tr('Bỏ đánh dấu chưa đọc (đã đọc + gỡ dấu trên Zalo)'),
-            description: tr('Như menu "Đánh dấu đã đọc": đánh dấu đã đọc như `POST …/read`, Zalo gỡ thêm dấu chưa đọc trên server (`zalo:removeUnreadMark`).'),
+            description: tr('Như menu "Đánh dấu đã đọc", mọi kênh: đánh dấu đã đọc như `POST …/read` (gỡ cả dấu chưa đọc của Deplao), Zalo gỡ thêm dấu chưa đọc trên server (`zalo:removeUnreadMark`).'),
             params: threadParams,
             handler: async ctx => {
                 const acc = await ctx.account(ctx.params.accountId);

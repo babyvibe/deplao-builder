@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, shell, Tray, Menu, nativeImage, protocol, net, Notification, safeStorage, powerMonitor } from 'electron';
+import { app, BrowserWindow, ipcMain, shell, Tray, Menu, nativeImage, protocol, net, Notification, safeStorage, powerMonitor, webContents } from 'electron';
 // Public API v1: record every IPC handler so the API/plugins call the same logic as the UI (must come before the IPC imports).
 import { ipcHandlerRegistry } from './ipc/handlerRegistry';
 import * as path from 'path';
@@ -19,7 +19,7 @@ import { registerUtilIpc } from './ipc/util/utilIpc';
 import { registerEmployeeIpc } from './ipc/employee/employeeIpc';
 import { registerRelayIpc } from './ipc/network/relayIpc';
 import { registerWorkspaceIpc } from './ipc/workspace/workspaceIpc';
-import { registerFacebookIpc, reconnectAllFBAccounts } from './ipc/facebook/facebookIpc';
+import { registerFacebookIpc, reconnectAllFBAccounts, startFacebookWakeReconnect } from './ipc/facebook/facebookIpc';
 import { registerTelegramIpc } from './ipc/telegram/telegramIpc';
 import { registerTelegramUserIpc } from './ipc/telegram/telegramUserIpc';
 import { registerProxyIpc } from './ipc/network/proxyIpc';
@@ -34,6 +34,7 @@ import { registerMobileSyncIpc } from './ipc/zalo/mobileSyncIpc';
 import { registerApiIpc } from './ipc/api/apiIpc';
 import { registerPluginIpc } from './ipc/plugins/pluginIpc';
 import { registerI18nIpc } from './ipc/i18n/i18nIpc';
+import { registerChatIpc } from './ipc/chat/chatIpc';
 import { registerCloudflareIpc } from './ipc/cloud/cloudflareIpc';
 import ApiPlatform from '../src/services/api/ApiPlatform';
 import WorkspaceManager from '../src/utils/app/WorkspaceManager';
@@ -55,12 +56,18 @@ import { classifyDevLoadFailure, devRecoveryExpired, devRendererRetryDelay } fro
 import { WAKE_PAINT_DONE, createWakePaintCheck, disabledChromiumFeatures } from './app/wakeRepaint';
 import { createHungWindowGuard } from './app/hungWindow';
 import { BOOT_PROBE_TIMEOUT_MS, createBootWatchdog } from './app/bootWatchdog';
+import { createProcessLabeler } from './app/processLabels';
 import { noteWindowHidden, noteWindowShown, startMemoryMonitor } from '../src/utils/startup/memoryMonitor';
 import { dbReads } from '../src/services/database/read/DbReadClient';
+import { walCheckpoints } from '../src/services/database/checkpoint/WalCheckpointClient';
+import { telegramCrypto } from '../src/services/telegram/crypto/TelegramCryptoWorker';
+import { installTelegramCryptoOffload } from '../src/services/telegram/crypto/mtprotoCryptoPatch';
 import { startRendererStartupProfile } from '../src/utils/startup/startupProfiler';
 import { newerInstallToRelaunch, type LaunchInfo } from './app/singleInstanceRelaunch';
 import { rendererCspHeaders } from './app/rendererCsp';
 import { localMediaUrlToPath } from '../src/shared/media/localMediaUrl';
+import { isFacebookVideoStreamUrl } from '../src/shared/facebook/facebookVideoStream';
+import { facebookAccountAgent, streamFacebookVideo } from '../src/services/facebook/media/facebookVideoStream';
 import { isExternalUrl, isInAppChatLink, mainFrameNavigation } from './app/mainWindowLinks';
 import { createAutoLaunch, type AutoLaunch } from '../src/utils/startup/autoLaunch';
 import { tr } from '../src/shared/i18n';
@@ -417,7 +424,8 @@ function createWindow() {
     if (cachedNormalIcon && !cachedNormalIcon.isEmpty()) {
       mainWindow?.setIcon(cachedNormalIcon);
     }
-    // Launch at login: runs in the background in the tray, notifies once (click the tray or open Deplao again to show the window)
+    // Launch at login with "Chạy ngầm ở khay" on: stays in the tray, notifies once (click the tray or open Deplao again to show the window).
+    // Otherwise the window opens like a normal start.
     if (startHiddenAtLogin) {
       startHiddenAtLogin = false;
       showTrayNotification(tr('Deplao đã mở cùng máy'), tr('Đang chạy ngầm để nhận tin nhắn. Bấm biểu tượng Deplao ở khay để mở.'));
@@ -1326,10 +1334,22 @@ function deferQuitForCloudShutdown(event: { preventDefault(): void }): boolean {
 app.whenReady().then(async () => {
   // Main thread blocked ≥ 1 s (sync SQLite, long loops…) → Log "[Hiệu năng] …" (performance) to find the cause of "Not Responding".
   startMainThreadWatchdog();
-  // RAM per process (main, windows, GPU…) → Log "[Hiệu năng] RAM Deplao …" (performance) every 30 minutes
-  startMemoryMonitor(() => app.getAppMetrics());
+  // RAM per process (main, windows by name, GPU…) → Log "[Hiệu năng] RAM Deplao …" (performance) every 30 minutes, and
+  // "[Hiệu năng] RAM cao …" as soon as one process passes 1.5 GB
+  startMemoryMonitor(() => app.getAppMetrics(), {
+    labels: createProcessLabeler({
+      mainContents: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null),
+      inAppBrowserContents: () => (inAppBrowserWindow && !inAppBrowserWindow.isDestroyed() ? inAppBrowserWindow.webContents : null),
+      allContents: () => webContents.getAllWebContents(),
+    }),
+  });
   // Heavy DB reads (opening a conversation, searching messages, lists of images / files / conversations) run in the read worker, not blocking the main thread
   dbReads.enable({ log: (msg) => Logger.warn(msg) });
+  // Copying the SQLite WAL back into the DB file runs in a worker: saving messages never waits for a busy disk on the main thread
+  walCheckpoints.enable({ log: (msg) => Logger.warn(msg) });
+  // Telegram file downloads / uploads: the AES-IGE cipher of big MTProto packets runs in a worker thread, not on the main thread
+  telegramCrypto.enable({ log: (msg) => Logger.warn(msg) });
+  installTelegramCryptoOffload({ runner: telegramCrypto, log: (msg) => Logger.warn(msg) });
   // A resume wakes the Electron main process and background sync services, but
   // Chromium's requests to Vite can remain suspended. The blank screen in dev
   // is therefore a renderer recovery problem, not a stopped message listener.
@@ -1409,6 +1429,8 @@ app.whenReady().then(async () => {
       if (require('../src/services/plugins/PluginProtocol').isBlockedMediaRequest(request.headers, (request as any).referrer, 'http://localhost:27799')) {
         return new Response('Forbidden', { status: 403 });
       }
+      // Facebook CDN video (shared reels): fetched with the Referer the CDN requires and streamed (facebookVideoStream)
+      if (isFacebookVideoStreamUrl(request.url)) return await streamFacebookVideo(request, { agentFor: facebookAccountAgent });
       const requestUrl = new URL(request.url);
       // Host form from Chromium ("local-media://d/dir/a.mp4") or slash form → "D:/dir/a.mp4", "media/…" (Windows), "/…"
       let filePath = localMediaUrlToPath(request.url, { windows: process.platform === 'win32' });
@@ -1671,6 +1693,7 @@ app.whenReady().then(async () => {
   registerLoginIpc(mainWindow);
   registerZaloIpc();
   registerDatabaseIpc();
+  registerChatIpc();
   registerFileIpc();
   registerCRMIpc();
   registerWorkflowIpc();
@@ -1750,6 +1773,8 @@ app.whenReady().then(async () => {
     reconnectAllFBAccounts().catch(err => {
       console.error('[main] reconnectAllFBAccounts error:', err.message);
     });
+    // Facebook accounts reconnect right after the computer wakes up, not after their MQTT backoff
+    startFacebookWakeReconnect();
     reconnectAllTelegramAccounts().catch(err => {
       console.error('[main] reconnectAllTelegramAccounts error:', err.message);
     });

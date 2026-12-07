@@ -265,19 +265,35 @@ function remoteMediaUrl(item: StarredItem, preferThumb = false): string {
   if (content) {
     let params = content.params;
     if (typeof params === 'string') { try { params = JSON.parse(params); } catch { params = null; } }
+    // A video's thumbnail only: its href is the video stream, an <img> cannot show it
     const url = preferThumb
-      ? (content.thumb || params?.thumb || content.href)
+      ? (content.thumb || params?.thumbUrl || params?.thumb)
       : (params?.hd || params?.rawUrl || content.href || content.thumb);
     if (url) return str(url);
   }
   const attachment = firstAttachment(item.attachments);
-  return str(attachment?.thumb || attachment?.thumbnail || attachment?.url || attachment?.href);
+  return preferThumb
+    ? str(attachment?.thumb || attachment?.thumbnail)
+    : str(attachment?.thumb || attachment?.thumbnail || attachment?.url || attachment?.href);
 }
 
 function fileName(item: StarredItem): string {
   const content = parseObject(item.content);
   const attachment = firstAttachment(item.attachments);
   return str(content?.title || attachment?.file_name || attachment?.fileName || attachment?.name) || tr('Tệp đính kèm');
+}
+
+/** The same preview for any message row (forward dialog…): label by type + thumbnail. */
+export function messageRowPreview(msg: any, toMediaUrl?: (path: string) => string): StarredPreview {
+  const asText = (value: unknown) => (typeof value === 'string' ? value : value == null ? '' : JSON.stringify(value));
+  return buildStarredPreview({
+    key: '', ownerId: String(msg?.owner_zalo_id || ''), threadId: String(msg?.thread_id || ''), msgId: String(msg?.msg_id || ''),
+    starredAt: 0, timestamp: Number(msg?.timestamp) || 0, senderId: String(msg?.sender_id || ''), senderName: '', senderAvatar: '',
+    isSent: !!msg?.is_sent, threadName: '', threadAvatar: '', threadType: Number(msg?.thread_type) || 0,
+    channel: String(msg?.channel || ''), msgType: String(msg?.msg_type || ''), content: asText(msg?.content),
+    attachments: asText(msg?.attachments), localPaths: asText(msg?.local_paths),
+    isRecalled: msg?.is_recalled === 1 || msg?.msg_type === 'recalled', missing: false,
+  }, toMediaUrl);
 }
 
 /** What the panel shows for a starred message (text, or a thumbnail + label). */

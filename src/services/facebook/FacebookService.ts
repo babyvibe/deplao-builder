@@ -24,7 +24,10 @@ import { blockUser, unblockUser } from './actions/FacebookBlock';
 import { changeThreadTheme } from './actions/FacebookChangeTheme';
 import { createNote } from './actions/FacebookCreateNotes';
 import { FacebookMQTTListener } from './FacebookMQTTListener';
+import type { FacebookWakeAction } from './facebookWakeReconnect';
 import { FacebookE2EEBridge, BridgeInitialData, type BridgeHistoryPage } from './e2ee/FacebookE2EEBridge';
+import FacebookHistorySyncService from './history/FacebookHistorySyncService';
+import { FacebookCoverage, type FbCoverageMark } from './history/facebookCoverage';
 import {
   activityMs, isLightSpeedMessageId, messageInRange, nextHistoryAnchor, type FbHistorySyncRange,
 } from '../../shared/facebook/facebookHistorySync';
@@ -55,6 +58,7 @@ import {
 } from '../../shared/facebook/facebookSpecialMessages';
 import * as threadActions from './actions/FacebookThreadActions';
 import { FacebookMediaRepair, type MediaRepairResult } from './FacebookMediaRepair';
+import { FacebookSharedVideoResolver, type SharedVideoResult } from './media/facebookSharedVideo';
 import { secureGet, secureSet } from '../secure/SecureSettingsService';
 import path from 'path';
 import Logger from '../../utils/Logger';
@@ -76,7 +80,12 @@ const HISTORY_RISK_TEXT = tr('Facebook có dấu hiệu hạn chế / yêu cầu
 /** Where a history page comes from: the LightSpeed FetchMessagesTask (bridge) or GraphQL (when there is no message to use as the mark yet). */
 type FbHistorySource = 'lightspeed' | 'graphql' | 'secure_history';
 type FbHistoryPageResult =
-  | { success: true; saved: number; received: number; stored: number; count: number; hasMoreBefore: boolean; minTimestampMs: number; minMessageId?: string; source: FbHistorySource }
+  | {
+    success: true; saved: number; received: number; stored: number; count: number; hasMoreBefore: boolean; minTimestampMs: number;
+    minMessageId?: string; source: FbHistorySource;
+    /** New messages (not on the machine before) from other people: unread when the catch-up has no count from Facebook. */
+    freshIncoming?: number;
+  }
   | { success: false; code: 'BRIDGE_DOWN' | 'BRIDGE_OLD' | 'E2EE' | 'FETCH' | 'RISK' | 'COOLDOWN' | 'BUSY' | 'CANCELLED'; error: string; source?: FbHistorySource };
 
 /** Attachment fields kept in the stored JSON besides type / url / name (sticker id, poster, size, media refresh key). */
@@ -98,6 +107,25 @@ const BRIDGE_PROXY_SCHEMES = new Set(['http', 'https', 'socks5', 'socks5h']);
 
 /** Messenger accepts an edit for 15 minutes after the message was sent. */
 const FB_EDIT_WINDOW_MS = 15 * 60_000;
+/** ERROR_QUEUE_OVERFLOW answers in a row (the listener fetches a fresh sequence id before each retry) before MQTT is parked. */
+const FB_MQTT_PARK_AFTER_OVERFLOWS = 3;
+/** Heartbeat checks in a row (30 s apart) with the encrypted socket up and LightSpeed down before LightSpeed counts as stuck. */
+const FB_LIGHTSPEED_STUCK_PROBES = 4;
+/**
+ * Wait after a bridge restart for a stuck LightSpeed before the next one (the first restart runs at once). The count starts
+ * over once LightSpeed works the longest gap after the last restart.
+ */
+const FB_LIGHTSPEED_RESTART_GAPS_MS = [10 * 60_000, 20 * 60_000, 40 * 60_000, 60 * 60_000];
+/** How often the connection is checked for stretches without Messenger delivery (FacebookCoverage). */
+const FB_COVERAGE_TICK_MS = 30_000;
+/** A shorter MQTT drop is not caught up: MQTT replays what it missed after a short reconnect. */
+const FB_COVERAGE_MIN_GAP_MS = 2 * 60_000;
+/** Least time between two automatic catch-ups (a socket that keeps reconnecting gets one per this). */
+const FB_COVERAGE_SPACING_MS = 2 * 60_000;
+/** The saved "Messenger delivered until" mark is refreshed at most this often while connected. */
+const FB_COVERAGE_SAVE_MS = 5 * 60_000;
+/** Check this long after the connection came back (it settles first) instead of waiting for the next regular check. */
+const FB_COVERAGE_RECHECK_MS = 5_000;
 
 export class FacebookService {
   private static instances = new Map<string, FacebookService>();
@@ -118,15 +146,28 @@ export class FacebookService {
   /** Last known good MQTT seqId - used as the fallback when getLastSeqId fails,
    *  to avoid connecting with seqId=0 → ERROR_QUEUE_OVERFLOW */
   private _lastGoodSeqId: string = '0';
-  /** Counts how many times the MQTT listener hit a persistent ERROR_QUEUE_OVERFLOW.
-   *  When > 0, ensureConnected() no longer creates a new MQTT listener,
-   *  it only uses the bridge status to decide whether a message can be sent. */
+  /** ERROR_QUEUE_OVERFLOW answers since the MQTT sync queue last worked. */
   private _mqttOverflowCount: number = 0;
+  /**
+   * MQTT is parked for this account: Facebook answered every sync queue with ERROR_QUEUE_OVERFLOW, even with a fresh
+   * sequence id (accounts moved to Messenger's newer sync keep an old, frozen sync_sequence_id). The listener is stopped,
+   * the bridge (LightSpeed + encrypted socket) carries the messages and the account status follows the bridge.
+   */
+  private mqttParked: boolean = false;
 
   // ─── E2EE Bridge ──────────────────────────────────────────────────────────
   private e2eeBridge: FacebookE2EEBridge | null = null;
   private e2eeSender: FacebookE2EESender | null = null;
   private e2eeStatus: FBE2EEStatus = 'disconnected';
+  /** The bridge finished starting (startE2EEBridge) and has not stopped or died since. */
+  private bridgeUp: boolean = false;
+  /** Heartbeat checks in a row that found the bridge's LightSpeed socket (ordinary messages) down while E2EE was up. */
+  private lightSpeedDownProbes: number = 0;
+  /** Bridge restarts for a stuck LightSpeed since it last worked, and when the last one ran (they get rarer). */
+  private lightSpeedRestarts: number = 0;
+  private lightSpeedRestartAt: number = 0;
+  /** Login check after the bridge failed to start with MQTT parked (nothing else notices an expired login then). */
+  private parkedLoginCheck: Promise<void> | null = null;
   /** Serialize on-demand restarts so repeated sends cannot race bridge generations. */
   private e2eeRetryPromise: Promise<void> | null = null;
   private e2eeEnabled: boolean = true; // Can be disabled if the binary is not found
@@ -134,14 +175,27 @@ export class FacebookService {
   private e2eeThreads: Set<string> = new Set();
   /** The history loading pace "giống người dùng thật" (like a real user), shared by the background sync and the load on scroll of this account. */
   private readonly historyPacer = new FacebookHumanPacer();
+  /**
+   * Stretches without Messenger delivery (app off, computer asleep, disconnected, LightSpeed down): caught up automatically
+   * (FacebookHistorySyncService.catchUp). Created at the first connect of this run.
+   */
+  private coverage: FacebookCoverage | null = null;
+  private coverageTimer: ReturnType<typeof setInterval> | null = null;
+  private coverageRecheck: ReturnType<typeof setTimeout> | null = null;
+  /** Last coverage mark written to app_settings. */
+  private coverageSaved: FbCoverageMark | null = null;
   /** Track thread IDs known to be NON-E2EE (sent through the bridge sendMessage / MQTT successfully) */
   private _nonE2EEThreads: Set<string> = new Set();
+  /** The way the last 1:1 send went through, and when (preferredSendWay). Created on first use. */
+  private _lastSendWay?: Map<string, { way: 'e2ee' | 'normal'; at: number }>;
   /** Debounce avatar refresh - only once per user / session */
   private avatarRefreshDebounce = new Set<string>();
   /** Background name / picture lookups of this account's conversations (created on first use). */
   private profileResolver: FacebookProfileResolver | null = null;
   /** Downloads / refreshes media of messages (FacebookMediaRepair). */
   private mediaRepairer: FacebookMediaRepair | null = null;
+  /** Shared reel / video cards: the MP4 read from the video page (created on first use). */
+  private sharedVideoResolver: FacebookSharedVideoResolver | null = null;
   /** Encrypted read receipts already sent, per thread: newest message time (ms). */
   private e2eeReadSentAt = new Map<string, number>();
   /** WhatsApp presence sent for the encrypted chats ("available" while one is on screen or being typed in). */
@@ -335,6 +389,9 @@ export class FacebookService {
   private setStatus(status: FBAccountStatus): void {
     const wasConnected = this.status === 'connected';
     this.status = status;
+    // Messages may be missing from the last good check on; caught up once the account is connected again
+    if (wasConnected && status !== 'connected') this.coverage?.markDrop();
+    if (status === 'connected' && !wasConnected) this.scheduleCoverageCheck('connected again');
     EventBroadcaster.emit('fb:onConnectionStatus', {
       fbAccountId: this.getFacebookId(),
       status,
@@ -397,6 +454,7 @@ export class FacebookService {
 
     this.setStatus('connecting');
     Logger.log(`[FacebookService:${this.accountId}] Connecting...`);
+    this.beginCoverage();
 
     // Clean up the old listener before creating a new one - avoids a memory leak + overlapping timers
     if (this.listener) {
@@ -511,6 +569,7 @@ export class FacebookService {
         switch (s) {
           case 'connected':
             this.setStatus('connected');
+            this.restartE2EEIfDown();
             break;
           case 'disconnected':
             // When MQTT closes → switch to disconnected so the UI does not show "đã kết nối" (connected)
@@ -555,19 +614,25 @@ export class FacebookService {
         }
       });
 
-      // Track ERROR_QUEUE_OVERFLOW - if the overflow persists and the bridge is alive,
-      // stop the MQTT listener completely, since the bridge has its own MQTT that handles all traffic
+      // ERROR_QUEUE_OVERFLOW over and over: this account's MQTT sync cannot work, the bridge carries it (parkMqtt).
+      // Without a bridge the listener keeps its own retries and gives up with 'error', as before.
       this.listener.on('overflow', (_seqId: string) => {
         this._mqttOverflowCount++;
-        Logger.warn(`[FacebookService:${this.accountId}] MQTT overflow #${this._mqttOverflowCount} - will skip MQTT reconnect if persistent`);
-        // When overflow > 2 times and the bridge is already connected → stop the MQTT listener completely
-        // The bridge has its own internal MQTT, so the TypeScript MQTT listener is no longer needed
-        if (this._mqttOverflowCount > 2 && this.e2eeBridge?.isAlive()) {
-          Logger.warn(`[FacebookService:${this.accountId}] Persistent MQTT overflow + bridge alive → disabling MQTT listener, relying on bridge`);
-          if (this.listener) {
-            this.listener.disconnect();
-            // Keep listener = null so ensureConnected does not try to create it again
-          }
+        // The listener continues from a fresh sequence id: what Facebook had queued for it is gone
+        this.coverage?.markDrop(true);
+        Logger.warn(`[FacebookService:${this.accountId}] MQTT overflow #${this._mqttOverflowCount}`);
+        if (this.mqttParked || (this.e2eeEnabled && this._mqttOverflowCount >= FB_MQTT_PARK_AFTER_OVERFLOWS)) {
+          this.parkMqtt();
+        }
+      });
+
+      this.listener.on('queueReady', () => {
+        this._mqttOverflowCount = 0;
+        if (this.mqttParked) {
+          this.mqttParked = false;
+          this.lightSpeedDownProbes = 0;
+          this.lightSpeedRestarts = 0;
+          Logger.log(`[FacebookService:${this.accountId}] MQTT sync queue works again - MQTT no longer parked`);
         }
       });
 
@@ -608,6 +673,12 @@ export class FacebookService {
    * Disconnects
    */
   public async disconnect(): Promise<void> {
+    this.endCoverage();
+    // The next connect gives MQTT a new chance
+    this.mqttParked = false;
+    this._mqttOverflowCount = 0;
+    this.lightSpeedDownProbes = 0;
+    this.lightSpeedRestarts = 0;
     this.profileResolver?.stop();
     this.profileResolver = null;
     // Disconnect E2EE bridge first
@@ -628,7 +699,10 @@ export class FacebookService {
   public async checkHealth(): Promise<{ alive: boolean; listenerConnected: boolean; reason?: string }> {
     try {
       const cookieAlive = await this.checkCookieHealth();
-      const listenerConnected = this.listener?.isConnected() || false;
+      // Parked MQTT: the bridge is the listener
+      const listenerConnected = this.mqttParked
+        ? this.isBridgeTransportUp() && !this.isLightSpeedStuck()
+        : (this.listener?.isConnected() || false);
 
       if (!cookieAlive) {
         return { alive: false, listenerConnected, reason: 'cookie_expired' };
@@ -1158,6 +1232,9 @@ export class FacebookService {
       return;
     }
 
+    this.bridgeUp = false;
+    // A new LightSpeed socket: unfinished down checks were about the old one (a stuck one stays stuck until it works)
+    if (!this.isLightSpeedStuck()) this.lightSpeedDownProbes = 0;
     this.setE2EEStatus('connecting');
 
     try {
@@ -1286,6 +1363,8 @@ export class FacebookService {
       this.setE2EEStatus('connected');
       this._e2eeReconnectAttempts = 0;
       this._clearE2EEReconnect();
+      this.bridgeUp = true;
+      this.syncParkedStatus();
 
       // 5. Create sender (reuses bridge)
       this.e2eeSender = new FacebookE2EESender({ mode: 'reuse', bridge: this.e2eeBridge });
@@ -1302,7 +1381,9 @@ export class FacebookService {
           this.e2eeBridge = null;
         }
         this.setE2EEStatus('disconnected');
+        this.bridgeUp = false;
         this._scheduleE2EEReconnect('bridge process closed', 3_000);
+        this.syncParkedStatus();
       });
 
       this.e2eeBridge.on('error', (err: Error) => {
@@ -1321,8 +1402,11 @@ export class FacebookService {
       }
       this.e2eeSender = null;
       this.setE2EEStatus('error');
+      this.bridgeUp = false;
       // NON-FATAL: groups still work via MQTT
       this._scheduleE2EEReconnect('startup failed', 5_000);
+      this.syncParkedStatus();
+      this.checkParkedLogin();
     }
   }
 
@@ -1344,6 +1428,8 @@ export class FacebookService {
     this._clearE2EEReconnect();
     this.e2eeSender = null;
     this.setE2EEStatus('disconnected');
+    this.bridgeUp = false;
+    this.syncParkedStatus();
   }
 
   /** Heartbeat: periodically checks whether the bridge is still responsive (BUG #8 fix) */
@@ -1366,11 +1452,15 @@ export class FacebookService {
         // transport is healthy. Do not use the bridge's normal LightSpeed
         // state here: regular Facebook messages use FacebookMQTTListener and
         // this bridge can receive E2EE while LightSpeed remains disconnected.
+        // With MQTT parked they do come through LightSpeed: noteLightSpeed watches it.
         const e2eeConnected = (probe as any)?.e2eeConnected;
         if (e2eeConnected !== true) {
           throw new Error(`bridge reports encrypted socket disconnected (e2ee=${e2eeConnected})`);
         }
         this._e2eeHeartbeatFailCount = 0; // Reset on success
+        if (this.e2eeBridge === bridgeInstance && this.e2eeBridgeGen === bridgeGen) {
+          this.noteLightSpeed((probe as any)?.connected === true);
+        }
       } catch {
         this._e2eeHeartbeatFailCount++;
         Logger.warn(`[FacebookService:${this.accountId}] E2EE heartbeat fail #${this._e2eeHeartbeatFailCount}`);
@@ -1382,7 +1472,9 @@ export class FacebookService {
             bridgeInstance.close().catch(() => {});
             this.e2eeBridge = null;
           }
+          this.bridgeUp = false;
           this._scheduleE2EEReconnect('heartbeat failed', 1_000);
+          this.syncParkedStatus();
         }
       }
     }, 30000); // Check every 30 s
@@ -1398,7 +1490,11 @@ export class FacebookService {
 
   /** Restart a stale E2EE transport once; all paths share retryE2EE serialization. */
   private _scheduleE2EEReconnect(reason: string, delayMs: number): void {
-    if (!this.e2eeEnabled || (!this.isConnected() && this.status !== 'connecting')) return;
+    // Parked MQTT: the bridge is the account's only transport, so it restarts whatever the account status says (not after
+    // an expired login)
+    const transportWanted = this.isConnected() || this.status === 'connecting'
+      || (this.mqttParked && this.status !== 'cookie_expired');
+    if (!this.e2eeEnabled || !transportWanted) return;
     if (this._e2eeReconnectTimer) return;
 
     const scheduledGeneration = this.e2eeBridgeGen;
@@ -1420,6 +1516,308 @@ export class FacebookService {
       clearTimeout(this._e2eeReconnectTimer);
       this._e2eeReconnectTimer = null;
     }
+  }
+
+  /**
+   * MQTT is connected again. The E2EE bridge is only restarted while MQTT is up (_scheduleE2EEReconnect), so a bridge that
+   * closed or was stopped by its heartbeat during the outage (computer asleep, network down) stayed down until a 1:1 send
+   * needed it, and encrypted chats received nothing meanwhile. A bridge that is running or already restarting is left alone.
+   */
+  private restartE2EEIfDown(reason: string = 'regular transport back'): void {
+    if (!this.e2eeEnabled || this.e2eeBridge || this._e2eeReconnectTimer || this.e2eeRetryPromise) return;
+    this._scheduleE2EEReconnect(reason, 1_000);
+  }
+
+  /**
+   * Facebook keeps answering this account's MQTT sync queue with ERROR_QUEUE_OVERFLOW: MQTT stops until the account is
+   * disconnected or the app restarts, and the bridge carries the messages. The listener used to retry for a few minutes and
+   * give up with 'error', so the account showed Offline while the bridge still delivered every message, and Kết nối lại
+   * (Reconnect) only started the same loop again.
+   */
+  private parkMqtt(): void {
+    // Called from the listener's 'overflow' event: the listener sees it is stopped and does not reconnect
+    this.listener?.disconnect();
+    if (!this.mqttParked) {
+      this.mqttParked = true;
+      Logger.warn(`[FacebookService:${this.accountId}] MQTT sync queue overflows every time (${this._mqttOverflowCount}x): MQTT parked, the bridge carries the messages`);
+      // A bridge that died earlier while no restart was due (one that runs or is starting is left alone)
+      this.restartE2EEIfDown('MQTT parked');
+    }
+    // Also after a connect while parked, which left the status at 'connecting'
+    this.syncParkedStatus();
+  }
+
+  /**
+   * Parked MQTT: the account status follows the bridge. Connected while it runs with LightSpeed working; connecting while it
+   * starts, restarts or waits for a stuck LightSpeed; disconnected when it is down.
+   */
+  private syncParkedStatus(): void {
+    if (!this.mqttParked || this.status === 'cookie_expired') return;
+    let next: FBAccountStatus = 'disconnected';
+    if (this.isBridgeTransportUp() && !this.isLightSpeedStuck()) next = 'connected';
+    else if (this.e2eeRetryPromise || this.e2eeBridge?.isAlive()) next = 'connecting';
+    if (next !== this.status) this.setStatus(next);
+  }
+
+  /** The bridge's LightSpeed socket (ordinary messages) is stuck: down for several checks, or a failure it does not recover from. */
+  private isLightSpeedStuck(): boolean {
+    return this.lightSpeedDownProbes >= FB_LIGHTSPEED_STUCK_PROBES;
+  }
+
+  /**
+   * LightSpeed state from a heartbeat check (the encrypted socket was up) or a bridge event. Acted on with MQTT parked only:
+   * ordinary messages then come through LightSpeed alone, so a stuck one meant silence while the encrypted chats still
+   * worked and the account showed connected.
+   */
+  private noteLightSpeed(up: boolean): void {
+    if (up) {
+      if (this.isLightSpeedStuck()) Logger.log(`[FacebookService:${this.accountId}] Bridge LightSpeed socket works again`);
+      if (this.mqttParked && this.lightSpeedDownProbes > 0) this.scheduleCoverageCheck('LightSpeed back');
+      this.lightSpeedDownProbes = 0;
+      // A socket that gets stuck again soon after each restart keeps the longer gaps
+      const gaps = FB_LIGHTSPEED_RESTART_GAPS_MS;
+      if (Date.now() - this.lightSpeedRestartAt >= gaps[gaps.length - 1]) this.lightSpeedRestarts = 0;
+      this.syncParkedStatus();
+      return;
+    }
+    if (!this.mqttParked) return;
+    this.lightSpeedDownProbes++;
+    // The bridge drops older messages Messenger hands over again after the reconnect: catch up from before the drop
+    this.coverage?.markDrop(true);
+    if (this.isLightSpeedStuck()) this.restartForLightSpeed(`down for ${this.lightSpeedDownProbes} checks in a row`);
+  }
+
+  /** LightSpeed reported a failure that retrying its socket does not fix: stuck at once. */
+  private lightSpeedFailed(reason: string): void {
+    if (!this.mqttParked) return;
+    this.lightSpeedDownProbes = Math.max(this.lightSpeedDownProbes, FB_LIGHTSPEED_STUCK_PROBES);
+    this.restartForLightSpeed(reason);
+  }
+
+  /**
+   * Parked MQTT, LightSpeed stuck: restart the bridge. The new one loads the Messenger page again (fresh sync state, and the
+   * recent messages come with it). The first restart runs at once; the next ones wait 10, 20, 40, then 60 minutes after the
+   * previous one. The encrypted chats pause for the restart. A bridge that is down or starting is handled elsewhere.
+   */
+  private restartForLightSpeed(reason: string): void {
+    this.syncParkedStatus();
+    if (!this.mqttParked || !this.e2eeEnabled || this.e2eeRetryPromise || !this.isBridgeTransportUp()) return;
+    if (this.status === 'cookie_expired') return;
+    if (this.lightSpeedRestarts > 0) {
+      const gaps = FB_LIGHTSPEED_RESTART_GAPS_MS;
+      if (Date.now() - this.lightSpeedRestartAt < gaps[Math.min(this.lightSpeedRestarts - 1, gaps.length - 1)]) return;
+    }
+    this.lightSpeedRestarts++;
+    this.lightSpeedRestartAt = Date.now();
+    Logger.warn(`[FacebookService:${this.accountId}] Bridge LightSpeed socket stuck (${reason}) with MQTT parked: restarting the bridge (restart ${this.lightSpeedRestarts})`);
+    this._clearE2EEReconnect();
+    this.retryE2EE().catch((err: any) => {
+      Logger.warn(`[FacebookService:${this.accountId}] Bridge restart for LightSpeed failed: ${err?.message || err}`);
+    });
+    this.syncParkedStatus();
+  }
+
+  /**
+   * With MQTT parked nothing else notices an expired login (the listener's own checks are stopped): when the bridge cannot
+   * start, ask Facebook once whether the session still holds. A network error does not count (checkCookieHealth).
+   */
+  private checkParkedLogin(): void {
+    if (!this.mqttParked || this.status === 'cookie_expired' || this.parkedLoginCheck) return;
+    const check: Promise<void> = this.checkCookieHealth()
+      .then((alive) => {
+        if (alive || !this.mqttParked || this.status === 'cookie_expired') return;
+        Logger.warn(`[FacebookService:${this.accountId}] Bridge cannot start and Facebook rejects the session - cookie expired`);
+        this._clearE2EEReconnect();
+        this.setStatus('cookie_expired');
+        try {
+          const fbId = this.getFacebookId();
+          if (fbId) EventBroadcaster.broadcastListenerDead(fbId, 'cookie_expired');
+        } catch {}
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (this.parkedLoginCheck === check) this.parkedLoginCheck = null;
+      });
+    this.parkedLoginCheck = check;
+  }
+
+  /** The bridge finished starting and its process still runs. */
+  private isBridgeTransportUp(): boolean {
+    return this.bridgeUp && this.e2eeBridge?.isAlive() === true;
+  }
+
+  /** Messenger delivers ordinary messages to this machine right now: MQTT, or with MQTT parked the bridge's LightSpeed socket. */
+  private isRealtimeHealthy(): boolean {
+    if (this.status !== 'connected') return false;
+    if (this.mqttParked) return this.isBridgeTransportUp() && !(this.lightSpeedDownProbes > 0);
+    return this.listener?.isActuallyConnected() === true;
+  }
+
+  /**
+   * Connect: the first one of this run catches up from the saved mark (when Messenger last delivered here); a later one
+   * starts MQTT and the bridge from the current state, so what arrived since the last good check is caught up too. Then the
+   * connection is checked every 30 s.
+   */
+  private beginCoverage(): void {
+    if (!this.coverage) {
+      this.coverage = new FacebookCoverage({
+        tickMs: FB_COVERAGE_TICK_MS, minGapMs: FB_COVERAGE_MIN_GAP_MS, spacingMs: FB_COVERAGE_SPACING_MS,
+      });
+      this.coverageSaved = this.loadCoverageMark();
+      this.coverage.start(this.coverageSaved, this.newestStoredMessageMs());
+      this.saveCoverageMark(true);
+    } else {
+      this.coverage.markDrop(true);
+    }
+    if (!this.coverageTimer) {
+      this.coverageTimer = setInterval(() => this.coverageTick('check'), FB_COVERAGE_TICK_MS);
+      (this.coverageTimer as any)?.unref?.();
+    }
+  }
+
+  /** Disconnect: no more checks; the stretch until the next connect is caught up then. */
+  private endCoverage(): void {
+    if (this.coverageTimer) clearInterval(this.coverageTimer);
+    if (this.coverageRecheck) clearTimeout(this.coverageRecheck);
+    this.coverageTimer = null;
+    this.coverageRecheck = null;
+    if (!this.coverage) return;
+    this.coverage.markDrop(true);
+    this.saveCoverageMark(true);
+  }
+
+  /** The connection came back: check in a few seconds instead of at the next regular check. */
+  private scheduleCoverageCheck(reason: string): void {
+    if (!this.coverageTimer || this.coverageRecheck) return;
+    this.coverageRecheck = setTimeout(() => {
+      this.coverageRecheck = null;
+      this.coverageTick(reason);
+    }, FB_COVERAGE_RECHECK_MS);
+    (this.coverageRecheck as any)?.unref?.();
+  }
+
+  private coverageTick(reason: string): void {
+    if (!this.coverage || !this.coverageTimer) return;
+    const since = this.coverage.tick(this.isRealtimeHealthy());
+    this.saveCoverageMark(false);
+    if (since > 0) this.runCatchUp(since, reason);
+  }
+
+  /** Load the messages missed since `sinceMs` (after the app has settled), then report the outcome to the coverage. */
+  private runCatchUp(sinceMs: number, reason: string): void {
+    whenStartupSettled(() => {
+      const coverage = this.coverage;
+      if (!coverage) return;
+      // Disconnected or offline again while the app settled: the next good check starts it
+      if (!this.coverageTimer || !this.isRealtimeHealthy()) {
+        coverage.requeue();
+        this.saveCoverageMark(true);
+        return;
+      }
+      FacebookHistorySyncService.getInstance().catchUp(this.getFacebookId(), sinceMs, async () => this, {
+        reason,
+        onDone: (outcome) => {
+          const next = coverage.done(outcome.ok, { dropped: outcome.dropped });
+          Logger.log(`[FacebookService:${this.accountId}] Missed-message catch-up since ${new Date(sinceMs).toISOString()}: ${outcome.ok ? 'complete' : outcome.dropped ? 'stopped by the user' : 'incomplete'}, ${outcome.saved} new message(s), next step: ${next}`);
+          this.saveCoverageMark(true);
+        },
+      });
+    });
+  }
+
+  private coverageKey(): string {
+    return `fb_catchup_mark:${this.accountId}`;
+  }
+
+  private loadCoverageMark(): FbCoverageMark | null {
+    try {
+      const raw = DatabaseService.getInstance().getSetting(this.coverageKey());
+      if (!raw) return null;
+      const value = JSON.parse(raw);
+      const liveAt = Number(value?.liveAt) || 0;
+      const gapSince = Number(value?.gapSince) || 0;
+      return { liveAt, ...(gapSince > 0 ? { gapSince } : {}) };
+    } catch {
+      return null;
+    }
+  }
+
+  /** Saves the mark when the open stretch changed or Messenger delivered for a few more minutes (`force`: now). */
+  private saveCoverageMark(force: boolean): void {
+    if (!this.coverage) return;
+    const mark = this.coverage.mark();
+    const prev = this.coverageSaved;
+    const liveAt = mark.liveAt || prev?.liveAt || 0;
+    const gapChanged = (prev?.gapSince || 0) !== (mark.gapSince || 0);
+    if (!force && !gapChanged && liveAt - (prev?.liveAt || 0) < FB_COVERAGE_SAVE_MS) return;
+    const next: FbCoverageMark = { liveAt, ...(mark.gapSince ? { gapSince: mark.gapSince } : {}) };
+    try {
+      DatabaseService.getInstance().setSetting(this.coverageKey(), JSON.stringify(next));
+      this.coverageSaved = next;
+    } catch { /* DB closed (app quitting): the last saved mark stays */ }
+  }
+
+  /** Newest Messenger message stored for this account (the catch-up start when no mark was saved yet). */
+  private newestStoredMessageMs(): number {
+    try {
+      const row = DatabaseService.getInstance().queryOne?.(
+        `SELECT MAX(timestamp) AS ts FROM messages WHERE owner_zalo_id = ? AND channel = 'facebook'`,
+        [String(this.getFacebookId())],
+      ) as { ts?: number } | undefined;
+      return activityMs(row?.ts);
+    } catch {
+      return 0;
+    }
+  }
+
+  /**
+   * Parked MQTT, bridge down: start it now instead of after its backoff (every try fails while the network is gone, so the
+   * wait grows to 5 minutes). A bridge that runs or is starting, or a restart in progress, is left alone.
+   */
+  private restartBridgeNow(reason: string): boolean {
+    if (!this.e2eeEnabled || this.e2eeRetryPromise || this.e2eeBridge?.isAlive()) return false;
+    this._clearE2EEReconnect();
+    this._e2eeReconnectAttempts = 0;
+    Logger.log(`[FacebookService:${this.accountId}] Restarting the bridge now (${reason})`);
+    this.retryE2EE().catch((err: any) => {
+      Logger.warn(`[FacebookService:${this.accountId}] Bridge restart failed (${reason}): ${err?.message || err}`);
+    });
+    this.syncParkedStatus();
+    return true;
+  }
+
+  /**
+   * ensureConnected with MQTT parked: the bridge is the account's transport. When it is down it starts again (not awaited)
+   * and the web session is refreshed, so a send can still go out meanwhile (the old overflow fallback).
+   */
+  private async ensureBridgeTransport(): Promise<boolean> {
+    if (this.status === 'cookie_expired') return false;
+    if (this.isBridgeTransportUp()) {
+      this.syncParkedStatus();
+      return true;
+    }
+    this.restartBridgeNow('reconnect');
+    try {
+      this.dataFB = await initSession(this.cookie, this.httpsAgent);
+      return true;
+    } catch (err: any) {
+      Logger.warn(`[FacebookService:${this.accountId}] Session refresh failed (MQTT parked, bridge down): ${err.message}`);
+      return false;
+    }
+  }
+
+  /** reconnectAfterWake with MQTT parked: a bridge that died while the computer slept starts again now. */
+  private wakeBridge(reason: string): FacebookWakeAction {
+    if (this.isBridgeTransportUp()) {
+      if (!this.isLightSpeedStuck()) return 'connected';
+      this.restartForLightSpeed(`computer woke up: ${reason}`);
+      return 'connecting';
+    }
+    if (this.e2eeRetryPromise || this.e2eeBridge?.isAlive()) return 'connecting';
+    // Bridge turned off: the full connect gives MQTT a new chance (ensureConnected)
+    if (!this.e2eeEnabled) return 'needs-connect';
+    this.restartBridgeNow(`computer woke up: ${reason}`);
+    return 'reconnecting';
   }
 
   /**
@@ -1449,17 +1847,18 @@ export class FacebookService {
   /**
    * Saves history messages from the bridge (the inbox pages / a conversation's history pages) as history: does not emit fb:onMessage, does not
    * increase unread. `range` (if given) drops messages outside the time range. Returns: stored = number of messages written, fresh = new messages (not yet
-   * on the machine), received = messages in the range.
+   * on the machine), received = messages in the range, freshIncoming = new messages from other people (no system / unsent ones).
    */
   private persistBridgeMessages(
     messages: NonNullable<BridgeInitialData['messages']>,
     range?: FbHistorySyncRange,
-  ): { stored: number; fresh: number; received: number } {
+  ): { stored: number; fresh: number; received: number; freshIncoming: number } {
     const db = DatabaseService.getInstance();
     const ownFacebookId = String(this.getFacebookId());
     let stored = 0;
     let fresh = 0;
     let received = 0;
+    let freshIncoming = 0;
     for (const message of messages) {
       const id = String(message?.id || '');
       const threadId = String(message?.threadId ?? '').replace(/@.*$/, '');
@@ -1492,9 +1891,12 @@ export class FacebookService {
         ...(preview ? { preview } : {}),
       });
       stored += 1;
-      if (!exists) fresh += 1;
+      if (!exists) {
+        fresh += 1;
+        if (senderId !== '' && senderId !== ownFacebookId && type !== 'system' && !message.isUnsent) freshIncoming += 1;
+      }
     }
-    return { stored, fresh, received };
+    return { stored, fresh, received, freshIncoming };
   }
 
   /**
@@ -1541,12 +1943,17 @@ export class FacebookService {
    * load when the conversation has no message to use as the mark yet: the message type is taken from the first attachment, template messages → fb.template;
    * a row that already exists gets its sender / direction fixed (an old copy may have been saved wrongly). `range` (if given) drops messages outside it. Returns like persistBridgeMessages.
    */
-  public persistGraphQLHistory(threadId: string, messages: any[], range?: FbHistorySyncRange): { stored: number; fresh: number; received: number } {
+  public persistGraphQLHistory(
+    threadId: string,
+    messages: any[],
+    range?: FbHistorySyncRange,
+  ): { stored: number; fresh: number; received: number; freshIncoming: number } {
     const db = DatabaseService.getInstance();
     const ownFacebookId = String(this.getRealFacebookId() || this.getFacebookId()).replace(/@.*$/, '');
     let stored = 0;
     let fresh = 0;
     let received = 0;
+    let freshIncoming = 0;
     for (const msg of Array.isArray(messages) ? messages : []) {
       if (!msg?.id) continue;
       if (range && !messageInRange(msg.timestampMs, range)) continue;
@@ -1587,22 +1994,31 @@ export class FacebookService {
         // Reconcile existing rows while the history API still has the
         // canonical participant id, so messages stored by an older client
         // immediately regain the correct sender and direction on refresh.
+        // Only rows that differ are written: a correct row keeps its read / recalled
+        // status (every page used to reset it to sent / received).
+        const senderName = String(msg.senderName || '');
         db.run(
           `UPDATE fb_messages
            SET sender_id = ?, sender_name = CASE WHEN ? != '' THEN ? ELSE sender_name END, is_self = ?
-           WHERE id = ? AND account_id = ?`,
-          [senderId, msg.senderName || '', msg.senderName || '', isSelf, msg.id, this.accountId],
+           WHERE id = ? AND account_id = ?
+             AND (COALESCE(sender_id, '') != ? OR COALESCE(is_self, 0) != ? OR (? != '' AND COALESCE(sender_name, '') != ?))`,
+          [senderId, senderName, senderName, isSelf, msg.id, this.accountId, senderId, isSelf, senderName, senderName],
         );
         db.run(
-          `UPDATE messages SET sender_id = ?, is_sent = ?, status = ?
-           WHERE msg_id = ? AND owner_zalo_id = ? AND channel = 'facebook'`,
-          [senderId, isSelf, isSelf ? 'sent' : 'received', msg.id, ownFacebookId],
+          `UPDATE messages SET sender_id = ?, is_sent = ?,
+             status = CASE WHEN COALESCE(status, '') = 'recalled' THEN status ELSE ? END
+           WHERE msg_id = ? AND owner_zalo_id = ? AND channel = 'facebook'
+             AND (COALESCE(sender_id, '') != ? OR COALESCE(is_sent, 0) != ?)`,
+          [senderId, isSelf, isSelf ? 'sent' : 'received', msg.id, ownFacebookId, senderId, isSelf],
         );
       }
       stored += 1;
-      if (!exists) fresh += 1;
+      if (!exists) {
+        fresh += 1;
+        if (senderId !== '' && !isSelf && msgType !== 'system' && !msg.isUnsent) freshIncoming += 1;
+      }
     }
-    return { stored, fresh, received };
+    return { stored, fresh, received, freshIncoming };
   }
 
   /**
@@ -1689,6 +2105,10 @@ export class FacebookService {
 
       case 'ready':
         Logger.log(`[FacebookService:${this.accountId}] E2EE bridge ready (isNewSession=${data?.isNewSession})`);
+        // A new LightSpeed socket (the bridge started): with MQTT parked, what arrived before it is not delivered again
+        if (this.mqttParked) this.coverage?.markDrop(true);
+        // The bridge sends it when its LightSpeed socket has connected and synced
+        this.noteLightSpeed(true);
         this.seedBridgeThreadState().catch(() => {});
         break;
 
@@ -1735,6 +2155,12 @@ export class FacebookService {
         // a healthy isConnected probe) may do that. Otherwise sends queue on a
         // bridge that cannot yet encrypt (FB-01).
         Logger.log(`[FacebookService:${this.accountId}] E2EE bridge LightSpeed socket reconnected`);
+        // With MQTT parked, messages Messenger hands over again after the reconnect are dropped as old: catch them up
+        if (this.mqttParked) {
+          this.coverage?.markDrop(true);
+          this.scheduleCoverageCheck('LightSpeed reconnected');
+        }
+        this.noteLightSpeed(true);
         break;
 
       case 'error':
@@ -1756,6 +2182,15 @@ export class FacebookService {
             Logger.warn(`[FacebookService:${this.accountId}] E2EE bridge socket sync timed out (transient, Meta reconnect in progress)`);
           } else {
             Logger.error(`[FacebookService:${this.accountId}] E2EE bridge event error${code ? ` (code=${code})` : ''}: ${message}`);
+          }
+          // LightSpeed failures that retrying the socket does not fix: code 1 = it stopped for good; a failed database sync
+          // repeats until the Messenger page is loaded again (mautrix-meta reloads it too)
+          if (code === 1) {
+            this.lightSpeedFailed(`permanent error: ${message}`);
+            // Facebook closed the socket as unauthorized: the login may have expired
+            this.checkParkedLogin();
+          } else if (code === 0 && /failed to ensure db \d+ is synced/i.test(message)) {
+            this.lightSpeedFailed('database sync failed');
           }
         }
         break;
@@ -2831,6 +3266,7 @@ export class FacebookService {
       await retry;
     } finally {
       if (this.e2eeRetryPromise === retry) this.e2eeRetryPromise = null;
+      this.syncParkedStatus();
     }
   }
 
@@ -2947,6 +3383,50 @@ export class FacebookService {
   /** Checks whether E2EE is connected */
   public isE2EEConnected(): boolean {
     return this.e2eeStatus === 'connected' && this.e2eeBridge?.isAlive() === true;
+  }
+
+  private noteSendWay(threadId: string, way: 'e2ee' | 'normal'): void {
+    if (!this._lastSendWay) this._lastSendWay = new Map();
+    this._lastSendWay.set(threadId, { way, at: Date.now() });
+  }
+
+  /**
+   * The way the other person's newest message in this 1:1 came: the encrypted chat (the bridge's numeric id) or the normal one
+   * ("mid.$…"). null = no message from them yet / not known.
+   */
+  private latestIncomingWay(threadId: string): { way: 'e2ee' | 'normal'; at: number } | null {
+    const owner = String(this.getFacebookId?.() || '');
+    if (!owner || !/^\d+$/.test(threadId)) return null;
+    try {
+      const row = DatabaseService.getInstance()?.queryOne?.(
+        `SELECT msg_id, timestamp FROM messages
+         WHERE owner_zalo_id = ? AND thread_id = ? AND channel = 'facebook' AND is_sent = 0
+           AND msg_id NOT LIKE 'call-%' AND msg_id NOT LIKE 'temp_%'
+         ORDER BY timestamp DESC LIMIT 1`,
+        [owner, threadId],
+      ) as { msg_id?: string; timestamp?: number } | undefined;
+      const id = String(row?.msg_id || '');
+      const at = Number(row?.timestamp) || 0;
+      if (id.startsWith('mid.$')) return { way: 'normal', at };
+      if (/^\d+$/.test(id)) return { way: 'e2ee', at };
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * The way a 1:1 send tries first. Messenger can keep two chats with the same person, the normal one and the encrypted one,
+   * listed as two conversations there while Deplao shows one: a reply sent the other way lands in the chat the person is not
+   * reading. So the reply follows the person's newest message, unless a later send of Deplao learnt the way (a refusal and the
+   * other way working). Without either: encrypted first, unless the chat is known to be normal.
+   */
+  public preferredSendWay(threadId: string): 'e2ee' | 'normal' {
+    const incoming = this.latestIncomingWay(threadId);
+    const learnt = this._lastSendWay?.get(threadId);
+    if (incoming && (!learnt || incoming.at >= learnt.at)) return incoming.way;
+    if (learnt) return learnt.way;
+    return this._nonE2EEThreads.has(threadId) ? 'normal' : 'e2ee';
   }
 
   /** A normal 1:1 is only considered known after a REST probe succeeded in
@@ -3081,6 +3561,7 @@ export class FacebookService {
 
   /** The 1:1 went through end-to-end encrypted: remembered as an encrypted chat (DB too, kept across restarts). */
   public rememberE2EEThread(threadId: string): void {
+    this.noteSendWay(threadId, 'e2ee');
     this._nonE2EEThreads.delete(threadId);
     if (this.e2eeThreads.has(threadId)) return;
     this.e2eeThreads.add(threadId);
@@ -3090,6 +3571,7 @@ export class FacebookService {
 
   /** The 1:1 went through the normal way: remembered as a normal chat for this session, the encrypted flag of the DB cleared. */
   public rememberNormalThread(threadId: string): void {
+    this.noteSendWay(threadId, 'normal');
     const wasE2EE = this.e2eeThreads.delete(threadId);
     if (!this._nonE2EEThreads.has(threadId)) {
       this._nonE2EEThreads.add(threadId);
@@ -3462,8 +3944,9 @@ export class FacebookService {
       // `typeChat: 'user'`: the normal send uses the 1:1 form, and a 1:1 that goes through is remembered as normal
       const normalOpts: FBSendOptions = { ...opts, typeChat: 'user' };
 
-      // ── PATH A: E2EE first (skip if thread already known non-E2EE) ────
-      if (!this._nonE2EEThreads.has(threadId)) {
+      // ── PATH A: E2EE first (unless the reply follows the normal chat, see preferredSendWay) ────
+      const preferredWay = this.preferredSendWay(threadId);
+      if (preferredWay === 'e2ee') {
         let e2eeReady = this.isE2EEConnected();
         let e2eeRecoveryError = '';
         if (!e2eeReady) {
@@ -3545,7 +4028,7 @@ export class FacebookService {
       }
 
       // ── PATH B: normal send (known normal chat, or a probe while the bridge is unavailable) ──
-      const knownNormal = this._nonE2EEThreads.has(threadId);
+      const knownNormal = preferredWay === 'normal';
       const restResult = await this.sendNormalMessage(threadId, body, normalOpts);
       if (restResult.success && restResult.messageId) return restResult;
 
@@ -4421,6 +4904,23 @@ export class FacebookService {
     return this.mediaRepairer.repair(messageId);
   }
 
+  /** Shared reel / video card: the MP4 read from the Facebook video page with this account's session (played in the card). */
+  public resolveSharedVideo(url: string, force = false): Promise<SharedVideoResult> {
+    if (!this.sharedVideoResolver) {
+      this.sharedVideoResolver = new FacebookSharedVideoResolver({
+        accountId: this.accountId,
+        session: () => this.dataFB,
+        httpsAgent: () => this.httpsAgent,
+      });
+    }
+    return this.sharedVideoResolver.resolve(url, force);
+  }
+
+  /** The account's proxy agent (undefined = direct): shared video files are streamed through it, like the page. */
+  public videoStreamAgent(): unknown {
+    return this.httpsAgent;
+  }
+
   private async resolveMessageThreadKind(messageId: string): Promise<{ threadId?: string; senderId?: string; kind: 'user' | 'group' | 'unknown'; error?: string }> {
     const message = DatabaseService.getInstance().queryOne?.(
       'SELECT thread_id, sender_id FROM fb_messages WHERE id = ? AND account_id = ?',
@@ -4750,7 +5250,7 @@ export class FacebookService {
     }
     this.historyPacer.recordResult(true, Date.now() - startedAt);
     const messages = Array.isArray(res.messages) ? res.messages : [];
-    const { stored, fresh, received } = this.persistGraphQLHistory(threadId, messages, range);
+    const { stored, fresh, received, freshIncoming } = this.persistGraphQLHistory(threadId, messages, range);
     let oldest: { id: string; ts: number } | null = null;
     for (const m of messages) {
       const ts = activityMs(m?.timestampMs);
@@ -4768,7 +5268,30 @@ export class FacebookService {
       minTimestampMs: oldest?.ts || 0,
       minMessageId: oldest?.id,
       source: 'graphql',
+      freshIncoming,
     };
+  }
+
+  /** A real user's pace before asking Facebook for a history page. A result means: do not ask (BUSY / CANCELLED). */
+  private async historyTurn(opts: {
+    mode?: 'background' | 'interactive';
+    shouldStop?: () => boolean;
+    onWait?: (wait: PacerWait) => void;
+  }): Promise<FbHistoryPageResult | null> {
+    if (opts.mode === 'interactive') {
+      const plan = this.historyPacer.planInteractivePage();
+      if ('busy' in plan) return { success: false, code: 'BUSY', error: tr('Đang tải nhiều tin cũ — thử lại sau ít phút') };
+      if (plan.ms > 0 && !(await sleepUnlessStopped(plan.ms, opts.shouldStop))) {
+        return { success: false, code: 'CANCELLED', error: tr('Đã huỷ') };
+      }
+      return null;
+    }
+    const plan = this.historyPacer.planBackgroundPage();
+    if (plan.ms > 0) {
+      opts.onWait?.(plan);
+      if (!(await sleepUnlessStopped(plan.ms, opts.shouldStop))) return { success: false, code: 'CANCELLED', error: tr('Đã huỷ') };
+    }
+    return null;
   }
 
   /**
@@ -4793,6 +5316,12 @@ export class FacebookService {
       latestKnownMs?: number;
       /** Messages of `threadId` are saved under this conversation (an encrypted group continuing an ordinary one). */
       storeAs?: string;
+      /**
+       * The newest page (no anchor) comes through GraphQL even when the machine has a message to anchor on: messages that
+       * arrived after the newest stored one (app off, computer asleep, connection lost) would be skipped by FetchMessagesTask,
+       * which only goes back from its anchor.
+       */
+      topViaGraphQL?: boolean;
     } = {},
   ): Promise<FbHistoryPageResult> {
     const cooldown = this.historyPacer.cooldownRemaining();
@@ -4818,7 +5347,19 @@ export class FacebookService {
       }
       return this.fetchHistoryPage(openId, anchor, range, { ...opts, storeAs: id });
     }
+    let topFailed: FbHistoryPageResult | null = null;
+    if (opts.topViaGraphQL && !opts.storeAs && !anchor.messageId && !(anchor.timestampMs > 0)) {
+      const wait = await this.historyTurn(opts);
+      if (wait) return wait;
+      const top = await this.fetchGraphQLHistoryPage(id, range);
+      if (!('error' in top) || top.code === 'RISK') return top;
+      // GraphQL failed: the newest stored message is the anchor when it is not clearly older than the latest activity
+      topFailed = top;
+      Logger.warn(`[FacebookService:${this.accountId}] newest history page via GraphQL failed thread=${id}: ${top.error}`);
+    }
     const ref = this.resolveHistoryAnchor(opts.storeAs || id, anchor, opts.latestKnownMs);
+    // No anchor either: GraphQL was the only way and just failed
+    if (!ref && topFailed) return topFailed;
     if (ref) {
       const bridge = this.e2eeBridge;
       if (!bridge?.isAlive()) {
@@ -4829,19 +5370,8 @@ export class FacebookService {
       }
     }
     // A real user's pace before asking Facebook
-    if (opts.mode === 'interactive') {
-      const plan = this.historyPacer.planInteractivePage();
-      if ('busy' in plan) return { success: false, code: 'BUSY', error: tr('Đang tải nhiều tin cũ — thử lại sau ít phút') };
-      if (plan.ms > 0 && !(await sleepUnlessStopped(plan.ms, opts.shouldStop))) {
-        return { success: false, code: 'CANCELLED', error: tr('Đã huỷ') };
-      }
-    } else {
-      const plan = this.historyPacer.planBackgroundPage();
-      if (plan.ms > 0) {
-        opts.onWait?.(plan);
-        if (!(await sleepUnlessStopped(plan.ms, opts.shouldStop))) return { success: false, code: 'CANCELLED', error: tr('Đã huỷ') };
-      }
-    }
+    const wait = await this.historyTurn(opts);
+    if (wait) return wait;
     // The ordinary thread an encrypted group continues: without a LightSpeed anchor there is nothing older to fetch
     if (!ref && opts.storeAs) return { success: true, saved: 0, received: 0, stored: 0, count: 0, hasMoreBefore: false, minTimestampMs: 0, source: 'lightspeed' };
     if (!ref) return this.fetchGraphQLHistoryPage(id, range);
@@ -4874,7 +5404,7 @@ export class FacebookService {
     this.historyPacer.recordResult(true, Date.now() - startedAt);
     const pageMessages = Array.isArray(page?.messages) ? page.messages : [];
     const messages = opts.storeAs ? pageMessages.map(m => ({ ...m, threadId: opts.storeAs as any })) : pageMessages;
-    const { stored, fresh, received } = this.persistBridgeMessages(messages, range);
+    const { stored, fresh, received, freshIncoming } = this.persistBridgeMessages(messages, range);
     return {
       success: true,
       saved: fresh,
@@ -4885,6 +5415,7 @@ export class FacebookService {
       minTimestampMs: activityMs(page?.minTimestampMs) || (messages.length ? Math.min(...messages.map(m => activityMs(m.timestampMs) || Infinity)) : 0),
       minMessageId: page?.minMessageId || undefined,
       source: 'lightspeed',
+      freshIncoming,
     };
   }
 
@@ -4897,7 +5428,7 @@ export class FacebookService {
     range: FbHistorySyncRange,
     opts: {
       shouldStop?: () => boolean;
-      onPage?: (page: { saved: number; received: number }) => void;
+      onPage?: (page: { saved: number; received: number; freshIncoming: number }) => void;
       onWait?: (wait: PacerWait) => void;
       /** The newest known activity of the conversation (conversation list) - the first page detects that the machine is missing messages at the start. */
       latestKnownMs?: number;
@@ -4914,7 +5445,9 @@ export class FacebookService {
         mode: 'background',
         shouldStop: opts.shouldStop,
         onWait: opts.onWait,
-        // Range up to now: compare the newest message on the machine with the newest activity (an end in the past does not need this)
+        // Range up to now: the newest page through GraphQL (messages after the newest stored one are not skipped); if that
+        // fails, compare the newest message on the machine with the newest activity (an end in the past does not need this)
+        topViaGraphQL: pages === 0 && range.toTs == null,
         latestKnownMs: pages === 0 && range.toTs == null ? opts.latestKnownMs : undefined,
       });
       // tsconfig strict:false does not narrow the union by `success` → use 'error' in res
@@ -4931,7 +5464,7 @@ export class FacebookService {
       pages += 1;
       saved += res.saved;
       received += res.received;
-      opts.onPage?.({ saved: res.saved, received: res.received });
+      opts.onPage?.({ saved: res.saved, received: res.received, freshIncoming: res.freshIncoming || 0 });
       const next = nextHistoryAnchor(
         { count: res.count, hasMoreBefore: res.hasMoreBefore, minTimestampMs: res.minTimestampMs, minMessageId: res.minMessageId },
         anchor,
@@ -5330,20 +5863,13 @@ export class FacebookService {
     // back online.  Continue with the listener/session health checks below so
     // a stale bridge never masks a necessary account reconnect.
 
-    // ── OVERFLOW PATH: MQTT queue persistently overflowing → do not create a new listener ──
-    // If _mqttOverflowCount > 2, creating a new listener only causes more overflow.
-    // Bridge is not alive → refresh the session to use the REST API.
-    if (this._mqttOverflowCount > 2) {
-      Logger.warn(`[FacebookService:${this.accountId}] MQTT overflow persistent (${this._mqttOverflowCount}x) - using REST only`);
-      try {
-        this.dataFB = await initSession(this.cookie, this.httpsAgent);
-        Logger.log(`[FacebookService:${this.accountId}] Session refreshed for overflow fallback`);
-        if (this.status !== 'connected') this.setStatus('connected');
-        return true;
-      } catch (err: any) {
-        Logger.warn(`[FacebookService:${this.accountId}] Session refresh failed: ${err.message}`);
-        return false;
-      }
+    // ── Parked MQTT (the sync queue overflows every time): the bridge is this account's transport ──
+    // A new listener would only overflow again; the bridge starts again when it is down.
+    if (this.mqttParked) {
+      if (this.e2eeEnabled) return this.ensureBridgeTransport();
+      // The bridge was turned off: nothing else can carry the messages, MQTT gets a new chance
+      this.mqttParked = false;
+      this._mqttOverflowCount = 0;
     }
 
     // Service says connected → verify the listener is really alive
@@ -5425,6 +5951,8 @@ export class FacebookService {
   private async waitForListenerReady(timeoutMs: number): Promise<boolean> {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
+      // Parked while waiting (overflow every time): no listener comes back, the caller asks the bridge
+      if (this.mqttParked) return false;
       if (this.isListenerActuallyConnected()) {
         // Correct status if it got out of sync
         if (this.status !== 'connected') {
@@ -5450,7 +5978,7 @@ export class FacebookService {
     const MAX_ATTEMPTS = 3;
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       const ready = await this.waitForListenerReady(timeoutMs);
-      if (!ready) return false;
+      if (!ready) return this.mqttParked ? this.ensureBridgeTransport() : false;
 
       // Stability window: wait 1 s to verify the connection is not overflowed straight away
       await new Promise(r => setTimeout(r, 1000));
@@ -5465,12 +5993,30 @@ export class FacebookService {
       Logger.warn(`[FacebookService:${this.accountId}] Connection lost during stability check (attempt ${attempt}/${MAX_ATTEMPTS}) - retrying`);
     }
 
+    if (this.mqttParked) return this.ensureBridgeTransport();
     Logger.warn(`[FacebookService:${this.accountId}] Connection unstable after ${MAX_ATTEMPTS} attempts - giving up`);
     return false;
   }
 
+  /**
+   * The computer just woke up (facebookWakeReconnect.ts): the MQTT listener connects again now instead of after its backoff.
+   * 'needs-connect' = no listener left to wake (an earlier connect failed): the caller runs the full connect.
+   */
+  public reconnectAfterWake(reason: string): FacebookWakeAction {
+    // An expired login needs the user; it is not a connection problem
+    if (this.status === 'cookie_expired') return 'skipped';
+    if (this._connectPromise) return 'connecting';
+    // MQTT parked after repeated queue overflows: the bridge is what has to come back
+    if (this.mqttParked) return this.wakeBridge(reason);
+    if (!this.listener) return 'needs-connect';
+    const result = this.listener.reconnectNow(reason);
+    return result === 'stopped' ? 'needs-connect' : result;
+  }
+
   /** Resets the MQTT listener's retry count (called when the user reconnects manually from the dashboard) */
   public resetListenerRetryCount(): void {
+    // A parked listener stays stopped: reviving it only starts the overflow loop again
+    if (this.mqttParked) return;
     if (this.listener) {
       this.listener.resetRetryCount();
       Logger.log(`[FacebookService:${this.accountId}] Listener retry count reset`);

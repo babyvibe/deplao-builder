@@ -108,7 +108,7 @@ export function OverviewPanel() {
           tr('<strong class="text-foreground">Thanh bên trái:</strong> avatar các tài khoản (bấm để chuyển tài khoản, nút <strong class="text-foreground">+</strong> để thêm) và các mục Dashboard · Chat · CRM · Báo cáo · Công cụ · Cài đặt.'),
           tr('<strong class="text-foreground">Công cụ:</strong> Workflow, Tích hợp, Quản lý công việc (ERP) và Ứng dụng, API &amp; Webhook.'),
           tr('<strong class="text-foreground">Thanh trên cùng:</strong> nút <em>Tất cả tính năng</em> để tìm và mở nhanh mọi trang (có thể ẩn / hiện từng mục trên thanh bên), đồng bộ tin nhắn cũ Zalo / Facebook, đổi giao diện Sáng / Tối.'),
-          tr('<strong class="text-foreground">Cài đặt:</strong> Hội thoại, Giao diện, Thông báo, Tài khoản, Proxy, Bảo mật, Nhân viên, Workspace, Lưu trữ, Internet &amp; Cloud, Giới thiệu, Log phiên bản, Nhật ký.'),
+          tr('<strong class="text-foreground">Cài đặt:</strong> Hội thoại, Tin nhắn nhanh/Nhãn, Giao diện, Thông báo, Tài khoản, Proxy, Bảo mật, Nhân viên, Workspace, Lưu trữ, Internet &amp; Cloud, Giới thiệu, Log phiên bản, Nhật ký.'),
         ]} />
       </Card>
 
@@ -121,7 +121,7 @@ export function OverviewPanel() {
           tr('RAM tối thiểu: <strong class="text-foreground">4 GB</strong> (đề xuất 8 GB trở lên)'),
           tr('Ổ đĩa còn nhiều dung lượng trống: tin nhắn, ảnh, video lưu trên máy và tăng dần theo thời gian (chuyển thư mục dữ liệu sang ổ khác ở Cài đặt → Lưu trữ)'),
           tr('Kết nối Internet ổn định để nhận tin nhắn theo thời gian thực'),
-          tr('Để app chạy liên tục <strong class="text-foreground">24/7</strong> nếu dùng workflow, chiến dịch hoặc cho nhân viên kết nối vào máy Boss. Nút × trên thanh tiêu đề chỉ ẩn app xuống khay hệ thống (vẫn nhận tin); muốn tắt hẳn: chuột phải vào biểu tượng Deplao ở khay hệ thống → <em>Thoát hoàn toàn</em>. Deplao tự mở cùng máy (chạy ngầm ở khay) nên khởi động lại máy không lỡ tin; tắt ở Cài đặt → Thông báo → Khởi động cùng máy.'),
+          tr('Để app chạy liên tục <strong class="text-foreground">24/7</strong> nếu dùng workflow, chiến dịch hoặc cho nhân viên kết nối vào máy Boss. Nút × trên thanh tiêu đề chỉ ẩn app xuống khay hệ thống (vẫn nhận tin); muốn tắt hẳn: chuột phải vào biểu tượng Deplao ở khay hệ thống → <em>Thoát hoàn toàn</em>. Deplao tự mở cùng máy nên khởi động lại máy không lỡ tin; tắt hoặc chọn chỉ chạy ngầm ở khay tại Cài đặt → Thông báo → Khởi động cùng máy.'),
           tr('Bộ cài chưa ký chứng chỉ nên lần đầu mở có thể bị cảnh báo: Windows chọn <em>More info</em> → <em>Run anyway</em>; macOS chuột phải → <em>Open</em> (hoặc System Settings → Privacy &amp; Security → <em>Open Anyway</em>).'),
         ]} />
         <div className="flex justify-end">

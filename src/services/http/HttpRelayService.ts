@@ -1686,6 +1686,12 @@ class HttpRelayService {
             if (method === 'GET' && pathname === '/api/query/messages/around') {
                 return this.json(res, 200, restHandlers.getMessagesAround(employee, { ...params, msgId: params.msgId }));
             }
+            if (method === 'GET' && pathname === '/api/query/messages/unread-window') {
+                return this.json(res, 200, restHandlers.getUnreadWindow(employee, params));
+            }
+            if (method === 'GET' && pathname === '/api/query/messages/after') {
+                return this.json(res, 200, restHandlers.getMessagesAfter(employee, params));
+            }
             if (method === 'GET' && pathname === '/api/query/messages/file') {
                 return this.json(res, 200, restHandlers.getFileMessages(employee, params));
             }
@@ -2408,7 +2414,20 @@ class HttpRelayService {
         // ── Messages: read / removed from app (the handler emits db:unreadChanged / event:delete like the Boss UI) ──
         if (pathname === '/api/command/messages/mark-read') {
             if (!zaloId) return accountRequired();
-            return this.invokeBossIpc('db:markAsRead', { zaloId, contactId: params.contactId });
+            return this.invokeBossIpc('db:markAsRead', { zaloId, contactId: params.contactId, keepMark: params.keepMark === true });
+        }
+        // Progressive read (scrolling through unread messages): lowers the Boss unread count, emits db:unreadChanged
+        if (pathname === '/api/command/messages/mark-read-up-to') {
+            if (!zaloId) return accountRequired();
+            return this.invokeBossIpc('db:markReadUpTo', {
+                zaloId, contactId: String(params.contactId || ''),
+                timestamp: Number(params.timestamp) || 0, msgId: String(params.msgId || ''),
+            });
+        }
+        // "Đánh dấu chưa đọc" kept on the Boss DB (the handler emits db:unreadChanged to every machine)
+        if (pathname === '/api/command/conversations/mark-unread') {
+            if (!zaloId) return accountRequired();
+            return this.invokeBossIpc('db:setMarkedUnread', { zaloId, contactId: String(params.contactId || ''), reason: 'manual' });
         }
         if (pathname === '/api/command/messages/delete') {
             if (!zaloId) return accountRequired();

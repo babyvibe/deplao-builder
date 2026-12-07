@@ -117,9 +117,10 @@ function prepareBootScreen(): void {
   const boot = pageDocument?.querySelector('#boot[data-deplao-boot]');
   if (!boot) return; // not the app page: never touch another document's theme
   try {
-    // Same default as appStore.loadTheme: light unless dark was chosen
+    // Same rule as appStore (loadThemeMode / systemTheme): light unless dark was chosen, or "Hệ thống" with a dark OS
     const saved = (globalThis as any).localStorage?.getItem('app_theme');
-    pageDocument.documentElement.dataset.theme = saved === 'dark' ? 'dark' : 'light';
+    const osDark = saved === 'system' && !!(globalThis as any).matchMedia?.('(prefers-color-scheme: dark)')?.matches;
+    pageDocument.documentElement.dataset.theme = saved === 'dark' || osDark ? 'dark' : 'light';
   } catch { /* storage unavailable: keep the dark pre-paint */ }
   boot.querySelectorAll('[data-boot]').forEach((el: any) => {
     const text = BOOT_TEXT[el.dataset?.boot || ''];
@@ -199,8 +200,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // ─── Sync messages from the phone (Zalo mobile → computer) ─────
   mobileSync: {
-    start: (zaloId: string, range?: { fromTs?: number | null; toTs?: number | null }) =>
-      ipcRenderer.invoke('zalo:mobileSync:start', { zaloId, fromTs: range?.fromTs ?? null, toTs: range?.toTs ?? null }),
+    start: (zaloId: string, range?: { fromTs?: number | null; toTs?: number | null; method?: 'v2' | 'backup' }) =>
+      ipcRenderer.invoke('zalo:mobileSync:start', { zaloId, fromTs: range?.fromTs ?? null, toTs: range?.toTs ?? null, method: range?.method ?? 'v2' }),
     cancel: (zaloId: string) => ipcRenderer.invoke('zalo:mobileSync:cancel', { zaloId }),
     getStatus: (zaloId: string) => ipcRenderer.invoke('zalo:mobileSync:status', { zaloId }),
   },
@@ -328,6 +329,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     db: {
     getMessages: (params: any) => ipcRenderer.invoke('db:getMessages', params),
     getMessagesAround: (params: any) => ipcRenderer.invoke('db:getMessagesAround', params),
+    getUnreadWindow: (params: any) => ipcRenderer.invoke('db:getUnreadWindow', params),
+    getMessagesAfter: (params: any) => ipcRenderer.invoke('db:getMessagesAfter', params),
     getContacts: (zaloId: string) => ipcRenderer.invoke('db:getContacts', { zaloId }),
     getContactById: (params: { zaloId: string; contactId: string }) => ipcRenderer.invoke('db:getContactById', params),
     getContactsFiltered: (params: any) => ipcRenderer.invoke('db:getContactsFiltered', params),
@@ -339,6 +342,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getFileMessages: (params: any) => ipcRenderer.invoke('db:getFileMessages', params),
     getUnreadCount: (zaloId: string) => ipcRenderer.invoke('db:getUnreadCount', { zaloId }),
     markAsRead: (params: any) => ipcRenderer.invoke('db:markAsRead', params),
+    markReadUpTo: (params: any) => ipcRenderer.invoke('db:markReadUpTo', params),
+    setMarkedUnread: (params: any) => ipcRenderer.invoke('db:setMarkedUnread', params),
     markConversationsReplied: (params: any) => ipcRenderer.invoke('db:markConversationsReplied', params),
     markMessageRecalled: (params: any) => ipcRenderer.invoke('db:markMessageRecalled', params),
     deleteMessages: (params: any) => ipcRenderer.invoke('db:deleteMessages', params),
@@ -547,6 +552,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // ─── UI language (main: electron/ipc/i18n/i18nIpc.ts) ───────────
   i18n: { getLanguages: () => ipcRenderer.invoke('i18n:getLanguages'), setLanguage: (lang: string) => ipcRenderer.invoke('i18n:setLanguage', { lang }) },
+
+  // ─── Chat settings kept in main (electron/ipc/chat/chatIpc.ts) ───
+  chat: {
+    getPrefs: () => ipcRenderer.invoke('chat:getPrefs'),
+    setPrefs: (patch: any) => ipcRenderer.invoke('chat:setPrefs', patch),
+    pickWallpaper: () => ipcRenderer.invoke('chat:pickWallpaper'),
+    clearWallpaper: () => ipcRenderer.invoke('chat:clearWallpaper'),
+    translate: (params: { text: string; to: string; manual?: boolean }) => ipcRenderer.invoke('chat:translate', params),
+  },
 
   // ─── Auto-update ─────────────────────────────────────────────────
   update: {
@@ -815,6 +829,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     setGroupPhoto:         (params: any) => ipcRenderer.invoke('fb:setGroupPhoto', params),
     votePollInThread:      (params: any) => ipcRenderer.invoke('fb:votePollInThread', params),
     repairMessageMedia:    (params: any) => ipcRenderer.invoke('fb:repairMessageMedia', params),
+    resolveSharedVideo:    (params: any) => ipcRenderer.invoke('fb:resolveSharedVideo', params),
     sendSticker:           (params: any) => ipcRenderer.invoke('fb:sendSticker', params),
     getRecentStickers:     (params: any) => ipcRenderer.invoke('fb:getRecentStickers', params),
     unlockEncryptedHistory: (params: any) => ipcRenderer.invoke('fb:unlockEncryptedHistory', params),
@@ -948,6 +963,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     setDialogMute:     (params: any) => ipcRenderer.invoke('telegramUser:setDialogMute', params),
     setDialogArchived: (params: any) => ipcRenderer.invoke('telegramUser:setDialogArchived', params),
     setDialogPin:      (params: any) => ipcRenderer.invoke('telegramUser:setDialogPin', params),
+    getPinnedDialogs:  (params: any) => ipcRenderer.invoke('telegramUser:getPinnedDialogs', params),
     getMessageReactions:(params: any) => ipcRenderer.invoke('telegramUser:getMessageReactions', params),
     getMessageReadParticipants: (params: { accountId: string; chatId: string; messageId: string }) => ipcRenderer.invoke('telegramUser:getMessageReadParticipants', params),
     addChatUser:       (params: any) => ipcRenderer.invoke('telegramUser:addChatUser', params),

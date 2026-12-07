@@ -772,7 +772,7 @@ function ImageThumb({ msg, onClickImage }: { msg: any; onClickImage?: () => void
     <div className="relative group/img cursor-pointer" onClick={handleClick}>
       {url ? (
         <img src={url} alt=""
-          className="w-full aspect-square object-cover rounded hover:opacity-80 transition-opacity bg-card"
+          className="pv-media w-full aspect-square object-cover rounded hover:opacity-80 transition-opacity bg-card"
           onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }} />
       ) : (
         <div className="w-full aspect-square rounded bg-card hover:bg-muted transition-colors" />
@@ -881,7 +881,7 @@ function FileRow({ msg }: { msg: any }) {
       >
         <span className="text-xl flex-shrink-0">{getFileIcon(ext)}</span>
         <div className="flex-1 min-w-0">
-          <p className="text-sm text-foreground truncate font-medium">{title}</p>
+          <p className="pv-message text-sm text-foreground truncate font-medium">{title}</p>
           <p className="text-[11px] text-muted-foreground">{sizeStr && `${sizeStr} · `}{dateStr}</p>
         </div>
       </button>
@@ -936,7 +936,7 @@ function LinkRow({ link }: { link: any }) {
       {/* Thumbnail */}
       <div className="w-9 h-9 rounded-lg flex-shrink-0 overflow-hidden bg-muted flex items-center justify-center border border-input/50">
         {link.thumb_url ? (
-          <img src={link.thumb_url} alt="" className="w-full h-full object-cover"
+          <img src={link.thumb_url} alt="" className="pv-media w-full h-full object-cover"
             onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }} />
         ) : (
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-muted-foreground">
@@ -947,8 +947,8 @@ function LinkRow({ link }: { link: any }) {
       </div>
       {/* Text */}
       <div className="flex-1 min-w-0">
-        <p className="text-sm text-foreground truncate font-medium">{link.title || link.url}</p>
-        <p className="text-[11px] text-muted-foreground truncate">{link.domain || link.url}</p>
+        <p className="pv-message text-sm text-foreground truncate font-medium">{link.title || link.url}</p>
+        <p className="pv-message text-[11px] text-muted-foreground truncate">{link.domain || link.url}</p>
         <p className="text-[11px] text-muted-foreground">{dateStr}</p>
       </div>
       {/* External icon */}

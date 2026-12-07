@@ -15,6 +15,7 @@ import { trx } from '@/lib/i18n/trx';
  * Shows the account list as horizontal cards in the middle of the screen.
  * Like Windows Alt+Tab: hold Ctrl + Tab to navigate, release Ctrl to select.
  * Index 0 = "Tất cả tài khoản" (All accounts) (virtual), indices 1..N = accounts[0..N-1].
+ * More cards than fit: the row slides so the selected card stays in the middle, faded edges show there are more.
  */
 export default function AccountSwitcherOverlay() {
   const { accountSwitcherOpen, accountSwitcherIndex, mergedInboxMode } = useAppStore(useShallow(s => ({
@@ -27,10 +28,39 @@ export default function AccountSwitcherOverlay() {
   const theme = useAppStore(s => s.theme);
   const isLight = theme === 'light';
 
-  if (!accountSwitcherOpen || accounts.length === 0) return null;
-
   // Normal mode: accounts[] directly. Merged mode: ["Tất cả" (All), ...accounts]
   const totalItems = mergedInboxMode ? accounts.length + 1 : accounts.length;
+
+  // Many accounts: keep the selected card in view (centered). Opening jumps straight to it, each Tab slides to the next one.
+  const scrollerRef = React.useRef<HTMLDivElement>(null);
+  const shownRef = React.useRef(false);
+  const [edges, setEdges] = React.useState({ left: false, right: false });
+  React.useLayoutEffect(() => {
+    if (!accountSwitcherOpen) {
+      shownRef.current = false;
+      return;
+    }
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+    const max = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+    const card = scroller.querySelector<HTMLElement>(`[data-switcher-index="${accountSwitcherIndex}"]`);
+    const left = card
+      ? Math.min(max, Math.max(0, card.offsetLeft + card.offsetWidth / 2 - scroller.clientWidth / 2))
+      : Math.min(max, scroller.scrollLeft);
+    // Wrapping from the last card back to the first (a jump across the row) moves at once, like Alt+Tab; one step slides
+    const far = Math.abs(left - scroller.scrollLeft) > scroller.clientWidth / 2;
+    scroller.scrollTo({ left, behavior: shownRef.current && !far ? 'smooth' : 'auto' });
+    shownRef.current = true;
+    const next = { left: left > 1, right: left < max - 1 };
+    setEdges(prev => (prev.left === next.left && prev.right === next.right ? prev : next));
+  }, [accountSwitcherOpen, accountSwitcherIndex, totalItems]);
+
+  if (!accountSwitcherOpen || accounts.length === 0) return null;
+
+  const fade = (on: boolean) => (on ? '3rem' : '0px');
+  const edgeMask = edges.left || edges.right
+    ? `linear-gradient(to right, transparent 0, #000 ${fade(edges.left)}, #000 calc(100% - ${fade(edges.right)}), transparent 100%)`
+    : undefined;
 
   /** Get the real account for a virtual index (null if it is "Tất cả" (All) in merged mode) */
   const getAcc = (vi: number) => mergedInboxMode ? accounts[vi - 1] ?? null : accounts[vi] ?? null;
@@ -42,6 +72,7 @@ export default function AccountSwitcherOverlay() {
       return (
         <div
           key="__all__"
+          data-switcher-index={virtualIdx}
           className={`flex flex-col items-center gap-2 p-4 rounded-2xl transition-all duration-150 min-w-[160px] ${
             sel
               ? isLight
@@ -101,6 +132,7 @@ export default function AccountSwitcherOverlay() {
     return (
       <div
         key={acc.zalo_id}
+        data-switcher-index={virtualIdx}
         className={`flex flex-col items-center gap-2 p-4 rounded-2xl transition-all duration-150 min-w-[160px] ${cardBg}`}
       >
         {/* Avatar */}
@@ -155,7 +187,8 @@ export default function AccountSwitcherOverlay() {
     <div className={`fixed inset-0 z-[9999] flex items-center justify-center ${
       isLight ? 'bg-white/60 backdrop-blur-sm' : 'bg-black/50 backdrop-blur-sm'
     }`}>
-      <div className="flex items-center gap-4 px-6 py-8 overflow-x-auto max-w-[90vw]" style={{ scrollbarWidth: 'none' }}>
+      <div ref={scrollerRef} className="relative flex items-center gap-4 px-6 py-8 overflow-x-auto max-w-[90vw]"
+        style={{ scrollbarWidth: 'none', maskImage: edgeMask, WebkitMaskImage: edgeMask }}>
         {Array.from({ length: totalItems }, (_, i) => renderCard(i))}
       </div>
     </div>

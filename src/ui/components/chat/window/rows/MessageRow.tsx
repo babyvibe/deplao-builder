@@ -46,12 +46,14 @@ import { resolveTelegramForward } from '../channels/telegram/forwardSource';
 import { TelegramPostRowFooter } from '../channels/telegram/TelegramPostRowFooter';
 import { handleTelegramInlineButton } from '@/lib/chat/links/chatLinks';
 import type { MessageRowContext } from './rowContext';
+import { UnreadDivider } from './UnreadDivider';
 
 /** Date marker (the first displayed message of each calendar day) */
 function renderDaySeparator(timestamp: number) {
   const label = formatDaySeparator(timestamp);
   return (
-    <div className="flex justify-center w-full my-2" data-day-label={label}>
+    // Not part of the copied text when selecting across days (like the other controls around the messages)
+    <div className="flex justify-center w-full my-2 select-none" data-day-label={label}>
       <span className="text-[11px] text-white bg-black/20 dark:bg-white/15 px-2.5 py-0.5 rounded-full">{label}</span>
     </div>
   );
@@ -91,7 +93,7 @@ export function rowNeighbours(
 export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number): React.ReactNode {
   const {
     activeAccountId, activeThreadId, activeContact, channelCap, contactList, threadReceipt, telegramGroupAdmins,
-    groupedFirstMsgs, groupedSkipIds, pollSkipIds, groupedStickerFirstMsgs, groupedStickerSkipIds, dayStartIds,
+    groupedFirstMsgs, groupedSkipIds, pollSkipIds, groupedStickerFirstMsgs, groupedStickerSkipIds, dayStartIds, unreadAnchorId,
     msgTypeCache, getRowMsgIds, getContact, getGroupMember, groupMembers, isGroupAdmin, revealedEditIds,
     isSelecting, selectedMsgIds, setSelectedMsgIds, dragSelectRef, clickSuppressUntilRef, setContextMenu,
     setManageGroupOpen, setUserProfilePopup, openViewer, openImageList, openVideoPlayer,
@@ -103,7 +105,10 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
   if (groupedStickerSkipIds.has(msg.msg_id)) return null;
 
   const isSent = !!msg.is_sent;
-  const daySeparator = dayStartIds.has(msg.msg_id) ? renderDaySeparator(Number(msg.timestamp) || 0) : null;
+  // Date marker, then the "Tin nhắn chưa đọc" bar when the first unread message starts this row
+  const dayMarker = dayStartIds.has(msg.msg_id) ? renderDaySeparator(Number(msg.timestamp) || 0) : null;
+  const isUnreadAnchor = !!unreadAnchorId && String(msg.msg_id) === unreadAnchorId;
+  const daySeparator = isUnreadAnchor ? <>{dayMarker}<UnreadDivider /></> : dayMarker;
   const { prevMsg, nextMsg } = rowNeighbours(ctx, msg, idx);
 
   // ── System / group-event notification ─────────────────────────
@@ -227,9 +232,11 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
   // Zalo / Telegram reaction button: outer bottom corner (right of others' messages, left of yours), 16 px past the edge
   // (the hover buttons on that side start after it)
   const isZaloReactions = reactionsShown && !isTelegramMsg && !isFacebook(msg.channel);
-  // Zalo's summary hangs 22 px under the frame (ZaloReactionCorner): keep that room before the next message
-  const reactionGap = isZaloReactions && hasReactions ? ' mb-6'
-    : reactionsShown && hasReactions && !telegramPostMeta && !isTelegramMsg && !isZaloReactions ? ' mb-3' : '';
+  // Reactions hanging under the frame: Zalo's summary 22 px (ZaloReactionCorner), Facebook's chip 26 px (MessageReactionCorner).
+  // The room for them is padding of the whole row, not a margin of the bubble column: the avatar and the hover buttons line up
+  // with the bottom of that column, so a margin there pushed them below the bubble.
+  const reactionRoom = isZaloReactions && hasReactions ? ' pb-6'
+    : reactionsShown && hasReactions && !telegramPostMeta && !isTelegramMsg && !isZaloReactions ? ' pb-7' : '';
 
   // Selection state for this message
   const isMsgSelected = isSelecting && selectedMsgIds.has(msg.msg_id);
@@ -257,7 +264,7 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
   // First visible message: attach ref for IntersectionObserver (loadMore trigger)
   return (
     <div key={msg.msg_id} id={`msg-${msg.msg_id}`} data-msg-ids={getRowMsgIds(msg)} data-out={isSent ? '' : undefined}
-      className={`flex flex-col mb-0.5 rounded-lg transition-colors ${isEcardMsg ? 'items-center' : isSent ? 'items-end' : 'items-start'} group/msg${isMsgSelected ? ' bg-blue-500/10 ring-1 ring-blue-500/40 rounded-lg' : ''}${isSelecting && !isEcardMsg ? ' cursor-pointer' : ''}`}
+      className={`pv-reveal flex flex-col mb-0.5 rounded-lg transition-colors ${isEcardMsg ? 'items-center' : isSent ? 'items-end' : 'items-start'} group/msg${reactionRoom}${isMsgSelected ? ' bg-blue-500/10 ring-1 ring-blue-500/40 rounded-lg' : ''}${isSelecting && !isEcardMsg ? ' cursor-pointer' : ''}`}
       onClick={isSelecting && !isEcardMsg ? (e) => {
         // Skip the click if a drag-select just ended (avoids toggling right after a drag)
         if (Date.now() < clickSuppressUntilRef.current) return;
@@ -318,12 +325,12 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
 
           {/* Channel post: the column is not wider than the post frame. The post frame is min(30rem, 100%) of this column itself; when measuring the column,
               the browser ignores the percentage → the column stretches to the whole chat, and the 👍 button (the column's corner) and the Reply button fall outside the post */}
-          <div className={`flex flex-col ${isEcardMsg ? 'w-full items-center' : isSent ? 'items-end' : 'items-start'} relative min-w-0${reactionGap}`}
+          <div className={`flex flex-col ${isEcardMsg ? 'w-full items-center' : isSent ? 'items-end' : 'items-start'} relative min-w-0`}
             style={telegramPostMeta ? { maxWidth: TELEGRAM_POST_MAX_WIDTH } : undefined}>
             {/* Sender name in a group for messages without a frame (stickers…); messages with a frame: inside the bubble (nameInBubble) */}
             {showGroupName && !nameInBubble && (
               <p className="flex items-center gap-2 mb-0.5 px-1 min-w-0 max-w-full">
-                <span className={`chat-peer-${senderPeer ?? 5} chat-peer-name truncate text-xs font-semibold`}>{displayName}</span>
+                <span className={`chat-peer-${senderPeer ?? 5} chat-peer-name pv-name truncate text-xs font-semibold`}>{displayName}</span>
                 {senderRank && <span className="chat-rank shrink-0 rounded-full px-1.5 py-px text-[10px] leading-4">{senderRank}</span>}
               </p>
             )}
@@ -337,7 +344,7 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
             <MessageStatusContext.Provider value={outgoingStatus}>
             <div style={telegramPostMeta ? (postEdgeMedia ? { width: TELEGRAM_POST_WIDTH } : { maxWidth: TELEGRAM_POST_WIDTH, minWidth: 'min(18rem, 100%)' }) : undefined}
               // No double-click reaction: a double-click selects a word, the quick reaction is the button at the message edge
-              className={`rounded-lg text-sm break-words min-w-0 max-w-full overflow-hidden${inlineTime || timeOnReactionRow ? ' relative' : ''}${hasQuote && !isNoBubbleMsg ? ' min-w-[13rem]' : ''} ${
+              className={`msg-bubble rounded-lg text-sm break-words min-w-0 max-w-full overflow-hidden${inlineTime || timeOnReactionRow ? ' relative' : ''}${hasQuote && !isNoBubbleMsg ? ' min-w-[13rem]' : ''} ${
               telegramPostMeta ? `${isSent ? 'bg-bubble-out border border-bubble-out-border' : 'bg-bubble-in border border-bubble-in-border'} rounded-lg` :
               bubbleShell ? (isSent ? 'bg-bubble-out text-foreground border border-bubble-out-border' : 'bg-bubble-in text-foreground border border-bubble-in-border') :
               isNoBubbleMsg ? '' : isSent
@@ -352,7 +359,7 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
               <div className={`flex items-center gap-2 min-w-0 ${bubbleShell ? `px-2.5 pt-1.5${quoteShell ? '' : ' pb-1.5'}` : 'mb-0.5'}${nameShell ? ' w-0 min-w-full' : ''}`}>
                 <button
                   type="button"
-                  className={`chat-peer-${senderPeer ?? 5} chat-peer-name min-w-0 truncate text-left text-[13px] font-semibold leading-5 hover:underline`}
+                  className={`chat-peer-${senderPeer ?? 5} chat-peer-name pv-name min-w-0 truncate text-left text-[13px] font-semibold leading-5 hover:underline`}
                   onClick={(e) => {
                     e.stopPropagation();
                     setUserProfilePopup({ userId: msg.sender_id, x: e.clientX, y: e.clientY });
@@ -424,7 +431,7 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
                   ? <FacebookPollBubble msg={msg} isSent={isSent} accountId={activeAccountId || ''} threadId={activeThreadId || ''} getPerson={pollPersonResolver(ctx)} />
                   : <TelegramPollBubble msg={msg} isSent={isSent} accountId={activeAccountId || ''} readOnly={fromUpgradedGroup || !isTelegramUser(msg.channel)} getPerson={pollPersonResolver(ctx)} />
               }
-              renderVideo={() => <VideoMessageBody ctx={ctx} msg={msg} telegramPostMeta={telegramPostMeta} />}
+              renderVideo={() => <VideoMessageBody ctx={ctx} msg={msg} isSent={isSent} telegramPostMeta={telegramPostMeta} />}
               renderVoice={() => <VoiceBubble msg={msg} isSent={isSent} />}
               renderFile={() => <FileBubble msg={msg} isSent={isSent} onOpenImage={(image) => openImageList([image], 0)} />}
               renderMedia={() => (
@@ -455,7 +462,7 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
                     onOpenSet={isTelegramUser(msg.channel) && /^\d+$/.test(String(msg.msg_id || '')) ? () => openStickerSetOfMessage(msg) : undefined} />
               }
               renderRtf={() => (
-                <RtfBubble msg={msg} allContacts={contactList} groupMembersList={groupMembers}
+                <RtfBubble msg={msg} isSent={isSent} allContacts={contactList} groupMembersList={groupMembers}
                   onMentionClick={(uid, e) => setUserProfilePopup({ userId: uid, x: e.clientX, y: e.clientY })} />
               )}
               renderText={() => isFbEmptyMsg ? <FacebookEmptyMessage msg={msg} /> : (

@@ -4,8 +4,11 @@
  * the next time the app freezes you can see right away what caused it (Settings → Logs, filter "Hiệu năng" (Performance)):
  *  - startMainThreadWatchdog(): a 1 s timer; a delay ≥ BLOCK_LOG_MS → "Luồng chính bị chặn ~X s (N s sau khi mở app)" (main thread blocked ~X s, N s after app start).
  *  - timeIpc(): measures the synchronous part of an IPC handler (handlerRegistry wraps every ipcMain.handle) → writes the channel name.
+ * A smaller delay (≥ PRESSURE_LAG_MS) is not logged here but tells background work to back off for a while (ioPressure.ts).
  */
 import Logger from '../Logger';
+import { PRESSURE_LAG_MS, noteIoPressure } from './ioPressure';
+import { TIME_JUMP_MS } from './systemIdle';
 
 /** Only log from this level up (under 1 s is a minor stutter that does not make the app "Not Responding"). */
 export const BLOCK_LOG_MS = 1000;
@@ -27,6 +30,8 @@ export function startMainThreadWatchdog(): void {
         if (lag >= BLOCK_LOG_MS) {
             Logger.warn(`[Hiệu năng] Luồng chính bị chặn ~${(lag / 1000).toFixed(1)} s (${sinceStart(now - lag)})`);
         }
+        // A jump of minutes = the machine slept (handled by systemIdle), not a stutter
+        if (lag >= PRESSURE_LAG_MS && lag < TIME_JUMP_MS) noteIoPressure('main', lag, now);
     }, TICK_MS);
     (timer as any).unref?.();
 }

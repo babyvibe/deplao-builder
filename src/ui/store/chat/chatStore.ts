@@ -6,7 +6,12 @@ import type { Channel } from '@/../configs/channels/channelConfig';
 import { CHANNEL, isZalo } from '@/lib/channels/channelHelper';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { mergePeerReceipts, type PeerReceipt } from '@/lib/chat/messages/messageStatus';
+import {
+  MESSAGE_WINDOW_MAX, acceptsIntoDetachedWindow, appendNewerRows, normalizeWindow, trimWindow, windowAfterReplace,
+  type MessageWindowState,
+} from '@/lib/chat/messages/messageWindow';
 import { replyStateFromMessages } from '../../../shared/chat/replyState';
+import { compareMessageOrder } from '../../../shared/chat/messageOrder';
 import { mergeZaloReactionAliases } from '../../../shared/zalo/zaloReactions';
 import { FB_TEMPLATE_MSG_TYPE, fbTemplateFromAttachments, shouldUpgradeFbTemplate } from '../../../shared/facebook/facebookTemplate';
 import { tr } from '../../../shared/i18n';
@@ -66,21 +71,19 @@ export function getMessageCacheKey(accountId: string, threadId: string, topicRoo
 }
 
 /**
- * Message display order: by time; for the same timestamp (Telegram only has seconds), by the platform's numeric id: Telegram / Zalo ids
- * increase in send order within a conversation (compared as big integers: length first, then digits). Non-numeric ids
- * (Facebook `mid.$…`, temp messages `temp_…`) keep their old order (stable sort).
+ * Message display order: by time; for the same timestamp (Telegram only has seconds), by the platform's numeric id
+ * (shared/chat/messageOrder, the main process orders the unread window the same way).
  */
 export function compareMessagesChronologically(
   a: { timestamp?: number | null; msg_id?: string | null },
   b: { timestamp?: number | null; msg_id?: string | null },
 ): number {
-  const dt = (a.timestamp || 0) - (b.timestamp || 0);
-  if (dt !== 0) return dt;
-  const ai = String(a.msg_id ?? '');
-  const bi = String(b.msg_id ?? '');
-  if (!/^\d+$/.test(ai) || !/^\d+$/.test(bi)) return 0;
-  if (ai.length !== bi.length) return ai.length - bi.length;
-  return ai < bi ? -1 : ai > bi ? 1 : 0;
+  return compareMessageOrder(a, b);
+}
+
+/** The open slice of this conversation does not reach its newest message (opened at the first unread message, scrolled far up, jumped). */
+export function isMessageWindowDetached(accountId: string, threadId: string, topicRootMessageId?: string | null): boolean {
+  return !!useChatStore.getState().messageWindows[getMessageCacheKey(accountId, threadId, topicRootMessageId)]?.hasNewer;
 }
 
 export function getMessageCacheKeysForThread(messages: Record<string, MessageItem[]>, accountId: string, threadId: string): string[] {
@@ -217,6 +220,8 @@ export interface ContactItem {
   reply_marked_at?: number;
   /** 1 = has unread messages with an @mention (name tag or @all) */
   has_mention?: number;
+  /** 1 = marked "chưa đọc" (by hand, or after an AI reply): unread_count stays >= 1 until read in Deplao (services/chat/unread/markedUnread) */
+  marked_unread?: number;
   /** Zalo auto-deletes new messages after N ms (ZL-05, 0 = off); Deplao still keeps the messages */
   zalo_auto_delete_ttl?: number;
   /** 1 = conversation is hidden on Zalo (ZL-03, a PIN is needed to view it) */
@@ -257,6 +262,11 @@ export interface ContactItem {
 interface ChatStore {
   contacts: Record<string, ContactItem[]>; // zaloId -> contacts[]
   messages: Record<string, MessageItem[]>; // `${zaloId}_${threadId}[__tg_topic__${topicRoot}]` -> messages[]
+  /**
+   * Same key as `messages`: a slice that does not reach the newest message (hasNewer) and the "Tin nhắn chưa đọc" divider
+   * (lib/chat/messages/messageWindow). No entry = attached to the newest message, no divider.
+   */
+  messageWindows: Record<string, MessageWindowState>;
   activeThreadId: string | null;
   activeThreadType: number;
   activeTopicId: string | null;    // Telegram Forum: currently selected topic
@@ -291,15 +301,30 @@ interface ChatStore {
   getFilteredContacts: (accountId: string) => ContactItem[];
 
   setContacts: (zaloId: string, contacts: ContactItem[]) => void;
-  setMessages: (zaloId: string, threadId: string, messages: MessageItem[], topicRootMessageId?: string | null) => void;
+  /**
+   * Replaces the conversation's messages. `opts.window`: state of the new slice (opening at the first unread message, a jump,
+   * back to the newest); without it the same slice patched keeps its state and any other list is the newest page.
+   */
+  setMessages: (zaloId: string, threadId: string, messages: MessageItem[], topicRootMessageId?: string | null, opts?: { window?: Partial<MessageWindowState> | null }) => void;
   addMessage: (zaloId: string, threadId: string, message: MessageItem, topicRootMessageId?: string | null) => void;
+  /**
+   * A page of newer messages added below a detached slice (scrolling down). `hasNewer`: more remain after the page. The oldest
+   * rows past MESSAGE_WINDOW_MAX are dropped; returns how many (the caller keeps the scroll position and re-enables older pages).
+   */
+  appendNewerMessages: (zaloId: string, threadId: string, messages: MessageItem[], opts: { hasNewer: boolean; topicRootMessageId?: string | null }) => number;
+  /**
+   * Drops the newest rows past `max` after older pages were loaded (the slice then no longer reaches the newest message).
+   * Returns how many rows were dropped.
+   */
+  trimNewestMessages: (zaloId: string, threadId: string, max?: number, topicRootMessageId?: string | null) => number;
   replaceTempMessage: (zaloId: string, threadId: string, tempContent: string, realMsg: Partial<MessageItem>) => void;
   prependMessages: (zaloId: string, threadId: string, messages: MessageItem[], topicRootMessageId?: string | null) => void;
   updateContact: (zaloId: string, contact: Partial<ContactItem> & { contact_id: string }) => void;
   setActiveThread: (threadId: string | null, type?: number) => void;
   incrementUnread: (zaloId: string, contactId: string) => void;
-  clearUnread: (zaloId: string, contactId: string) => void;
-  /** Set is_replied=1 + unread_count=0 for the conversation (when I sent the last message) */
+  /** Read in Deplao: unread 0 and the "chưa đọc" mark removed. keepMark (read elsewhere / my own message): a marked conversation stays at 1. */
+  clearUnread: (zaloId: string, contactId: string, opts?: { keepMark?: boolean }) => void;
+  /** Set is_replied=1 + unread_count=0 for the conversation (when I sent the last message; a "chưa đọc" mark keeps it at 1) */
   markReplied: (zaloId: string, contactId: string) => void;
   /** Sync is_replied based on the actual last message (called after messages are loaded) */
   syncRepliedState: (zaloId: string, contactId: string, ownZaloId: string) => void;
@@ -360,6 +385,7 @@ interface ChatStore {
 export const useChatStore = create<ChatStore>((set, get) => ({
   contacts: {},
   messages: {},
+  messageWindows: {},
   activeThreadId: null,
   activeThreadType: 0,
   activeTopicId: null,
@@ -407,6 +433,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     set({
       contacts: {},
       messages: {},
+      messageWindows: {},
       activeThreadId: null,
       activeThreadType: 0,
       activeTopicId: null,
@@ -446,7 +473,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       };
     }),
 
-  setMessages: (zaloId, threadId, messages, topicRootMessageId) => {
+  setMessages: (zaloId, threadId, messages, topicRootMessageId, opts) => {
     const key = getMessageCacheKey(zaloId, threadId, topicRootMessageId);
     set((state) => {
       // Preserve recalled state: if the message is already recalled in the current store
@@ -473,6 +500,16 @@ export const useChatStore = create<ChatStore>((set, get) => ({
           })
         : messages;
 
+      // Window state of the new list (lib/chat/messages/messageWindow): an entry only when detached or with a divider
+      const prevWindow = state.messageWindows[key];
+      const nextWindow = windowAfterReplace(prevWindow, existing, merged, opts?.window);
+      let messageWindows = state.messageWindows;
+      if (nextWindow !== prevWindow) {
+        messageWindows = { ...state.messageWindows };
+        if (nextWindow) messageWindows[key] = nextWindow;
+        else delete messageWindows[key];
+      }
+
       // Evict old cached threads to cap memory - keep active thread + 20 most recent
       const MAX_CACHED_THREADS = 20;
       let newMessages = { ...state.messages, [key]: merged };
@@ -486,9 +523,13 @@ export const useChatStore = create<ChatStore>((set, get) => ({
         const evictCount = threadKeys.length - MAX_CACHED_THREADS;
         for (let i = 0; i < evictCount && i < toEvict.length; i++) {
           delete newMessages[toEvict[i]];
+          if (messageWindows[toEvict[i]]) {
+            if (messageWindows === state.messageWindows) messageWindows = { ...state.messageWindows };
+            delete messageWindows[toEvict[i]];
+          }
         }
       }
-      return { messages: newMessages };
+      return messageWindows === state.messageWindows ? { messages: newMessages } : { messages: newMessages, messageWindows };
     });
   },
 
@@ -595,12 +636,66 @@ export const useChatStore = create<ChatStore>((set, get) => ({
         }
       }
 
+      // A slice that does not reach the newest message (opened at the first unread message, scrolled up): a new message from
+      // someone would leave a gap after it, so it is not added; scrolling down loads it, the ↓ button counts it.
+      if (state.messageWindows[key]?.hasNewer && !acceptsIntoDetachedWindow(existing, message, filtered.length !== existing.length)) {
+        return state;
+      }
+
       const updated = [...filtered, message];
       // Sort by timestamp ASC to maintain chronological order
       // (needed when old messages arrive after new ones, e.g. getGroupChatHistory)
       updated.sort(compareMessagesChronologically);
       return { messages: { ...state.messages, [key]: updated } };
     });
+  },
+
+  appendNewerMessages: (zaloId, threadId, messages, opts) => {
+    const key = getMessageCacheKey(zaloId, threadId, opts.topicRootMessageId);
+    let removed = 0;
+    set((state) => {
+      const existing = state.messages[key] || [];
+      const appended = appendNewerRows<MessageItem>(existing, messages, compareMessagesChronologically);
+      const trimmed = trimWindow(appended, 'oldest', MESSAGE_WINDOW_MAX);
+      removed = trimmed.removed;
+      const prevWindow = state.messageWindows[key];
+      const anchor = prevWindow?.unreadAnchorId && trimmed.rows.some((m) => String(m.msg_id) === prevWindow.unreadAnchorId)
+        ? prevWindow.unreadAnchorId : null;
+      const nextWindow = normalizeWindow({ hasNewer: opts.hasNewer, unreadAnchorId: anchor });
+      const sameWindow = (nextWindow?.hasNewer ?? false) === (prevWindow?.hasNewer ?? false)
+        && (nextWindow?.unreadAnchorId ?? null) === (prevWindow?.unreadAnchorId ?? null);
+      if (trimmed.rows === existing && sameWindow) return state;
+      let messageWindows = state.messageWindows;
+      if (!sameWindow) {
+        messageWindows = { ...state.messageWindows };
+        if (nextWindow) messageWindows[key] = nextWindow;
+        else delete messageWindows[key];
+      }
+      return {
+        messages: trimmed.rows === existing ? state.messages : { ...state.messages, [key]: trimmed.rows },
+        messageWindows,
+      };
+    });
+    return removed;
+  },
+
+  trimNewestMessages: (zaloId, threadId, max = MESSAGE_WINDOW_MAX, topicRootMessageId) => {
+    const key = getMessageCacheKey(zaloId, threadId, topicRootMessageId);
+    let removed = 0;
+    set((state) => {
+      const existing = state.messages[key] || [];
+      const trimmed = trimWindow(existing, 'newest', max);
+      if (trimmed.removed === 0) return state;
+      removed = trimmed.removed;
+      const prevWindow = state.messageWindows[key];
+      const anchor = prevWindow?.unreadAnchorId && trimmed.rows.some((m) => String(m.msg_id) === prevWindow.unreadAnchorId)
+        ? prevWindow.unreadAnchorId : null;
+      return {
+        messages: { ...state.messages, [key]: trimmed.rows },
+        messageWindows: { ...state.messageWindows, [key]: { hasNewer: true, unreadAnchorId: anchor } },
+      };
+    });
+    return removed;
   },
 
   prependMessages: (zaloId, threadId, messages, topicRootMessageId) => {
@@ -699,16 +794,18 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       };
     }),
 
-  clearUnread: (zaloId, contactId) =>
+  clearUnread: (zaloId, contactId, opts) =>
     set((state) => {
       const list = state.contacts[zaloId] || [];
-      // Already 0 → keep the old array (opening a conversation always calls this; a new array would redraw the whole conversation list)
-      if (!list.some((c) => c.contact_id === contactId && c.unread_count)) return state;
+      const keep = (c: ContactItem) => !!opts?.keepMark && !!c.marked_unread;
+      // Nothing changes → keep the old array (opening a conversation always calls this; a new array would redraw the whole conversation list)
+      const changes = (c: ContactItem) => (keep(c) ? c.unread_count !== 1 : !!(c.unread_count || c.marked_unread));
+      if (!list.some((c) => c.contact_id === contactId && changes(c))) return state;
       return {
         contacts: {
           ...state.contacts,
           [zaloId]: list.map((c) =>
-            c.contact_id === contactId ? { ...c, unread_count: 0 } : c
+            c.contact_id === contactId ? (keep(c) ? { ...c, unread_count: 1 } : { ...c, unread_count: 0, marked_unread: 0 }) : c
           ),
         },
       };
@@ -721,7 +818,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
         contacts: {
           ...state.contacts,
           [zaloId]: list.map((c) =>
-            c.contact_id === contactId ? { ...c, unread_count: 0, is_replied: 1 } : c
+            c.contact_id === contactId ? { ...c, unread_count: c.marked_unread ? 1 : 0, is_replied: 1 } : c
           ),
         },
       };
@@ -732,6 +829,8 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       const key = `${zaloId}_${contactId}`;
       const msgs = state.messages[key] || [];
       if (msgs.length === 0) return state;
+      // A slice that does not reach the newest message (opened at the first unread one) does not know the last message
+      if (state.messageWindows[getMessageCacheKey(zaloId, contactId)]?.hasNewer) return state;
       // Newest REAL message (shared/chat/replyState, same rule as the is_replied column in the DB): skip messages being sent, system notices,
       // OA broadcasts, Page template messages, deleted messages
       const list = state.contacts[zaloId] || [];

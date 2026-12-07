@@ -112,7 +112,7 @@ export function CrmPanel() {
           </div>
         </div>
         <BulletList items={[
-          tr('<strong class="text-foreground">Quản lý:</strong> Cài đặt → Hội thoại → Quản lý nhãn. Tab Local: Thêm nhãn, chọn tài khoản dùng nhãn, bật / tắt, kéo để sắp xếp, Sao chép toàn bộ Nhãn Local từ tài khoản này sang tài khoản khác'),
+          tr('<strong class="text-foreground">Quản lý:</strong> Cài đặt → Tin nhắn nhanh/Nhãn → Nhãn. Tab Local: Thêm nhãn, chọn tài khoản dùng nhãn, bật / tắt, kéo để sắp xếp, Sao chép toàn bộ Nhãn Local từ tài khoản này sang tài khoản khác'),
           tr('<strong class="text-foreground">Tab Zalo</strong> (chọn đúng 1 tài khoản đang kết nối): sửa, xoá, thêm nhãn và lưu thẳng lên Zalo; Đồng bộ về Local để chép nhãn Zalo thành Nhãn Local (Thêm vào hoặc Thay thế hoàn toàn)'),
           tr('<strong class="text-foreground">Gắn nhãn:</strong> trong hồ sơ liên hệ, chọn nhiều liên hệ → Nhãn Local / Khác → Nhãn Zalo, hoặc ngay trên khung chat'),
           tr('<strong class="text-foreground">Tự động hoá:</strong> Workflow có trigger Khi gán hoặc gỡ nhãn và hành động Gắn nhãn hội thoại (Zalo)'),

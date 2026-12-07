@@ -11,7 +11,7 @@ import { useEmployeeStore } from '@/store/employee/employeeStore';
 import { useWorkspaceStore } from '@/store/app/workspaceStore';
 import { useCRMStore } from '@/store/crm/crmStore';
 import { hasUnseenAffiliate, markAffiliateSeen } from '@/lib/app/settingsSeenTabs';
-import { useChatStore } from '@/store/chat/chatStore';
+import { isMessageWindowDetached, useChatStore } from '@/store/chat/chatStore';
 import WorkspaceSwitcher from '@/components/common/accounts/WorkspaceSwitcher';
 import { useErpNotificationStore } from '@/store/erp/erpNotificationStore';
 import { useErpReminderAttention } from '@/store/erp/erpReminderAttentionStore';
@@ -484,7 +484,8 @@ export default function TopBar() {
         const chatState = useChatStore.getState();
         const threadId = chatState.activeThreadId;
         const topicId = chatState.activeTopicId;
-        if (threadId) {
+        // A slice that does not reach the newest message (opened at the first unread one, a jump) reads them as the user scrolls down
+        if (threadId && !isMessageWindowDetached(data.zaloId, threadId, topicId)) {
           const messagesRes = await DataAccessor.getMessages({
             zaloId: data.zaloId,
             threadId,
@@ -498,7 +499,8 @@ export default function TopBar() {
             !isReadFailure(messagesRes) &&
             useAccountStore.getState().activeAccountId === data.zaloId &&
             latestState.activeThreadId === threadId &&
-            latestState.activeTopicId === topicId
+            latestState.activeTopicId === topicId &&
+            !isMessageWindowDetached(data.zaloId, threadId, topicId)
           ) {
             latestState.setMessages(data.zaloId, threadId, [...dbMessages].reverse(), topicId);
           }

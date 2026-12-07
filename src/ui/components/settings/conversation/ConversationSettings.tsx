@@ -1,5 +1,5 @@
 /**
- * Settings → Conversations: quick messages and conversation labels, filtered by account + search. The page is exactly the height of the frame, the list
+ * Settings → Quick messages / Labels (tab id 'conversation'): quick messages and conversation labels, filtered by account + search. The page is exactly the height of the frame, the list
  * scrolls inside the card.
  */
 import React, { useState, useEffect } from 'react';

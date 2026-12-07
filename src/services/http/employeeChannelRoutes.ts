@@ -137,6 +137,7 @@ export const FACEBOOK_CHANNEL_ROUTES: Readonly<Record<string, EmployeeChannelSpe
   'fb:unlockEncryptedHistory': BOSS_ONLY,
   'fb:getEncryptedHistoryStatus': proxy(),
   'fb:repairMessageMedia': proxy(CHAT, { timeoutMs: PROXY_SLOW_TIMEOUT_MS }),
+  'fb:resolveSharedVideo': proxy(CHAT, { timeoutMs: PROXY_MEDIUM_TIMEOUT_MS }),
   // ── Blocking users ─────────────────────────────────────────────────────
   'fb:blockUser': proxy(FRIENDS_OR_CHAT),
   'fb:unblockUser': proxy(FRIENDS_OR_CHAT),
@@ -204,6 +205,7 @@ export const TELEGRAM_USER_CHANNEL_ROUTES: Readonly<Record<string, EmployeeChann
   'telegramUser:setDialogMute': proxy(),
   'telegramUser:setDialogArchived': proxy(),
   'telegramUser:setDialogPin': proxy(),
+  'telegramUser:getPinnedDialogs': proxy(), // pinned chats of the main list (read)
   'telegramUser:refreshMessages': proxy(), // Boss runs the background sync (TopBar "Đồng bộ" / Sync), then replies right away
   // ── Groups / forum ────────────────────────────────────────────────────
   'telegramUser:getGroupInfo': proxy(),

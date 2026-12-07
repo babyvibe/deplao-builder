@@ -5,7 +5,11 @@
  *
  * main.ts reports powerMonitor events through noteSystemPower(); other modules listen with onSystemPower(). Outside Electron (tests),
  * systemIdleInfo() = null → idleWaitReason() does not wait (runs as before).
+ *
+ * It also waits while the app is struggling (ioPressure.ts: the main thread is stuttering / the disk is slow), so heavy work does not
+ * start in the middle of such a moment.
  */
+import { ioPressureActive } from './ioPressure';
 
 export type SystemPowerEvent = 'suspend' | 'resume' | 'unlock';
 
@@ -13,9 +17,11 @@ export interface SystemIdleInfo {
     /** Time since the user last touched the keyboard / mouse (ms; null = unknown). */
     idleMs: number | null;
     onBattery: boolean;
+    /** The app is struggling right now (ioPressure). */
+    ioBusy?: boolean;
 }
 
-export type IdleWaitReason = 'wake' | 'battery' | 'active';
+export type IdleWaitReason = 'wake' | 'io' | 'battery' | 'active';
 
 /** After the machine wakes up / is unlocked / the app opens: heavy work has not started yet. */
 export const WAKE_QUIET_MS = 15 * 60_000;
@@ -24,6 +30,7 @@ export const IDLE_MIN_MS = 10 * 60_000;
 
 export const IDLE_WAIT_LABEL: Record<IdleWaitReason, string> = {
     wake: 'máy vừa thức dậy / mở app',
+    io: 'app đang bị chậm vì ổ đĩa / RAM bận',
     battery: 'đang chạy pin',
     active: 'đang có người dùng máy',
 };
@@ -85,15 +92,20 @@ export function systemIdleInfo(): SystemIdleInfo | null {
         // eslint-disable-next-line @typescript-eslint/no-var-requires
         const { powerMonitor } = require('electron');
         if (!powerMonitor || typeof powerMonitor.getSystemIdleTime !== 'function') return null;
-        return { idleMs: powerMonitor.getSystemIdleTime() * 1000, onBattery: !!powerMonitor.isOnBatteryPower?.() };
+        return {
+            idleMs: powerMonitor.getSystemIdleTime() * 1000,
+            onBattery: !!powerMonitor.isOnBatteryPower?.(),
+            ioBusy: ioPressureActive(),
+        };
     } catch {
         return null;
     }
 }
 
 /**
- * null = heavy work may run right away; otherwise = the reason it must wait. info null (unknown) = do not wait. Just woke up → waits
- * even if it has already waited longer than maxWaitMs (counted from dueSince; dueSince 0 = no limit).
+ * null = heavy work may run right away; otherwise = the reason it must wait. info null (unknown) = do not wait. Just woke up / the app
+ * is struggling → waits even if it has already waited longer than maxWaitMs (counted from dueSince; dueSince 0 = no limit); the
+ * struggling state lasts seconds, the callers look again a few minutes later.
  */
 export function idleWaitReason(p: {
     now: number;
@@ -106,6 +118,7 @@ export function idleWaitReason(p: {
 }): IdleWaitReason | null {
     if (!p.info) return null;
     if (p.now - p.wakeAt < WAKE_QUIET_MS) return 'wake';
+    if (p.info.ioBusy) return 'io';
     if (p.dueSince > 0 && p.now - p.dueSince >= p.maxWaitMs) return null;
     if (p.info.onBattery) return 'battery';
     if ((p.info.idleMs ?? 0) >= IDLE_MIN_MS) return null;

@@ -15,6 +15,17 @@ export const IN_APP_TOAST_MS = 2_000;
 export const IN_APP_TOAST_MAX = 3;
 /** Messages older than this mark (compared with the machine clock) do not trigger a notification: messages loaded to catch up after losing the network / opening the app, re-synced. */
 export const IN_APP_TOAST_FRESH_MS = 3 * 60_000;
+
+/**
+ * Sound and the OS popup ("Popup trên màn hình") only for a new message: one older than this (reloaded history, a catch-up after
+ * being offline, a re-sync) never rings. Wider than the in-app card's window so a clock a few minutes off does not mute them.
+ * No timestamp = new.
+ */
+export const NOTIFY_FRESH_MS = 10 * 60_000;
+export function isFreshForNotify(timestamp: number | string | null | undefined, now = Date.now()): boolean {
+  const ts = Number(timestamp) || 0;
+  return ts <= 0 || now - ts <= NOTIFY_FRESH_MS;
+}
 /** Fade-out time when the card expires / is closed with ✕. */
 export const IN_APP_TOAST_LEAVE_MS = 160;
 /** Hovering over a card pauses the timer; after the mouse leaves it stays for at least this long before hiding. */

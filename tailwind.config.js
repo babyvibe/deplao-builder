@@ -68,7 +68,8 @@ module.exports = {
         DEFAULT: token('ring'),
       },
       fontFamily: {
-        sans: ['-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'sans-serif'],
+        // index.css :root --app-font-family (the system stack, a chosen font in front: lib/app/appFont)
+        sans: ['var(--app-font-family)'],
       },
     },
   },

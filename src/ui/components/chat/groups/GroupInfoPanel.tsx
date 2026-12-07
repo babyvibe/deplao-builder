@@ -821,7 +821,7 @@ export default function GroupInfoPanel() {
 
       {/* Group avatar + name */}
       <div className="flex flex-col items-center py-5 px-4 border-b border-border">
-        <div className={`relative ${channelCap.supportsChangeGroupAvatar ? 'group cursor-pointer' : ''}`}
+        <div className={`pv-avatar relative ${channelCap.supportsChangeGroupAvatar ? 'group cursor-pointer' : ''}`}
           onClick={channelCap.supportsChangeGroupAvatar ? handleChangeAvatar : undefined}
           title={channelCap.supportsChangeGroupAvatar ? tr('Đổi ảnh nhóm') : undefined}>
           <GroupAvatar avatarUrl={groupInfo?.avatar || avatarUrl} groupInfo={groupInfo} name={displayName} id={activeThreadId || undefined} size="lg" />
@@ -835,7 +835,7 @@ export default function GroupInfoPanel() {
           )}
         </div>
         <div className="flex items-center gap-2 mt-3">
-          <p className="text-foreground font-semibold text-base text-center">{groupInfo?.name || displayName}</p>
+          <p className="pv-name text-foreground font-semibold text-base text-center">{groupInfo?.name || displayName}</p>
           {channelCap.supportsGroupRename && (
           <button onClick={() => startRenameGroup()} title={tr('Đổi tên nhóm')}
             className="text-muted-foreground hover:text-foreground transition-colors flex-shrink-0">
@@ -1510,7 +1510,7 @@ function MembersPanel({ groupInfo, groupId, onBack, onRefresh, onApiSync, myAcco
               {/* Avatar - clickable */}
               <button
                 onClick={(e) => onShowProfile?.(m.userId, e.clientX, e.clientY)}
-                className="flex-shrink-0 focus:outline-none hover:opacity-80 transition-opacity"
+                className="pv-avatar flex-shrink-0 focus:outline-none hover:opacity-80 transition-opacity"
               >
                 {avatarSrc ? (
                   <img src={avatarSrc} alt="" loading="lazy" className="w-9 h-9 rounded-full object-cover"
@@ -1520,7 +1520,7 @@ function MembersPanel({ groupInfo, groupId, onBack, onRefresh, onApiSync, myAcco
                 )}
               </button>
               <div className="flex-1 min-w-0">
-                <p className="text-sm text-foreground truncate">{m.displayName || m.userId}</p>
+                <p className="pv-name text-sm text-foreground truncate">{m.displayName || m.userId}</p>
                 {statusText && (
                   <p className={`text-[11px] truncate ${statusText === 'Đang online' ? 'text-green-400' : 'text-subtle-foreground'}`}>
                     {statusText === 'Đang online' ? tr('Đang online') : statusText}

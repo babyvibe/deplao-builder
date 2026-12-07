@@ -13,6 +13,10 @@
  * Time range: the user picks it in the modal (default: the most recent 1 week). `fromTs` is sent to the phone
  * as `from_seq_id` (how Zalo PC asks for "new messages only") and both ends are filtered in the SQL query when the backup is read,
  * so if the phone sends extra, messages outside the range are not read / imported.
+ *
+ * Default method since zca-js 2.4: 'v2' = zca-js `syncMessages`, the sync Zalo Web uses now (WS cmd 590): the phone sends each
+ * conversation's messages of the range in batches, without building a backup of its whole database (that step fails on some
+ * phones: "Chuẩn bị dữ liệu thất bại"). The backup flow above stays as method 'backup' (Zalo can change the web module v2 needs).
  */
 import * as fs from 'fs';
 import * as path from 'path';
@@ -22,7 +26,9 @@ import Logger from '../../../utils/Logger';
 import ConnectionManager from '../../../utils/connection/ConnectionManager';
 import EventBroadcaster from '../../event/EventBroadcaster';
 import type { MessagesSyncedEvent } from '../../../shared/chat/messagesSynced';
+import type { SyncMessagesResponse, SyncProgress } from 'zca-js';
 import {
+    MobileSyncMethod,
     MobileSyncRange,
     MobileSyncStage,
     MobileSyncStats,
@@ -45,12 +51,15 @@ import {
     rowToPlainMessage,
     toZaloMessage,
 } from './mobileMessageConverter';
+import { convertSyncedConversation, V2_DEVICE, V2_DEVICE_NAME, v2Failure } from './syncV2Converter';
 import { tr, appLocale } from '../../../shared/i18n';
 
 export const MOBILE_SYNC_EVENT = 'event:mobileSync';
 
 const CONFIRM_TIMEOUT_MS = 3 * 60 * 1000;
 const BACKUP_TIMEOUT_MS = 30 * 60 * 1000;
+/** Sync v2: longest pause between two batches from the phone (zca-js default 30 s; a slow phone / network gets more) */
+const V2_BATCH_TIMEOUT_MS = 60 * 1000;
 /** ~1000 rows per transaction ≈ 50ms blocking the main process (measured including the FTS trigger). */
 const IMPORT_BATCH_SIZE = 1000;
 const NOISE_BATCH_SIZE = 500;
@@ -63,6 +72,7 @@ const WAITING_STAGES: MobileSyncStage[] = ['requesting', 'waiting_confirm', 'wai
 
 interface SyncSession {
     zaloId: string;
+    method: MobileSyncMethod;
     publicKey: string;
     privateKey: string;
     pcName: string;
@@ -145,6 +155,13 @@ class MobileSyncService {
         }
         const conn = ConnectionManager.getConnection(zaloId);
         if (!conn?.api || !conn.connected) return { success: false, error: tr('Tài khoản không online') };
+        const method: MobileSyncMethod = request.method === 'backup' ? 'backup' : 'v2';
+        if (method === 'v2') {
+            if (typeof conn.api.syncMessages !== 'function') {
+                return { success: false, error: tr('Bản kết nối Zalo hiện tại chưa có cách đồng bộ mới, hãy chọn Cách cũ.') };
+            }
+            return this.startV2(zaloId, conn.api, fromTs, toTs);
+        }
         if (this.attachedApis.get(zaloId) !== conn.api) this.attachToApi(zaloId, conn.api);
         const api = installMobileSyncApis(conn.api);
 
@@ -152,6 +169,7 @@ class MobileSyncService {
         const now = Date.now();
         const session: SyncSession = {
             zaloId,
+            method,
             publicKey,
             privateKey,
             pcName: DEFAULT_SYNC_PC_NAME,
@@ -161,6 +179,7 @@ class MobileSyncService {
             lastEmitAt: 0,
             status: {
                 zaloId,
+                method,
                 stage: 'requesting',
                 progress: 0,
                 message: tr('Đang gửi yêu cầu tới điện thoại...'),
@@ -195,18 +214,183 @@ class MobileSyncService {
         session.cancelled = true;
         this.clearTimer(session);
         if (!session.importing) {
-            await this.cancelOnServer(session);
+            // Sync v2: zca-js cannot be stopped midway; its result is dropped when it arrives and it releases the phone itself
+            if (session.method === 'backup') await this.cancelOnServer(session);
             this.finish(session, 'cancelled', tr('Đã huỷ đồng bộ'));
         }
         // While downloading / decrypting / importing → the loop stops at the next step and then switches to 'cancelled'.
         return { success: true, status: session.status };
     }
 
+    // ─── Sync v2 (zca-js syncMessages) ─────────────────────────────────────────
+
+    private startV2(zaloId: string, api: any, fromTs: number | null, toTs: number | null): { success: boolean; status?: MobileSyncStatus } {
+        const now = Date.now();
+        const session: SyncSession = {
+            zaloId,
+            method: 'v2',
+            publicKey: '',
+            privateKey: '',
+            pcName: V2_DEVICE_NAME,
+            cancelled: false,
+            importing: false,
+            timer: null,
+            lastEmitAt: 0,
+            status: {
+                zaloId,
+                method: 'v2',
+                stage: 'requesting',
+                progress: 0,
+                message: tr('Đang gửi yêu cầu tới điện thoại...'),
+                pcName: V2_DEVICE_NAME,
+                range: { fromTs, toTs },
+                startedAt: now,
+                updatedAt: now,
+            },
+        };
+        this.sessions.set(zaloId, session);
+        this.emit(session, true);
+        Logger.log(`[MobileSync] ${zaloId}: đồng bộ cách mới (syncMessages), khoảng ${fmtTs(fromTs)} → ${fmtTs(toTs)}`);
+        void this.runSyncV2(session, api);
+        return { success: true, status: session.status };
+    }
+
+    private async runSyncV2(session: SyncSession, api: any): Promise<void> {
+        const startedAt = session.status.startedAt || Date.now();
+        const stats = emptyStats();
+        const fromTs = session.status.range?.fromTs ?? 0;
+        const toTs = session.status.range?.toTs ?? 0;
+        let result: SyncMessagesResponse;
+        try {
+            this.setStage(session, 'waiting_confirm', tr('Mở Zalo trên điện thoại và bấm "Đồng ý" để đồng bộ tin nhắn sang máy tính'));
+            result = await api.syncMessages({
+                from: fromTs || 0,
+                confirmTimeout: CONFIRM_TIMEOUT_MS,
+                batchTimeout: V2_BATCH_TIMEOUT_MS,
+                onProgress: (progress: SyncProgress) => this.onV2Progress(session, progress, stats),
+            });
+        } catch (err: any) {
+            if (session.cancelled || TERMINAL_STAGES.includes(session.status.stage)) return;
+            stats.durationMs = Date.now() - startedAt;
+            const known = v2Failure(err);
+            Logger.warn(`[MobileSync] ${session.zaloId}: syncMessages lỗi (mã ${err?.code ?? '-'}): ${err?.message || err}`);
+            if (known.cancelled) this.finish(session, 'cancelled', known.message, stats);
+            else this.fail(session, known.message, stats);
+            return;
+        }
+        if (session.cancelled || TERMINAL_STAGES.includes(session.status.stage)) return;
+
+        session.importing = true;
+        try {
+            await this.importV2(session, api, result, fromTs, toTs, stats);
+            stats.durationMs = Date.now() - startedAt;
+            Logger.log(`[MobileSync] ${session.zaloId}: hoàn tất (cách mới) ${JSON.stringify(stats)}`);
+            const rangeNote = fromTs || toTs ? tr(' trong khoảng thời gian đã chọn') : '';
+            const message = stats.conversations === 0
+                ? (fromTs ? tr('Điện thoại không có tin nhắn nào trong khoảng thời gian đã chọn') : tr('Điện thoại không có tin nhắn nào để đồng bộ'))
+                : tr('Đã đồng bộ {{v1}} tin nhắn mới từ {{conversationsResolved}} hội thoại{{rangeNote}}', {
+                    v1: stats.messagesImported.toLocaleString(appLocale()), conversationsResolved: stats.conversationsResolved, rangeNote,
+                });
+            this.finish(session, 'completed', message, stats);
+        } catch (err: any) {
+            stats.durationMs = Date.now() - startedAt;
+            if (session.cancelled || err instanceof MobileSyncCancelled) {
+                this.finish(session, 'cancelled', tr('Đã huỷ đồng bộ'), stats);
+            } else {
+                Logger.error(`[MobileSync] ${session.zaloId}: lỗi ghép tin (cách mới) ${err?.stack || err}`);
+                this.fail(session, err?.message || String(err), stats);
+            }
+        } finally {
+            session.importing = false;
+        }
+    }
+
+    private onV2Progress(session: SyncSession, progress: SyncProgress, stats: MobileSyncStats): void {
+        if (session.cancelled || TERMINAL_STAGES.includes(session.status.stage)) return;
+        if (progress.type === 'device_status') {
+            const status = Number(progress.status);
+            if (status === V2_DEVICE.WaitingConfirm) {
+                if (session.status.stage !== 'waiting_confirm') {
+                    this.setStage(session, 'waiting_confirm', tr('Mở Zalo trên điện thoại và bấm "Đồng ý" để đồng bộ tin nhắn sang máy tính'));
+                }
+            } else if (status === V2_DEVICE.Idle) {
+                this.setStage(session, 'mobile_idle', tr('Điện thoại đang tạm dừng: mở Zalo trên điện thoại để tiếp tục đồng bộ'));
+            } else if (status === V2_DEVICE.Confirmed || status === V2_DEVICE.BypassConfirmed || status === V2_DEVICE.Active) {
+                if (['requesting', 'waiting_confirm', 'mobile_idle'].includes(session.status.stage)) {
+                    this.setStage(session, 'waiting_backup', tr('Điện thoại đang gửi dữ liệu, vui lòng giữ Zalo mở trên điện thoại...'));
+                }
+            }
+            return;
+        }
+        if (progress.type === 'conversations') {
+            stats.conversations = progress.total;
+            this.setStage(session, 'downloading', tr('Đang tải tin nhắn của {{count}} hội thoại từ điện thoại...', { count: progress.total }));
+            return;
+        }
+        if (progress.type === 'messages') {
+            if (session.status.stage !== 'downloading') {
+                this.setStage(session, 'downloading', tr('Đang tải tin nhắn của {{count}} hội thoại từ điện thoại...', { count: progress.totalConversations }));
+            }
+            session.status = {
+                ...session.status,
+                message: tr('Đã tải {{done}}/{{total}} hội thoại ({{messages}} tin)', {
+                    done: progress.conversations, total: progress.totalConversations, messages: progress.messages.toLocaleString(appLocale()),
+                }),
+            };
+            this.setProgress(session, progress.totalConversations ? (progress.conversations / progress.totalConversations) * 100 : 100);
+        }
+    }
+
+    private async importV2(
+        session: SyncSession, api: any, result: SyncMessagesResponse, fromTs: number, toTs: number, stats: MobileSyncStats,
+    ): Promise<void> {
+        const zaloId = session.zaloId;
+        const ownId = String(api.getOwnId?.() || zaloId);
+        const conversations = result?.conversations || [];
+        stats.conversations = conversations.length;
+        const failedPartitions = new Set((result?.errors || []).map(e => e.partition));
+        stats.conversationsFailed = failedPartitions.size;
+        if (failedPartitions.size) {
+            Logger.warn(`[MobileSync] ${zaloId}: điện thoại không gửi được ${failedPartitions.size} phần: ${JSON.stringify((result?.errors || []).slice(0, 10))}`);
+        }
+
+        this.setStage(session, 'importing', tr('Đang ghép tin nhắn vào các hội thoại...'));
+        const touched = new Map<string, boolean>(); // threadId → isGroup
+        const unknownTypes = new Set<number>();
+        for (let i = 0; i < conversations.length; i++) {
+            this.throwIfCancelled(session);
+            const conversation = conversations[i];
+            stats.messagesRead += conversation.messages.length;
+            if (!conversation.threadId) {
+                stats.conversationsUnresolved++;
+                stats.messagesSkipped += conversation.messages.length;
+                continue;
+            }
+            stats.conversationsResolved++;
+            const converted = convertSyncedConversation(conversation, ownId, fromTs, toTs);
+            converted.unknownTypes.forEach(t => unknownTypes.add(t));
+            stats.messagesSkipped += converted.skipped;
+            stats.messagesOutOfRange += converted.outOfRange;
+            for (let start = 0; start < converted.messages.length; start += IMPORT_BATCH_SIZE) {
+                this.throwIfCancelled(session);
+                const batch = converted.messages.slice(start, start + IMPORT_BATCH_SIZE);
+                const res = EventBroadcaster.withBossDb(db => db.saveHistoryMessagesBulk(zaloId, batch));
+                stats.messagesImported += res.inserted;
+                stats.messagesSkipped += res.ignored; // already there (realtime / an earlier sync)
+                for (const threadId of res.threads) touched.set(threadId, Number(conversation.type) === 1);
+                await new Promise(resolve => setImmediate(resolve));
+            }
+            this.setProgress(session, ((i + 1) / conversations.length) * 100);
+        }
+        if (unknownTypes.size) Logger.warn(`[MobileSync] ${zaloId}: bỏ qua loại tin chưa hỗ trợ: ${[...unknownTypes].join(', ')}`);
+        await this.refreshMissingProfiles(api, zaloId, touched);
+    }
+
     // ─── Events from the phone ───────────────────────────────────────────────
 
     private onSyncEvent(zaloId: string, event: SyncEvent): void {
         const session = this.sessions.get(zaloId);
-        if (!session || session.importing || TERMINAL_STAGES.includes(session.status.stage)) return;
+        if (!session || session.method !== 'backup' || session.importing || TERMINAL_STAGES.includes(session.status.stage)) return;
         const data: any = event.data || {};
         if (data.public_key !== session.publicKey) return;
         if (event.type !== SyncEventType.SYNCMSG_INFO && data.pc_name !== undefined && data.pc_name !== session.pcName) return;

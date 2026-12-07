@@ -74,8 +74,10 @@ export interface FBListenerEvents {
   error: (err: Error) => void;
   /** Emitted when the MQTT seqId is updated - FacebookService uses it as the cache fallback */
   seqId: (seqId: string) => void;
-  /** Emitted on ERROR_QUEUE_OVERFLOW - FacebookService uses it to prevent creating a new listener */
+  /** Emitted on ERROR_QUEUE_OVERFLOW. FacebookService may stop the listener from the handler (the queue keeps overflowing). */
   overflow: (seqId: string) => void;
+  /** The sync queue was created: messages come through MQTT (FacebookService ends its overflow count). */
+  queueReady: () => void;
 }
 
 /** @mention ranges of an MQTT message (`data.prng`: JSON list of { i: user id, o: offset, l: length }). */
@@ -128,6 +130,10 @@ export class FacebookMQTTListener extends EventEmitter {
    * If the cookie has really expired → the listener emits 'cookie_expired' and stops retrying.
    */
   private _healthCheckFn: (() => Promise<boolean>) | null = null;
+  /** When the running connect attempt started (reconnectNow drops one that is older: it started before the sleep). */
+  private connectStartedAt: number = 0;
+  /** A connect attempt running longer than this is treated as hung (a healthy handshake takes a few seconds). */
+  private readonly STALE_CONNECT_MS: number = 15_000;
 
   constructor(dataFB: FBSessionData, accountId: string, initialSeqId: string = '0', httpsAgent?: any) {
     super();
@@ -153,13 +159,12 @@ export class FacebookMQTTListener extends EventEmitter {
       return;
     }
 
-    // Cleanup previous client if any
-    if (this.client) {
-      try { this.client.end(true); } catch {}
-      this.client = null;
-    }
+    // Cleanup previous client if any. Its handlers go too: a late 'close' from it used to clear this attempt's connect
+    // timeout and schedule a second reconnect, and its ping timer could end the new client mid-handshake.
+    this.dropClient();
 
     this.isConnecting = true;
+    this.connectStartedAt = Date.now();
     this.shouldReconnect = true;
     this._reconnectPending = false; // Reset guard (BUG #1 fix)
 
@@ -413,8 +418,10 @@ export class FacebookMQTTListener extends EventEmitter {
       this.syncToken = j.syncToken;
       this.lastSeqId = String(j.firstDeltaSeqId);
       this.overflowRetryCount = 0; // Queue created successfully
+      this.queueErrorCount = 0;
       Logger.log(`[FBMqtt:${this.accountId}] Got syncToken, seqId=${this.lastSeqId} - listening for deltas`);
       this.emit('seqId', this.lastSeqId); // Cache fallback in FacebookService
+      this.emit('queueReady');
       return;
     }
 
@@ -433,16 +440,17 @@ export class FacebookMQTTListener extends EventEmitter {
         // Queue overflow = server-side queue is full. Must disconnect, fetch latest seqId
         // via GraphQL, then reconnect with that seqId so Facebook only syncs recent messages.
         Logger.warn(`[FBMqtt:${this.accountId}] ERROR_QUEUE_OVERFLOW - fetching latest seqId then reconnect`);
-        this.emit('overflow', this.lastSeqId); // Notify FacebookService to prevent creating a new listener
         this.syncToken = null;
-        // Force-close current connection but allow reconnect
-        this.shouldReconnect = true;
-        if (this.client) {
-          try { this.client.removeAllListeners(); this.client.end(true); } catch {}
-          this.client = null;
-        }
-        this.isConnecting = false;
+        // Close this socket, reconnecting stays on (its ping timer goes too: it would end the next client mid-handshake)
+        this.dropClient();
         this.overflowRetryCount = (this.overflowRetryCount || 0) + 1;
+        // FacebookService stops the listener here when the queue keeps overflowing and the bridge carries the messages.
+        // Reconnecting used to be switched back on right after this event, so that stop never held.
+        this.emit('overflow', this.lastSeqId);
+        if (!this.shouldReconnect) {
+          Logger.log(`[FBMqtt:${this.accountId}] Stopped after ERROR_QUEUE_OVERFLOW - not reconnecting`);
+          return;
+        }
         if (this.overflowRetryCount > 3) {
           Logger.error(`[FBMqtt:${this.accountId}] ERROR_QUEUE_OVERFLOW persists after ${this.overflowRetryCount} full reconnects - giving up permanently. Bridge will handle MQTT traffic.`);
           this.shouldReconnect = false; // Stop completely, no more reconnects
@@ -459,7 +467,7 @@ export class FacebookMQTTListener extends EventEmitter {
           if (!this.shouldReconnect) return;
           try {
             const { getLastSeqId } = await import('./FacebookThreadManager');
-            const freshSeqId = await getLastSeqId(this.dataFB);
+            const freshSeqId = await getLastSeqId(this.dataFB, this.httpsAgent);
             Logger.log(`[FBMqtt:${this.accountId}] Fetched freshSeqId=${freshSeqId} for overflow recovery`);
             this.lastSeqId = freshSeqId || '0';
           } catch (e: any) {
@@ -482,8 +490,16 @@ export class FacebookMQTTListener extends EventEmitter {
         } else {
           Logger.warn(`[FBMqtt:${this.accountId}] Too many queue errors, full reconnect...`);
           this.queueErrorCount = 0;
-          this.disconnect();
+          // Drop only this socket: disconnect() also turns reconnecting off, so scheduleReconnect below did nothing and
+          // the account stayed offline until the user pressed Reconnect.
+          if (this.reconnectTimer) {
+            clearTimeout(this.reconnectTimer);
+            this.reconnectTimer = null;
+          }
+          this.dropClient();
+          this._reconnectPending = false;
           this.retryCount = 0;
+          this.emit('connectionStatus', 'disconnected' as FBConnectionStatus);
           this.scheduleReconnect(true);
         }
       }
@@ -970,6 +986,57 @@ export class FacebookMQTTListener extends EventEmitter {
 
   public isConnected(): boolean {
     return !!(this.client && this.client.connected);
+  }
+
+  /**
+   * Connects again now instead of waiting out the backoff (FacebookService.reconnectAfterWake: the computer just woke up).
+   * The backoff grows while the machine dozes in and out of Modern Standby (60 s, later 5 minutes a try), and a socket from
+   * before the sleep is dead even while it still reads as connected. Left alone: a healthy socket, a connect attempt that
+   * just started, and a listener stopped on purpose (disconnect, expired cookie, overflow give-up).
+   */
+  public reconnectNow(reason: string): 'connected' | 'connecting' | 'reconnecting' | 'stopped' {
+    if (!this.shouldReconnect) return 'stopped';
+    if (this.isActuallyConnected()) return 'connected';
+    if (this.isConnecting && Date.now() - this.connectStartedAt < this.STALE_CONNECT_MS) {
+      // If this attempt fails, the next one comes quickly instead of after the old backoff
+      this.retryCount = 0;
+      this.reconnectDelay = 3000;
+      return 'connecting';
+    }
+    const staleSocket = !!this.client?.connected;
+    Logger.log(`[FBMqtt:${this.accountId}] Reconnecting now (${reason}) instead of waiting out the backoff (attempt ${this.retryCount}${staleSocket ? ', socket silent since before the sleep' : ''})`);
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.dropClient();
+    this._reconnectPending = false;
+    this.retryCount = 0;
+    this.reconnectDelay = 3000;
+    this.clearHealthCheck();
+    if (staleSocket) this.emit('connectionStatus', 'disconnected' as FBConnectionStatus);
+    this.connect();
+    return 'reconnecting';
+  }
+
+  /**
+   * Closes the current socket without its close / offline / error handlers (they would schedule a second reconnect). Keeps
+   * reconnecting on, unlike disconnect().
+   */
+  private dropClient(): void {
+    this.stopPingPong();
+    this.clearConnectTimeout();
+    if (this.client) {
+      const old = this.client;
+      this.client = null;
+      try {
+        old.removeAllListeners();
+        // An 'error' from the closing socket must not become an unhandled error event
+        old.on('error', () => {});
+        old.end(true);
+      } catch {}
+    }
+    this.isConnecting = false;
   }
 
   /**

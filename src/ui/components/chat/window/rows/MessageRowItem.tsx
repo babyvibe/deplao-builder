@@ -53,6 +53,8 @@ export function messageRowDeps(ctx: MessageRowContext, msg: any, idx: number): u
   const deps: unknown[] = [
     prevMsg, nextMsg,
     ctx.groupedSkipIds.has(id), ctx.pollSkipIds.has(id), ctx.groupedStickerSkipIds.has(id), ctx.dayStartIds.has(id),
+    // The "Tin nhắn chưa đọc" bar above this row
+    ctx.unreadAnchorId === String(id),
     // ✓ / ✓✓ of my message (the conversation's read marks)
     outgoingMessageStatus(msg, msg.channel || ctx.activeContact?.channel, ctx.threadReceipt),
     ctx.failedMsgAvatars.has(msg.sender_id),

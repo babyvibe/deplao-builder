@@ -189,11 +189,12 @@ export const handlers = {
     const queryParams: any[] = [zaloId];
     const countParams: any[] = [zaloId];
 
-    if (search) {
-      const q = `%${search}%`;
-      whereClause += ` AND (display_name LIKE ? OR phone LIKE ? OR contact_id LIKE ?)`;
-      queryParams.push(q, q, q);
-      countParams.push(q, q, q);
+    // Word by word, accent-insensitive, like the search box (DatabaseService.contactSearchSql)
+    const searchSql = search ? db().contactSearchSql(search) : null;
+    if (searchSql) {
+      whereClause += ` AND ${searchSql.sql}`;
+      queryParams.push(...searchSql.params);
+      countParams.push(...searchSql.params);
     }
     // ids=a,b,c: only these conversations (pinned conversations are on a later page: ConversationList loads them separately), at most 200
     if (params.ids !== undefined && params.ids !== null && params.ids !== '') {
@@ -334,6 +335,31 @@ export const handlers = {
 
     const around = db().getMessagesAround(zaloId, params.threadId, timestamp, limit);
     return success({ items: around || [] });
+  },
+
+  /** Opening at the first unread message (like IPC db:getUnreadWindow): the window around it + whether more remain each way. */
+  getUnreadWindow(employee: RegisteredEmployee, params: any): JsonResponse {
+    const zaloId = params.zaloId || employee.assigned_accounts[0];
+    const unread = parseInt(params.unread);
+    if (!zaloId || !params.threadId || !(unread > 0)) return error('Missing params');
+    const window = db().getUnreadWindow(zaloId, params.threadId, unread, clampLimit(params.before, 10, 100), clampLimit(params.after, 30, 100));
+    return success({
+      items: window.messages.map(toMessageItem),
+      anchorMsgId: window.anchorMsgId,
+      hasOlder: window.hasOlder,
+      hasNewer: window.hasNewer,
+      // Telegram: unread messages missing from the DB after the read mark (the employee's chat window asks Telegram while scrolling)
+      missing: window.missing || 0,
+    });
+  },
+
+  /** Messages after a timestamp, oldest first (like IPC db:getMessagesAfter). */
+  getMessagesAfter(employee: RegisteredEmployee, params: any): JsonResponse {
+    const zaloId = params.zaloId || employee.assigned_accounts[0];
+    const after = parseInt(params.after);
+    if (!zaloId || !params.threadId || !(after >= 0)) return error('Missing params');
+    const messages = db().getMessagesAfter(zaloId, params.threadId, after, clampLimit(params.limit, 40, 200));
+    return success({ items: messages.map(toMessageItem) });
   },
 
   getFileMessages(employee: RegisteredEmployee, params: any): JsonResponse {

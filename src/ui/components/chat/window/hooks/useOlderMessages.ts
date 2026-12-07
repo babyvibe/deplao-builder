@@ -2,10 +2,12 @@
  * Older messages: load automatically when scrolled near the top (based on scroll position, not IntersectionObserver), one page from the DB by timestamp.
  * When the DB runs out, ask the channel's server (channels/: Telegram getMessages, Facebook fetchOlderMessages), then read the DB again.
  * Quotes in the new page are built from the page itself, or filled in later by one batched query. Keeps the current view position when inserting above.
+ * At most MESSAGE_WINDOW_MAX rows stay: past it the newest ones go (useNewerMessages loads them again when scrolling down).
  */
 import { useCallback, useEffect } from 'react';
 import { flushSync } from 'react-dom';
 import { MESSAGE_LOAD_MORE_LIMIT, LOAD_MORE_TIMEOUT_MS, LOAD_OLDER_PREFETCH_PX } from '@/lib/chat/constants';
+import { MESSAGE_WINDOW_MAX } from '@/lib/chat/messages/messageWindow';
 import { getMessageCacheKey, useChatStore } from '@/store/chat/chatStore';
 import DataAccessor, { isReadFailure, readFailureMessage } from '@/lib/data/DataAccessor';
 import { chatWindowChannel } from '../channels';
@@ -21,7 +23,7 @@ export function useOlderMessages(list: MessageListState, deps: {
   const {
     messagesContainerRef, savedScrollHeightRef, savedScrollTopRef, shouldRestoreScrollRef, initialScrollDoneRef,
     initialScrollDone, loadingMore, setLoadingMore, hasMore, setHasMore, setOlderKnown, loadError, setLoadError,
-    loadSeqRef, suppressLoadOlderUntilRef, loadMoreFnRef, hasMoreRef, loadingMoreRef,
+    loadSeqRef, suppressLoadOlderUntilRef, loadMoreFnRef, hasMoreRef, loadingMoreRef, nearBottomRef,
   } = list;
   const { activeAccountId, activeThreadId, activeTopicId, getActiveAccount, prependMessages } = deps;
 
@@ -203,6 +205,13 @@ export function useOlderMessages(list: MessageListState, deps: {
       });
       // All duplicates (the store already has them) → no render uses the captured marker, so drop it, otherwise a later change in the message count would restore the wrong position
       shouldRestoreScrollRef.current = false;
+      // Keep at most MESSAGE_WINDOW_MAX rows: the newest ones (far below the view) go, the slice then loads them again when scrolling
+      // down (useNewerMessages). A separate render after the prepend above: its position restore measures the height change of the
+      // rows added above, a cut at the bottom in the same render would throw it off. Forum topics keep the whole list (newer pages are
+      // not loaded per topic).
+      if (mapped.length > 0 && !topicId && useChatStore.getState().trimNewestMessages(accountId, threadId, MESSAGE_WINDOW_MAX) > 0) {
+        nearBottomRef.current = false;
+      }
       if (mapped.length > 0) {
         if (missing.length > 0) void fixupMissingQuotes(accountId, threadId, topicId, missing);
         // The loaded page did not push the top out of the prefetch zone (short page / not scrollable) → keep loading
@@ -224,7 +233,7 @@ export function useOlderMessages(list: MessageListState, deps: {
     }
   };
 
-  return { handleLoadMore, maybeLoadOlder };
+  return { handleLoadMore, maybeLoadOlder, mapReplyQuotes, fixupMissingQuotes };
 }
 
 export type OlderMessages = ReturnType<typeof useOlderMessages>;

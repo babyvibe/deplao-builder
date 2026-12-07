@@ -340,7 +340,8 @@ export default function ChatHeader() {
       const aroundMsgs = aroundRes?.messages;
       if (!aroundMsgs?.length) return;
 
-      setMessages(activeAccountId, activeThreadId, aroundMsgs);
+      // A slice around the result: scrolling down loads the newer messages (useNewerMessages)
+      setMessages(activeAccountId, activeThreadId, aroundMsgs, null, { window: { hasNewer: true } });
 
       // Wait for React to render, then scroll
       await new Promise<void>(resolve => {
@@ -790,7 +791,7 @@ export default function ChatHeader() {
         )}
         {/* Avatar - click to open profile for user chats */}
         <div
-          className="relative flex-shrink-0 cursor-pointer"
+          className="pv-avatar relative flex-shrink-0 cursor-pointer"
           onClick={(e) => {
             if (!isGroup) {
               setProfilePopupPos({ x: e.clientX, y: e.clientY });
@@ -811,7 +812,7 @@ export default function ChatHeader() {
               title={copied ? tr('Đã sao chép!') : tr('Nhấn để sao chép tên')}
               className="flex items-center gap-1 group text-left min-w-0 overflow-hidden"
             >
-              <p className="text-md font-semibold text-foreground truncate group-hover:text-blue-300 transition-colors">{displayName}</p>
+              <p className="pv-name text-md font-semibold text-foreground truncate group-hover:text-blue-300 transition-colors">{displayName}</p>
               {copied
                 ? <span className="text-xs text-green-400 flex-shrink-0">✓</span>
                 : <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="opacity-50 flex-shrink-0 transition-opacity">

@@ -1,11 +1,20 @@
 /**
  * NotificationService - handles sound and desktop (OS) notifications
  */
+import { useChatDisplayStore } from '@/store/chat/chatDisplayStore';
+import { tr } from '../../../shared/i18n';
 
 let audioCtx: AudioContext | null = null;
 
 /** Play a pleasant two-tone notification beep using Web Audio API (no external file needed) */
+/** Messages arriving together ring once: dings started within this time of the last one are skipped. */
+const SOUND_GAP_MS = 300;
+let lastSoundAt = 0;
+
 export function playNotificationSound(volume = 0.5) {
+  const now = Date.now();
+  if (now - lastSoundAt < SOUND_GAP_MS) return;
+  lastSoundAt = now;
   try {
     if (!audioCtx || audioCtx.state === 'closed') {
       audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
@@ -140,6 +149,11 @@ export function showDesktopNotification(
 ) {
   if (!('Notification' in window)) return;
   if (Notification.permission !== 'granted') return;
+  // Cài đặt → Hội thoại → anti-peeking: an OS notification cannot be blurred, so what is hidden stays out of it
+  const display = useChatDisplayStore.getState();
+  if (display.hideNames) title = 'Deplao';
+  if (display.hidePreview || display.hideMessages) body = tr('Tin nhắn mới');
+  if (display.hideAvatars) icon = undefined;
 
   const threadKey = threadInfo
     ? `${threadInfo.zaloId}_${threadInfo.threadId}`

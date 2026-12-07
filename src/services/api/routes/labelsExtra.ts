@@ -3,7 +3,7 @@
  * assign/remove Zalo labels on the server, quick messages on the Zalo server.
  * Mirrors the UI: ConversationList.tsx handleAssignLabel (reads the latest labels → each conversation gets one Zalo label →
  * zalo:updateLabels with labelDiffs so the workflow runs, retries when "Outdated"), QuickMessageManager.tsx,
- * Settings → Conversations → Labels / Quick messages (db:setLocalLabelOrder, db:cloneLocalLabels…).
+ * Settings → Quick messages / Labels (db:setLocalLabelOrder, db:cloneLocalLabels…).
  */
 import { s } from '../schema';
 import { AccountInfo, ApiContext, ApiError, route, RouteDef } from '../types';

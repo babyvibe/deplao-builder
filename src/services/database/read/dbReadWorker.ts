@@ -6,7 +6,7 @@
  * is unpacked from app.asar.
  */
 import { parentPort, workerData } from 'worker_threads';
-import { IDLE_CLOSE_MS, ReadConn, createReadOps } from './readOps';
+import { IDLE_CLOSE_MS, ReadConn, createReadOps, foldSqlText } from './readOps';
 
 const port = parentPort;
 if (port) {
@@ -17,6 +17,8 @@ if (port) {
         const options: Record<string, unknown> = { readonly: true, fileMustExist: true, timeout: 5000 };
         if (nativeBinding) options.nativeBinding = nativeBinding;
         const db = new Database(dbPath, options);
+        // Accent-insensitive search (conversation names): the same SQL function as the main connection
+        db.function('deplao_fold', { deterministic: true }, foldSqlText);
         return {
             all: (sql, params) => db.prepare(sql).all(...params),
             get: (sql, params) => db.prepare(sql).get(...params),

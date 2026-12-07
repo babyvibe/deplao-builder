@@ -101,6 +101,13 @@ export interface NoisedIdsResult {
 
 // ─── Sync session status sent to the renderer (event:mobileSync) ────────────
 
+/**
+ * How the phone sends its messages:
+ * - 'v2': Zalo Web's current sync (zca-js `syncMessages`): each conversation's messages in the chosen range, in batches.
+ * - 'backup': the older flow (pull_mobile_msg): the phone builds a backup of its message database and uploads it.
+ */
+export type MobileSyncMethod = 'v2' | 'backup';
+
 export type MobileSyncStage =
     | 'idle'
     | 'requesting'
@@ -125,6 +132,8 @@ export interface MobileSyncStats {
     messagesSkipped: number;
     /** Messages in the backup but outside the chosen time range: not read, not imported. */
     messagesOutOfRange: number;
+    /** Sync v2: conversations the phone failed to send (the rest is imported) */
+    conversationsFailed?: number;
     durationMs: number;
 }
 
@@ -132,10 +141,13 @@ export interface MobileSyncStats {
 export interface MobileSyncRange {
     fromTs: number | null;
     toTs: number | null;
+    /** Default: 'v2' */
+    method?: MobileSyncMethod;
 }
 
 export interface MobileSyncStatus {
     zaloId: string;
+    method?: MobileSyncMethod;
     stage: MobileSyncStage;
     /** 0-100 for the current stage (download / decrypt / import). */
     progress: number;

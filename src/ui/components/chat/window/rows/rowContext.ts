@@ -59,7 +59,9 @@ export type MessageRowContext =
   // Reactions: the hover reaction bar + the reactions usable in the Telegram conversation
   & Pick<RowReactions, 'telegramReactions' | 'reactionPickerMsgId' | 'openReactionPicker' | 'armReactionPicker' | 'scheduleCloseReactionPicker' | 'closeReactionPicker'>
   // Task management (calendar appointment / note from a message)
-  & Pick<RowErp, 'erpAccess'>;
+  & Pick<RowErp, 'erpAccess'>
+  // Row drawn with the "Tin nhắn chưa đọc" bar above it (the conversation opened at its first unread message), null = none
+  & { unreadAnchorId: string | null };
 
 /** Value that renderMessageRow computes for one row, passed down to the parts of the row (Pick<RowLocals, …>) */
 export interface RowLocals {

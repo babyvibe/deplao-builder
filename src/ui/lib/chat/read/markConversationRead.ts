@@ -13,6 +13,7 @@ import { getAdapter } from '@/lib/channels/adapters/registry';
 import { CHANNEL } from '@/lib/channels/channelHelper';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { useChatStore } from '@/store/chat/chatStore';
+import { useChatDisplayStore } from '@/store/chat/chatDisplayStore';
 import { useEmployeeStore } from '@/store/employee/employeeStore';
 import { newestIncoming, zaloSeenPayload } from './readSyncRules';
 import { tr } from '../../../../shared/i18n';
@@ -45,6 +46,8 @@ async function syncZaloRead(account: any, threadId: string, threadType: number):
   const target = newestIncoming(res?.messages, account.zalo_id);
   if (!target) return { sync: 'unsupported' };
   const seen = [zaloSeenPayload(target, { accountId: account.zalo_id, threadId, threadType })];
+  // Cài đặt → Hội thoại → Ẩn "Đã xem": the manual unread mark above is the account's own, the seen event would tell the sender
+  if (useChatDisplayStore.getState().hideSeen) return { sync: 'unsupported' };
   const result: any = await zaloCall('sendSeenEvent', account.zalo_id, { auth, messages: seen, type: threadType });
   return result && result.success === false ? { sync: 'failed', error: result.error } : { sync: 'synced' };
 }
@@ -70,6 +73,8 @@ export async function markConversationRead(opts: MarkConversationReadOptions): P
       return account ? await syncZaloRead(account, threadId, threadType) : { sync: 'failed', error: tr('Không tìm thấy tài khoản') };
     }
     if (channel === CHANNEL.TELEGRAM_USER || channel === CHANNEL.FACEBOOK) {
+      // Read receipts tell the sender: none while "Đã xem" is hidden
+      if (useChatDisplayStore.getState().hideSeen) return { sync: 'unsupported' };
       const res = await getAdapter(channel).markAsRead({ accountId, threadId });
       return res?.success === false ? { sync: 'failed', error: res.error } : { sync: 'synced' };
     }

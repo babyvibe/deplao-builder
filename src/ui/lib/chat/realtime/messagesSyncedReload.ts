@@ -7,7 +7,7 @@
  * A read error or an empty answer keeps what is shown.
  */
 import DataAccessor, { isReadFailure } from '@/lib/data/DataAccessor';
-import { compareMessagesChronologically, getMessageCacheKey, useChatStore } from '@/store/chat/chatStore';
+import { compareMessagesChronologically, getMessageCacheKey, isMessageWindowDetached, useChatStore } from '@/store/chat/chatStore';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { useAppStore } from '@/store/app/appStore';
 import { reloadAccountContacts } from '@/lib/chat/conversations/accountContacts';
@@ -23,13 +23,15 @@ function openThreadOf(accountId: string): string | null {
 
 /**
  * Reads the newest page of the open conversation again and merges it into memory (mergeNewestPage). Nothing changes on a read error, an
- * empty answer, or when another conversation / a topic was opened meanwhile.
+ * empty answer, or when another conversation / a topic was opened meanwhile. A slice that does not reach the newest message (opened at
+ * the first unread one, a jump) is left alone: scrolling down reads the newer messages from the DB.
  */
 export async function reloadNewestPage(accountId: string, threadId: string): Promise<void> {
+  if (isMessageWindowDetached(accountId, threadId)) return;
   const res: any = await DataAccessor.getMessages({ zaloId: accountId, threadId, limit: MESSAGE_LOAD_LIMIT, offset: 0 });
   const messages: any[] = res?.messages || res?.items || [];
   if (isReadFailure(res) || messages.length === 0) return;
-  if (openThreadOf(accountId) !== threadId) return;
+  if (openThreadOf(accountId) !== threadId || isMessageWindowDetached(accountId, threadId)) return;
   const store = useChatStore.getState();
   const cached = store.messages[getMessageCacheKey(accountId, threadId)] || [];
   store.setMessages(accountId, threadId, mergeNewestPage(cached, [...messages].reverse(), MESSAGE_LOAD_LIMIT, compareMessagesChronologically));

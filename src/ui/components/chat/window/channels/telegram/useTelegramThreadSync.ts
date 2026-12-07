@@ -4,7 +4,7 @@
  * every 20 seconds in groups / channels (Telegram only pushes reactions to the message author). Other channels: nothing to do.
  */
 import { useEffect, useMemo, useRef } from 'react';
-import { linkUpgradedGroupMessages, useChatStore } from '@/store/chat/chatStore';
+import { isMessageWindowDetached, linkUpgradedGroupMessages, useChatStore } from '@/store/chat/chatStore';
 import { CHANNEL, isTelegramForumGeneral } from '@/lib/channels/channelHelper';
 import DataAccessor from '@/lib/data/DataAccessor';
 import ipc from '@/lib/ipc';
@@ -52,10 +52,14 @@ export function useTelegramThreadSync(deps: ThreadSyncDeps) {
         if (!res?.success) { upgradeCheckedThreads.delete(key); return; }
         // Media of the old group's messages (downloads, repairs) is addressed to the old group: let it reach this list
         if (res.oldChatId) linkUpgradedGroupMessages(activeAccountId, res.oldChatId, activeThreadId);
-        if (!res.linked || cancelled) return;
+        // A slice that does not reach the newest message (opened at the first unread one) keeps its place: its older pages read
+        // into the old group's messages anyway
+        if (!res.linked || cancelled || isMessageWindowDetached(activeAccountId, activeThreadId)) return;
         const dbRes = await DataAccessor.getMessages({ zaloId: activeAccountId, threadId: activeThreadId, limit: 50, offset: 0 });
         const rows = dbRes?.messages || dbRes?.items || [];
-        if (!cancelled && rows.length) setMessages(activeAccountId, activeThreadId, [...rows].reverse());
+        if (!cancelled && rows.length && !isMessageWindowDetached(activeAccountId, activeThreadId)) {
+          setMessages(activeAccountId, activeThreadId, [...rows].reverse());
+        }
       })
       .catch(() => { upgradeCheckedThreads.delete(key); });
     return () => { cancelled = true; };

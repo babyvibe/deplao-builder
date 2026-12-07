@@ -39,7 +39,7 @@ export const EMPLOYEE_PROXY_IPC_CHANNELS: ReadonlySet<string> = new Set([
   'db:upsertLocalQuickMessage', 'db:deleteLocalQuickMessage', 'db:setLocalQMActive', 'db:setLocalQMOrder',
   'db:bulkReplaceLocalQuickMessages', 'db:cloneLocalQuickMessages',
   'db:getPinnedMessages', 'db:bringPinnedToTop', 'db:setLocalPinnedConversation', 'db:deleteConversation', 'db:deleteMessages',
-  'db:markAsRead', 'db:markMessageRecalled', 'db:pinMessage', 'db:unpinMessage', 'db:setMessageStarred',
+  'db:markAsRead', 'db:setMarkedUnread', 'db:markMessageRecalled', 'db:pinMessage', 'db:unpinMessage', 'db:setMessageStarred',
   'db:saveGroupMembers', 'db:saveLink', 'db:setContactAlias', 'db:setContactFlags', 'db:updateAccountPhone',
   'db:updateContactProfile', 'db:updateReaction',
   'db:upsertGroupMember', 'db:removeGroupMember', 'db:saveFriendRequests',

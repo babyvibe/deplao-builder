@@ -25,6 +25,24 @@ export interface OlderFromServerResult {
   hasMore: boolean;
 }
 
+export interface NewerFromServerArgs {
+  accountId: string;
+  threadId: string;
+  /** Newest message loaded: the server page starts right after it */
+  newest: any;
+  /** The DB page read after `newest` (oldest first): the channel may tell from it that nothing is missing */
+  dbPage: any[];
+  /** Messages per page */
+  limit: number;
+}
+
+export interface NewerFromServerResult {
+  /** Messages the server page added to the DB (0: the DB already had them) */
+  inserted: number;
+  /** The server has messages after this page */
+  hasMore: boolean;
+}
+
 export interface EnsureMessageArgs {
   accountId: string;
   threadId: string;
@@ -95,6 +113,12 @@ export interface ChatWindowChannel {
    * Throwing an error = a temporary failure (connection lost, FLOOD_WAIT…): shows "Lỗi - Thử lại" (Error - Retry) and still treats older messages as existing.
    */
   fetchOlderFromServer?: (args: OlderFromServerArgs) => Promise<OlderFromServerResult>;
+  /**
+   * The DB lacks messages below the window (lib/chat/messages/serverGaps: Telegram unread messages a catch-up did not bring) → the
+   * server page after the newest loaded message, saved to the DB before the chat window reads it. null = the DB page needs nothing.
+   * Throwing = a temporary failure: the DB page is used and the next page asks again.
+   */
+  fetchNewerFromServer?: (args: NewerFromServerArgs) => Promise<NewerFromServerResult | null>;
   /** Message not in the DB (jump to a pinned message / quote / search result) → load it from the server, then jump to it */
   ensureMessage?: (args: EnsureMessageArgs) => Promise<EnsureMessageResult>;
   /** Group members from the server when the DB has none (or membersNeedRefresh). null = could not be fetched */

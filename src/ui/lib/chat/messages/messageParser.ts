@@ -534,10 +534,27 @@ export function extractUrlFromObj(obj: any): string {
     || '';
 }
 
+const VIDEO_QUOTE_TYPES = new Set(['chat.video.msg', 'video', 'video_note']);
+
+/** A video (by type or by its params): its picture is the thumbnail, `href` is the video stream an <img> cannot show. */
+export function isVideoQuoteObject(obj: any, msgType?: string): boolean {
+  if (msgType && VIDEO_QUOTE_TYPES.has(msgType)) return true;
+  if (!obj || typeof obj !== 'object') return false;
+  let p: any = obj.params;
+  if (typeof p === 'string') { try { p = JSON.parse(p); } catch { p = null; } }
+  return !!p && typeof p === 'object' && (p.duration !== undefined || p.video_width !== undefined || p.video_height !== undefined);
+}
+
 /**
- * Extracts the photo URL from quote content: ONLY for real photos, not links / files.
+ * Extracts the photo URL from quote content: ONLY for real photos, not links / files. A quoted video gives its thumbnail.
  */
 export function extractQuoteImage(msg: any, attach?: any, msgType?: string): string {
+  const pictureOf = (obj: any): string => {
+    if (!isVideoQuoteObject(obj, msgType)) return extractUrlFromObj(obj);
+    let p: any = obj?.params;
+    if (typeof p === 'string') { try { p = JSON.parse(p); } catch { p = null; } }
+    return obj?.thumb || p?.thumbUrl || p?.thumb || '';
+  };
   // Helper to check whether it is a photo
   const isImageContent = (obj: any): boolean => {
     if (!obj || typeof obj !== 'object') return false;
@@ -560,12 +577,12 @@ export function extractQuoteImage(msg: any, attach?: any, msgType?: string): str
 
   if (msg && typeof msg === 'object') {
     if (isImageContent(msg)) {
-      const url = extractUrlFromObj(msg);
+      const url = pictureOf(msg);
       if (url) return url;
     }
     if (Array.isArray(msg) && msg.length > 0) {
       if (isImageContent(msg[0])) {
-        const u = extractUrlFromObj(msg[0]);
+        const u = pictureOf(msg[0]);
         if (u) return u;
       }
     }
@@ -575,11 +592,11 @@ export function extractQuoteImage(msg: any, attach?: any, msgType?: string): str
       const parsed = JSON.parse(msg);
       if (typeof parsed === 'object') {
         if (isImageContent(parsed)) {
-          const url = extractUrlFromObj(parsed);
+          const url = pictureOf(parsed);
           if (url) return url;
         }
         if (Array.isArray(parsed) && parsed.length > 0 && isImageContent(parsed[0])) {
-          return extractUrlFromObj(parsed[0]);
+          return pictureOf(parsed[0]);
         }
       }
     } catch {}
@@ -589,9 +606,9 @@ export function extractQuoteImage(msg: any, attach?: any, msgType?: string): str
       const parsed = typeof attach === 'string' ? JSON.parse(attach) : attach;
       const item = Array.isArray(parsed) ? parsed[0] : parsed;
       if (item && typeof item === 'object' && isImageContent(item)) {
-        const url = extractUrlFromObj(item);
+        const url = pictureOf(item);
         if (url) return url;
-        if (item.data && isImageContent(item.data)) return extractUrlFromObj(item.data);
+        if (item.data && isImageContent(item.data)) return pictureOf(item.data);
       }
     } catch {}
   }

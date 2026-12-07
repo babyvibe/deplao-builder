@@ -20,6 +20,13 @@ import {
 import { campaignEngagementRows, outreachRows } from './engagementQueries';
 import { FILE_MESSAGE_FILTER, MEDIA_MESSAGE_COLUMNS, MEDIA_MESSAGE_FILTER, buildMediaCursorQuery, type MediaCursor } from './mediaMessagesQuery';
 import { escapeLikePattern, foldSearchText } from '../../shared/chat/searchFold';
+import { compareMessageOrder } from '../../shared/chat/messageOrder';
+import {
+    UNREAD_WINDOW_AFTER, UNREAD_WINDOW_BEFORE, UNREAD_WINDOW_SAME_TS_MAX, buildUnreadWindow, type UnreadWindow, type UnreadWindowGap,
+} from '../../shared/chat/unreadWindow';
+import {
+    TELEGRAM_MISSING_MIN, isTelegramChannelThread, significantMissing, telegramIdsContiguous, telegramMessageId,
+} from '../../shared/telegram/telegramHistoryGaps';
 import { PINNED_READ_LIMIT, TELEGRAM_PINNED_LIMIT } from '../../shared/telegram/telegramPins';
 import {
     buildMessageFtsQuery, isCurrentMessageFtsSql, messageSearchBodySql, MESSAGE_SEARCH_FTS_CANDIDATES, MESSAGE_SEARCH_FULL_SORT_MAX,
@@ -43,6 +50,8 @@ import { ZALO_TTL_EXPIRY_GRACE_MS, isZaloTtlExpired } from '../../shared/zalo/za
 import { TELEGRAM_TOP_MESSAGE_ID_SQL, telegramTopMessageIdParams } from './telegramTopMessage';
 import { currentDbScope, getUiRemoteWorkspace, runWithDbPath, setUiRemoteWorkspace, type UiRemoteWorkspace } from './dbScope';
 import { dbReads } from './read/DbReadClient';
+import { walCheckpoints } from './checkpoint/WalCheckpointClient';
+import { ioPressureRemainingMs } from '../../utils/startup/ioPressure';
 import { tr } from '../../shared/i18n';
 
 /** One SELECT statement of the read plan: 'all' = query(), 'get' = queryOne(). */
@@ -97,6 +106,8 @@ let _cachedSecondaryTimer: ReturnType<typeof setTimeout> | null = null;
 const SECONDARY_DB_TTL_MS = 30_000; // auto-close after 30s idle
 /** markAsRead: the newest message of the conversation marked 'read' (keeps opening a conversation to a few ms). */
 const MARK_READ_SCOPE = 200;
+/** markAsRead, Telegram: the newest rows whose highest id becomes the read mark (rows of one second are not in id order). */
+const READ_MARK_NEWEST_SCOPE = 20;
 /** getLinks: conversations (per DB) whose links were already backfilled from old messages in this session. */
 const linksBackfilledThreads = new Set<string>();
 /**
@@ -227,6 +238,11 @@ class DatabaseService {
         const newDb = new BetterSqlite3(dbPath);
         newDb.pragma('journal_mode = WAL');
         newDb.pragma('synchronous = NORMAL');
+        // 32 MB page cache instead of SQLite's 2 MB: the index pages every message write and conversation read touches stay in memory
+        // instead of being read again from a disk that may be busy
+        newDb.pragma('cache_size = -32768');
+        // Copying the WAL back into the DB file runs in a worker, not on the main thread (checkpoint/WalCheckpointClient.ts)
+        walCheckpoints.attach(dbPath, newDb);
         return newDb;
     }
 
@@ -351,6 +367,7 @@ class DatabaseService {
                 if (choice === 0) {
                     // Attempt recovery: backup corrupt DB and create fresh one
                     try {
+                        walCheckpoints.detachSync(this.dbPath);
                         const backupPath = `${this.dbPath}.corrupt-${Date.now()}.bak`;
                         if (fs.existsSync(this.dbPath)) {
                             fs.copyFileSync(this.dbPath, backupPath);
@@ -408,14 +425,19 @@ class DatabaseService {
      * Call before copy/move DB file, switch workspace, or app quit.
      */
     public forceFlush(): void {
+        // A checkpoint running in the worker would make TRUNCATE give up ("busy"), and the callers copy the DB file right after
+        if (!walCheckpoints.pauseSync()) Logger.warn('[DatabaseService] Checkpoint worker did not pause in time before the WAL flush');
         try {
             if (db) {
-                db.pragma('wal_checkpoint(TRUNCATE)');
-                Logger.log(`[DatabaseService] WAL checkpoint completed for ${this.dbPath}`);
+                const row = (db.pragma('wal_checkpoint(TRUNCATE)') as Array<{ busy?: number; log?: number; checkpointed?: number }> | undefined)?.[0];
+                if (row?.busy) Logger.warn(`[DatabaseService] WAL checkpoint busy for ${this.dbPath} (${row.checkpointed}/${row.log} pages)`);
+                else Logger.log(`[DatabaseService] WAL checkpoint completed for ${this.dbPath}`);
             }
             if (uiDb) uiDb.pragma('wal_checkpoint(TRUNCATE)');
         } catch (err: any) {
             Logger.warn(`[DatabaseService] WAL checkpoint error: ${err.message}`);
+        } finally {
+            walCheckpoints.resume();
         }
     }
 
@@ -463,6 +485,7 @@ class DatabaseService {
         setUiRemoteWorkspace(null);
         if (!uiDb) return;
         dbReads.closeAllSync();
+        walCheckpoints.detachSync(uiDbPath);
         try { uiDb.pragma('wal_checkpoint(TRUNCATE)'); } catch { /* ignore */ }
         try { uiDb.close(); } catch { /* ignore */ }
         Logger.log(`[DatabaseService] Remote workspace DB closed: ${uiDbPath}`);
@@ -479,6 +502,7 @@ class DatabaseService {
         this.closeUiWorkspaceDb();
         // The read worker releases the file first (Windows does not allow replacing / deleting an open file, e.g. restoring right after close())
         dbReads.closeAllSync();
+        walCheckpoints.detachAllSync();
         try {
             if (db) {
                 // Flush WAL first
@@ -501,6 +525,7 @@ class DatabaseService {
         Logger.log('[DatabaseService] Reinitializing from new config...');
         this.closeUiWorkspaceDb();
         dbReads.closeAllSync();
+        walCheckpoints.detachSync(this.dbPath);
         try { db?.close(); } catch {}
         db = null;
         this.initialized = false;
@@ -543,8 +568,9 @@ class DatabaseService {
 
             // Close cached secondary DB (if any) before switching
             closeCachedSecondaryDb();
-            // The read worker releases the old DB file
+            // The read worker and the checkpoint worker release the old DB file
             dbReads.closeAllSync();
+            walCheckpoints.detachSync(prevDbPath);
 
             // Close old DB
             try {
@@ -592,6 +618,7 @@ class DatabaseService {
         } catch (err: any) {
             const errMsg = err?.message || String(err);
             Logger.error(`[DatabaseService] switchToWorkspaceDb failed: ${errMsg}. Rolling back to ${prevDbPath}.`);
+            walCheckpoints.detachSync(targetDbPath);
             this.dbPath = prevDbPath;
             try {
                 if (prevDbPath && fs.existsSync(prevDbPath)) {
@@ -689,6 +716,37 @@ class DatabaseService {
      */
     public transaction<T>(fn: () => T): T {
         return conn().transaction(fn)();
+    }
+
+    /**
+     * Groups the synchronous writes of a bulk loop (history import) into one transaction: one commit, one WAL append and one search
+     * index segment for the whole group instead of one per statement. Returns the function that commits; call it BEFORE the next
+     * await: nothing else may write on the connection while the transaction is open. Already inside a transaction / no DB → no-op.
+     * BEGIN IMMEDIATE takes the write lock at once, so a read-then-write inside the group cannot fail with SQLITE_BUSY_SNAPSHOT.
+     */
+    public beginWriteBatch(): () => void {
+        const c = currentDb();
+        if (!this.initialized || !c || c.inTransaction) return () => undefined;
+        try {
+            c.exec('BEGIN IMMEDIATE');
+        } catch (err: any) {
+            Logger.warn(`[DatabaseService] Write batch not started: ${err?.message || err}`);
+            return () => undefined;
+        }
+        // better-sqlite3 reports it (false = an error already rolled the transaction back)
+        const stillOpen = () => c.inTransaction !== false;
+        let done = false;
+        return () => {
+            if (done) return;
+            done = true;
+            if (!stillOpen()) return;
+            try {
+                c.exec('COMMIT');
+            } catch (err: any) {
+                Logger.warn(`[DatabaseService] Write batch commit failed: ${err?.message || err}`);
+                try { if (stillOpen()) c.exec('ROLLBACK'); } catch { /* gone */ }
+            }
+        };
     }
 
     public query<T>(sql: string, params: any[] = []): T[] {
@@ -2490,7 +2548,9 @@ class DatabaseService {
             }
             // Time the other person received / read the messages I sent (services/receipts/peerReceipts.ts): ms; Telegram uses the message id.
             // reply_marked_at: marked as replied by hand / in bulk (shared/chat/replyState): the timestamp of the newest message at marking time, ms
-            for (const column of ['peer_delivered_ts', 'peer_read_ts', 'peer_read_max_id', 'reply_marked_at']) {
+            // read_inbox_max_id: Telegram's "read up to message no. …" of the conversation, kept with the unread count: the window opened at
+            // the first unread message never starts above it (getUnreadWindow, shared/telegram/telegramHistoryGaps)
+            for (const column of ['peer_delivered_ts', 'peer_read_ts', 'peer_read_max_id', 'reply_marked_at', 'read_inbox_max_id']) {
                 if (!names.includes(column)) {
                     conn().exec(`ALTER TABLE contacts ADD COLUMN ${column} INTEGER DEFAULT 0`);
                     Logger.log(`[DatabaseService] Migration: added ${column} to contacts`);
@@ -2541,6 +2601,7 @@ class DatabaseService {
                 }
             }
             if (needSave) this.save();
+            this.ensureMarkedUnreadSchema();
             // Reset is_cov_bot=0 and has_main_app=0 to NULL so existing contacts get re-checked
             try { conn().exec(`UPDATE contacts SET is_cov_bot = NULL WHERE is_cov_bot = 0 AND channel = 'telegram_user'`); } catch {}
             try { conn().exec(`UPDATE contacts SET has_main_app = NULL WHERE has_main_app = 0 AND channel = 'telegram_user'`); } catch {}
@@ -4685,6 +4746,202 @@ class DatabaseService {
         return deduped;
     }
 
+    /**
+     * Opening a conversation that has unread messages (like Telegram): the window around the first unread message
+     * (shared/chat/unreadWindow). The `unread`-th newest row is found on idx_messages_thread_cursor alone (covering index:
+     * under 10 ms at 58k unread on a real DB; filtering is_sent in SQL would read every row: 120 ms warm, seconds cold).
+     * Fewer rows on this machine than unread messages: every stored row is unread, the window starts at the oldest.
+     * Telegram also keeps its own read mark (read_inbox_max_id): when the N-th newest row is already read by it, the DB lacks unread
+     * messages (a catch-up that stopped short, history never loaded): the window starts right after the mark and says how many lack
+     * (`missing`; `fillReadMark` when the first unread ones themselves are missing, see databaseIpc db:getUnreadWindow).
+     */
+    public getUnreadWindow(ownerZaloId: string, threadId: string, unread: number, before = UNREAD_WINDOW_BEFORE, after = UNREAD_WINDOW_AFTER): UnreadWindow<Message> & UnreadWindowGap {
+        return this.runReadPlan(this.getUnreadWindowPlan(ownerZaloId, threadId, unread, before, after));
+    }
+
+    /** getUnreadWindow in the read worker (opening a conversation). */
+    public getUnreadWindowAsync(ownerZaloId: string, threadId: string, unread: number, before = UNREAD_WINDOW_BEFORE, after = UNREAD_WINDOW_AFTER): Promise<UnreadWindow<Message> & UnreadWindowGap> {
+        return this.runReadPlanAsync(this.getUnreadWindowPlan(ownerZaloId, threadId, unread, before, after));
+    }
+
+    private *getUnreadWindowPlan(ownerZaloId: string, threadId: string, unread: number, before: number, after: number): ReadPlan<UnreadWindow<Message> & UnreadWindowGap> {
+        const none: UnreadWindow<Message> = { messages: [], anchorMsgId: null, hasOlder: false, hasNewer: false };
+        if (!this.initialized) return none;
+        const n = Math.max(1, Math.floor(Number(unread) || 1));
+        let anchor: { timestamp: number; msg_id: string } | undefined = yield readOne(
+            'SELECT timestamp, msg_id FROM messages WHERE owner_zalo_id = ? AND thread_id = ? ORDER BY timestamp DESC, msg_id DESC LIMIT 1 OFFSET ?',
+            [ownerZaloId, threadId, n - 1],
+        );
+        // Telegram: the window never starts above Telegram's read mark
+        let gap: { readMaxId: number; missing: number } | null = null;
+        const readMaxId: number = yield* this.telegramReadMaxIdPlan(ownerZaloId, threadId);
+        if (readMaxId > 0 && !(anchor && telegramMessageId(anchor.msg_id) > readMaxId)) {
+            const stored: number = yield* this.telegramStoredAfterReadMarkPlan(ownerZaloId, threadId, readMaxId);
+            gap = { readMaxId, missing: Math.max(0, n - stored) };
+            if (stored === 0) {
+                // Every stored row is read: nothing to open at until the page after the mark is loaded
+                return { ...none, readMaxId, missing: significantMissing(threadId, gap.missing), fillReadMark: gap.missing > 0 };
+            }
+            if (stored < n) {
+                // The first row after the mark: the count goes no further back
+                anchor = yield readOne(
+                    'SELECT timestamp, msg_id FROM messages WHERE owner_zalo_id = ? AND thread_id = ? ORDER BY timestamp DESC, msg_id DESC LIMIT 1 OFFSET ?',
+                    [ownerZaloId, threadId, stored - 1],
+                );
+            }
+        }
+        if (!anchor) {
+            anchor = yield readOne(
+                'SELECT timestamp, msg_id FROM messages WHERE owner_zalo_id = ? AND thread_id = ? ORDER BY timestamp ASC, msg_id ASC LIMIT 1',
+                [ownerZaloId, threadId],
+            );
+        }
+        if (!anchor) return none;
+        // Rows of the anchor's second come back in both pages: ask for that many more
+        const same: { n: number } | undefined = yield readOne(
+            'SELECT COUNT(*) AS n FROM messages WHERE owner_zalo_id = ? AND thread_id = ? AND timestamp = ?',
+            [ownerZaloId, threadId, anchor.timestamp],
+        );
+        const sameTs = Math.min(Number(same?.n) || 0, UNREAD_WINDOW_SAME_TS_MAX);
+        const newer: Message[] = yield readAll(
+            'SELECT * FROM messages WHERE owner_zalo_id = ? AND thread_id = ? AND timestamp >= ? ORDER BY timestamp ASC, msg_id ASC LIMIT ?',
+            [ownerZaloId, threadId, anchor.timestamp, after + sameTs + 1],
+        );
+        // Older part through getMessagesPlan: a Telegram supergroup keeps showing its old basic group's messages above
+        const older: Message[] = yield* this.getMessagesPlan(ownerZaloId, threadId, before + sameTs + 1, 0, anchor.timestamp);
+        const window = buildUnreadWindow<Message>(anchor, older, newer, before, after);
+        if (!gap) return window;
+        // The first unread messages themselves are missing: a channel / supergroup shows it by a jump in the ids right after the mark;
+        // elsewhere ids cannot tell, so a few missing messages are taken for skipped service messages
+        const fillReadMark = gap.missing > 0 && (isTelegramChannelThread(threadId)
+            ? !telegramIdsContiguous(gap.readMaxId, newer.map((row) => telegramMessageId(row.msg_id)))
+            : gap.missing >= TELEGRAM_MISSING_MIN);
+        return { ...window, readMaxId: gap.readMaxId, missing: significantMissing(threadId, gap.missing), fillReadMark };
+    }
+
+    /** Telegram's read mark of the conversation (contacts.read_inbox_max_id); 0 = not Telegram, or not known yet. */
+    private *telegramReadMaxIdPlan(ownerZaloId: string, threadId: string): ReadPlan<number> {
+        if (!this.hasColumn('contacts', 'read_inbox_max_id')) return 0;
+        const row: { channel: string | null; r: number | null } | undefined = yield readOne(
+            'SELECT channel, read_inbox_max_id AS r FROM contacts WHERE owner_zalo_id = ? AND contact_id = ?', [ownerZaloId, threadId]);
+        return row?.channel === 'telegram_user' ? Math.max(0, Math.floor(Number(row.r) || 0)) : 0;
+    }
+
+    /**
+     * Rows stored after Telegram's read mark. The last read row is found walking the thread index back over the unread rows only
+     * (index only: msg_id is in idx_messages_thread_cursor), the rows after it are counted on the same index.
+     */
+    private *telegramStoredAfterReadMarkPlan(ownerZaloId: string, threadId: string, readMaxId: number): ReadPlan<number> {
+        const lastRead: { timestamp: number } | undefined = yield readOne(
+            `SELECT timestamp FROM messages WHERE owner_zalo_id = ? AND thread_id = ? AND CAST(msg_id AS INTEGER) BETWEEN 1 AND ?
+             ORDER BY timestamp DESC, msg_id DESC LIMIT 1`,
+            [ownerZaloId, threadId, readMaxId],
+        );
+        if (!lastRead) {
+            const all: { n: number } | undefined = yield readOne(
+                'SELECT COUNT(*) AS n FROM messages WHERE owner_zalo_id = ? AND thread_id = ?', [ownerZaloId, threadId]);
+            return Number(all?.n) || 0;
+        }
+        const later: { n: number } | undefined = yield readOne(
+            'SELECT COUNT(*) AS n FROM messages WHERE owner_zalo_id = ? AND thread_id = ? AND timestamp > ?',
+            [ownerZaloId, threadId, lastRead.timestamp],
+        );
+        const sameSecond: Array<{ msg_id: string }> = yield readAll(
+            'SELECT msg_id FROM messages WHERE owner_zalo_id = ? AND thread_id = ? AND timestamp = ?',
+            [ownerZaloId, threadId, lastRead.timestamp],
+        );
+        return (Number(later?.n) || 0) + sameSecond.filter((row) => telegramMessageId(row.msg_id) > readMaxId).length;
+    }
+
+    /**
+     * Messages after `afterTs` (scrolling down a window that does not reach the newest message), oldest first. `timestamp >=` like
+     * the older pages use `<=`: the caller asks for as many more as it already shows at that second and drops those.
+     */
+    public getMessagesAfterAsync(ownerZaloId: string, threadId: string, afterTs: number, limit = 40): Promise<Message[]> {
+        return this.runReadPlanAsync(this.getMessagesAfterPlan(ownerZaloId, threadId, afterTs, limit));
+    }
+
+    public getMessagesAfter(ownerZaloId: string, threadId: string, afterTs: number, limit = 40): Message[] {
+        return this.runReadPlan(this.getMessagesAfterPlan(ownerZaloId, threadId, afterTs, limit));
+    }
+
+    private *getMessagesAfterPlan(ownerZaloId: string, threadId: string, afterTs: number, limit: number): ReadPlan<Message[]> {
+        if (!this.initialized) return [];
+        return yield readAll(
+            'SELECT * FROM messages WHERE owner_zalo_id = ? AND thread_id = ? AND timestamp >= ? ORDER BY timestamp ASC, msg_id ASC LIMIT ?',
+            [ownerZaloId, threadId, afterTs, limit],
+        );
+    }
+
+    /**
+     * Read up to one message while scrolling through unread messages (like Telegram): the unread count becomes the number of rows
+     * after it, never higher than it was (a message arriving meanwhile has already been counted). The "chưa đọc" mark stays.
+     * Counted on the thread index (rows after the mark only). Returns the new count, null when the conversation is unknown.
+     * Telegram with a known read mark (read_inbox_max_id): the incoming messages read since that mark come off the count instead
+     * (rows after the mark may be missing from the DB, counting them would drop the count too low), and the mark moves forward.
+     */
+    public markReadUpTo(ownerZaloId: string, contactId: string, timestamp: number, msgId: string): { unread: number; changed: boolean } | null {
+        if (!this.initialized || !(timestamp > 0)) return null;
+        const readMark = this.hasColumn('contacts', 'read_inbox_max_id');
+        const row = this.queryOne<{ unread_count: number | null; channel?: string | null; read_inbox_max_id?: number | null }>(
+            `SELECT unread_count${readMark ? ', channel, read_inbox_max_id' : ''} FROM contacts WHERE owner_zalo_id = ? AND contact_id = ?`,
+            [ownerZaloId, contactId]);
+        if (!row) return null;
+        const current = Math.max(0, Number(row.unread_count) || 0);
+        if (current === 0) return { unread: 0, changed: false };
+        const markId = readMark && row.channel === 'telegram_user' ? telegramMessageId(msgId) : 0;
+        if (markId > 0) {
+            const readMaxId = Math.max(0, Math.floor(Number(row.read_inbox_max_id) || 0));
+            // Telegram already has the conversation read further (the phone, a read update)
+            if (markId <= readMaxId) return { unread: current, changed: false };
+            const passed = readMaxId > 0 ? this.telegramReadBetween(ownerZaloId, contactId, readMaxId, markId, timestamp) : null;
+            const next = passed !== null
+                ? Math.max(0, current - passed)
+                : Math.min(current, this.countRowsAfter(ownerZaloId, contactId, timestamp, msgId));
+            this.runNoSave(
+                'UPDATE contacts SET unread_count = ?, read_inbox_max_id = MAX(COALESCE(read_inbox_max_id, 0), ?) WHERE owner_zalo_id = ? AND contact_id = ?',
+                [next, markId, ownerZaloId, contactId]);
+            this.save();
+            return { unread: next, changed: next !== current };
+        }
+        const next = Math.min(current, this.countRowsAfter(ownerZaloId, contactId, timestamp, msgId));
+        if (next === current) return { unread: current, changed: false };
+        this.runNoSave('UPDATE contacts SET unread_count = ? WHERE owner_zalo_id = ? AND contact_id = ?', [next, ownerZaloId, contactId]);
+        this.save();
+        return { unread: next, changed: true };
+    }
+
+    /**
+     * Incoming Telegram messages after the previous read mark (`fromId`, exclusive) up to the new one (`markId`): what reading up to
+     * `markId` takes off the unread count. The range starts at the last row at or before the previous mark (an index walk back over
+     * the rows read in this step). null: the previous mark is older than every stored row up to the new one.
+     */
+    private telegramReadBetween(ownerZaloId: string, contactId: string, fromId: number, markId: number, markTs: number): number | null {
+        const last = this.queryOne<{ timestamp: number }>(
+            `SELECT timestamp FROM messages WHERE owner_zalo_id = ? AND thread_id = ? AND timestamp <= ? AND CAST(msg_id AS INTEGER) BETWEEN 1 AND ?
+             ORDER BY timestamp DESC, msg_id DESC LIMIT 1`,
+            [ownerZaloId, contactId, markTs, fromId]);
+        if (!last) return null;
+        const row = this.queryOne<{ n: number }>(
+            `SELECT COUNT(*) AS n FROM messages WHERE owner_zalo_id = ? AND thread_id = ? AND timestamp >= ? AND timestamp <= ?
+               AND COALESCE(is_sent, 0) = 0 AND CAST(msg_id AS INTEGER) > ? AND CAST(msg_id AS INTEGER) <= ?`,
+            [ownerZaloId, contactId, last.timestamp, markTs, fromId, markId]);
+        return Number(row?.n) || 0;
+    }
+
+    /** Rows of the conversation after one message (its second's rows compared by id): what is left unread past it. */
+    private countRowsAfter(ownerZaloId: string, contactId: string, timestamp: number, msgId: string): number {
+        const later = this.queryOne<{ n: number }>(
+            'SELECT COUNT(*) AS n FROM messages WHERE owner_zalo_id = ? AND thread_id = ? AND timestamp > ?',
+            [ownerZaloId, contactId, timestamp]);
+        const sameSecond = this.query<{ msg_id: string }>(
+            'SELECT msg_id FROM messages WHERE owner_zalo_id = ? AND thread_id = ? AND timestamp = ?',
+            [ownerZaloId, contactId, timestamp]);
+        const mark = { timestamp, msg_id: String(msgId) };
+        return (Number(later?.n) || 0)
+            + sameSecond.filter((m) => compareMessageOrder({ timestamp, msg_id: m.msg_id }, mark) > 0).length;
+    }
+
     /** Gets all file attachments in a thread - used for the File tab (pictures sent as files are with the photos: mediaMessagesQuery) */
     public getFileMessages(ownerZaloId: string, threadId: string, limit = 50, offset = 0): Message[] {
         return this.runReadPlan(this.getFileMessagesPlan(ownerZaloId, threadId, limit, offset));
@@ -5058,10 +5315,10 @@ class DatabaseService {
             conditions.push('channel = ?');
             params.push(opts.channel);
         }
-        if (opts?.search) {
-            const q = `%${opts.search.toLowerCase()}%`;
-            conditions.push("(LOWER(display_name) LIKE ? OR LOWER(alias) LIKE ? OR contact_id LIKE ? OR phone LIKE ?)");
-            params.push(q, q, q, q);
+        const search = opts?.search ? this.contactSearchSql(opts.search) : null;
+        if (search) {
+            conditions.push(search.sql);
+            params.push(...search.params);
         }
         if (opts?.othersOnly) {
             conditions.push('is_in_others = 1');
@@ -6520,9 +6777,63 @@ class DatabaseService {
         }
     }
 
-    public markAsRead(ownerZaloId: string, contactId: string): void {
-        if (!this.initialized) return;
-        this.runNoSave('UPDATE contacts SET unread_count = 0 WHERE owner_zalo_id = ? AND contact_id = ? AND unread_count != 0', [ownerZaloId, contactId]);
+    /**
+     * contacts.marked_unread: "chưa đọc" set by hand (any channel) or after an AI reply (services/chat/unread/markedUnread). The
+     * trigger keeps such a conversation at unread_count >= 1 whatever lowers the count (read on another device, the platform's own
+     * count, my own messages), so only a read in Deplao (markAsRead without keepMark) takes it away. Runs on every DB open.
+     */
+    public ensureMarkedUnreadSchema(): void {
+        if (!currentDb()) return;
+        if (!this.hasColumn('contacts', 'marked_unread')) {
+            conn().exec(`ALTER TABLE contacts ADD COLUMN marked_unread INTEGER DEFAULT 0`);
+            DatabaseService.knownColumns.get(conn())?.set('contacts.marked_unread', true);
+            Logger.log('[DatabaseService] Migration: added marked_unread to contacts');
+        }
+        conn().exec(`CREATE TRIGGER IF NOT EXISTS contacts_keep_marked_unread
+            AFTER UPDATE OF unread_count ON contacts
+            WHEN COALESCE(NEW.marked_unread, 0) = 1 AND COALESCE(NEW.unread_count, 0) < 1
+            BEGIN UPDATE contacts SET unread_count = 1 WHERE rowid = NEW.rowid; END`);
+    }
+
+    /**
+     * Marks the conversation unread and keeps it so until it is read in Deplao. A Facebook account given by its Deplao UUID is
+     * looked up by its Facebook id (the contacts owner). Returns the owner id actually used and the new unread count; null when
+     * the conversation is not in the DB.
+     */
+    public setMarkedUnread(ownerId: string, contactId: string): { ownerId: string; unread: number } | null {
+        if (!this.initialized || !ownerId || !contactId) return null;
+        if (!this.hasColumn('contacts', 'marked_unread')) this.ensureMarkedUnreadSchema();
+        const owners = [String(ownerId)];
+        if (owners[0].includes('-')) {
+            const fb = this.queryOne<{ facebook_id: string }>('SELECT facebook_id FROM fb_accounts WHERE id = ?', [owners[0]]);
+            if (fb?.facebook_id) owners.push(String(fb.facebook_id));
+        }
+        for (const owner of owners) {
+            const row = this.queryOne<{ unread_count: number | null }>(
+                'SELECT unread_count FROM contacts WHERE owner_zalo_id = ? AND contact_id = ?', [owner, contactId]);
+            if (!row) continue;
+            const unread = Math.max(1, Number(row.unread_count) || 0);
+            this.run('UPDATE contacts SET marked_unread = 1, unread_count = ? WHERE owner_zalo_id = ? AND contact_id = ?',
+                [unread, owner, contactId]);
+            return { ownerId: owner, unread };
+        }
+        return null;
+    }
+
+    /**
+     * Read in Deplao: unread count 0 and the "chưa đọc" mark removed. `keepMark` (my own message came back, sent here, from the
+     * phone or by an AI reply) leaves the mark, so such a conversation stays at 1. Returns true when the mark is still there.
+     */
+    public markAsRead(ownerZaloId: string, contactId: string, opts?: { keepMark?: boolean }): boolean {
+        if (!this.initialized) return false;
+        const marks = this.hasColumn('contacts', 'marked_unread');
+        if (marks && !opts?.keepMark) {
+            this.runNoSave(
+                'UPDATE contacts SET unread_count = 0, marked_unread = 0 WHERE owner_zalo_id = ? AND contact_id = ? AND (unread_count != 0 OR marked_unread != 0)',
+                [ownerZaloId, contactId]);
+        } else {
+            this.runNoSave('UPDATE contacts SET unread_count = 0 WHERE owner_zalo_id = ? AND contact_id = ? AND unread_count != 0', [ownerZaloId, contactId]);
+        }
         // Only look at the newest MARK_READ_SCOPE messages (the thread index, looked up by rowid): an unread message is always the newest, and
         // the 'read' state of a RECEIVED message is not used for display. Before, is_sent/status was filtered over the whole conversation → scans
         // every message on each open (113k messages ≈ 0,9–2 s on a cold disk), blocking main so db:getMessages has to queue.
@@ -6532,7 +6843,20 @@ class DatabaseService {
                AND is_sent = 0 AND status != 'read'`,
             [ownerZaloId, contactId, MARK_READ_SCOPE],
         );
+        // Telegram: read up to the newest stored message, so the next window opened at the first unread message starts after it
+        if (this.hasColumn('contacts', 'read_inbox_max_id')) {
+            this.runNoSave(
+                `UPDATE contacts SET read_inbox_max_id = MAX(COALESCE(read_inbox_max_id, 0), COALESCE((
+                   SELECT MAX(CAST(msg_id AS INTEGER)) FROM (
+                     SELECT msg_id FROM messages WHERE owner_zalo_id = ? AND thread_id = ? ORDER BY timestamp DESC LIMIT ?)), 0))
+                 WHERE owner_zalo_id = ? AND contact_id = ? AND channel = 'telegram_user'`,
+                [ownerZaloId, contactId, READ_MARK_NEWEST_SCOPE, ownerZaloId, contactId],
+            );
+        }
         this.save();
+        if (!marks || !opts?.keepMark) return false;
+        return !!this.queryOne<{ m: number }>(
+            'SELECT 1 AS m FROM contacts WHERE owner_zalo_id = ? AND contact_id = ? AND marked_unread = 1', [ownerZaloId, contactId]);
     }
 
     /**
@@ -6973,6 +7297,27 @@ class DatabaseService {
              ORDER BY role DESC`,
             [ownerZaloId, groupId]
         );
+    }
+
+    /**
+     * WHERE part of a conversation search by name, alias, phone or code (the conversation list, the search box, the employee REST
+     * API, Public API): accent- and case-insensitive (deplao_fold: "Đ" = "d", uppercase Vietnamese letters too), word by word in any
+     * order like the search box in memory (ui/lib/chat/conversations/conversationSearch): "nhanh.vn me" finds "Nhanh.vn - Members 2026".
+     * All words in the same column. null = no word.
+     */
+    public contactSearchSql(search: string): { sql: string; params: string[] } | null {
+        const words = foldSearchText(search).split(/\s+/).filter(Boolean).slice(0, 8);
+        if (words.length === 0) return null;
+        this.ensureFoldFunction();
+        const params: string[] = [];
+        const columns = ['deplao_fold(display_name)', 'deplao_fold(alias)', 'contact_id', 'phone'].map((column) => {
+            const likes = words.map((word) => {
+                params.push(`%${escapeLikePattern(word)}%`);
+                return `${column} LIKE ? ESCAPE '\\'`;
+            });
+            return `(${likes.join(' AND ')})`;
+        });
+        return { sql: `(${columns.join(' OR ')})`, params };
     }
 
     /** The connection already has the SQL function `deplao_fold` (the main DB and the secondary DB of withDbPath are different connections). */
@@ -10592,6 +10937,50 @@ class DatabaseService {
     }
 
     /**
+     * Catch-up of missed Messenger messages (FacebookHistorySyncService): the conversation's unread count becomes Facebook's
+     * (`serverUnread`; read on another device meanwhile → 0) or grows by the new messages from other people (`addUnread`, when
+     * Facebook gave no count). 0 also clears the @ flag and marks the newest received messages read, like applyFBReadElsewhere;
+     * a conversation marked unread keeps at least 1 (trigger). `asOfMs`: the moment Facebook's count is from; a received message
+     * stored after it (came live meanwhile, already counted) keeps the stored count. Returns the new count when it changed.
+     */
+    public applyFBCatchUpUnread(
+        ownerId: string,
+        accountId: string,
+        threadId: string,
+        change: { serverUnread?: number; addUnread?: number; asOfMs?: number },
+    ): number | undefined {
+        if (!this.initialized || !/^\d+$/.test(String(threadId || ''))) return undefined;
+        const contact = this.queryOne<{ unread_count: number | null; has_mention: number | null }>(
+            `SELECT unread_count, has_mention FROM contacts WHERE owner_zalo_id = ? AND contact_id = ? AND channel = 'facebook'`,
+            [ownerId, threadId]);
+        if (!contact) return undefined;
+        if (change.serverUnread !== undefined && Number(change.asOfMs) > 0) {
+            const newer = this.queryOne<{ found: number }>(
+                `SELECT 1 AS found FROM messages
+                 WHERE owner_zalo_id = ? AND thread_id = ? AND channel = 'facebook' AND is_sent = 0 AND timestamp > ? LIMIT 1`,
+                [ownerId, threadId, Number(change.asOfMs)]);
+            if (newer) return undefined;
+        }
+        const current = Math.max(0, Number(contact.unread_count || 0));
+        const server = Number(change.serverUnread);
+        const next = change.serverUnread !== undefined && Number.isFinite(server)
+            ? Math.max(0, Math.floor(server))
+            : current + Math.max(0, Math.floor(Number(change.addUnread) || 0));
+        const clearMention = next === 0 && Number(contact.has_mention || 0) !== 0;
+        if (next === current && !clearMention) return undefined;
+        this.run(`UPDATE contacts SET unread_count = ?${clearMention ? ', has_mention = 0' : ''}
+                  WHERE owner_zalo_id = ? AND contact_id = ? AND channel = 'facebook'`, [next, ownerId, threadId]);
+        this.run(`UPDATE fb_threads SET unread_count = ? WHERE id = ? AND account_id = ?`, [next, threadId, accountId]);
+        if (next === 0 && current > 0) {
+            this.run(`UPDATE messages SET status = 'read'
+                      WHERE id IN (SELECT id FROM messages WHERE owner_zalo_id = ? AND thread_id = ? AND channel = 'facebook'
+                                   ORDER BY timestamp DESC LIMIT 200)
+                        AND is_sent = 0 AND COALESCE(status, '') != 'read'`, [ownerId, threadId]);
+        }
+        return next;
+    }
+
+    /**
      * Block state Messenger sent with its contact rows. Blocked people get "blocked"; people sent as not blocked lose a
      * stored "blocked" (other reasons stay). Returns the conversations whose state changed.
      */
@@ -11570,11 +11959,13 @@ class DatabaseService {
                 conn: () => (db === target ? target : null),
                 sleep: (ms) => new Promise((resolve) => { const t = setTimeout(resolve, ms); (t as any).unref?.(); }),
                 now: () => Date.now(),
-                // Asleep, or just woke up (Windows reloads memory from disk, channels catch up): wait for a quiet machine again
+                // Asleep, or just woke up (Windows reloads memory from disk, channels catch up), or the app is struggling (busy disk /
+                // RAM full, utils/startup/ioPressure): wait for a quiet machine again
                 holdMs: () => {
                     if (this.systemAsleep) return 30_000;
                     const sinceWake = Date.now() - lastWakeOrStartAt();
-                    return sinceWake < MESSAGE_SEARCH_INDEX_QUIET_MS ? MESSAGE_SEARCH_INDEX_QUIET_MS - sinceWake : 0;
+                    if (sinceWake < MESSAGE_SEARCH_INDEX_QUIET_MS) return MESSAGE_SEARCH_INDEX_QUIET_MS - sinceWake;
+                    return ioPressureRemainingMs();
                 },
                 log: (message) => Logger.log(message),
             });

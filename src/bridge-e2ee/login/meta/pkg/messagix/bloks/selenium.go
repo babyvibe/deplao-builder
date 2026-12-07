@@ -832,7 +832,12 @@ func NewBrowser(cfg *BrowserConfig) (*Browser, error) {
 			case "com.bloks.www.caa.ar.authentication_confirmation":
 				newState = authenticationConfirmationPageState(page)
 			case "com.bloks.www.caa.ar.select_account",
-				"com.bloks.www.caa.login.aymh_multiple_profiles_screen_entry":
+				"com.bloks.www.caa.login.aymh_multiple_profiles_screen_entry",
+				// DEPLAO_ADAPTER: Facebook's newer "Spectra" login asks which account to use after the
+				// verification code when the email / phone number belongs to several accounts. Same
+				// handling as the other account pickers: one account is picked at once, several become
+				// a choice for the user.
+				"com.bloks.www.spectra.login.account_selector":
 				newState = StateAccountSelectionPage
 			case "com.bloks.www.caa.login.aymh_single_profile_screen_entry":
 				newState = StateAuthenticationConfirm
@@ -1518,7 +1523,8 @@ func (b *Browser) DoLoginStep(ctx context.Context, userInput map[string]string) 
 				UserInputParams: &bridgev2.LoginUserInputParams{
 					Fields: []bridgev2.LoginInputDataField{
 						{
-							ID: "account", Name: "Instagram account", Type: bridgev2.LoginInputFieldTypeSelect,
+							// DEPLAO_ADAPTER: named after the service (was always "Instagram account")
+							ID: "account", Name: b.profile.serviceName + " account", Type: bridgev2.LoginInputFieldTypeSelect,
 							Options: accountNames,
 						},
 					},

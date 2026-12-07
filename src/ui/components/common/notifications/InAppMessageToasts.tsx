@@ -66,7 +66,7 @@ export function InAppToastCard({ toast, account, onOpen, onDismiss, onHover }: {
         type="button"
         onClick={onOpen}
         title={tr('Mở hội thoại')}
-        className="flex w-full items-start gap-2.5 rounded-2xl border border-border bg-card/95 p-3 pr-8 text-left shadow-xl backdrop-blur transition-colors hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="pv-reveal flex w-full items-start gap-2.5 rounded-2xl border border-border bg-card/95 p-3 pr-8 text-left shadow-xl backdrop-blur transition-colors hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <AccountAvatar account={account} />
         <span className="min-w-0 flex-1">
@@ -80,7 +80,7 @@ export function InAppToastCard({ toast, account, onOpen, onDismiss, onHover }: {
             )}
           </span>
           <span className="mt-0.5 line-clamp-2 break-words text-xs leading-[18px] text-muted-foreground">
-            <span className="font-medium text-foreground/90">{body.conversation}</span>{body.rest ? `: ${body.rest}` : ''}
+            <span className="pv-name font-medium text-foreground/90">{body.conversation}</span>{body.rest ? <span className="pv-preview">: {body.rest}</span> : ''}
           </span>
         </span>
       </button>

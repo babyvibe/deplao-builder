@@ -111,7 +111,7 @@ export function MessagingPanel() {
           tr('{{v1}} gõ / và vài chữ của từ khoá hoặc nội dung → chọn bằng ↑ ↓ → {{v2}} hoặc {{v3}} để chèn. Hoặc bấm nút ⚡ "Tin nhắn nhanh" trên thanh công cụ.', { v1: b(tr('Dùng:')), v2: kbd('Enter'), v3: kbd('Tab') }),
           tr('{{v1}} mẫu Local gửi được nhiều ảnh và video cùng nội dung (ảnh / video gửi trước, chữ gửi sau).', { v1: b(tr('Kèm ảnh / video:')) }),
           tr('{{v1}} Local — lưu trong Deplao, không bị Zalo giới hạn số lượng; Zalo — lưu trên Zalo, dùng được cả trên điện thoại nhưng có thể bị giới hạn nếu không dùng gói trả phí của Zalo. Facebook và Telegram dùng Local.', { v1: b(tr('Hai chế độ với Zalo:')) }),
-          tr('{{v1}} Cài đặt → Hội thoại → Tin nhắn nhanh — thêm / sửa / xoá, lưu một mẫu cho nhiều tài khoản cùng lúc, sao chép tin nhắn nhanh từ tài khoản này sang tài khoản khác.', { v1: b(tr('Quản lý tập trung:')) }),
+          tr('{{v1}} Cài đặt → Tin nhắn nhanh/Nhãn → Tin nhắn nhanh: thêm / sửa / xoá, lưu một mẫu cho nhiều tài khoản cùng lúc, sao chép tin nhắn nhanh từ tài khoản này sang tài khoản khác.', { v1: b(tr('Quản lý tập trung:')) }),
           tr('Khi chat với bot trên Telegram, gõ / sẽ hiện danh sách lệnh của bot thay cho tin nhắn nhanh.'),
         ]} />
       </Card>
@@ -170,7 +170,7 @@ export function MessagingPanel() {
           tr('{{v1}} hàng nhãn ngay trên ô soạn tin — bấm để gắn / gỡ. Ẩn / hiện bằng nút nhãn trên thanh công cụ hoặc {{v2}}. Dùng được cho mọi kênh.', { v1: b(tr('Nhãn Local:')), v2: kbd('Ctrl+T') }),
           tr('{{v1}} bấm "Nhãn Zalo" dưới tên hội thoại ở đầu khung chat để gán; đồng bộ với Zalo.', { v1: b(tr('Nhãn Zalo:')) }),
           tr('{{v1}} tab Nhãn trong danh sách hội thoại. Với Nhãn Zalo có nút Cập nhật (lấy nhãn mới nhất từ Zalo) và Chỉnh sửa nhãn.', { v1: b(tr('Lọc theo nhãn:')) }),
-          tr('{{v1}} Cài đặt → Hội thoại → Quản lý nhãn.', { v1: b(tr('Quản lý nhãn:')) }),
+          tr('{{v1}} Cài đặt → Tin nhắn nhanh/Nhãn → Nhãn.', { v1: b(tr('Quản lý nhãn:')) }),
         ]} />
       </Card>
 

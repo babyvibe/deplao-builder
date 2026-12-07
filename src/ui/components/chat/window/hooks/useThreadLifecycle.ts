@@ -1,10 +1,14 @@
 /**
  * Conversation lifecycle in the chat window: switching conversation → reset every state (before painting), the "sẵn sàng" (ready) gate (messages +
- * pins loaded), a fallback when loading is slow, scroll to the bottom on the first load once the height is stable, turn off the "Đang tải..." (Loading...) layer.
+ * pins loaded), a fallback when loading is slow, the first position once the height is stable (the "Tin nhắn chưa đọc" divider under the top when the
+ * conversation opened at its first unread message, otherwise the bottom), turn off the "Đang tải..." (Loading...) layer.
  */
 import { useEffect, useLayoutEffect } from 'react';
 import { useChatStore } from '@/store/chat/chatStore';
 import type { MessageListState } from './useMessageListState';
+
+/** The opening position at the unread divider is kept at most this long while the content below grows (photos loading). */
+const UNREAD_ANCHOR_LOCK_MS = 4_000;
 
 export function useThreadLifecycle(list: MessageListState, deps: {
   activeAccountId: string | null;
@@ -13,6 +17,8 @@ export function useThreadLifecycle(list: MessageListState, deps: {
   msgs: any[];
   messagesLoading: boolean;
   pinsReady: boolean;
+  /** Row that draws the "Tin nhắn chưa đọc" divider (opened at the first unread message), null = open at the bottom */
+  unreadAnchorId: string | null;
   /** Switching conversation: the parts outside the list need resetting (multi-select, the reaction bar) */
   onThreadSwitch: () => void;
 }) {
@@ -21,9 +27,10 @@ export function useThreadLifecycle(list: MessageListState, deps: {
     initialScrollDoneRef, setInitialScrollDone, nearBottomRef, scrollToBottom, setLoadingMore, setHasMore,
     setOlderKnown, setLoadError, loadSeqRef, loadingMoreRef, setAtBottom, setIsViewingHistory, threadReady,
     setThreadReady, messagesReady, setMessagesReady, initialLoading, setInitialLoading, loadingSpinner,
-    setLoadingSpinner, lastScrolledThreadRef,
+    setLoadingSpinner, lastScrolledThreadRef, hasNewerRef, loadingNewerRef, setLoadingNewer, newerSeqRef,
+    appendedNewerLastIdRef, unreadAnchorLockRef, unreadAnchorLockTimerRef, positionUnreadDivider, releaseUnreadAnchorLock,
   } = list;
-  const { activeAccountId, activeThreadId, threadKey, msgs, messagesLoading, pinsReady, onThreadSwitch } = deps;
+  const { activeAccountId, activeThreadId, threadKey, msgs, messagesLoading, pinsReady, unreadAnchorId, onThreadSwitch } = deps;
 
   // Reset when switching threads. USES useLayoutEffect (runs before paint) to avoid
   // "double flash": with useEffect, the first render would still keep threadReady=true
@@ -53,6 +60,12 @@ export function useThreadLifecycle(list: MessageListState, deps: {
     lastScrolledThreadRef.current = null;
     prevPinnedBarHeightRef.current = 0;
     nearBottomRef.current = true; // a newly opened conversation starts at the bottom (the old value may belong to the previous conversation)
+    // Newer pages / the divider position of the previous conversation
+    newerSeqRef.current++;
+    loadingNewerRef.current = false;
+    setLoadingNewer(false);
+    appendedNewerLastIdRef.current = '';
+    releaseUnreadAnchorLock();
     // Outside the list (multi-select mode, the reaction bar of the previous conversation)
     onThreadSwitch();
     setLoadingSpinner(true);
@@ -113,6 +126,24 @@ export function useThreadLifecycle(list: MessageListState, deps: {
 
     let cancelled = false;
 
+    // Opened at the first unread message: the divider 8 px under the top (a short conversation simply ends at the bottom), kept
+    // there while photos load (unreadAnchorLockRef, useScrollFollow) until the user scrolls / clicks / types or a few seconds pass.
+    // Otherwise (or the divider row is not drawn) the bottom, as before.
+    const placeInitial = (reason: string) => {
+      const el = messagesContainerRef.current;
+      if (el && unreadAnchorId && positionUnreadDivider()) {
+        const fromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+        nearBottomRef.current = !hasNewerRef.current && fromBottom < 150;
+        releaseUnreadAnchorLock();
+        unreadAnchorLockRef.current = true;
+        unreadAnchorLockTimerRef.current = window.setTimeout(releaseUnreadAnchorLock, UNREAD_ANCHOR_LOCK_MS);
+        lockScroll(fromBottom < 60);
+        return;
+      }
+      scrollToBottom(reason);
+      lockScroll(true);
+    };
+
     // Stable-height detection: wait until scrollHeight stops changing
     // (meaning all messages have been rendered by React)
     const waitForStable = () => {
@@ -126,23 +157,21 @@ export function useThreadLifecycle(list: MessageListState, deps: {
           // Height still changing → wait another frame
           requestAnimationFrame(() => {
             if (cancelled) return;
-            scrollToBottom('initial-stable');
-            lockScroll();
+            placeInitial('initial-stable');
           });
         } else {
           // Height stable → scroll now
-          scrollToBottom('initial');
-          lockScroll();
+          placeInitial('initial');
         }
       });
     };
 
-    const lockScroll = () => {
+    const lockScroll = (atBottom: boolean) => {
       if (cancelled) return;
       initialScrollDoneRef.current = true;
       setInitialScrollDone(true);
       lastScrolledThreadRef.current = threadKey;
-      setAtBottom(true);
+      setAtBottom(atBottom);
       // Hide spinner after scroll has been painted
       requestAnimationFrame(() => {
         if (!cancelled) setLoadingSpinner(false);
@@ -152,7 +181,7 @@ export function useThreadLifecycle(list: MessageListState, deps: {
     // Small delay to let React render the initial batch
     const timer = setTimeout(waitForStable, 16);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [threadReady, messagesReady, activeThreadId, threadKey, msgs.length, messagesLoading, scrollToBottom]);
+  }, [threadReady, messagesReady, activeThreadId, threadKey, msgs.length, messagesLoading, unreadAnchorId, scrollToBottom]);
 
   // ─── Loading spinner fallback cho empty/cached thread ──
   // Khi initialScrollDoneRef da duoc set (cached) hoac msgs.length === 0 (empty),

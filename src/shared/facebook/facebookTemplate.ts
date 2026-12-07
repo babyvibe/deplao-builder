@@ -42,6 +42,9 @@ export interface FbTemplate {
   /** Domain / source (shared link). */
   source?: string;
   imageUrl?: string;
+  /** Size of the main picture when Facebook gives it: the card takes the picture's shape before it loads. */
+  imageWidth?: number;
+  imageHeight?: number;
   /** Tapping the card opens this link. */
   url?: string;
   /** Shared reel / video: the playable file (the card shows a play button). */
@@ -126,15 +129,95 @@ function compactItem(item: FbTemplateItem): FbTemplateItem | null {
   return Object.keys(out).length ? out : null;
 }
 
+function sizeOf(value: unknown): number | undefined {
+  const n = Math.round(Number(value));
+  return Number.isFinite(n) && n > 0 && n <= 20000 ? n : undefined;
+}
+
+/** Identity of a picture: Facebook serves the same file from many CDN hosts and sizes, so its file name; other sites: the whole link. */
+export function fbImageKey(url: string | undefined): string {
+  if (!url) return '';
+  try {
+    const parsed = new URL(url);
+    if (/(^|\.)fbcdn\.net$/i.test(parsed.hostname)) return parsed.pathname.split('/').pop() || parsed.pathname;
+    return `${parsed.hostname}${parsed.pathname}${parsed.search}`;
+  } catch {
+    return url;
+  }
+}
+
+const textKey = (value?: string) => (value || '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+/**
+ * Facebook adds a child card that repeats the main card to every shared post / reel / Page and to many Page cards:
+ * same title (or no title), same picture (or none), no new subtitle or button.
+ */
+function repeatsMainCard(main: FbTemplate, item: FbTemplateItem): boolean {
+  const mainImage = fbImageKey(main.imageUrl);
+  const itemImage = fbImageKey(item.imageUrl);
+  if (mainImage && itemImage && mainImage !== itemImage) return false;
+  if (item.title && textKey(item.title) !== textKey(main.title) && textKey(item.title) !== textKey(main.header)) return false;
+  if (item.subtitle && ![main.subtitle, main.body, main.source].some(text => textKey(text) === textKey(item.subtitle))) return false;
+  if (item.buttons?.some(button => !main.buttons?.some(own => own.title === button.title))) return false;
+  return !!item.title || (!!itemImage && itemImage === mainImage);
+}
+
+/** Child cards without repeats (of each other, of the main card). The main card takes a repeat's picture / link when it has none. */
+function distinctItems(main: FbTemplate, items: FbTemplateItem[]): FbTemplateItem[] {
+  const seen = new Set<string>();
+  const out: FbTemplateItem[] = [];
+  for (const item of items) {
+    const key = [textKey(item.title), textKey(item.subtitle), fbImageKey(item.imageUrl), item.url || '',
+      (item.buttons || []).map(b => b.title).join('|')].join('\n');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (repeatsMainCard(main, item)) {
+      if (!main.imageUrl && item.imageUrl) main.imageUrl = item.imageUrl;
+      if (!main.url && item.url) main.url = item.url;
+      continue;
+    }
+    out.push(item);
+  }
+  return out;
+}
+
 function compactTemplate(t: FbTemplate): FbTemplate | null {
   const out: FbTemplate = { type: 'template' };
   for (const key of ['header', 'title', 'subtitle', 'body', 'footer', 'source', 'imageUrl', 'url', 'videoUrl'] as const) {
     if (t[key]) out[key] = t[key];
   }
   if (t.buttons?.length) out.buttons = t.buttons.slice(0, MAX_BUTTONS);
-  const items = (t.items || []).map(compactItem).filter((i): i is FbTemplateItem => !!i).slice(0, MAX_ITEMS);
+  const items = distinctItems(out, (t.items || []).map(compactItem).filter((i): i is FbTemplateItem => !!i)).slice(0, MAX_ITEMS);
   if (items.length) out.items = items;
+  const width = sizeOf(t.imageWidth);
+  const height = sizeOf(t.imageHeight);
+  if (out.imageUrl && t.imageUrl === out.imageUrl && width && height) {
+    out.imageWidth = width;
+    out.imageHeight = height;
+  }
   return Object.keys(out).length > 1 ? out : null;
+}
+
+/** Reel / video link of Facebook (shared reels carry only a picture and this link). */
+const FB_VIDEO_LINK = /^https?:\/\/(?:[a-z0-9-]+\.)*(?:facebook\.com\/(?:share\/[vr]\/|reels?\/|watch\b|[^/?#]+\/videos\/)|fb\.watch\/)/i;
+
+export function isFbVideoLink(url: unknown): boolean {
+  return FB_VIDEO_LINK.test(String(url ?? '').trim());
+}
+
+/**
+ * How Messenger draws the card:
+ *  - video: shared reel / video (tall picture with a play mark);
+ *  - post: shared post (Page name on top, picture, post text cut to a few lines);
+ *  - card: Page / bot card (picture, bold title, subtitle, buttons) and link previews.
+ */
+export type FbTemplateKind = 'video' | 'post' | 'card';
+
+export function fbTemplateKind(t: FbTemplate | null | undefined): FbTemplateKind {
+  if (!t || t.buttons?.length) return 'card';
+  if (t.videoUrl || (t.imageUrl && isFbVideoLink(t.url))) return 'video';
+  if (t.header && t.title) return 'post';
+  return 'card';
 }
 
 const bridgeButton = (raw: any) => classifyFbButton({
@@ -153,6 +236,8 @@ export function templateFromBridgeAttachment(att: any): FbTemplate | null {
     footer: clean(att.footer),
     source: clean(att.sourceText ?? att.source),
     imageUrl: webUrl(att.imageUrl) || webUrl(att.previewUrl),
+    imageWidth: sizeOf(att.imageWidth ?? att.width),
+    imageHeight: sizeOf(att.imageHeight ?? att.height),
     url: webUrl(att.url),
     videoUrl: webUrl(att.playableUrl ?? att.videoUrl),
     buttons: buttonsOf(att.buttons, bridgeButton),
@@ -186,6 +271,8 @@ export function templateFromStoryAttachment(ext: any): FbTemplate | null {
     subtitle: clean(story.description?.text ?? (typeof story.description === 'string' ? story.description : undefined)),
     source: clean(story.source?.text),
     imageUrl: webUrl(media.image?.uri) || webUrl(media.animated_image?.uri) || webUrl(media.preview_image?.uri),
+    imageWidth: sizeOf(media.image?.width),
+    imageHeight: sizeOf(media.image?.height),
     url: webUrl(story.url),
     videoUrl: webUrl(media.playable_url),
     buttons: buttonsOf(story.action_links, (raw: any) => classifyFbButton({
@@ -214,6 +301,9 @@ export function normalizeStoredTemplate(raw: any): FbTemplate | null {
     footer: clean(raw.footer),
     source: clean(raw.source),
     imageUrl: webUrl(raw.imageUrl),
+    // Rows saved with the bridge attachment fields keep the preview size as width / height
+    imageWidth: sizeOf(raw.imageWidth ?? raw.width),
+    imageHeight: sizeOf(raw.imageHeight ?? raw.height),
     url: webUrl(raw.url),
     videoUrl: webUrl(raw.videoUrl),
     buttons: buttonsOf(raw.buttons, storedButton),

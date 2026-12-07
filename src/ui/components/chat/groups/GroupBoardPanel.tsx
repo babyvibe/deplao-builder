@@ -304,7 +304,7 @@ function BoardCard({ item, onNoteClick, onScrollToMsg, zaloId, threadId }: {
             </div>
           )}
           <div className="flex-1 min-w-0">
-            <p className="text-sm font-semibold text-foreground truncate">{note.creatorName || tr('Thành viên')}</p>
+            <p className="pv-name text-sm font-semibold text-foreground truncate">{note.creatorName || tr('Thành viên')}</p>
             <div className="flex items-center gap-1">
               <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#f97316" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
@@ -315,7 +315,7 @@ function BoardCard({ item, onNoteClick, onScrollToMsg, zaloId, threadId }: {
           </div>
         </div>
         <div className="px-4 pb-2">
-          <p className="text-sm text-foreground font-medium leading-snug whitespace-pre-wrap line-clamp-3">{note.title}</p>
+          <p className="pv-message text-sm text-foreground font-medium leading-snug whitespace-pre-wrap line-clamp-3">{note.title}</p>
         </div>
         <div className="flex items-center justify-between px-4 pb-3 pt-1">
           <span className="text-xs text-muted-foreground">{formatTime(note.createTime)}</span>
@@ -342,7 +342,7 @@ function BoardCard({ item, onNoteClick, onScrollToMsg, zaloId, threadId }: {
             </svg>
           </div>
           <div className="flex-1 min-w-0">
-            <p className="text-sm font-semibold text-foreground truncate">{pin.sender_name || tr('Thành viên')}</p>
+            <p className="pv-name text-sm font-semibold text-foreground truncate">{pin.sender_name || tr('Thành viên')}</p>
             <div className="flex items-center gap-1">
               <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#60a5fa" strokeWidth="2">
                 <path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/>
@@ -356,13 +356,13 @@ function BoardCard({ item, onNoteClick, onScrollToMsg, zaloId, threadId }: {
             <img
               src={toLocalMediaUrl(pin.preview_image)}
               alt=""
-              className="max-w-[160px] h-24 object-cover rounded-xl"
+              className="pv-media max-w-[160px] h-24 object-cover rounded-xl"
               onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }}
             />
           </div>
         ) : (
           <div className="px-4 pb-2">
-            <p className="text-sm text-foreground leading-snug line-clamp-3">{previewText}</p>
+            <p className="pv-message text-sm text-foreground leading-snug line-clamp-3">{previewText}</p>
           </div>
         )}
         <div className="flex items-center justify-between px-4 pb-3 pt-1">
@@ -461,7 +461,7 @@ function PollBoardCard({ poll, zaloId, threadId }: { poll: NonNullable<BoardItem
           }
         </div>
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-semibold text-foreground truncate">{creatorName || tr('Thành viên')}</p>
+          <p className="pv-name text-sm font-semibold text-foreground truncate">{creatorName || tr('Thành viên')}</p>
           <div className="flex items-center gap-1">
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#4ade80" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <rect x="3" y="3" width="18" height="18" rx="2"/>
@@ -480,7 +480,7 @@ function PollBoardCard({ poll, zaloId, threadId }: { poll: NonNullable<BoardItem
 
       {/* Question */}
       <div className="px-4 pb-2">
-        <p className="text-sm font-bold text-foreground">{poll.question}</p>
+        <p className="pv-message text-sm font-bold text-foreground">{poll.question}</p>
         {allowMulti && <p className="text-xs text-muted-foreground mt-0.5">{tr('Chọn nhiều phương án')}</p>}
         {totalVotes > 0 && <p className="text-xs text-blue-400 font-semibold mt-0.5">{trx('{{totalVotes}} lượt bình chọn', { totalVotes })}</p>}
       </div>

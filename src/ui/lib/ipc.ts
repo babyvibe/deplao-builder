@@ -67,8 +67,12 @@ export interface MobileSyncRange {
   toTs: number | null;
 }
 
+/** 'v2' = Zalo Web's current sync (default), 'backup' = the phone uploads a backup of its message database (older flow). */
+export type MobileSyncMethod = 'v2' | 'backup';
+
 export interface MobileSyncStatus {
   zaloId: string;
+  method?: MobileSyncMethod;
   stage: MobileSyncStage;
   progress: number;
   message: string;
@@ -84,6 +88,8 @@ export interface MobileSyncStatus {
     messagesSkipped: number;
     /** Messages that are in the backup but outside the selected time range. */
     messagesOutOfRange?: number;
+    /** Sync v2: conversations the phone failed to send */
+    conversationsFailed?: number;
     durationMs: number;
   };
   startedAt?: number;
@@ -393,7 +399,7 @@ declare global {
         runAllMediaCleanup: () => Promise<{ success: boolean; results?: Array<{ zaloId: string; cleaned: number; config: any }>; error?: string }>;
       };
       mobileSync: {
-        start: (zaloId: string, range?: Partial<MobileSyncRange>) => Promise<{ success: boolean; status?: MobileSyncStatus; error?: string }>;
+        start: (zaloId: string, range?: Partial<MobileSyncRange> & { method?: MobileSyncMethod }) => Promise<{ success: boolean; status?: MobileSyncStatus; error?: string }>;
         cancel: (zaloId: string) => Promise<{ success: boolean; status?: MobileSyncStatus }>;
         getStatus: (zaloId: string) => Promise<{ success: boolean; status: MobileSyncStatus | null }>;
       };
@@ -554,6 +560,14 @@ declare global {
       db: {
         getMessages: (params: any) => Promise<any>;
         getMessagesAround: (params: { zaloId: string; threadId: string; timestamp: number; limit?: number }) => Promise<any>;
+        /** Opening at the first unread message: the window around it (shared/chat/unreadWindow) */
+        getUnreadWindow: (params: { zaloId: string; threadId: string; unread: number; before?: number; after?: number }) => Promise<{
+          success: boolean; error?: string; messages?: any[]; anchorMsgId?: string | null; hasOlder?: boolean; hasNewer?: boolean;
+          /** Telegram: unread messages still missing from the DB after the read mark */
+          missing?: number;
+        }>;
+        /** Messages after a timestamp, oldest first (scrolling down a window that does not reach the newest message) */
+        getMessagesAfter: (params: { zaloId: string; threadId: string; after: number; limit?: number }) => Promise<{ success: boolean; error?: string; messages?: any[] }>;
         getContacts: (zaloId: string) => Promise<any>;
         getContactsFiltered: (params: { zaloId: string; channel?: string; search?: string; othersOnly?: boolean; excludeOthers?: boolean; unreadOnly?: boolean; unrepliedOnly?: boolean; fromTs?: number; toTs?: number; contactIds?: string[]; limit?: number; offset?: number }) => Promise<{ success: boolean; contacts: any[] }>;
         /** Workflow contact picker: accent-insensitive search + type filter + paging in the main process */
@@ -577,7 +591,12 @@ declare global {
         }) => Promise<any>;
         getFileMessages: (params: { zaloId: string; threadId: string; limit?: number; offset?: number }) => Promise<any>;
         getUnreadCount: (zaloId: string) => Promise<any>;
-        markAsRead: (params: any) => Promise<any>;
+        /** keepMark: my own message came back, a conversation marked "chưa đọc" stays so (default: the mark goes too). */
+        markAsRead: (params: { zaloId: string; contactId: string; keepMark?: boolean }) => Promise<any>;
+        /** Read up to one message (scrolling through unread messages): returns the unread count left */
+        markReadUpTo: (params: { zaloId: string; contactId: string; timestamp: number; msgId: string }) => Promise<{ success: boolean; error?: string; unread?: number | null }>;
+        /** "Đánh dấu chưa đọc" kept in the DB until read in Deplao (services/chat/unread/markedUnread). */
+        setMarkedUnread: (params: { zaloId: string; contactId: string; reason?: 'manual' | 'ai_reply' }) => Promise<{ success: boolean; marked?: boolean; unread?: number; skipped?: string; error?: string }>;
         /** Mark as replied / unmark (does not send a message); returns the new state of each conversation. */
         markConversationsReplied: (params: { zaloId: string; contactIds: string[]; replied?: boolean }) => Promise<{ success: boolean; items: Array<{ contact_id: string; is_replied: number | null; reply_marked_at: number }>; error?: string }>;
         markMessageRecalled: (params: any) => Promise<any>;
@@ -799,6 +818,19 @@ declare global {
       };
       /** UI language (main: electron/ipc/i18n/i18nIpc.ts, catalogs in resources/locales) */
       i18n?: { getLanguages: () => Promise<{ current: string; languages: Array<{ code: string; name: string; english: string; coverage: number }> }>; setLanguage: (lang: string) => Promise<{ success: boolean; lang?: string; error?: string }> };
+      /** Chat settings kept in main (electron/ipc/chat/chatIpc.ts). */
+      chat?: {
+        getPrefs: () => Promise<{ success: boolean; prefs?: { aiReplyMarksUnread: boolean }; error?: string }>;
+        setPrefs: (patch: { aiReplyMarksUnread?: boolean }) => Promise<{ success: boolean; prefs?: { aiReplyMarksUnread: boolean }; error?: string }>;
+        /** Wallpaper picture: file picker, copy into the app data folder → its local-media URL (canceled = closed the picker). */
+        pickWallpaper: () => Promise<{ success: boolean; url?: string; canceled?: boolean; error?: string }>;
+        clearWallpaper: () => Promise<{ success: boolean; error?: string }>;
+        /**
+         * Google Translate (auto-detected source); same = already in `to`. manual = asked from the message menu (goes first).
+         * error: invalid / rate_limited (with retryAt, ms) / network / bad_response.
+         */
+        translate: (params: { text: string; to: string; manual?: boolean }) => Promise<{ success: boolean; text?: string; from?: string; same?: boolean; error?: string; retryAt?: number }>;
+      };
       lockScreen: {
         status: () => Promise<{ success: boolean; enabled?: boolean; biometricEnabled?: boolean; biometricAvailable?: boolean; failedAttempts?: number; isCoolingDown?: boolean; remainingCooldown?: number; error?: string }>;
         setup: (params: { password: string }) => Promise<{ success: boolean; recoveryKey?: string; error?: string }>;
@@ -1089,6 +1121,8 @@ declare global {
         setGroupPhoto:        (params: { accountId: string; threadId: string; photoPath: string; mimeType?: string }) => Promise<{ success: boolean; error?: string }>;
         votePollInThread:     (params: { accountId: string; threadId: string; pollId: string; optionIds: string[] }) => Promise<{ success: boolean; error?: string }>;
         repairMessageMedia:   (params: { accountId: string; messageId: string }) => Promise<{ success: boolean; localPaths?: Record<string, string>; refreshed?: boolean; expired?: boolean; error?: string }>;
+        /** Shared reel / video card: the MP4 read from the Facebook video page (fb:resolveSharedVideo). */
+        resolveSharedVideo:   (params: { accountId: string; url: string; force?: boolean }) => Promise<{ success: boolean; url?: string; sdUrl?: string; videoId?: string; expiresAt?: number; loginRequired?: boolean; error?: string }>;
         sendSticker:          (params: { accountId: string; threadId: string; stickerId: string; url?: string; stickerPath?: string; typeChat?: 'user' | null }) => Promise<{ success: boolean; messageId?: string; error?: string }>;
         getRecentStickers:    (params: { accountId: string }) => Promise<{ success: boolean; stickers: Array<{ stickerId: string; key?: string; url: string; localPath?: string }>; error?: string }>;
         /** Messenger PIN → old encrypted messages (the PIN is never stored). */
@@ -1215,6 +1249,8 @@ declare global {
         setDialogMute:     (params: { accountId: string; chatId: string; muteUntil: number }) => Promise<{ success: boolean; muteUntil?: number; error?: string }>;
         setDialogArchived: (params: { accountId: string; chatId: string; archived: boolean }) => Promise<{ success: boolean; folderId?: number; error?: string }>;
         setDialogPin:      (params: { accountId: string; chatId: string; pinned: boolean }) => Promise<{ success: boolean; error?: string }>;
+        /** Pinned chats of the Telegram main list, top first (saved list when Telegram is not connected). */
+        getPinnedDialogs:  (params: { accountId: string }) => Promise<{ success: boolean; pinnedIds?: string[]; error?: string }>;
         getMessageReactions: (params: { accountId: string; chatId: string; messageId: string; reaction?: string; offset?: string; limit?: number }) => Promise<{ success: boolean; reactions?: Array<{ userId: string; emoji: string; date: number }>; count?: number; nextOffset?: string; error?: string }>;
         /** "Đã xem" (seen) status of my sent message: group → list of viewers; direct chat → readAt (ms). */
         getMessageReadParticipants?: (params: { accountId: string; chatId: string; messageId: string }) => Promise<{
@@ -1234,10 +1270,12 @@ declare global {
         blockUser:         (params: { accountId: string; userId: string }) => Promise<{ success: boolean; error?: string }>;
         unblockUser:       (params: { accountId: string; userId: string }) => Promise<{ success: boolean; error?: string }>;
         exportChatInvite:  (params: { accountId: string; chatId: string }) => Promise<{ success: boolean; link?: string; error?: string }>;
-        /** historyOnly: only ReadHistory (new messages while chatting), does not read @ / reactions; by default both are read */
-        readChatHistory:   (params: { accountId: string; chatId: string; historyOnly?: boolean }) => Promise<{ success: boolean; error?: string }>;
+        /** historyOnly: only ReadHistory (new messages while chatting), does not read @ / reactions; by default both are read.
+         *  maxId: read up to that message only (scrolling through unread messages) */
+        readChatHistory:   (params: { accountId: string; chatId: string; historyOnly?: boolean; maxId?: number }) => Promise<{ success: boolean; error?: string }>;
         readForumTopic:    (params: { accountId: string; chatId: string; topMsgId: string; readMaxId?: string }) => Promise<{ success: boolean; error?: string }>;
-        getMessages:       (params: { accountId: string; chatId: string; limit?: number; offsetId?: number; topicRootMessageId?: string; returnMessages?: boolean }) => Promise<{ success: boolean; messages?: any[]; count?: number; error?: string }>;
+        /** addOffset < 0: one page around offsetId; inserted = rows new to the DB, newer = messages of the page from offsetId on */
+        getMessages:       (params: { accountId: string; chatId: string; limit?: number; offsetId?: number; addOffset?: number; topicRootMessageId?: string; returnMessages?: boolean }) => Promise<{ success: boolean; messages?: any[]; count?: number; inserted?: number; fetched?: number; newer?: number; error?: string }>;
         /** urgent = the user clicked download / retry (moves to the top of the download queue) */
         repairMessageMedia:(params: { accountId: string; chatId: string; messageId: string; urgent?: boolean }) => Promise<{ success: boolean; localPaths?: Record<string, string>; attachments?: any[]; msgType?: string; error?: string }>;
         /** Open Telegram conversation → the file download queue prioritizes this conversation (null = no Telegram conversation is open) */
@@ -1505,6 +1543,7 @@ export const ipc = {
   file: window.electronAPI?.file,
   app: window.electronAPI?.app,
   i18n: window.electronAPI?.i18n,
+  chat: window.electronAPI?.chat,
   window: window.electronAPI?.window,
   shell: window.electronAPI?.shell,
   util: window.electronAPI?.util,

@@ -11,6 +11,8 @@ import GroupAvatar from '../../common/avatars/GroupAvatar';
 import ChannelBadge from '../../common/avatars/ChannelBadge';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import { formatMsgTime } from '@/lib/chat/messages/messageParser';
+import { messageRowPreview } from '@/lib/chat/messages/starredMessages';
+import { QuoteVideoMark } from './QuoteVideoMark';
 import { CHANNEL, isZalo, isTelegram, isFacebook } from '@/lib/channels/channelHelper';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
 import { tr } from '../../../../shared/i18n';
@@ -327,9 +329,12 @@ export default function ForwardMessageModal({ messages, onClose, onForward, mode
 
   // ── Preview text ──
   const msgCount = messages.length;
-  const previewText = msgCount === 1
-    ? (() => { try { const c = messages[0].content; if (!c || c === 'null') return tr('[Tin nhắn]'); const p = JSON.parse(c); if (typeof p === 'string') return p; if (p?.title) return `File: ${p.title}`; if (p?.href || p?.thumb) return tr('[Hình ảnh]'); if (p?.msg) return String(p.msg); return tr('[Tin nhắn]'); } catch { return messages[0].content || tr('[Tin nhắn]'); } })()
-    : tr('[{{msgCount}} tin nhắn]', { msgCount });
+  // One message: its type (video, photo, file name, sticker, voice, location, text) and thumbnail, like the starred list
+  const singlePreview = useMemo(
+    () => (messages.length === 1 ? messageRowPreview(messages[0], path => toLocalMediaUrl(path)) : null),
+    [messages],
+  );
+  const previewText = singlePreview ? singlePreview.text : tr('[{{msgCount}} tin nhắn]', { msgCount });
 
   const TABS: { key: TabKey; label: string; icon: React.ReactNode }[] = [
     { key: 'recent', label: tr('Gần nhất'), icon: <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> },
@@ -361,13 +366,22 @@ export default function ForwardMessageModal({ messages, onClose, onForward, mode
 
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-border">
-          <div>
+          <div className="flex items-center gap-3 min-w-0">
+          {mode !== 'share' && singlePreview?.thumb && (
+            <div className="relative w-10 h-10 flex-shrink-0 overflow-hidden rounded-lg border border-input bg-muted">
+              <img src={singlePreview.thumb} alt="" className="w-full h-full object-cover"
+                onError={(e) => { const box = e.currentTarget.parentElement; if (box) box.style.display = 'none'; }} />
+              {singlePreview.kind === 'video' && <QuoteVideoMark />}
+            </div>
+          )}
+          <div className="min-w-0">
             <h2 className="text-foreground font-semibold text-base">
               {mode === 'share' ? tr('Chia sẻ tới') : tr('Chuyển tiếp {{v1}}', { v1: msgCount > 1 ? tr('{{msgCount}} tin nhắn', { msgCount }) : tr('tin nhắn') })}
             </h2>
             <p className="text-xs text-muted-foreground mt-0.5 truncate max-w-[350px]">
               {mode === 'share' ? tr('Điền sẵn vào ô soạn tin, chưa gửi') : previewText}
             </p>
+          </div>
           </div>
           <button onClick={onClose} className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-muted text-muted-foreground hover:text-foreground transition-colors">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>

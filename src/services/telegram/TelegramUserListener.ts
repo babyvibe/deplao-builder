@@ -17,7 +17,8 @@ import * as fs from 'fs';
 import Logger from '../../utils/Logger';
 import DatabaseService from '../database/DatabaseService';
 import { TELEGRAM_TOP_MESSAGE_ID_SQL, telegramTopMessageIdParams } from '../database/telegramTopMessage';
-import { createCatchUpPacer, focusFirst } from './messages/telegramCatchUpPacer';
+import { CATCH_UP_PRESSURE_REST_MS, createCatchUpPacer, focusFirst } from './messages/telegramCatchUpPacer';
+import { ioPressureActive, ioPressureRemainingMs } from '../../utils/startup/ioPressure';
 import { createResumeTurns } from './messages/telegramResumeTurns';
 import { mergeTelegramPollUpdate, telegramPollAttachment, telegramPollOptionKey } from './messages/telegramPolls';
 import { onSystemPower } from '../../utils/startup/systemIdle';
@@ -79,6 +80,7 @@ import {
 import { API_ID, API_HASH } from '../../configs/channels/telegram.config';
 import { tr } from '../../shared/i18n';
 import { TELEGRAM_PINNED_LIMIT } from '../../shared/telegram/telegramPins';
+import { loadTelegramPins, pinnedDialogIds, releaseFromArchive, releaseUnlistedArchived, saveTelegramPins } from './dialogs/telegramDialogPins';
 import { isLocalMediaUrl, localMediaUrlToPath } from '../../shared/media/localMediaUrl';
 
 export interface TelegramUserAccount {
@@ -197,6 +199,8 @@ const telegramDownloads = createTelegramDownloadQueue({
   onPreempt: ({ accountId, key, downloaded, total, forKey }) => {
     Logger.info(`[TG:download] YIELD account=${accountId} key=${key} at=${downloaded}/${total} for=${forKey}`);
   },
+  // Background downloads (conversations that are not open) wait while the app is struggling (busy disk / RAM full)
+  holdBackgroundMs: () => ioPressureRemainingMs(),
 });
 /** Background catch-up (difference, TooLong history, resync, dialog watch) yields the main thread on a pace (telegramCatchUpPacer.ts). */
 const paceCatchUp = createCatchUpPacer();
@@ -339,6 +343,19 @@ function resolveTelegramUploadPath(filePath: string): string {
 // ─── Phase A: Diagnostic types and structured logging ────────────────────────
 
 type TelegramIngressSource = 'socket' | 'global_difference' | 'channel_difference' | 'history' | 'poll' | 'topic_api';
+
+/**
+ * Whether a new message stays without sound / popup. Live (socket): never. Gap recovery (getDifference) also hands over live
+ * messages (busy groups, a short network drop): those still a few minutes old notify, older ones replayed after being offline
+ * do not. History pages, topic pages and dialog polling load messages that were already there: never notified. Unread counts
+ * are kept either way.
+ */
+const TELEGRAM_NOTIFY_FRESH_MS = 10 * 60_000;
+function silentTelegramDelivery(source: TelegramIngressSource, timestampMs: number, now = Date.now()): boolean {
+  if (source === 'socket') return false;
+  if (source === 'global_difference' || source === 'channel_difference') return now - timestampMs > TELEGRAM_NOTIFY_FRESH_MS;
+  return true;
+}
 
 type ProcessResult = {
   status: 'inserted' | 'duplicate' | 'updated' | 'ignored' | 'failed';
@@ -564,9 +581,6 @@ function persistTelegramDialogState(
   const isSelfChat = peerType === 'user' && chatId === accountId;
   // Update is_cov_bot flag — only set to 1 when confirmed bot, leave untouched otherwise
   const isBot = entity?.className === 'User' && entity?.bot ? 1 : null;
-  // Take unread_count from the Telegram dialog (exact sync with Telegram). An old group upgraded to a supergroup can still be listed:
-  // it is deactivated and its history reads in the supergroup, so it keeps no unread count
-  const dialogUnreadCount = entity?.migratedTo ? 0 : Number(dialog?.unreadCount ?? 0);
   // is_in_others: archived | not joined (joinable/request/left/forbidden)
   const isInOthers = (folderId === 1 || membership.state !== 'member') ? 1 : 0;
   // The dialog's top message (getDialogs sends it with every dialog): the row gets its preview and time even when its history is
@@ -574,6 +588,16 @@ function persistTelegramDialogState(
   // they sat at the bottom, and opening one loaded its history and made it jump.
   const top = telegramDialogTopMessage(dialog, peerType);
   const topNewer = !!top && top.timestamp > Number(existing?.last_message_time || 0);
+  // Unread count: Telegram's, but only from a dialog listing (getDialogs) not older than the newest stored message. Group info
+  // (getGroupInfo, no dialog: chat header, the list's group photo loader, forum panel) and a listing fetched before a live
+  // message arrived keep the stored count: writing 0 / the older count there cleared the unread messages of a group just shown
+  // on screen (account switch, list scroll) although nobody opened it and Telegram still had them unread. null = keep. An old
+  // group upgraded to a supergroup can still be listed: it is deactivated and its history reads in the supergroup, so it keeps none.
+  const listingCurrent = !!dialog && (!top || top.timestamp >= Number(existing?.last_message_time || 0));
+  const dialogUnreadCount: number | null = entity?.migratedTo ? 0 : (listingCurrent ? Number(dialog?.unreadCount ?? 0) : null);
+  // Telegram's read mark (read_inbox_max_id) belongs to that count: kept by the same rule. Opening at the first unread message
+  // starts after it (DatabaseService.getUnreadWindow), even when the DB lacks the unread messages
+  const readInboxMaxId = Math.max(0, Math.floor(Number(dialog?.dialog?.readInboxMaxId ?? dialog?.readInboxMaxId ?? 0) || 0));
   // Bot with a main Mini App (User.bot_has_main_app): the conversation row shows "Open" like Telegram. Only a full bot User
   // decides it (a min User may lack the flag); anything else keeps the stored value.
   const hasMainApp = telegramBotHasMainApp(entity);
@@ -582,7 +606,7 @@ function persistTelegramDialogState(
   const changed = !existing
     || topNewer
     || (hasMainApp != null && (existing.has_main_app == null || Number(existing.has_main_app) !== hasMainApp))
-    || Number(existing.unread_count || 0) !== dialogUnreadCount
+    || (dialogUnreadCount !== null && Number(existing.unread_count || 0) !== dialogUnreadCount)
     || Number(existing.telegram_folder_id || 0) !== folderId
     || Number(existing.is_muted || 0) !== (foreverMuted ? 1 : 0)
     || Number(existing.mute_until || 0) !== muteUntilMs
@@ -594,8 +618,9 @@ function persistTelegramDialogState(
        (owner_zalo_id, contact_id, display_name, avatar_url, is_friend, contact_type, unread_count, channel,
         is_muted, mute_until, telegram_folder_id, telegram_archived, telegram_can_send,
         telegram_send_reason, telegram_peer_type, telegram_members_count, telegram_online_count, telegram_state_updated_at,
-        telegram_membership_state, telegram_join_action, is_in_others, is_cov_bot, last_message, last_message_time, has_main_app)
-     VALUES (?, ?, ?, '', 0, ?, ?, 'telegram_user', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        telegram_membership_state, telegram_join_action, is_in_others, is_cov_bot, last_message, last_message_time, has_main_app,
+        read_inbox_max_id)
+     VALUES (?, ?, ?, '', 0, ?, ?, 'telegram_user', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(owner_zalo_id, contact_id) DO UPDATE SET
        has_main_app = CASE WHEN excluded.has_main_app IS NOT NULL THEN excluded.has_main_app ELSE contacts.has_main_app END,
        -- Only a newer top message moves the row; one without a preview (unsupported service message) keeps the old text
@@ -605,7 +630,8 @@ function persistTelegramDialogState(
          THEN excluded.last_message_time ELSE contacts.last_message_time END,
        display_name = CASE WHEN contacts.display_name = '' THEN excluded.display_name ELSE contacts.display_name END,
        contact_type = excluded.contact_type, channel = 'telegram_user',
-       unread_count = excluded.unread_count,
+       unread_count = CASE WHEN ? = 1 THEN excluded.unread_count ELSE contacts.unread_count END,
+       read_inbox_max_id = CASE WHEN ? = 1 THEN excluded.read_inbox_max_id ELSE contacts.read_inbox_max_id END,
        is_muted = excluded.is_muted, mute_until = excluded.mute_until,
        telegram_folder_id = excluded.telegram_folder_id, telegram_archived = excluded.telegram_archived,
        telegram_can_send = excluded.telegram_can_send, telegram_send_reason = excluded.telegram_send_reason,
@@ -617,10 +643,13 @@ function persistTelegramDialogState(
        telegram_join_action = excluded.telegram_join_action,
        is_in_others = excluded.is_in_others,
        is_cov_bot = CASE WHEN excluded.is_cov_bot = 1 THEN 1 ELSE contacts.is_cov_bot END`,
-    [accountId, chatId, displayName, contactType, dialogUnreadCount, foreverMuted ? 1 : 0, muteUntilMs,
+    [accountId, chatId, displayName, contactType, dialogUnreadCount ?? 0, foreverMuted ? 1 : 0, muteUntilMs,
       folderId, folderId === 1 ? 1 : 0, capability.canSend ? 1 : 0, capability.reason,
       peerType, membersCount, onlineCount, Date.now(), membership.state, membership.action,
-      isInOthers, isBot, top?.preview ?? '', top?.timestamp ?? 0, hasMainApp],
+      isInOthers, isBot, top?.preview ?? '', top?.timestamp ?? 0, hasMainApp, listingCurrent ? readInboxMaxId : 0,
+      // ON CONFLICT: replace the stored unread count (and its read mark) only with values from a current listing. A dialog object
+      // without the mark (0) keeps the stored one: Telegram's mark never goes back, so 0 there only means "not sent"
+      dialogUnreadCount !== null ? 1 : 0, listingCurrent && readInboxMaxId > 0 ? 1 : 0],
   );
   if (readOutboxMaxId > (Number(existing?.peer_read_max_id) || 0)) {
     recordPeerReceipt(accountId, chatId, {
@@ -710,6 +739,28 @@ async function reconcileTelegramDialogMembership(
       persistTelegramDialogState(accountId, chatId, dialog, dialog.entity, undefined, false);
     }
 
+    // Chats stored as archived that a complete archive listing does not have go back to the main list: unarchived while Deplao
+    // was closed (the update was missed), or pinned chats an earlier archive pass took as archived. Telegram's archive listing
+    // also returns the main list's pinned chats: those are not archived.
+    if (snapshotLegComplete(archivedDialogs)) {
+      const mainPinned = await refreshTelegramDialogPins(accountId, client);
+      if (mainPinned) {
+        const pinned = new Set(mainPinned);
+        const archivedIds = new Set<string>();
+        const listedIds = new Set<string>();
+        for (const dialog of archivedDialogs) {
+          const chatId = getCanonicalChatId(dialog.id);
+          if (chatId && !pinned.has(chatId)) archivedIds.add(chatId);
+        }
+        for (const dialog of [...mainDialogs, ...archivedDialogs]) {
+          const chatId = getCanonicalChatId(dialog.id);
+          if (chatId) listedIds.add(chatId);
+        }
+        const released = releaseUnlistedArchived(db, accountId, archivedIds, listedIds);
+        if (released.length) Logger.log(`[TelegramUserListener] ${released.length} chat(s) back from Khác to the main list for ${accountId}`);
+      }
+    }
+
     if (!snapshotComplete) {
       Logger.warn(
         `[TelegramUserListener] Membership snapshot truncated for ${accountId} `
@@ -759,6 +810,80 @@ async function reconcileTelegramDialogMembership(
   });
   membershipReconciliations.set(accountId, task);
   return task;
+}
+
+/** One pinned-list read at a time per account (connect, reconcile, pin updates and the IPC share it). */
+const dialogPinRefreshes = new Map<string, Promise<string[] | null>>();
+/** Accounts whose pinned list was read from Telegram since the app started (the IPC reads it once, then the saved list). */
+const dialogPinsRead = new Set<string>();
+const dialogPinTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+/**
+ * The account's pinned chats of the main list, read from Telegram (messages.getPinnedDialogs, Telegram's order): saved for the
+ * conversation list, which shows them pinned in that order, and pinned chats stored as archived go back to the main list
+ * (dialogs/telegramDialogPins). A changed list goes to the renderer (db:unreadChanged, source telegram_pins). null = failed.
+ */
+function refreshTelegramDialogPins(accountId: string, client: TelegramClient): Promise<string[] | null> {
+  const running = dialogPinRefreshes.get(accountId);
+  if (running) return running;
+  const task = (async (): Promise<string[] | null> => {
+    const db = DatabaseService.getInstance();
+    if (!db) return null;
+    const { Api } = require('telegram');
+    const result: any = await client.invoke(new Api.messages.GetPinnedDialogs({ folderId: 0 }));
+    const ids = pinnedDialogIds(result, getCanonicalChatId);
+    const pinnedIds = new Set(ids);
+    for (const entity of [...(result?.chats || []), ...(result?.users || [])]) {
+      const peerId = getCanonicalChatId(entity);
+      if (pinnedIds.has(peerId)) cacheTelegramPeer(accountId, peerId, entity);
+    }
+    dialogPinsRead.add(accountId);
+    const listChanged = saveTelegramPins(db, accountId, ids);
+    const released = releaseFromArchive(db, accountId, ids);
+    if (released.length) {
+      Logger.log(`[TelegramUserListener] ${released.length} pinned chat(s) back from Khác to the main list for ${accountId}`);
+      EventBroadcaster.emit('db:unreadChanged', { zaloId: accountId, source: 'telegram_folder_update' });
+    }
+    if (listChanged) EventBroadcaster.emit('db:unreadChanged', { zaloId: accountId, source: 'telegram_pins', pinnedIds: ids });
+    return ids;
+  })().catch((err: any) => {
+    Logger.warn(`[TelegramUserListener] Pinned chats read failed for ${accountId}: ${err?.message || err}`);
+    return null;
+  }).finally(() => {
+    dialogPinRefreshes.delete(accountId);
+  });
+  dialogPinRefreshes.set(accountId, task);
+  return task;
+}
+
+/** Pinned / unpinned / reordered on another device (UpdateDialogPinned, UpdatePinnedDialogs): read the list again once the burst ends. */
+function scheduleTelegramPinsRefresh(listener: ActiveListener): void {
+  const accountId = listener.account.accountId;
+  const pending = dialogPinTimers.get(accountId);
+  if (pending) clearTimeout(pending);
+  dialogPinTimers.set(accountId, setTimeout(() => {
+    dialogPinTimers.delete(accountId);
+    const client = listener.client;
+    if (listener.stopped || !client || client.connected !== true || retiredClients.has(client)) return;
+    void refreshTelegramDialogPins(accountId, client);
+  }, 1_500));
+}
+
+/**
+ * Pinned chats of the main list for the conversation list (IPC telegramUser:getPinnedDialogs), in Telegram's order: read from
+ * Telegram the first time when connected, otherwise the saved list (Telegram not connected yet, offline).
+ */
+export async function getPinnedDialogs(accountId: string): Promise<{ success: boolean; pinnedIds?: string[]; error?: string }> {
+  const db = DatabaseService.getInstance();
+  if (!db) return { success: false };
+  if (!dialogPinsRead.has(accountId)) {
+    const conn = ensureConnected(accountId);
+    if (!('error' in conn)) {
+      const ids = await refreshTelegramDialogPins(accountId, conn.client);
+      if (ids) return { success: true, pinnedIds: ids };
+    }
+  }
+  return { success: true, pinnedIds: loadTelegramPins(db, accountId) };
 }
 
 function getTelegramUserStatus(user: any): { status: string; statusText: string; lastSeenAt?: number; onlineUntil?: number } {
@@ -3008,8 +3133,11 @@ function refreshRecentChannelDialogWatch(listener: ActiveListener): void {
     let repairs = 0;
     let stateChanged = false;
     const inspectFolder = async (folder: 0 | 1): Promise<void> => {
+      // The archive page without pinned chats (exclude_pinned, as the official apps ask): Telegram's first archive page also
+      // returns the MAIN list's pinned chats, and this pass marks everything it lists as archived. Chats pinned inside the
+      // archive are still listed by the All pass when recently active (it lists archived chats too).
       const dialogs = folder === 1
-        ? await client.getDialogs({ limit: CHANNEL_DIALOG_WATCH_LIMIT, folder: 1 })
+        ? await client.getDialogs({ limit: CHANNEL_DIALOG_WATCH_LIMIT, folder: 1, ignorePinned: true })
         : await client.getDialogs({ limit: CHANNEL_DIALOG_WATCH_LIMIT });
       for (const dialog of dialogs) {
         await paceCatchUp();
@@ -4329,6 +4457,12 @@ async function connectListenerNow(listener: ActiveListener): Promise<void> {
           return;
         }
 
+        // Pinned / unpinned / reordered on another device: read the main list's pinned chats again (archive pins are not shown)
+        if (update?.className === 'UpdateDialogPinned' || update?.className === 'UpdatePinnedDialogs') {
+          if (update.folderId == null || Number(update.folderId) === 0) scheduleTelegramPinsRefresh(listener);
+          return;
+        }
+
         if (update instanceof Api.UpdateFolderPeers) {
           for (const folderPeer of update.folderPeers || []) {
             const folderChatId = getCanonicalChatId(folderPeer.peer);
@@ -4588,6 +4722,8 @@ async function connectListenerNow(listener: ActiveListener): Promise<void> {
         Api.UpdatePinnedChannelMessages,
         Api.UpdateUserStatus,
         Api.UpdateFolderPeers,
+        Api.UpdateDialogPinned,
+        Api.UpdatePinnedDialogs,
         Api.UpdateNotifySettings,
         Api.UpdateChatDefaultBannedRights,
         // Channel reactions - handled via className/CONSTRUCTOR_ID check in handler
@@ -4649,6 +4785,8 @@ async function connectListenerNow(listener: ActiveListener): Promise<void> {
       // Channel recovery queue + conversation list scan held at startup: run now, do not wait for the next timer pass
       schedulePendingChannelRecovery(listener);
       refreshRecentChannelDialogWatch(listener);
+      // Pinned chats of the main list (shown pinned in the conversation list); pinned chats stored as archived go back
+      void refreshTelegramDialogPins(account.accountId, client);
       // Conversations with stored messages but no last-message time (DB only, no Telegram call)
       repairTelegramContactLastMessages(account.accountId).catch((err: any) => {
         Logger.warn(`[TelegramUserListener] Last message repair failed for ${account.accountId}: ${err?.message || err}`);
@@ -5205,7 +5343,7 @@ async function handleNewMessage(accountId: string, event: NewMessageEvent, clien
   // ── Side effects ONLY on actual insert ─────────────────────────────────
   // Difference/reconnect recovery preserves real unread state, but must not
   // replay one desktop toast or sound for every message missed while offline.
-  const suppressNotification = source !== 'socket';
+  const suppressNotification = silentTelegramDelivery(source, timestamp);
   if (result.status === 'inserted') {
     // Update contacts — only when a NEW message was inserted
     const isGroup = rawIdentity.peerKind !== 'user';
@@ -6623,77 +6761,76 @@ async function persistTelegramHistoryMessages(
   // Sort ASC by timestamp: the last message in the loop is the newest
   messages.sort((a: any, b: any) => (a.date || 0) - (b.date || 0));
   let inserted = 0;
-
-  for (const msg of messages) {
-    await paceCatchUp();
-    const msgTimestamp = (msg.date || 0) * 1000;
-    const messageId = String(msg.id);
-    if (!messageId) continue;
-    noteTelegramGroupUpgrade(accountId, chatId, msg);
-
-    // Phase B: Use persistTelegramMessage for idempotency
-    const senderId = String(msg.senderId?.valueOf() || '');
-    const isSelf = isOwnTelegramMessage(msg, accountId, chatId);
-    const isGroup = dialog.isChannel || dialog.isGroup;
-    const threadType = isGroup ? 1 : 0;
-
-    // Resolve sender name for group last_message preview
-    let senderName = '';
-    if (isGroup && !isSelf) {
-      try {
-        const sender = await msg.getSender?.();
-        if (sender) {
-          senderName = (sender as any).firstName
-            ? [(sender as any).firstName, (sender as any).lastName].filter(Boolean).join(' ')
-            : (sender as any).title || (sender as any).username || '';
-        }
-      } catch {}
-    }
-
-    const dialogPeerType = dialog.entity
-      ? getTelegramPeerType(dialog.entity)
-      : db.getTelegramPeer(accountId, chatId)?.peer_type as TelegramPeerType | undefined;
-    const { content, msgType, attachments } = normalizeTelegramMessageMedia(msg, dialogPeerType);
-    const reactions = normalizeTelegramReactions((msg as any).reactions, accountId);
-
-    const displayContent = telegramDisplayContent(content, msgType);
-
-    if (!displayContent && msgType === 'text') continue;
-
-    // Use idempotent persist — returns inserted/duplicate
-    const result = persistTelegramMessage(db, {
-      msgId: messageId, accountId, chatId, threadType,
-      senderId, content: displayContent, msgType, timestamp: msgTimestamp,
-      isSelf, attachments, topicId: getForumTopicId(msg), reactions,
-    });
-
-    // Side effects only on actual insert (P1.5)
-    if (result.status === 'inserted') {
-      handleRichMessageExtras(accountId, client, chatId, msg);
-      // Media download for recent messages only
-      if (attachments.some((attachment: any) => !isTelegramMetaAttachment(attachment)) && client) {
-        const isRecent = (Date.now() - msgTimestamp) < 24 * 60 * 60 * 1000;
-        if (isRecent) {
-          downloadMediaForMessage(accountId, client, msg, messageId, msgType, chatId).catch(() => {});
-        }
+  // The writes of one pacer slice go in ONE transaction (one commit and one search-index segment instead of several per message):
+  // a first sync saves tens of thousands of messages, and committing each statement on its own multiplied the disk writes. The loop
+  // has no other await, so nothing else writes inside the transaction; it is committed before every rest.
+  let endBatch: (() => void) | null = null;
+  try {
+    for (const msg of messages) {
+      if (paceCatchUp.due()) {
+        endBatch?.();
+        endBatch = null;
+        await paceCatchUp();
       }
+      if (!endBatch) endBatch = db.beginWriteBatch();
+      const msgTimestamp = (msg.date || 0) * 1000;
+      const messageId = String(msg.id);
+      if (!messageId) continue;
+      noteTelegramGroupUpgrade(accountId, chatId, msg);
 
-      // Update contacts: only last_message is updated, does NOT increment unread_count
-      // (unread_count is synced exactly from the Telegram dialog in persistTelegramDialogState)
-      const chatTitle = dialog.title || chatId;
-      db.run(`
-        INSERT INTO contacts (owner_zalo_id, contact_id, display_name, avatar_url, is_friend, contact_type, unread_count, last_message, last_message_time, channel)
-        VALUES (?, ?, ?, '', 0, ?, 0, ?, ?, 'telegram_user')
-        ON CONFLICT(owner_zalo_id, contact_id) DO UPDATE SET
-          display_name = CASE WHEN excluded.display_name != '' AND contacts.display_name = '' THEN excluded.display_name ELSE contacts.display_name END,
-          last_message = CASE WHEN excluded.last_message_time >= COALESCE(contacts.last_message_time, 0) THEN excluded.last_message ELSE contacts.last_message END,
-          last_message_time = CASE WHEN excluded.last_message_time >= COALESCE(contacts.last_message_time, 0) THEN excluded.last_message_time ELSE contacts.last_message_time END,
-          channel = 'telegram_user'
-      `, [accountId, chatId, chatTitle, isGroup ? 'group' : 'user', getTelegramMessagePreview(msgType, content), msgTimestamp]);
+      // Phase B: Use persistTelegramMessage for idempotency
+      const senderId = String(msg.senderId?.valueOf() || '');
+      const isSelf = isOwnTelegramMessage(msg, accountId, chatId);
+      const isGroup = dialog.isChannel || dialog.isGroup;
+      const threadType = isGroup ? 1 : 0;
 
-      inserted++;
-      noteTelegramHistoryInsert(accountId, chatId);
+      const dialogPeerType = dialog.entity
+        ? getTelegramPeerType(dialog.entity)
+        : db.getTelegramPeer(accountId, chatId)?.peer_type as TelegramPeerType | undefined;
+      const { content, msgType, attachments } = normalizeTelegramMessageMedia(msg, dialogPeerType);
+      const reactions = normalizeTelegramReactions((msg as any).reactions, accountId);
+
+      const displayContent = telegramDisplayContent(content, msgType);
+
+      if (!displayContent && msgType === 'text') continue;
+
+      // Use idempotent persist — returns inserted/duplicate
+      const result = persistTelegramMessage(db, {
+        msgId: messageId, accountId, chatId, threadType,
+        senderId, content: displayContent, msgType, timestamp: msgTimestamp,
+        isSelf, attachments, topicId: getForumTopicId(msg), reactions,
+      });
+
+      // Side effects only on actual insert (P1.5)
+      if (result.status === 'inserted') {
+        handleRichMessageExtras(accountId, client, chatId, msg);
+        // Media download for recent messages only
+        if (attachments.some((attachment: any) => !isTelegramMetaAttachment(attachment)) && client) {
+          const isRecent = (Date.now() - msgTimestamp) < 24 * 60 * 60 * 1000;
+          if (isRecent) {
+            downloadMediaForMessage(accountId, client, msg, messageId, msgType, chatId).catch(() => {});
+          }
+        }
+
+        // Update contacts: only last_message is updated, does NOT increment unread_count
+        // (unread_count is synced exactly from the Telegram dialog in persistTelegramDialogState)
+        const chatTitle = dialog.title || chatId;
+        db.run(`
+          INSERT INTO contacts (owner_zalo_id, contact_id, display_name, avatar_url, is_friend, contact_type, unread_count, last_message, last_message_time, channel)
+          VALUES (?, ?, ?, '', 0, ?, 0, ?, ?, 'telegram_user')
+          ON CONFLICT(owner_zalo_id, contact_id) DO UPDATE SET
+            display_name = CASE WHEN excluded.display_name != '' AND contacts.display_name = '' THEN excluded.display_name ELSE contacts.display_name END,
+            last_message = CASE WHEN excluded.last_message_time >= COALESCE(contacts.last_message_time, 0) THEN excluded.last_message ELSE contacts.last_message END,
+            last_message_time = CASE WHEN excluded.last_message_time >= COALESCE(contacts.last_message_time, 0) THEN excluded.last_message_time ELSE contacts.last_message_time END,
+            channel = 'telegram_user'
+        `, [accountId, chatId, chatTitle, isGroup ? 'group' : 'user', getTelegramMessagePreview(msgType, content), msgTimestamp]);
+
+        inserted++;
+        noteTelegramHistoryInsert(accountId, chatId);
+      }
     }
+  } finally {
+    endBatch?.();
   }
   return inserted;
 }
@@ -8340,12 +8477,15 @@ export async function deleteMessages(accountId: string, chatId: string, messageI
 /**
  * Get messages from a chat (User API).
  * Returns normalized messages compatible with the renderer message model.
+ * `addOffset` < 0: ONE page around `offsetId` (|addOffset| messages from it on, the rest of `limit` before it, at most 100), as
+ * Telegram's getHistory pages: the page at the read mark, the next page past a gap in the DB. `inserted` = rows new to the DB,
+ * `newer` = messages of the page from `offsetId` on.
  */
 export async function getMessages(
   accountId: string,
   chatId: string,
-  opts?: { limit?: number; offsetId?: number; topicRootMessageId?: string; returnMessages?: boolean }
-): Promise<{ success: boolean; messages?: any[]; count?: number; error?: string }> {
+  opts?: { limit?: number; offsetId?: number; addOffset?: number; topicRootMessageId?: string; returnMessages?: boolean }
+): Promise<{ success: boolean; messages?: any[]; count?: number; inserted?: number; fetched?: number; newer?: number; error?: string }> {
   const listener = activeListeners.get(accountId);
   if (!listener?.client || !listener.connected) return { success: false, error: 'Not connected' };
   // Channel post without a topic: filtering by replyTo returns COMMENTS (messages of the discussion group) → saving them into the channel conversation then
@@ -8354,6 +8494,8 @@ export async function getMessages(
     return { success: false, error: 'NOT_A_FORUM' };
   }
 
+  // Rows of one chunk (between two yields) are written in ONE transaction: one commit per 100 messages instead of three per message
+  let endBatch: (() => void) | null = null;
   try {
     const peer = await resolveInputPeer(accountId, listener.client, chatId);
     // The header accepts up to 5,000. Do not pass that large limit through
@@ -8368,7 +8510,13 @@ export async function getMessages(
     const PAGE_SIZE = 100;
     const PAGE_DELAY_MS = 1000;
     let offsetId = Number(opts?.offsetId || 0);
-    while (rawMessages.length < limit) {
+    const addOffset = Math.min(0, Math.floor(Number(opts?.addOffset) || 0));
+    if (addOffset < 0) {
+      const fetchOpts: any = { limit: Math.min(PAGE_SIZE, limit), offsetId, addOffset };
+      if (opts?.topicRootMessageId) fetchOpts.replyTo = Number(opts.topicRootMessageId);
+      rawMessages.push(...await listener.client.getMessages(peer, fetchOpts));
+    }
+    while (addOffset === 0 && rawMessages.length < limit) {
       const pageLimit = Math.min(PAGE_SIZE, limit - rawMessages.length);
       const fetchOpts: any = { limit: pageLimit, offsetId };
       // For forum topics, use replyToMsgId filter.
@@ -8387,12 +8535,14 @@ export async function getMessages(
     }
     const db = DatabaseService.getInstance();
     const messages: any[] = [];
+    let inserted = 0;
     let scheduledMediaDownloads = 0;
     const rawMessageById = new Map<string, any>();
     for (const rawMessage of rawMessages || []) {
       if (rawMessage?.id != null) rawMessageById.set(String(rawMessage.id), rawMessage);
     }
 
+    endBatch = db ? db.beginWriteBatch() : null;
     for (const msg of rawMessages || []) {
       if (!msg) continue;
       const msgId = String(msg.id);
@@ -8476,6 +8626,7 @@ export async function getMessages(
         local_paths: existingMessage?.local_paths || null,
       };
       messages.push(normalizedMessage);
+      if (!existingMessage) inserted++;
 
       // Persist to DB
       if (db) {
@@ -8515,10 +8666,17 @@ export async function getMessages(
       // History imports can contain thousands of rows. Yield periodically so
       // Electron can paint, handle IPC, and keep the connection heartbeat alive
       // instead of monopolising the main process in one synchronous loop.
+      // While the app is struggling (busy disk / RAM full) the pause is longer.
       if (messages.length % 100 === 0) {
-        await new Promise<void>(resolve => setImmediate(resolve));
+        endBatch?.();
+        endBatch = null;
+        if (ioPressureActive()) await new Promise<void>(resolve => setTimeout(resolve, CATCH_UP_PRESSURE_REST_MS));
+        else await new Promise<void>(resolve => setImmediate(resolve));
+        endBatch = db ? db.beginWriteBatch() : null;
       }
     }
+    endBatch?.();
+    endBatch = null;
 
     // Notify UI to refresh contacts from DB (updates last_message/time in conversation list). The rows above are stored with
     // INSERT OR IGNORE only, so the conversation row must take its newest message here: otherwise the refresh brought back a
@@ -8529,8 +8687,8 @@ export async function getMessages(
     }
     // Supergroup upgraded from a basic group: past the supergroup's first message the history goes on in the old group (Telegram shows
     // both as one chat), older than what is stored there. The rest of the page comes from that group; if it cannot be read, the page ends.
-    let olderGroup: { messages?: any[]; count?: number } | null = null;
-    if (rawMessages.length < limit && !opts?.topicRootMessageId && db && /^-100\d+$/.test(chatId)) {
+    let olderGroup: { messages?: any[]; count?: number; inserted?: number } | null = null;
+    if (addOffset === 0 && rawMessages.length < limit && !opts?.topicRootMessageId && db && /^-100\d+$/.test(chatId)) {
       const oldChatId = db.getTelegramUpgradedFrom(accountId, chatId);
       if (oldChatId) {
         const oldest = db.queryOne<{ id: number | null }>(
@@ -8542,14 +8700,78 @@ export async function getMessages(
       }
     }
     const count = messages.length + Number(olderGroup?.count || 0);
+    const pageInfo = {
+      inserted: inserted + Number(olderGroup?.inserted || 0),
+      fetched: rawMessages.length,
+      ...(addOffset < 0 ? { newer: rawMessages.filter((message: any) => Number(message?.id || 0) >= offsetId).length } : {}),
+    };
     // Manual history import only needs the persisted rows. Returning thousands
     // of rich message objects across IPC duplicates memory in main/preload/
     // renderer and makes the chat appear frozen.
     return opts?.returnMessages === false
-      ? { success: true, count }
-      : { success: true, messages: olderGroup?.messages?.length ? [...messages, ...olderGroup.messages] : messages, count };
+      ? { success: true, count, ...pageInfo }
+      : { success: true, messages: olderGroup?.messages?.length ? [...messages, ...olderGroup.messages] : messages, count, ...pageInfo };
   } catch (err: any) {
     return { success: false, error: err.message };
+  } finally {
+    endBatch?.();
+  }
+}
+
+/** The page around the read mark: the last read messages above the divider, the first unread ones below it. */
+const READ_MARK_PAGE_BEFORE = 10;
+const READ_MARK_PAGE_AFTER = 50;
+/** Read marks already loaded around this session (account:chat → mark): opening the conversation again does not ask again. */
+const readMarkPagesLoaded = new Map<string, number>();
+const READ_MARK_PAGES_REMEMBERED = 500;
+
+/**
+ * Opening a conversation at its first unread message while the DB lacks the unread messages right after Telegram's read mark
+ * (DatabaseService.getUnreadWindow `fillReadMark`: a catch-up that stopped short, history never loaded): one page from Telegram
+ * around the mark, stored like history. Waits at most `timeoutMs`: on a slow connection the conversation opens from the DB and the
+ * page still lands for the next read. `inserted` = rows new to the DB.
+ */
+export async function loadMessagesAroundReadMark(
+  accountId: string,
+  chatId: string,
+  readMaxId: number,
+  timeoutMs = 2_500,
+): Promise<{ success: boolean; inserted: number; error?: string }> {
+  const mark = Math.floor(Number(readMaxId) || 0);
+  const listener = activeListeners.get(accountId);
+  if (!listener?.client || !listener.connected) return { success: false, inserted: 0, error: 'Not connected' };
+  if (!(mark > 0) || !chatId) return { success: false, inserted: 0, error: 'No read mark' };
+  const key = `${accountId}:${chatId}`;
+  if (readMarkPagesLoaded.get(key) === mark) return { success: true, inserted: 0 };
+  readMarkPagesLoaded.delete(key);
+  readMarkPagesLoaded.set(key, mark);
+  while (readMarkPagesLoaded.size > READ_MARK_PAGES_REMEMBERED) {
+    const oldest = readMarkPagesLoaded.keys().next().value;
+    if (oldest === undefined) break;
+    readMarkPagesLoaded.delete(oldest);
+  }
+  const page = getMessages(accountId, chatId, {
+    offsetId: mark + 1,
+    addOffset: -READ_MARK_PAGE_AFTER,
+    limit: READ_MARK_PAGE_AFTER + READ_MARK_PAGE_BEFORE,
+    returnMessages: false,
+  }).then((res) => {
+    // Failed: the next open asks again
+    if (!res.success && readMarkPagesLoaded.get(key) === mark) readMarkPagesLoaded.delete(key);
+    return res;
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), timeoutMs); });
+  try {
+    const res = await Promise.race([page, late]);
+    if (!res) {
+      tgLog('warn', accountId, 'history', 'READ_MARK_PAGE_SLOW', { chatId, readMaxId: mark, timeoutMs });
+      return { success: false, inserted: 0, error: 'timeout' };
+    }
+    tgLog('info', accountId, 'history', 'READ_MARK_PAGE', { chatId, readMaxId: mark, inserted: res.inserted || 0, error: res.error });
+    return { success: res.success, inserted: Number(res.inserted) || 0, error: res.error };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -11513,7 +11735,7 @@ function persistTelegramCallServiceMessage(accountId: string, message: any, sour
       type: 0,
       threadId: chatId,
       isSelf,
-      _silentNotification: source !== 'socket',
+      _silentNotification: silentTelegramDelivery(source, timestamp),
       data: {
         uidFrom: senderId,
         idTo: chatId,
@@ -11918,6 +12140,8 @@ export async function setDialogPin(
       peer: new Api.InputDialogPeer({ peer }),
     }));
     EventBroadcaster.emit('db:unreadChanged', { zaloId: accountId, source: 'telegram_pin' });
+    // Telegram puts a new pin on top: read the order back for the conversation list
+    void refreshTelegramDialogPins(accountId, conn.client);
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err.message };
@@ -12490,17 +12714,20 @@ async function readTelegramUnreadThings(accountId: string, client: any, peer: an
  * a new message while the user is in the chat (1 call instead of 3; if the message mentions me, the renderer calls all of them).
  */
 export async function readChatHistory(
-  accountId: string, chatId: string, opts: { historyOnly?: boolean } = {},
+  accountId: string, chatId: string, opts: { historyOnly?: boolean; maxId?: number } = {},
 ): Promise<{ success: boolean; error?: string }> {
   const conn = ensureConnected(accountId);
   if ('error' in conn) return { success: false, error: conn.error };
   try {
     const { Api } = require('telegram');
+    // maxId: read up to that message only (scrolling through unread messages, like Telegram); none = the whole conversation
+    const maxId = Math.floor(Number(opts.maxId) || 0);
+    const upTo = maxId > 0 && maxId <= 0x7FFFFFFF ? { maxId } : {};
     const peerType = await resolveChatPeerType(accountId, conn.client, chatId);
     if (isChannelPeerType(peerType)) {
-      await conn.client.invoke(new Api.channels.ReadHistory({ channel: await resolveInputChannel(accountId, conn.client, chatId) }));
+      await conn.client.invoke(new Api.channels.ReadHistory({ channel: await resolveInputChannel(accountId, conn.client, chatId), ...upTo }));
     } else {
-      await conn.client.invoke(new Api.messages.ReadHistory({ peer: await resolveInputPeer(accountId, conn.client, chatId) }));
+      await conn.client.invoke(new Api.messages.ReadHistory({ peer: await resolveInputPeer(accountId, conn.client, chatId), ...upTo }));
     }
     // ReadHistory leaves the @-mention / reaction badges → clear them too (whole chat, every forum topic)
     if (!opts.historyOnly) {
@@ -14244,6 +14471,8 @@ export const __test = {
   handleTelegramPollUpdate,
   // Basic group upgraded to a supergroup (service actions, GetFullChannel check once per session)
   noteTelegramGroupUpgrade,
+  // Sound / popup of messages that did not come live
+  silentTelegramDelivery,
   upgradeChecked,
   readTelegramUnreadThings,
   drainChannelDifference,
@@ -14280,6 +14509,9 @@ export const __test = {
   isAccountLockHeld,
   waitForTelegramAccountSync,
   refreshRecentChannelDialogWatch,
+  // Pinned chats of the main list
+  refreshTelegramDialogPins,
+  dialogPinsRead,
   channelDialogWatchTasks,
   channelDialogWatchStates,
   persistTelegramDialogState,

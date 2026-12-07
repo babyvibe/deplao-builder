@@ -1,7 +1,8 @@
 /**
- * Shared state of the message list: the scroll container + the scroll-measuring ref, the conversation's ready flag, paging of older messages,
- * "đang xem tin cũ" (viewing old messages). The behavior hooks (useThreadLifecycle / useScrollFollow / useOlderMessages / useJumpToMessage)
- * read / write this same state; the declarations are kept separate so each hook only holds its own part.
+ * Shared state of the message list: the scroll container + the scroll-measuring ref, the conversation's ready flag, paging of older and
+ * newer messages, "đang xem tin cũ" (viewing old messages), the opening position at the "Tin nhắn chưa đọc" divider. The behavior hooks
+ * (useThreadLifecycle / useScrollFollow / useOlderMessages / useNewerMessages / useJumpToMessage / useReadProgress) read / write this same
+ * state; the declarations are kept separate so each hook only holds its own part.
  */
 import { useCallback, useRef, useState } from 'react';
 
@@ -22,6 +23,9 @@ export function useMessageListState() {
   // nearBottomRef: updated in real time from the scroll event (does not cause a re-render)
   // used by ResizeObserver + realtime scroll, avoids a stale closure
   const nearBottomRef = useRef(true);
+  // Mirror of the store's hasNewer (the slice does not reach the newest message) for scroll / resize handlers: set by ChatWindow
+  // on every render. Such a slice never sticks to its bottom (its bottom is not the newest message).
+  const hasNewerRef = useRef(false);
   // Debounced scroll-to-bottom: batches many requests into one scroll
   const scrollRafRef = useRef(0);
   const scrollToBottom = useCallback((reason?: string) => {
@@ -30,7 +34,7 @@ export function useMessageListState() {
       scrollRafRef.current = 0;
       const el = messagesContainerRef.current;
       if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'instant' });
-      nearBottomRef.current = true;
+      nearBottomRef.current = !hasNewerRef.current;
     });
   }, []);
 
@@ -47,7 +51,7 @@ export function useMessageListState() {
   const suppressLoadOlderUntilRef = useRef(0);
   const [atBottom, setAtBottom] = useState(true);
 
-  // Track when viewing old messages (after clicking a pin / quote / search): needs the "Về tin mới nhất" (Back to latest) button
+  // Jumped to an old message (a pin / quote / search): the "Về tin nhắn mới nhất" pill, while the slice is detached (hasNewer)
   const [isViewingHistory, setIsViewingHistory] = useState(false);
   const [loadingLatest, setLoadingLatest] = useState(false);
 
@@ -66,6 +70,44 @@ export function useMessageListState() {
   const hasMoreRef = useRef(true);
   const loadingMoreRef = useRef(false);
 
+  // ─── A slice that does not reach the newest message (store messageWindows, lib/chat/messages/messageWindow) ──
+  // Newer pages when scrolled near the bottom (useNewerMessages): latest function, duplicate-load flag, own load sequence
+  const loadNewerFnRef = useRef<() => void>(() => {});
+  const loadingNewerRef = useRef(false);
+  const [loadingNewer, setLoadingNewer] = useState(false);
+  const newerSeqRef = useRef(0);
+  const suppressLoadNewerUntilRef = useRef(0);
+  // Last message of a newer page just added below: the realtime auto-scroll must not follow it (it is not a new message)
+  const appendedNewerLastIdRef = useRef('');
+  // Opened at the "Tin nhắn chưa đọc" divider: keep it under the top while photos above / around it load, until the user
+  // scrolls, clicks or types (or a few seconds pass)
+  const unreadAnchorLockRef = useRef(false);
+  const unreadAnchorLockTimerRef = useRef(0);
+  // Where the divider was last placed (distance from the top of the list): moved away from it (the user, a jump) → the lock is released.
+  // Compared on screen, not by scrollTop: a page of older messages inserted above keeps it in place while scrollTop changes.
+  const unreadAnchorOffsetRef = useRef(0);
+  /** Distance of the "Tin nhắn chưa đọc" divider from the top of the list, null when it is not drawn. */
+  const unreadDividerOffset = useCallback((): number | null => {
+    const el = messagesContainerRef.current;
+    const divider = el?.querySelector<HTMLElement>('[data-unread-divider]');
+    if (!el || !divider) return null;
+    return divider.getBoundingClientRect().top - el.getBoundingClientRect().top;
+  }, []);
+  // Places the divider 8 px under the top of the list (as close as the list can scroll); false when it is not drawn
+  const positionUnreadDivider = useCallback((): boolean => {
+    const el = messagesContainerRef.current;
+    const offset = unreadDividerOffset();
+    if (!el || offset === null) return false;
+    if (Math.abs(offset - 8) > 1) el.scrollTop += offset - 8;
+    unreadAnchorOffsetRef.current = unreadDividerOffset() ?? 8;
+    return true;
+  }, [unreadDividerOffset]);
+  const releaseUnreadAnchorLock = useCallback(() => {
+    unreadAnchorLockRef.current = false;
+    if (unreadAnchorLockTimerRef.current) window.clearTimeout(unreadAnchorLockTimerRef.current);
+    unreadAnchorLockTimerRef.current = 0;
+  }, []);
+
   return {
     bottomRef, messagesContainerRef, messagesContentRef, pinnedBarWrapperRef, prevPinnedBarHeightRef, prevLastMsgIdRef,
     savedScrollHeightRef, savedScrollTopRef, shouldRestoreScrollRef, isInitialThreadLoadRef, initialScrollDoneRef,
@@ -75,6 +117,9 @@ export function useMessageListState() {
     atBottom, setAtBottom, isViewingHistory, setIsViewingHistory, loadingLatest, setLoadingLatest,
     threadReady, setThreadReady, messagesReady, setMessagesReady, initialLoading, setInitialLoading,
     loadingSpinner, setLoadingSpinner, lastScrolledThreadRef,
+    hasNewerRef, loadNewerFnRef, loadingNewerRef, loadingNewer, setLoadingNewer, newerSeqRef, suppressLoadNewerUntilRef,
+    appendedNewerLastIdRef, unreadAnchorLockRef, unreadAnchorLockTimerRef, unreadAnchorOffsetRef, unreadDividerOffset,
+    positionUnreadDivider, releaseUnreadAnchorLock,
   };
 }
 

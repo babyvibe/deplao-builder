@@ -599,14 +599,16 @@ function UserConversationInfo() {
             <button key={g.groupId}
               onClick={() => { useChatStore.getState().setActiveThread(g.groupId, 1); setShowMutualGroups(false); }}
               className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-muted/50 transition-colors text-left">
-              <GroupAvatar
-                id={g.groupId}
-                name={g.name || g.groupId}
-                avatarUrl={g.avatar}
-                groupInfo={useAppStore.getState().groupInfoCache?.[activeAccountId || '']?.[g.groupId] || null}
-                size="sm"
-              />
-              <span className="text-sm text-foreground truncate flex-1">{g.name || g.groupId}</span>
+              <span className="pv-avatar flex-shrink-0">
+                <GroupAvatar
+                  id={g.groupId}
+                  name={g.name || g.groupId}
+                  avatarUrl={g.avatar}
+                  groupInfo={useAppStore.getState().groupInfoCache?.[activeAccountId || '']?.[g.groupId] || null}
+                  size="sm"
+                />
+              </span>
+              <span className="pv-name text-sm text-foreground truncate flex-1">{g.name || g.groupId}</span>
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground flex-shrink-0">
                 <polyline points="9 18 15 12 9 6"/>
               </svg>
@@ -675,9 +677,9 @@ function UserConversationInfo() {
             <CloudIcon className="w-8 h-8" />
           </div>
         ) : avatarUrl ? (
-          <img src={toLocalMediaUrl(avatarUrl)} alt={displayName} className="w-16 h-16 rounded-full object-cover mb-3" />
+          <img src={toLocalMediaUrl(avatarUrl)} alt={displayName} className="pv-avatar w-16 h-16 rounded-full object-cover mb-3" />
         ) : (
-          <PeerInitials id={activeThreadId} name={displayName} fallback="U" className="w-16 h-16 text-xl mb-3" />
+          <PeerInitials id={activeThreadId} name={displayName} fallback="U" className="pv-avatar w-16 h-16 text-xl mb-3" />
         )}
         {editingAlias ? (
           <div className="flex items-center gap-2 mt-2 w-full px-2">
@@ -692,7 +694,7 @@ function UserConversationInfo() {
           <div className={`group flex items-center gap-1.5 mt-1 ${canEditAlias ? 'cursor-pointer' : ''}`}
             onMouseEnter={() => canEditAlias && setHovering(true)} onMouseLeave={() => setHovering(false)}
             onClick={() => { if (!canEditAlias) return; setAliasValue(contact?.alias || ''); setEditingAlias(true); }}>
-            <p className="text-foreground font-semibold text-base text-center">{displayName}</p>
+            <p className="pv-name text-foreground font-semibold text-base text-center">{displayName}</p>
             {channelCap.supportsAlias && isZaloCh(effectiveChannel) && (
               <button
                 title={tr('Cập nhật thông tin + tên gợi nhớ')}
@@ -717,10 +719,10 @@ function UserConversationInfo() {
           </div>
         )}
         {contact?.alias && contact?.display_name && contact.alias !== contact.display_name && (
-          <p className="text-muted-foreground text-xs mt-0.5 text-center">({contact.display_name})</p>
+          <p className="pv-name text-muted-foreground text-xs mt-0.5 text-center">({contact.display_name})</p>
         )}
         {contact?.phone && (
-          <p className="text-muted-foreground text-xs mt-0.5">
+          <p className="pv-name text-muted-foreground text-xs mt-0.5">
             <PhoneDisplay phone={contact.phone} className="text-muted-foreground text-xs" showIcon={true} />
           </p>
         )}
@@ -944,7 +946,7 @@ function ContactInfoRow({ icon, label, value, placeholder, editing, editValue, o
               title={isClickable ? tr('Nhấn để chọn') : tr('Nhấn để sửa')}
             >
               {value ? (
-                <span className={`text-sm ${isClickable ? 'text-blue-400 hover:text-blue-300 cursor-pointer' : 'text-foreground'}`}>
+                <span className={`pv-name text-sm ${isClickable ? 'text-blue-400 hover:text-blue-300 cursor-pointer' : 'text-foreground'}`}>
                   {isClickable && value === 'Nam' && '♂ '}
                   {isClickable && value === 'Nữ' && '♀ '}
                   {value}

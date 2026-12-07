@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import ipc, { MobileSyncStage, MobileSyncStatus } from '@/lib/ipc';
+import ipc, { MobileSyncMethod, MobileSyncStage, MobileSyncStatus } from '@/lib/ipc';
 import { DataAccessor } from '@/lib/data/DataAccessor';
 import { useAppStore } from '@/store/app/appStore';
 import { useShallow } from 'zustand/react/shallow';
 import { AccountInfo, useAccountStore } from '@/store/accounts/accountStore';
-import { useChatStore } from '@/store/chat/chatStore';
+import { isMessageWindowDetached, useChatStore } from '@/store/chat/chatStore';
 import { Spinner } from '@/components/common/PageLoading';
 import { SmartphoneIcon } from '@/components/common/icons';
 import AccountSelectorDropdown, { AccountOption } from '@/components/common/accounts/AccountSelectorDropdown';
@@ -31,6 +31,17 @@ const STEPS: Array<{ label: string; stages: MobileSyncStage[] }> = [
 
 const PROGRESS_STAGES: MobileSyncStage[] = ['downloading', 'decrypting', 'importing'];
 
+/** How the phone sends the messages: Zalo Web's current sync (default) or the older backup upload (kept for phones where one fails). */
+const METHODS: Array<{ id: MobileSyncMethod; label: string; hint: string; device: string }> = [
+  { id: 'v2', label: tr('Cách mới'), hint: tr('Như Zalo Web: điện thoại gửi tin của từng hội thoại trong khoảng đã chọn.'), device: 'Chrome - Windows' },
+  { id: 'backup', label: tr('Cách cũ'), hint: tr('Điện thoại tạo bản sao lưu tin nhắn rồi gửi sang. Dùng khi cách mới không chạy.'), device: 'Web' },
+];
+const METHOD_STORAGE_KEY = 'deplao:mobile-sync-method';
+
+function savedMethod(): MobileSyncMethod {
+  try { return localStorage.getItem(METHOD_STORAGE_KEY) === 'backup' ? 'backup' : 'v2'; } catch { return 'v2'; }
+}
+
 const isActive = (status?: MobileSyncStatus | null) => !!status && ACTIVE_STAGES.includes(status.stage);
 const stepIndexOf = (stage?: MobileSyncStage) => STEPS.findIndex(step => stage && step.stages.includes(stage));
 const isZaloAccount = (acc?: AccountInfo) => !!acc && !isFacebook(acc.channel) && !isTelegram(acc.channel);
@@ -43,10 +54,12 @@ async function reloadConversations(zaloId: string) {
   const chatState = useChatStore.getState();
   const threadId = chatState.activeThreadId;
   if (!threadId || useAccountStore.getState().activeAccountId !== zaloId) return;
+  // A slice that does not reach the newest message (opened at the first unread one, a jump) reads them as the user scrolls down
+  if (isMessageWindowDetached(zaloId, threadId)) return;
   const res = await DataAccessor.getMessages({ zaloId, threadId, limit: 50, offset: 0 });
   const messages = res?.messages ?? res?.items ?? [];
   const latest = useChatStore.getState();
-  if (latest.activeThreadId === threadId && useAccountStore.getState().activeAccountId === zaloId) {
+  if (latest.activeThreadId === threadId && useAccountStore.getState().activeAccountId === zaloId && !isMessageWindowDetached(zaloId, threadId)) {
     latest.setMessages(zaloId, threadId, [...messages].reverse());
   }
 }
@@ -68,6 +81,11 @@ export default function MobileSyncButton() {
   const [rangePreset, setRangePreset] = useState<RangePreset>('week');
   const [customFrom, setCustomFrom] = useState(() => toDateInput(startOfDaysAgo(WEEK_DAYS)));
   const [customTo, setCustomTo] = useState(() => toDateInput(new Date()));
+  const [method, setMethodState] = useState<MobileSyncMethod>(savedMethod);
+  const setMethod = useCallback((next: MobileSyncMethod) => {
+    setMethodState(next);
+    try { localStorage.setItem(METHOD_STORAGE_KEY, next); } catch { /* private mode: keep it for this window only */ }
+  }, []);
   // The last step that was running before the error / cancel, so the right step is marked on the stepper.
   const lastStepRef = useRef<Record<string, number>>({});
   const openRef = useRef(open);
@@ -151,7 +169,7 @@ export default function MobileSyncButton() {
     }
     setBusy(true);
     try {
-      const res = await ipc.mobileSync.start(targetId, range);
+      const res = await ipc.mobileSync.start(targetId, { ...range, method });
       if (res?.status) setStatuses(prev => ({ ...prev, [targetId]: res.status as MobileSyncStatus }));
       if (!res?.success && !res?.status) showNotification(res?.error || tr('Không thể bắt đầu đồng bộ'), 'error');
     } catch (e: any) {
@@ -159,7 +177,7 @@ export default function MobileSyncButton() {
     } finally {
       setBusy(false);
     }
-  }, [targetId, busy, rangePreset, customFrom, customTo, showNotification]);
+  }, [targetId, busy, rangePreset, customFrom, customTo, method, showNotification]);
 
   const handleCancel = useCallback(async () => {
     if (!targetId || !ipc.mobileSync) return;
@@ -244,7 +262,7 @@ export default function MobileSyncButton() {
                   <p>{tr('Lấy tin nhắn trên Zalo điện thoại trong khoảng thời gian bạn chọn và ghép vào đúng các hội thoại trên Deplao.')}</p>
                   <ol className="list-decimal list-inside text-muted-foreground space-y-1">
                     <li>{trx('Bấm <0>Bắt đầu đồng bộ</0>.', { 0: <span className="text-foreground" /> })}</li>
-                    <li>{trx('Mở Zalo trên điện thoại, chọn <0>Đồng ý</0> ở yêu cầu đồng bộ tin nhắn (thiết bị “{{v1}}”).', { 0: <span className="text-foreground" />, v1: status?.pcName || 'Web' })}</li>
+                    <li>{trx('Mở Zalo trên điện thoại, chọn <0>Đồng ý</0> ở yêu cầu đồng bộ tin nhắn (thiết bị “{{v1}}”).', { 0: <span className="text-foreground" />, v1: METHODS.find(m => m.id === method)?.device || 'Web' })}</li>
                     <li>{tr('Giữ Zalo mở trên điện thoại tới khi tải xong. Tin đã có sẽ được bỏ qua nên có thể đồng bộ lại nhiều lần.')}</li>
                   </ol>
                 </div>
@@ -307,6 +325,11 @@ export default function MobileSyncButton() {
                           {stats.conversationsUnresolved > 0 && tr(', {{conversationsUnresolved}} hội thoại không còn truy cập được (đã xoá/rời nhóm)', { conversationsUnresolved: stats.conversationsUnresolved })}.
                         </div>
                       )}
+                      {(stats.conversationsFailed ?? 0) > 0 && (
+                        <div className="col-span-2 text-subtle-foreground leading-relaxed">
+                          {tr('Điện thoại không gửi được {{count}} hội thoại, bấm Đồng bộ lại để thử tiếp.', { count: stats.conversationsFailed ?? 0 })}
+                        </div>
+                      )}
                       {(stats.messagesOutOfRange ?? 0) > 0 && (
                         <div className="col-span-2 text-subtle-foreground leading-relaxed">
                           {trx('{{v1}} tin ngoài khoảng thời gian đã chọn không được tải.', { v1: (stats.messagesOutOfRange ?? 0).toLocaleString(appLocale()) })}
@@ -329,6 +352,24 @@ export default function MobileSyncButton() {
                     onTo={setCustomTo}
                     allHint={tr('Toàn bộ lịch sử trên điện thoại — có thể mất nhiều thời gian với tài khoản nhiều tin nhắn.')}
                   />
+                  <div className="space-y-2 mt-3">
+                    <p className="text-xs font-medium text-foreground/80">{tr('Cách đồng bộ')}</p>
+                    <div className="flex gap-1.5">
+                      {METHODS.map(option => (
+                        <button
+                          key={option.id}
+                          type="button"
+                          onClick={() => setMethod(option.id)}
+                          className={`flex-1 px-2.5 py-1.5 text-xs rounded-lg transition-colors ${
+                            method === option.id ? 'bg-blue-600 text-white' : 'bg-muted/50 text-muted-foreground hover:text-foreground hover:bg-muted'
+                          }`}
+                        >
+                          {option.label}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-subtle-foreground">{METHODS.find(m => m.id === method)?.hint}</p>
+                  </div>
                 </div>
               )}
             </div>

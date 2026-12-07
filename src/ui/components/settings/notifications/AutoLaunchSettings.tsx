@@ -1,6 +1,7 @@
 /**
  * Settings → Notifications → Start with the machine: opens Deplao when the machine boots (on by default) so no message is missed after a reboot;
- * when opened automatically it runs in the background in the tray (default). Saved per machine, handled in main (src/utils/startup/autoLaunch.ts).
+ * the window opens like a normal start, or stays in the tray when "Chạy ngầm ở khay" is on (off by default). Saved per machine, handled in main
+ * (src/utils/startup/autoLaunch.ts).
  */
 import React from 'react';
 import { Switch } from '@/components/ui';

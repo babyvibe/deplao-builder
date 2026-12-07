@@ -423,7 +423,8 @@ export class SyncEngine {
             lastError: this.st.lastError,
             scope: this.currentScope(),
             progress: this.progress ? { ...this.progress, retry: this.progress.retry ? { ...this.progress.retry } : null } : null,
-            baseWaiting: this.baseWaiting,
+            // 'io' (the app is struggling for a moment) reads the same as a busy machine in Settings
+            baseWaiting: this.baseWaiting === 'io' ? 'active' : this.baseWaiting,
         };
     }
 

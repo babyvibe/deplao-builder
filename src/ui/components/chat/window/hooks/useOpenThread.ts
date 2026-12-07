@@ -36,6 +36,9 @@ export function useOpenThread() {
     ? getMessageCacheKey(activeAccountId, activeThreadId, activeTopicId)
     : '';
   const msgs = useChatStore(s => (threadKey ? s.messages[threadKey] : undefined)) ?? EMPTY_MESSAGES;
+  // The slice (lib/chat/messages/messageWindow): detached from the newest message, the row the "Tin nhắn chưa đọc" bar sits above
+  const hasNewer = useChatStore(s => (threadKey ? !!s.messageWindows[threadKey]?.hasNewer : false));
+  const unreadAnchorId = useChatStore(s => (threadKey ? s.messageWindows[threadKey]?.unreadAnchorId ?? null : null));
   const contactList = useChatStore(s => (activeAccountId ? s.contacts[activeAccountId] : undefined)) ?? EMPTY_CONTACTS;
   const threadSeen = useChatStore(s => (activeAccountId && activeThreadId ? s.seenInfo[`${activeAccountId}_${activeThreadId}`] : undefined));
   const { showNotification, searchHighlightQuery } = useAppStore(useShallow(s => ({
@@ -86,7 +89,7 @@ export function useOpenThread() {
     activeAccountId, getActiveAccount, allAccounts,
     activeThreadId, activeTopicId, activeForumTopicId, activeTopicTitle, threadKey,
     prependMessages, setMessages, setReplyTo, setEditingMsg, removeMessage, updateContact, messagesLoading,
-    msgs, contactList, threadSeen, threadGroupInfo, activeContact, channelCap, threadReceipt,
+    msgs, hasNewer, unreadAnchorId, contactList, threadSeen, threadGroupInfo, activeContact, channelCap, threadReceipt,
     telegramGroupAdmins, postReplierPeers, showNotification, searchHighlightQuery,
   };
 }
