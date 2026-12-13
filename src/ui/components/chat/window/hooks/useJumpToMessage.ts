@@ -55,8 +55,8 @@ export function useJumpToMessage(list: MessageListState, deps: {
       nearBottomRef.current = false; // leaving the bottom: ResizeObserver must not pull back to the bottom while scrolling to a message
       suppressLoadOlderUntilRef.current = Date.now() + 1500;
       el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      el.classList.add('ring-2', 'ring-yellow-400', 'ring-opacity-75', 'transition-all');
-      setTimeout(() => el.classList.remove('ring-2', 'ring-yellow-400', 'ring-opacity-75', 'transition-all'), 2000);
+      el.classList.add('ring-2', 'ring-yellow-400', 'ring-opacity-75', 'transition-shadow');
+      setTimeout(() => el.classList.remove('ring-2', 'ring-yellow-400', 'ring-opacity-75', 'transition-shadow'), 2000);
     };
 
     // A row showing a message: id="msg-…", or data-msg-ids (cliMsgId, photos in an album, stickers in a group)

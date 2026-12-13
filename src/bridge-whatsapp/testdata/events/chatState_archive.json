@@ -1,0 +1,12 @@
+[
+  {
+    "type": "chatState",
+    "data": {
+      "chat": "120363012345678901@g.us",
+      "action": "archive",
+      "timestamp": 1765500000000,
+      "fromFullSync": true,
+      "archived": true
+    }
+  }
+]

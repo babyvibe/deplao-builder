@@ -107,6 +107,8 @@ export default function TelegramChatSettings({ accountId, chatId, onDeleted }: {
   };
 
   const saveAbout = async () => {
+    // Over-long text is checked on save, not while typing (form-kit)
+    if (about.length > 255) { notify(tr('Mô tả tối đa 255 ký tự.'), 'error'); return; }
     const ok = await run('about', () => ipc.telegramUser!.editChatAbout({ accountId, chatId, about }), tr('Đã lưu mô tả'));
     if (ok) {
       setSettings({ ...settings, about: about.trim() });
@@ -247,9 +249,8 @@ export default function TelegramChatSettings({ accountId, chatId, onDeleted }: {
       <Section title={tr('Mô tả {{noun}}', { noun })}>
         {editingAbout ? (
           <div className="space-y-2">
-            <Textarea autoFocus value={about} maxLength={255} onChange={e => setAbout(e.target.value)} className="min-h-[80px] text-[13px]" />
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] text-subtle-foreground">{about.length}/255</span>
+            <Textarea autoFocus value={about} limit={255} onChange={e => setAbout(e.target.value)} className="min-h-20 text-13" />
+            <div className="flex items-center justify-end">
               <span className="flex gap-1.5">
                 <Button size="sm" variant="ghost" onClick={() => { setAbout(settings.about); setEditingAbout(false); }} disabled={busy === 'about'}>{tr('Huỷ')}</Button>
                 <Button size="sm" onClick={() => void saveAbout()} loading={busy === 'about'}>{tr('Lưu')}</Button>
@@ -258,7 +259,7 @@ export default function TelegramChatSettings({ accountId, chatId, onDeleted }: {
           </div>
         ) : (
           <div className="flex items-start gap-2">
-            <p className={cn('min-w-0 flex-1 whitespace-pre-wrap break-words text-[13px]', settings.about ? 'text-foreground/90' : 'text-subtle-foreground')}>
+            <p className={cn('min-w-0 flex-1 whitespace-pre-wrap break-words text-13', settings.about ? 'text-foreground/90' : 'text-subtle-foreground')}>
               {settings.about || tr('Chưa có mô tả')}
             </p>
             {settings.canChangeInfo && <Button size="sm" variant="ghost" onClick={() => setEditingAbout(true)}>{tr('Sửa')}</Button>}
@@ -268,12 +269,12 @@ export default function TelegramChatSettings({ accountId, chatId, onDeleted }: {
 
       <Section title={tr('Loại {{noun}}', { noun })}>
         {!channelLike ? (
-          <p className="text-[12px] leading-5 text-muted-foreground">{tr('Nhóm thường: chỉ tham gia bằng link mời. Link công khai t.me/tên cần siêu nhóm hoặc kênh.')}</p>
+          <p className="text-12 leading-5 text-muted-foreground">{tr('Nhóm thường: chỉ tham gia bằng link mời. Link công khai t.me/tên cần siêu nhóm hoặc kênh.')}</p>
         ) : !settings.canSetUsername ? (
-          <p className="flex items-center gap-1.5 text-[13px] text-foreground/90">
+          <p className="flex items-center gap-1.5 text-13 text-foreground/90">
             {settings.username ? <GlobeIcon className="h-3.5 w-3.5 text-primary" /> : <LockIcon className="h-3.5 w-3.5 text-muted-foreground" />}
             {settings.username ? tr('Công khai') : tr('Riêng tư')}
-            <span className="text-[11px] text-subtle-foreground">{tr('· chỉ người tạo đổi được')}</span>
+            <span className="text-11 text-subtle-foreground">{tr('· chỉ người tạo đổi được')}</span>
           </p>
         ) : (
           <div className="space-y-2">
@@ -320,7 +321,7 @@ export default function TelegramChatSettings({ accountId, chatId, onDeleted }: {
         ) : settings.canInviteUsers ? (
           <Button size="sm" variant="outline" className="w-full" loading={busy === 'link'} onClick={() => void getLink()}>{tr('Lấy link mời')}</Button>
         ) : (
-          <p className="text-[12px] text-muted-foreground">{tr('Chỉ quản trị viên có quyền mời mới xem được link mời.')}</p>
+          <p className="text-12 text-muted-foreground">{tr('Chỉ quản trị viên có quyền mời mới xem được link mời.')}</p>
         )}
       </Section>
 
@@ -331,8 +332,8 @@ export default function TelegramChatSettings({ accountId, chatId, onDeleted }: {
           <div className="rounded-lg border border-border px-3 py-2">
             <div className="flex items-center gap-2">
               <span className="min-w-0 flex-1">
-                <span className="block text-[13px] text-foreground">{tr('Nhóm thảo luận')}</span>
-                <span className="block text-[11px] leading-4 text-muted-foreground">
+                <span className="block text-13 text-foreground">{tr('Nhóm thảo luận')}</span>
+                <span className="block text-11 leading-4 text-muted-foreground">
                   {settings.linkedChat ? tr('Bình luận vào: {{v1}}', { v1: settings.linkedChat.title || settings.linkedChat.id }) : tr('Chưa có — người theo dõi chưa bình luận được')}
                 </span>
               </span>
@@ -347,9 +348,9 @@ export default function TelegramChatSettings({ accountId, chatId, onDeleted }: {
             {pickingGroup && !settings.linkedChat && (
               <div className="mt-2 max-h-48 overflow-y-auto rounded-md border border-border">
                 {groups === null ? (
-                  <p className="px-3 py-4 text-center text-[11px] text-muted-foreground">{tr('Đang tải nhóm…')}</p>
+                  <p className="px-3 py-4 text-center text-11 text-muted-foreground">{tr('Đang tải nhóm…')}</p>
                 ) : groups.length === 0 ? (
-                  <p className="px-3 py-4 text-center text-[11px] text-muted-foreground">{tr('Chưa có nhóm nào bạn quản trị để làm nhóm thảo luận')}</p>
+                  <p className="px-3 py-4 text-center text-11 text-muted-foreground">{tr('Chưa có nhóm nào bạn quản trị để làm nhóm thảo luận')}</p>
                 ) : (
                   <ul className="divide-y divide-border/60">
                     {groups.map(group => (
@@ -357,8 +358,8 @@ export default function TelegramChatSettings({ accountId, chatId, onDeleted }: {
                         <button type="button" disabled={group.basicGroup || busy === 'discussion'} onClick={() => void linkGroup(group)}
                           className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-60">
                           <span className="min-w-0">
-                            <span className="block truncate text-[12px] text-foreground">{group.title}</span>
-                            <span className="block text-[10px] text-muted-foreground">
+                            <span className="block truncate text-12 text-foreground">{group.title}</span>
+                            <span className="block text-10 text-muted-foreground">
                               {group.basicGroup ? tr('Nhóm thường — nâng cấp siêu nhóm trên Telegram trước') : tr('{{v1}} thành viên', { v1: group.membersCount || 0 })}
                             </span>
                           </span>
@@ -386,9 +387,9 @@ export default function TelegramChatSettings({ accountId, chatId, onDeleted }: {
             {TELEGRAM_TTL_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
           </Select>
         ) : (
-          <p className="text-[13px] text-foreground/90">{TTL_LABEL(settings.ttlPeriod)}</p>
+          <p className="text-13 text-foreground/90">{TTL_LABEL(settings.ttlPeriod)}</p>
         )}
-        <p className="text-[11px] leading-4 text-subtle-foreground">{tr('Áp dụng cho tin nhắn gửi sau khi đổi, với mọi thành viên.')}</p>
+        <p className="text-11 leading-4 text-subtle-foreground">{tr('Áp dụng cho tin nhắn gửi sau khi đổi, với mọi thành viên.')}</p>
       </Section>
 
       {settings.canDelete && (

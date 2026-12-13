@@ -53,7 +53,7 @@ export default function PluginPagesHost() {
               type="button"
               onClick={openPluginHub}
               title={tr('Về danh sách ứng dụng')}
-              className="flex items-center gap-1.5 h-8 px-2 rounded-lg text-xs text-foreground/80 hover:bg-muted hover:text-foreground"
+              className="flex items-center gap-1.5 h-8 px-2 rounded-lg text-xs text-foreground/80 hover:bg-muted hover:text-foreground press"
             >
               <ArrowLeftIcon className="w-4 h-4" />
               <span>{tr('Tất cả ứng dụng')}</span>
@@ -62,7 +62,7 @@ export default function PluginPagesHost() {
               <>
                 <span className="w-px h-5 bg-muted" />
                 <PluginAvatar id={current.pluginId} name={current.pluginName} icon={plugin?.icon} size={24} rounded={7} />
-                <span className="text-sm font-medium text-foreground truncate max-w-[220px]">{current.pluginName}</span>
+                <span className="text-sm font-medium text-foreground truncate max-w-[13.75rem]">{current.pluginName}</span>
                 {siblings.length > 1 && (
                   <div className="flex items-center gap-1 ml-2 overflow-x-auto">
                     {siblings.map(pg => {
@@ -72,7 +72,7 @@ export default function PluginPagesHost() {
                           key={pg.id}
                           type="button"
                           onClick={() => openPluginPage(pg.pluginId, pg.id)}
-                          className={`h-7 px-3 rounded-lg text-xs whitespace-nowrap transition-colors ${on ? 'bg-primary/20 text-primary font-medium' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
+                          className={`h-7 px-3 rounded-lg text-xs whitespace-nowrap transition-colors ${on ? 'bg-primary/20 text-primary font-medium' : 'text-muted-foreground hover:bg-muted hover:text-foreground'} press`}
                         >
                           {pg.title}
                         </button>
@@ -84,7 +84,7 @@ export default function PluginPagesHost() {
                   type="button"
                   title={tr('Tải lại trang ứng dụng')}
                   onClick={() => setNonce(n => ({ ...n, [activeKey]: (n[activeKey] || 0) + 1 }))}
-                  className="ml-auto w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground"
+                  className="ml-auto w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground press-sm"
                 >
                   <RefreshIcon className="w-4 h-4" />
                 </button>

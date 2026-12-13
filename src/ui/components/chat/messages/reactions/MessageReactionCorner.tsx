@@ -181,7 +181,7 @@ export function MessageReactionCorner({
           className="flex items-center gap-0.5 bg-primary/10 hover:bg-primary/20 border border-primary rounded-full px-1.5 py-0.5 text-xs shadow-sm select-none transition-colors"
         >
           {entries.slice(0, 3).map(([emoji]) => <span key={emoji}>{displayReactionEmoji(emoji)}</span>)}
-          {total > 1 && <span className="text-foreground/80 ml-0.5 text-[11px]">{total}</span>}
+          {total > 1 && <span className="text-foreground/80 ml-0.5 text-11">{total}</span>}
         </button>
       ) : (
         <button

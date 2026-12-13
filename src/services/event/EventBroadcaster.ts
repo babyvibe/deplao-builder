@@ -957,10 +957,10 @@ class EventBroadcaster {
     }
 
     /**
-     * Profile of the account itself that just changed (currently: the Zalo Business flag). The renderer updates accountStore; the relay sends it to the employees
-     * assigned the account (the id is in zaloId).
+     * Profile of the account itself that just changed (the Zalo Business flag, a renewed Facebook account picture). The renderer updates accountStore; the
+     * relay sends it to the employees assigned the account (the id is in zaloId).
      */
-    public static broadcastAccountProfile(zaloId: string, profile: { is_business?: 0 | 1 }): void {
+    public static broadcastAccountProfile(zaloId: string, profile: { is_business?: 0 | 1; avatar_url?: string; full_name?: string }): void {
         this.sendAware('event:accountProfile', { zaloId, ...profile });
     }
 

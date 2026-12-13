@@ -119,6 +119,13 @@ const linksBackfilledThreads = new Set<string>();
  * OR + CAST makes SQLite scan every message of the account.
  */
 const SAME_THREAD_SQL = 'CAST(thread_id AS TEXT) = ?';
+/**
+ * Channels whose msg_id is unique per account, so a row may be touched by a bare msg_id. Positive list on purpose:
+ * Telegram (per-chat numbers), WhatsApp and Instagram (ids not guaranteed unique across chats) are only touched
+ * inside their own conversation.
+ */
+export const ACCOUNT_UNIQUE_MSG_ID_CHANNELS = ['zalo', 'facebook'] as const;
+export const ACCOUNT_UNIQUE_MSG_ID_SQL = `COALESCE(channel, 'zalo') IN (${ACCOUNT_UNIQUE_MSG_ID_CHANNELS.map(c => `'${c}'`).join(', ')})`;
 /** last_message_time in milliseconds (old records stored seconds). */
 const CONTACT_LAST_MS_SQL = `(CASE WHEN last_message_time > 0 AND last_message_time < 100000000000 THEN last_message_time * 1000 ELSE last_message_time END)`;
 /**
@@ -219,6 +226,31 @@ function employeeLogAccountFilter(zaloIds?: string[] | null): { sql: string; par
  * the same message, or a replay).
  */
 export type FbSaveOutcome = 'new' | 'repaired' | 'duplicate';
+
+/** Options of DatabaseService.getSendLog / getSendLogCounts. */
+export interface SendLogOpts {
+    contactId?: string;
+    campaignId?: number;
+    limit?: number;
+    /** 'sent' | 'failed' */
+    status?: string;
+    /** 'message' | 'friend_request' | 'invite_to_group' */
+    sendType?: string;
+    search?: string;
+    /** Handlers only: also return getSendLogCounts. */
+    withCounts?: boolean;
+    /** Handlers only (with withCounts): return counts and no rows. */
+    countsOnly?: boolean;
+}
+
+/** Send log chip counts (see DatabaseService.getSendLogCounts). */
+export interface SendLogCounts {
+    total: number;
+    sent: number;
+    failed: number;
+    byType: Record<string, number>;
+    byDay: Array<{ day: string; sent: number; failed: number }>;
+}
 
 class DatabaseService {
     private static instance: DatabaseService;
@@ -840,10 +872,21 @@ class DatabaseService {
         return cleaned;
     }
 
-    private normalizeWorkflowChannel(channel?: string): 'zalo' | 'facebook' {
+    /**
+     * Phone of an account. WhatsApp / Instagram numbers are international: digits with a leading +. The older channels keep
+     * the Vietnamese normalisation they always had.
+     */
+    private normalizeAccountPhone(phone: string | undefined, channel?: string): string {
+        if (channel !== 'whatsapp' && channel !== 'instagram') return this.normalizeVietnamPhone(phone);
+        const digits = String(phone || '').replace(/\D/g, '');
+        return digits ? `+${digits}` : '';
+    }
+
+    /** Any known channel is kept; unknown / empty values are legacy Zalo rows. */
+    private normalizeWorkflowChannel(channel?: string): import('../../configs/channels/channelConfig').Channel {
         // eslint-disable-next-line @typescript-eslint/no-var-requires
         const { normalizeChannel } = require('../../configs/channels/channelConfig');
-        return normalizeChannel(channel) as 'zalo' | 'facebook';
+        return normalizeChannel(channel);
     }
 
     private createTables(): void {
@@ -1058,6 +1101,8 @@ class DatabaseService {
                 avatar TEXT DEFAULT '',
                 role INTEGER DEFAULT 0,
                 updated_at INTEGER DEFAULT 0,
+                left_at INTEGER DEFAULT NULL,
+                membership_at INTEGER DEFAULT 0,
                 UNIQUE(owner_zalo_id, group_id, member_id)
             );
             CREATE INDEX IF NOT EXISTS idx_group_member ON page_group_member(owner_zalo_id, group_id);
@@ -1216,6 +1261,7 @@ class DatabaseService {
                 contact_type TEXT NOT NULL DEFAULT 'user',
                 content TEXT NOT NULL DEFAULT '',
                 topic_id TEXT DEFAULT NULL,
+                attachments TEXT DEFAULT NULL,
                 created_at INTEGER NOT NULL DEFAULT 0,
                 updated_at INTEGER NOT NULL DEFAULT 0
             );
@@ -1300,6 +1346,7 @@ class DatabaseService {
             );
             CREATE INDEX IF NOT EXISTS idx_crm_log_owner ON crm_send_log(owner_zalo_id, sent_at DESC);
             CREATE INDEX IF NOT EXISTS idx_crm_log_contact ON crm_send_log(owner_zalo_id, contact_id);
+            CREATE INDEX IF NOT EXISTS idx_crm_log_campaign ON crm_send_log(owner_zalo_id, campaign_id, sent_at DESC);
         `);
         try { this.exec(`ALTER TABLE crm_send_log ADD COLUMN channel TEXT NOT NULL DEFAULT 'zalo'`); } catch {}
 
@@ -1393,6 +1440,28 @@ class DatabaseService {
                 updated_at            INTEGER NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_integrations_type ON integrations(type, enabled);
+        `);
+
+        // ─── Ship Nhanh local orders (per machine: conversation, receiver, history) ───
+        this.exec(`
+            CREATE TABLE IF NOT EXISTS shipping_orders (
+                app_order_id TEXT PRIMARY KEY,
+                provider TEXT NOT NULL DEFAULT 'nhanhship',
+                order_code TEXT, account_id TEXT NOT NULL, page_id TEXT NOT NULL, channel TEXT,
+                thread_id TEXT, thread_type INTEGER, customer_name TEXT,
+                receiver_json TEXT NOT NULL DEFAULT '{}', product_details TEXT,
+                status INTEGER, status_group TEXT NOT NULL DEFAULT 'creating', status_name TEXT,
+                carrier_id INTEGER, service_id INTEGER, carrier_code TEXT,
+                cod_amount INTEGER NOT NULL DEFAULT 0, fees_json TEXT NOT NULL DEFAULT '{}', ship_fee_by TEXT,
+                sender_address_id INTEGER, weight INTEGER,
+                send_failed INTEGER NOT NULL DEFAULT 0, last_reason TEXT,
+                history_json TEXT NOT NULL DEFAULT '[]', notified_json TEXT NOT NULL DEFAULT '{}',
+                created_by TEXT, source TEXT NOT NULL DEFAULT 'app',
+                delivered_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_shipping_orders_code ON shipping_orders(order_code);
+            CREATE INDEX IF NOT EXISTS idx_shipping_orders_thread ON shipping_orders(account_id, thread_id, created_at);
+            CREATE INDEX IF NOT EXISTS idx_shipping_orders_group ON shipping_orders(status_group, updated_at);
         `);
 
         // ─── AI Assistants ────────────────────���───────────────────────────────
@@ -2278,6 +2347,8 @@ class DatabaseService {
                         avatar TEXT DEFAULT '',
                         role INTEGER DEFAULT 0,
                         updated_at INTEGER DEFAULT 0,
+                        left_at INTEGER DEFAULT NULL,
+                        membership_at INTEGER DEFAULT 0,
                         UNIQUE(owner_zalo_id, group_id, member_id)
                     )
                 `);
@@ -2299,6 +2370,13 @@ class DatabaseService {
             }
         } catch (err: any) {
             Logger.warn(`[DatabaseService] page_group_member username migration warning: ${err.message}`);
+        }
+
+        // Migration: add membership tracking columns to page_group_member if missing
+        try {
+            this.migrateGroupMemberMembershipColumns();
+        } catch (err: any) {
+            Logger.warn(`[DatabaseService] page_group_member membership migration warning: ${err.message}`);
         }
 
         // Migration: create friend_requests table if missing
@@ -2880,6 +2958,12 @@ class DatabaseService {
                 if (!noteColNames.includes('contact_type')) {
                     conn().exec(`ALTER TABLE crm_notes ADD COLUMN contact_type TEXT NOT NULL DEFAULT 'user'`);
                     Logger.log('[DatabaseService] Migration: added contact_type to crm_notes');
+                    needSave = true;
+                }
+                // Images and quoted messages of a note (JSON, shared/crm/noteAttachments)
+                if (!noteColNames.includes('attachments')) {
+                    conn().exec(`ALTER TABLE crm_notes ADD COLUMN attachments TEXT DEFAULT NULL`);
+                    Logger.log('[DatabaseService] Migration: added attachments to crm_notes');
                     needSave = true;
                 }
                 if (needSave) this.save();
@@ -3803,7 +3887,7 @@ class DatabaseService {
 
     public saveAccount(account: Omit<Account, 'id'>): void {
         if (!this.initialized) return;
-        const normalizedPhone = this.normalizeVietnamPhone(account.phone || '');
+        const normalizedPhone = this.normalizeAccountPhone(account.phone || '', (account as any).channel || CHANNEL.ZALO);
         // All channels: Zalo cookies, GramJS sessions, Telegram bot tokens (before, only the JSON-string values were encrypted)
         const cookiesToStore = this.encryptCookiesForStorage(account.cookies);
 
@@ -4080,6 +4164,8 @@ class DatabaseService {
         // Notification settings + media auto-delete config
         this.run("DELETE FROM app_settings WHERE key LIKE ?", [`notif_${zaloId}%`]);
         this.run("DELETE FROM app_settings WHERE key = ?", [`media_auto_delete_${zaloId}`]);
+        // Until when the account received messages (services/zalo/zaloOfflineGaps)
+        this.run("DELETE FROM app_settings WHERE key = ?", [`zalo_live_mark:${zaloId}`]);
 
         // Last: hard-delete the account
         this.run('DELETE FROM accounts WHERE zalo_id = ?', [zaloId]);
@@ -4116,7 +4202,7 @@ class DatabaseService {
     /** Update the phone number of the account */
     public updateAccountPhone(zaloId: string, phone: string): void {
         if (!this.initialized) return;
-        this.run('UPDATE accounts SET phone = ? WHERE zalo_id = ?', [this.normalizeVietnamPhone(phone), zaloId]);
+        this.run('UPDATE accounts SET phone = ? WHERE zalo_id = ?', [this.normalizeAccountPhone(phone, this.getAccountChannel(zaloId)), zaloId]);
     }
 
     /**
@@ -4127,7 +4213,7 @@ class DatabaseService {
         if (!this.initialized) return;
         const fields: string[] = [];
         const values: any[] = [];
-        const normalizedPhone = this.normalizeVietnamPhone(phone);
+        const normalizedPhone = this.normalizeAccountPhone(phone, this.getAccountChannel(zaloId));
         if (normalizedPhone) {
             fields.push('phone = ?');
             values.push(normalizedPhone);
@@ -5388,9 +5474,10 @@ class DatabaseService {
         return this.queryOne<Contact>(
             `SELECT * FROM contacts
              WHERE owner_zalo_id = ?
-               AND (phone = ? OR phone LIKE ?)
+               AND (phone = ? OR phone = ? OR phone = ? OR phone LIKE ?)
              LIMIT 1`,
-            [ownerZaloId, normalized, `%${normalized.slice(-7)}`]
+            // 0xxxxxxxxx as stored by the older channels, 84xxxxxxxxx / +84xxxxxxxxx as stored by WhatsApp and Instagram
+            [ownerZaloId, normalized, `84${normalized.replace(/^0+/, '')}`, `+84${normalized.replace(/^0+/, '')}`, `%${normalized.slice(-7)}`]
         ) || null;
     }
 
@@ -6453,7 +6540,7 @@ class DatabaseService {
             // Telegram: msg_id is unique only within 1 conversation → delete within that conversation only, never delete by a bare msg_id
             const scoped = conn().prepare(`DELETE FROM messages WHERE owner_zalo_id = ? AND msg_id = ? AND ${SAME_THREAD_SQL}`);
             const unscoped = conn().prepare(
-                `DELETE FROM messages WHERE owner_zalo_id = ? AND msg_id = ? AND COALESCE(channel, 'zalo') NOT IN ('telegram_user', 'telegram_bot')`,
+                `DELETE FROM messages WHERE owner_zalo_id = ? AND msg_id = ? AND ${ACCOUNT_UNIQUE_MSG_ID_SQL}`,
             );
             for (const msgId of msgIds) {
                 const scope = this.messageIdScope(ownerZaloId, String(msgId), threadId);
@@ -6875,7 +6962,7 @@ class DatabaseService {
         )) {
             return { sql: ` AND ${SAME_THREAD_SQL}`, params: [thread] };
         }
-        return { sql: ` AND COALESCE(channel, 'zalo') NOT IN ('telegram_user', 'telegram_bot')`, params: [] };
+        return { sql: ` AND ${ACCOUNT_UNIQUE_MSG_ID_SQL}`, params: [] };
     }
 
     /** Marks a message as unsent, keeping both the content and the original media type so it can be viewed again. */
@@ -7271,6 +7358,81 @@ class DatabaseService {
         // Logger.log(`[DB] Upserted member ${member.memberId} role=${member.role} in group ${groupId}`);
     }
 
+    /**
+     * One membership snapshot: people in `presentIds` are in the group. When `complete` is true, every other known row is
+     * marked as left. `at` (ms) is when the evidence was collected: older evidence never overrides newer evidence, so a
+     * service message replayed from history cannot undo a fresh member list.
+     */
+    public applyGroupMembership(
+        ownerZaloId: string,
+        groupId: string,
+        presentIds: string[],
+        options: { complete: boolean; at?: number },
+    ): void {
+        if (!this.initialized || !ownerZaloId || !groupId) return;
+        const at = Number(options?.at) || Date.now();
+        const ids = Array.from(new Set((presentIds || []).map((id) => String(id)).filter(Boolean)));
+        const chunkSize = 400;
+        conn().transaction(() => {
+            if (options?.complete) {
+                // Mark everyone left first, then restore the people in this snapshot: chunked NOT IN would let one chunk
+                // mark a person who is present in another chunk.
+                conn().prepare(
+                    `UPDATE page_group_member SET left_at = ?, membership_at = ?
+                     WHERE owner_zalo_id = ? AND group_id = ? AND left_at IS NULL AND membership_at <= ?`
+                ).run(at, at, ownerZaloId, groupId, at);
+            }
+            for (let start = 0; start < ids.length; start += chunkSize) {
+                const chunk = ids.slice(start, start + chunkSize);
+                conn().prepare(
+                    `UPDATE page_group_member SET left_at = NULL, membership_at = ?
+                     WHERE owner_zalo_id = ? AND group_id = ? AND membership_at <= ?
+                       AND member_id IN (${chunk.map(() => '?').join(', ')})`
+                ).run(at, ownerZaloId, groupId, at, ...chunk);
+            }
+        })();
+        this.save();
+    }
+
+    /**
+     * Mark ONE person as left (`leftAt` ms) or back in the group (`null`). Only an existing row is updated, and only when
+     * the row's newest evidence is not newer than `at`.
+     */
+    public setGroupMemberLeft(
+        ownerZaloId: string,
+        groupId: string,
+        memberId: string,
+        leftAt: number | null,
+        at = Date.now(),
+    ): void {
+        if (!this.initialized || !ownerZaloId || !groupId || !memberId) return;
+        const moment = Number(at) || Date.now();
+        this.run(
+            `UPDATE page_group_member SET left_at = ?, membership_at = ?
+             WHERE owner_zalo_id = ? AND group_id = ? AND member_id = ? AND membership_at <= ?`,
+            [leftAt == null ? null : Number(leftAt), moment, ownerZaloId, groupId, String(memberId), moment],
+        );
+        this.save();
+    }
+
+    /** Add left_at / membership_at to page_group_member of databases created before membership tracking. */
+    private migrateGroupMemberMembershipColumns(): void {
+        const cols = this.query<any>(`PRAGMA table_info(page_group_member)`);
+        if (!cols || cols.length === 0) return;
+        let changed = false;
+        if (!cols.some((c: any) => c.name === 'left_at')) {
+            conn().exec(`ALTER TABLE page_group_member ADD COLUMN left_at INTEGER DEFAULT NULL`);
+            Logger.log('[DatabaseService] Migration: added left_at column to page_group_member');
+            changed = true;
+        }
+        if (!cols.some((c: any) => c.name === 'membership_at')) {
+            conn().exec(`ALTER TABLE page_group_member ADD COLUMN membership_at INTEGER DEFAULT 0`);
+            Logger.log('[DatabaseService] Migration: added membership_at column to page_group_member');
+            changed = true;
+        }
+        if (changed) this.save();
+    }
+
     /** Remove a SINGLE group member from DB */
     public removeGroupMember(ownerZaloId: string, groupId: string, memberId: string): void {
         if (!this.initialized) return;
@@ -7312,12 +7474,32 @@ class DatabaseService {
         const params: string[] = [];
         const columns = ['deplao_fold(display_name)', 'deplao_fold(alias)', 'contact_id', 'phone'].map((column) => {
             const likes = words.map((word) => {
-                params.push(`%${escapeLikePattern(word)}%`);
-                return `${column} LIKE ? ESCAPE '\\'`;
+                // A phone-like word also matches the other notation (0912... <-> 84912...): WhatsApp / Instagram store international digits
+                const forms = column === 'phone' ? DatabaseService.phoneSearchForms(word) : [word];
+                const alternatives = forms.map((form) => {
+                    params.push(`%${escapeLikePattern(form)}%`);
+                    return `${column} LIKE ? ESCAPE '\\'`;
+                });
+                return alternatives.length > 1 ? `(${alternatives.join(' OR ')})` : alternatives[0];
             });
             return `(${likes.join(' AND ')})`;
         });
         return { sql: `(${columns.join(' OR ')})`, params };
+    }
+
+    /**
+     * Search forms of one typed word that looks like a phone number (digits, optional leading +): the word itself plus the
+     * other notation, 0xxxxxxxxx <-> 84xxxxxxxxx (+84 counts as 84). Any other word returns just itself.
+     */
+    public static phoneSearchForms(word: string): string[] {
+        const text = String(word || '');
+        if (!/^\+?\d{3,}$/.test(text)) return [text];
+        const digits = text.replace(/\D/g, '');
+        const forms = [text];
+        if (digits.startsWith('0')) forms.push(`84${digits.replace(/^0+/, '')}`);
+        else if (digits.startsWith('84') && digits.length >= 4) forms.push(`0${digits.slice(2).replace(/^0+/, '')}`);
+        if (text.startsWith('+')) forms.push(digits);
+        return Array.from(new Set(forms.filter((f) => f.length >= 3)));
     }
 
     /** The connection already has the SQL function `deplao_fold` (the main DB and the secondary DB of withDbPath are different connections). */
@@ -7343,15 +7525,16 @@ class DatabaseService {
         groupId: string,
         options: { query?: string; limit?: number; offset?: number; ownerRole?: number; namedOnly?: boolean } = {},
     ): {
-        members: Array<{ member_id: string; display_name: string; avatar: string; role: number; username: string; updated_at: number }>;
+        members: Array<{ member_id: string; display_name: string; avatar: string; role: number; username: string; phone: string; updated_at: number; left_at: number | null }>;
         total: number;
+        leftTotal: number;
     } {
-        if (!this.initialized || !ownerZaloId || !groupId) return { members: [], total: 0 };
+        if (!this.initialized || !ownerZaloId || !groupId) return { members: [], total: 0, leftTotal: 0 };
         this.ensureFoldFunction();
         const limit = Math.min(Math.max(Math.floor(Number(options.limit) || 50), 1), 500);
         const offset = Math.max(Math.floor(Number(options.offset) || 0), 0);
         const ownerRole = Number(options.ownerRole) === 1 ? 1 : 2;
-        const { join, username } = this.groupMemberSource();
+        const { join, username, phone } = this.groupMemberSource();
         // A member id made only of digits (drops the junk from old parse errors such as "profiles"), as in CRM Groups
         const conditions = [`gm.owner_zalo_id = ?`, `gm.group_id = ?`, `gm.member_id GLOB '[0-9]*'`, `gm.member_id NOT GLOB '*[^0-9]*'`];
         const params: unknown[] = [ownerZaloId, groupId];
@@ -7363,41 +7546,51 @@ class DatabaseService {
             params.push(like, like, like);
         }
         const where = conditions.join(' AND ');
-        const columns = `gm.member_id, gm.display_name, gm.avatar, gm.role, ${username} AS username, gm.updated_at`;
-        const order = `ORDER BY CASE WHEN gm.role = ? THEN 0 WHEN gm.role > 0 THEN 1 ELSE 2 END,
+        const columns = `gm.member_id, gm.display_name, gm.avatar, gm.role, ${username} AS username, ${phone} AS phone, gm.updated_at, gm.left_at`;
+        // People who left the group go to the bottom of every page, then the usual owner / admin / name order.
+        const order = `ORDER BY CASE WHEN gm.left_at IS NULL THEN 0 ELSE 1 END,
+                      CASE WHEN gm.role = ? THEN 0 WHEN gm.role > 0 THEN 1 ELSE 2 END,
                       CASE WHEN TRIM(COALESCE(gm.display_name, '')) = '' OR gm.display_name = gm.member_id THEN 1 ELSE 0 END,
                       deplao_fold(gm.display_name), gm.member_id`;
         if (query) {
             // Search by @username: a required condition from telegram_peers for every row
             const total = Number(this.queryOne<{ n: number }>(`SELECT COUNT(*) AS n FROM page_group_member gm ${join} WHERE ${where}`, params)?.n || 0);
+            const leftTotal = Number(this.queryOne<{ n: number }>(
+                `SELECT COUNT(*) AS n FROM page_group_member gm ${join} WHERE ${where} AND gm.left_at IS NOT NULL`, params,
+            )?.n || 0);
             const members = this.query<any>(
                 `SELECT ${columns} FROM page_group_member gm ${join} WHERE ${where} ${order} LIMIT ? OFFSET ?`,
                 [...params, ownerRole, limit, offset],
             );
-            return { members, total };
+            return { members, total, leftTotal };
         }
         // Not searching: count, sort and cut the page only on page_group_member; @username is only fetched for the rows of the page. The JOIN uses the
         // primary key, so it does not change the row count, and re-sorting on the same key (member_id is unique within the group) keeps the old order. A group of 5k people:
         // count 8 → 0,7 ms, page 28 → 12 ms (the rest is deplao_fold for each name).
         const total = Number(this.queryOne<{ n: number }>(`SELECT COUNT(*) AS n FROM page_group_member gm WHERE ${where}`, params)?.n || 0);
+        const leftTotal = Number(this.queryOne<{ n: number }>(
+            `SELECT COUNT(*) AS n FROM page_group_member gm WHERE ${where} AND gm.left_at IS NOT NULL`, params,
+        )?.n || 0);
         const members = this.query<any>(
             `SELECT ${columns}
              FROM (SELECT * FROM page_group_member gm WHERE ${where} ${order} LIMIT ? OFFSET ?) gm ${join}
              ${order}`,
             [...params, ownerRole, limit, offset, ownerRole],
         );
-        return { members, total };
+        return { members, total, leftTotal };
     }
 
     /**
      * @username of a group member (`gm` = page_group_member): from the row; if missing, the Telegram @username known for that person
      * (`join` with telegram_peers, saved each time that person is seen anywhere, including before page_group_member kept @username).
      */
-    private groupMemberSource(): { join: string; username: string } {
-        if (!this.hasTable('telegram_peers')) return { join: '', username: `COALESCE(gm.username, '')` };
+    private groupMemberSource(): { join: string; username: string; phone: string } {
+        if (!this.hasTable('telegram_peers')) return { join: '', username: `COALESCE(gm.username, '')`, phone: `''` };
         return {
             join: 'LEFT JOIN telegram_peers tp ON tp.owner_zalo_id = gm.owner_zalo_id AND tp.peer_id = gm.member_id',
             username: `COALESCE(NULLIF(gm.username, ''), tp.username, '')`,
+            // Phone known for that person (Telegram), for "add to contacts"
+            phone: `COALESCE(tp.phone, '')`,
         };
     }
 
@@ -8211,22 +8404,41 @@ class DatabaseService {
         } catch (err: any) { Logger.error(`[DB] getCRMNotes: ${err.message}`); return []; }
     }
 
+    public getCRMNote(noteId: number, ownerZaloId: string): CRMNote | null {
+        if (!this.initialized) return null;
+        try {
+            return this.queryOne<any>(`SELECT * FROM crm_notes WHERE id=? AND owner_zalo_id=?`, [noteId, ownerZaloId]) ?? null;
+        } catch (err: any) { Logger.error(`[DB] getCRMNote: ${err.message}`); return null; }
+    }
+
+    /**
+     * Insert or update a note. `attachments` (JSON, already checked by crm/noteImages) is only written when the caller sends it:
+     * an edit that only knows the text (CRM list, public API) keeps the images and quoted messages.
+     */
     public saveCRMNote(note: CRMNote): number {
         if (!this.initialized) return 0;
         try {
             const now = Date.now();
             const contactType = note.contact_type ?? 'user';
             const topicId = note.topic_id ?? null;
+            const attachments = note.attachments === undefined ? undefined : (note.attachments ?? null);
             if (note.id) {
-                this.run(
-                    `UPDATE crm_notes SET content=?, topic_id=?, updated_at=? WHERE id=? AND owner_zalo_id=?`,
-                    [note.content, topicId, now, note.id, note.owner_zalo_id],
-                );
+                if (attachments === undefined) {
+                    this.run(
+                        `UPDATE crm_notes SET content=?, topic_id=?, updated_at=? WHERE id=? AND owner_zalo_id=?`,
+                        [note.content, topicId, now, note.id, note.owner_zalo_id],
+                    );
+                } else {
+                    this.run(
+                        `UPDATE crm_notes SET content=?, topic_id=?, attachments=?, updated_at=? WHERE id=? AND owner_zalo_id=?`,
+                        [note.content, topicId, attachments, now, note.id, note.owner_zalo_id],
+                    );
+                }
                 return note.id;
             } else {
                 return this.runInsert(
-                    `INSERT INTO crm_notes (owner_zalo_id, contact_id, contact_type, content, topic_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?)`,
-                    [note.owner_zalo_id, note.contact_id, contactType, note.content, topicId, now, now],
+                    `INSERT INTO crm_notes (owner_zalo_id, contact_id, contact_type, content, topic_id, attachments, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)`,
+                    [note.owner_zalo_id, note.contact_id, contactType, note.content, topicId, attachments ?? null, now, now],
                 );
             }
         } catch (err: any) { Logger.error(`[DB] saveCRMNote: ${err.message}`); return 0; }
@@ -8614,17 +8826,66 @@ class DatabaseService {
         } catch (err: any) { Logger.error(`[DB] saveSendLog failed: ${err.message}`); }
     }
 
-    public getSendLog(ownerZaloId: string, opts: { contactId?: string; campaignId?: number; limit?: number } = {}): CRMSendLog[] {
+    /**
+     * WHERE clause of the send log. `skip` leaves out one filter so the counts can ignore the filter they break down.
+     * Name / content fold through deplao_fold (accent- and case-insensitive); phone / uid use LIKE. All values are bound.
+     */
+    private buildSendLogWhere(ownerZaloId: string, opts: SendLogOpts, skip?: 'status' | 'sendType'): { sql: string; params: any[] } {
+        let sql = `owner_zalo_id=?`;
+        const params: any[] = [ownerZaloId];
+        if (opts.contactId) { sql += ` AND contact_id=?`; params.push(opts.contactId); }
+        if (opts.campaignId) { sql += ` AND campaign_id=?`; params.push(opts.campaignId); }
+        if (opts.status && skip !== 'status') { sql += ` AND status=?`; params.push(String(opts.status)); }
+        if (opts.sendType && skip !== 'sendType') {
+            // Old rows have send_type '' / NULL: they count as plain messages (like the history tab)
+            if (opts.sendType === 'message') sql += ` AND (send_type='message' OR send_type='' OR send_type IS NULL)`;
+            else { sql += ` AND send_type=?`; params.push(String(opts.sendType)); }
+        }
+        const search = String(opts.search || '').trim();
+        if (search) {
+            this.ensureFoldFunction();
+            const folded = `%${foldSearchText(search).replace(/[\\%_]/g, (c) => '\\' + c)}%`;
+            const raw = `%${search.replace(/[\\%_]/g, (c) => '\\' + c)}%`;
+            sql += ` AND (deplao_fold(display_name) LIKE ? ESCAPE '\\' OR deplao_fold(message) LIKE ? ESCAPE '\\' OR phone LIKE ? ESCAPE '\\' OR contact_id LIKE ? ESCAPE '\\')`;
+            params.push(folded, folded, raw, raw);
+        }
+        return { sql, params };
+    }
+
+    /**
+     * Send log rows, newest first. Optional filters: contactId, campaignId, status ('sent' | 'failed'),
+     * sendType ('message' | 'friend_request' | 'invite_to_group'), search (name / content accent-insensitive, phone / uid LIKE).
+     */
+    public getSendLog(ownerZaloId: string, opts: SendLogOpts = {}): CRMSendLog[] {
         if (!this.initialized) return [];
         try {
-            let q = `SELECT * FROM crm_send_log WHERE owner_zalo_id=?`;
-            const params: any[] = [ownerZaloId];
-            if (opts.contactId) { q += ` AND contact_id=?`; params.push(opts.contactId); }
-            if (opts.campaignId) { q += ` AND campaign_id=?`; params.push(opts.campaignId); }
-            q += ` ORDER BY sent_at DESC LIMIT ?`;
-            params.push(opts.limit || 100);
-            return this.query<any>(q, params);
+            const where = this.buildSendLogWhere(ownerZaloId, opts);
+            return this.query<any>(`SELECT * FROM crm_send_log WHERE ${where.sql} ORDER BY sent_at DESC LIMIT ?`, [...where.params, opts.limit || 100]);
         } catch (err: any) { Logger.error(`[DB] getSendLog: ${err.message}`); return []; }
+    }
+
+    /**
+     * Counts over the WHOLE campaign / contact (only contactId + campaignId apply; status, sendType, search and limit are ignored),
+     * so the chips never depend on the loaded page or the chosen filter. byDay = local calendar day of sent_at, ascending, days with rows only.
+     */
+    public getSendLogCounts(ownerZaloId: string, opts: SendLogOpts = {}): SendLogCounts {
+        const counts: SendLogCounts = { total: 0, sent: 0, failed: 0, byType: {}, byDay: [] };
+        if (!this.initialized) return counts;
+        try {
+            const w = this.buildSendLogWhere(ownerZaloId, { contactId: opts.contactId, campaignId: opts.campaignId });
+            const r = this.queryOne<any>(
+                `SELECT COUNT(*) AS total, COALESCE(SUM(status='sent'),0) AS sent, COALESCE(SUM(status='failed'),0) AS failed FROM crm_send_log WHERE ${w.sql}`, w.params);
+            counts.total = Number(r?.total) || 0; counts.sent = Number(r?.sent) || 0; counts.failed = Number(r?.failed) || 0;
+            for (const row of this.query<any>(`SELECT COALESCE(NULLIF(send_type,''),'message') AS t, COUNT(*) AS n FROM crm_send_log WHERE ${w.sql} GROUP BY t`, w.params)) {
+                counts.byType[String(row.t)] = Number(row.n) || 0;
+            }
+            const day = sqlLocalDay('sent_at');
+            for (const row of this.query<any>(
+                `SELECT ${day} AS d, COALESCE(SUM(status='sent'),0) AS sent, COALESCE(SUM(status='failed'),0) AS failed FROM crm_send_log WHERE ${w.sql} AND sent_at > 0 GROUP BY d ORDER BY d ASC`, w.params)) {
+                if (row.d) counts.byDay.push({ day: String(row.d), sent: Number(row.sent) || 0, failed: Number(row.failed) || 0 });
+            }
+        } catch (err: any) { Logger.error(`[DB] getSendLogCounts: ${err.message}`); }
+        return counts;
     }
 
     /**
@@ -8831,7 +9092,7 @@ class DatabaseService {
             // Filters of the Contacts page, over the WHOLE list (before, CRMPage only filtered the page being loaded)
             let allNoteCounts: Map<string, number> | null = null;
             if (hasCRMContactFilters(filters)) {
-                const localIds = (filters!.localLabelIds || []).map(Number).filter(Number.isFinite);
+                const localIds = Array.from(new Set([...(filters!.localLabelIds || []), ...(filters!.labelGroups || []).flatMap(g => g.localIds || [])].map(Number).filter(Number.isFinite)));
                 const localByThread = new Map<string, Set<number>>();
                 if (localIds.length > 0) {
                     this.query<any>(
@@ -8908,7 +9169,8 @@ class DatabaseService {
                         COUNT(*) as msg_cnt,
                         COALESCE(SUM(CASE WHEN is_sent=1 THEN 1 ELSE 0 END), 0) as sent_cnt
                  FROM messages
-                 WHERE owner_zalo_id=? AND timestamp >= ? AND timestamp <= ?`,
+                 WHERE owner_zalo_id=? AND timestamp >= ? AND timestamp <= ?
+                   AND COALESCE(msg_type, '') <> 'deplao.ship_order'`,
                 [ownerZaloId, sinceTs, untilTs]
             );
             const conversationCount = row?.conv_cnt || 0;
@@ -8976,19 +9238,21 @@ class DatabaseService {
             const rangeEnd = Number.isFinite(untilTs) ? Number(untilTs) : todayEnd;
             const threadFilter = threadType !== undefined && threadType !== -1 ? ' AND thread_type = ?' : '';
             const threadParams = threadFilter ? [threadType] : [];
+            // Ship Nhanh order cards are UI elements, not messages: reports do not count them.
+            const notCard = " AND COALESCE(msg_type, '') <> 'deplao.ship_order'";
             const periodRow = this.queryOne<any>(
                 `SELECT COUNT(*) AS total,
                         COALESCE(SUM(CASE WHEN is_sent = 1 THEN 1 ELSE 0 END), 0) AS sent
                  FROM messages
-                 WHERE owner_zalo_id = ? AND timestamp >= ? AND timestamp <= ?${threadFilter}`,
+                 WHERE owner_zalo_id = ? AND timestamp >= ? AND timestamp <= ?${threadFilter}${notCard}`,
                 [zaloId, rangeStart, rangeEnd, ...threadParams],
             );
             const todayRow = this.queryOne<any>(
-                `SELECT COUNT(*) as total, COALESCE(SUM(CASE WHEN is_sent=1 THEN 1 ELSE 0 END),0) as sent FROM messages WHERE owner_zalo_id = ? AND timestamp >= ? AND timestamp <= ?${threadFilter}`,
+                `SELECT COUNT(*) as total, COALESCE(SUM(CASE WHEN is_sent=1 THEN 1 ELSE 0 END),0) as sent FROM messages WHERE owner_zalo_id = ? AND timestamp >= ? AND timestamp <= ?${threadFilter}${notCard}`,
                 [zaloId, todayStart, todayEnd, ...threadParams]
             );
             const yestRow = this.queryOne<any>(
-                `SELECT COUNT(*) as total FROM messages WHERE owner_zalo_id = ? AND timestamp >= ? AND timestamp <= ?${threadFilter}`,
+                `SELECT COUNT(*) as total FROM messages WHERE owner_zalo_id = ? AND timestamp >= ? AND timestamp <= ?${threadFilter}${notCard}`,
                 [zaloId, yesterdayStart, yesterdayEnd, ...threadParams]
             );
             const contactRow = this.queryOne<any>(
@@ -9048,6 +9312,7 @@ class DatabaseService {
                     COALESCE(SUM(CASE WHEN is_sent=1 THEN 1 ELSE 0 END),0) as sent
                 FROM messages
                 WHERE owner_zalo_id = ? AND timestamp >= ? AND timestamp <= ?${threadFilter}
+                  AND COALESCE(msg_type, '') <> 'deplao.ship_order'
                 GROUP BY bucket_key`,
                 [zaloId, sinceTs, untilTs, ...threadParams]
             );
@@ -9113,6 +9378,7 @@ class DatabaseService {
                     FROM messages
                     WHERE ${sqlAccountFilter('owner_zalo_id', accountIds)} AND thread_type = ?
                       AND timestamp >= ? AND timestamp <= ?
+                      AND COALESCE(msg_type, '') <> 'deplao.ship_order'
                 ), matched AS (
                     SELECT ${owner}thread_id, is_sent, timestamp AS reply_ts,
                         MAX(CASE WHEN is_sent = 0 THEN timestamp END) OVER (

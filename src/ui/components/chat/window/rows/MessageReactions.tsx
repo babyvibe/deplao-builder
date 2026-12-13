@@ -6,7 +6,7 @@
  *   by MessageRow (TelegramReactionChips), channel posts in the post frame.
  * - Facebook: the shared corner with one combined chip.
  */
-import { isFacebook, isTelegram as isTelegramCh } from '@/lib/channels/channelHelper';
+import { isTelegram as isTelegramCh, isZalo as isZaloCh } from '@/lib/channels/channelHelper';
 import { parseReactionsFull } from '../../messages/reactions/ReactionComponents';
 import { MessageReactionCorner } from '../../messages/reactions/MessageReactionCorner';
 import { ZaloReactionCorner } from '../../messages/reactions/ZaloReactionCorner';
@@ -86,8 +86,8 @@ export function MessageReactions({ ctx, msg, isSent, reactionCounts, telegramPos
   // Telegram: the button under the send time, the chips inside the message
   if (isTelegram) return <TelegramReactionTrigger ctx={ctx} msg={msg} isSent={isSent} />;
 
-  // Zalo (and old rows without a channel)
-  if (!isFacebook(msg.channel)) {
+  // Zalo (and old rows without a channel). Every other channel (Facebook, WhatsApp, Instagram) uses the shared corner below.
+  if (isZaloCh(msg.channel)) {
     const myLatest = zaloLatestReactionOf(rFull, activeAccountId);
     return (
       <ZaloReactionCorner
@@ -113,7 +113,7 @@ export function MessageReactions({ ctx, msg, isSent, reactionCounts, telegramPos
     );
   }
 
-  // Facebook: the shared corner with one combined chip
+  // Facebook / WhatsApp / Instagram: the shared corner with one combined chip
   const myEmoji = activeAccountId
     ? (Object.entries(rFull.emoji || {}).find(([, d]) => (d as any).users?.[activeAccountId] > 0)?.[0] || null)
     : null;

@@ -4,10 +4,12 @@ import { useShallow } from 'zustand/react/shallow';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { useAppStore } from '@/store/app/appStore';
 import ipc, { buildZaloAuth } from '@/lib/ipc';
-import { Spinner } from '@/components/common/PageLoading';
 import { TagIcon } from '@/components/common/icons';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import {
+  Button, Dialog, DialogBody, DialogClose, DialogFooter, DialogHeader, DialogTitle, Input,
+} from '@/components/ui';
 
 
 interface LabelPickerProps {
@@ -52,7 +54,7 @@ export default function LabelPicker({
               className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
               title={tr('Chỉnh sửa nhãn')}
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/>
                 <path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/>
               </svg>
@@ -67,7 +69,7 @@ export default function LabelPicker({
               className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
               title={tr('Đồng bộ nhãn từ Zalo')}
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+              <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
                 className={syncingLabels ? 'animate-spin' : ''}>
                 <path d="M23 4v6h-6"/><path d="M1 20v-6h6"/>
                 <path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/>
@@ -149,7 +151,7 @@ export function ActiveLabels({
         title={tr('Gán nhãn')}
       >
         <span className="mr-1">{tr('Nhãn Zalo')}</span>
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="mt-1">
+        <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="mt-1">
           <path d="M20.59 13.41l-7.17 7.17a2 2 0 01-2.83 0L2 12V2h10l8.59 8.59a2 2 0 010 2.82z"/>
           <line x1="7" y1="7" x2="7.01" y2="7"/>
         </svg>
@@ -164,7 +166,7 @@ export function ActiveLabels({
           key={l.id}
           onClick={onClickPill}
           title={tr('{{text}} - nhấn để đổi nhãn Zalo', { text: l.text })}
-          className="inline-flex items-center gap-0.5 text-foreground text-[11px] px-1.5 py-1 rounded-full leading-none hover:opacity-80 transition-opacity cursor-pointer"
+          className="inline-flex items-center gap-0.5 text-foreground text-11 px-1.5 py-1 rounded-full leading-none hover:opacity-80 transition-opacity cursor-pointer"
           style={{ backgroundColor: l.color || '#3b82f6', color: '#fff' }}
         >
           {l.emoji && <span>{l.emoji}</span>}
@@ -174,7 +176,7 @@ export function ActiveLabels({
       {activeLabels.length > maxDisplay && (
         <button
           onClick={onClickPill}
-          className="text-[11px] text-muted-foreground hover:text-foreground/80 transition-colors"
+          className="text-11 text-muted-foreground hover:text-foreground/80 transition-colors"
         >
           +{activeLabels.length - maxDisplay}
         </button>
@@ -196,6 +198,9 @@ export function EditLabelsModal({ labels, labelsVersion, onClose, onSave, overri
 }) {
   const [editedLabels, setEditedLabels] = React.useState<LabelData[]>([...labels]);
   const [saving, setSaving] = React.useState(false);
+  // Snapshot of the labels as opened: a changed list makes the dialog ask before closing
+  const initialLabelsJson = React.useRef(JSON.stringify(labels));
+  const dirty = JSON.stringify(editedLabels) !== initialLabelsJson.current;
   const { activeAccountId } = useAccountStore(useShallow(s => ({
     activeAccountId: s.activeAccountId,
   })));
@@ -251,19 +256,12 @@ export function EditLabelsModal({ labels, labelsVersion, onClose, onSave, overri
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
-      <div className="bg-card rounded-xl shadow-2xl w-full max-w-2xl max-h-[80vh] flex flex-col" onClick={e => e.stopPropagation()}>
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-border">
-          <h2 className="text-lg font-semibold text-foreground">{tr('Chỉnh sửa thẻ phân loại')}</h2>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M18 6L6 18M6 6l12 12"/>
-            </svg>
-          </button>
-        </div>
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto px-6 py-4">
+    <Dialog open onOpenChange={open => { if (!open && !saving) onClose(); }} size="lg" dirty={dirty} className="max-w-2xl">
+      <DialogHeader>
+        <DialogTitle>{tr('Chỉnh sửa thẻ phân loại')}</DialogTitle>
+        <DialogClose disabled={saving} />
+      </DialogHeader>
+      <DialogBody className="max-h-[60vh] overflow-y-auto">
           {editedLabels.length === 0 ? (
             <div className="text-center text-muted-foreground py-8">
               <p>{tr('Chưa có nhãn nào')}</p>
@@ -274,11 +272,12 @@ export function EditLabelsModal({ labels, labelsVersion, onClose, onSave, overri
               {editedLabels.map((label, index) => (
                 <div key={label.id} className="flex items-center gap-3 p-3 bg-muted/50 rounded-lg">
                   <input type="color" value={label.color || '#3b82f6'} onChange={e => handleUpdateLabel(index, 'color', e.target.value)} className="w-10 h-10 rounded cursor-pointer" title={tr('Chọn màu')} />
-                  <input type="text" value={label.emoji || ''} onChange={e => handleUpdateLabel(index, 'emoji', e.target.value)} placeholder="🏷️" maxLength={2} className="w-12 h-10 bg-card border border-input rounded text-center text-lg" title={tr('Emoji')} />
-                  <input type="text" value={label.text} onChange={e => handleUpdateLabel(index, 'text', e.target.value)} placeholder={tr('Tên nhãn')} className="flex-1 h-10 px-3 bg-card border border-input rounded text-sm text-foreground placeholder-subtle-foreground" />
+                  {/* Fixed-size slot: one emoji is at most 2 UTF-16 units, so maxLength stays */}
+                  <Input controlSize="lg" type="text" value={label.emoji || ''} onChange={e => handleUpdateLabel(index, 'emoji', e.target.value)} placeholder="🏷️" maxLength={2} className="w-12 text-center" title={tr('Emoji')} />
+                  <Input type="text" value={label.text} onChange={e => handleUpdateLabel(index, 'text', e.target.value)} placeholder={tr('Tên nhãn')} className="flex-1" />
                   <span className="text-xs text-muted-foreground whitespace-nowrap">{trx('{{count}} hội thoại', { count: label.conversations.length })}</span>
-                  <button onClick={() => handleDeleteLabel(index)} className="w-10 h-10 flex items-center justify-center text-red-400 hover:text-red-300 hover:bg-red-900/30 rounded transition-colors" title={tr('Xóa nhãn')}>
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <button onClick={() => handleDeleteLabel(index)} className="w-10 h-10 flex items-center justify-center text-red-400 hover:text-red-300 hover:bg-red-900/30 rounded transition-colors press-sm" title={tr('Xóa nhãn')}>
+                    <svg width="1.125rem" height="1.125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                       <path d="M3 6h18M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/>
                     </svg>
                   </button>
@@ -286,22 +285,17 @@ export function EditLabelsModal({ labels, labelsVersion, onClose, onSave, overri
               ))}
             </div>
           )}
+      </DialogBody>
+      <DialogFooter className="justify-between">
+        <button onClick={handleAddLabel} className="flex items-center gap-2 px-4 py-2 text-sm text-blue-400 hover:text-blue-300 hover:bg-blue-900/20 rounded-lg transition-colors press">
+          <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 5v14M5 12h14"/></svg>
+          <span>{tr('Thêm nhãn')}</span>
+        </button>
+        <div className="flex gap-2">
+          <Button variant="secondary" onClick={onClose} disabled={saving}>{tr('Hủy')}</Button>
+          <Button onClick={handleSave} loading={saving}>{tr('Lưu')}</Button>
         </div>
-        {/* Footer */}
-        <div className="flex items-center justify-between px-6 py-4 border-t border-border">
-          <button onClick={handleAddLabel} className="flex items-center gap-2 px-4 py-2 text-sm text-blue-400 hover:text-blue-300 hover:bg-blue-900/20 rounded-lg transition-colors">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 5v14M5 12h14"/></svg>
-            <span>{tr('Thêm nhãn')}</span>
-          </button>
-          <div className="flex gap-2">
-            <button onClick={onClose} className="px-4 py-2 text-sm text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors">{tr('Hủy')}</button>
-            <button onClick={handleSave} disabled={saving} className="px-4 py-2 text-sm bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2">
-              {saving && <Spinner size={4} />}
-              <span>{saving ? tr('Đang lưu...') : tr('Lưu')}</span>
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+      </DialogFooter>
+    </Dialog>
   );
 }

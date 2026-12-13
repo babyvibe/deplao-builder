@@ -10,6 +10,7 @@
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { PluginUiContribution } from '@/lib/ipc';
 import { useAppStore } from '@/store/app/appStore';
+import { rootFontPx, useUiScale } from '@/lib/app/uiScale';
 import { usePluginStore } from '@/store/plugins/pluginStore';
 import { pluginTheme } from './pluginTheme';
 import { removeFrame, setFrameEventTypes } from './pluginEvents';
@@ -30,8 +31,10 @@ export default function PluginFrame({ contribution, kind, context, className }: 
   const pages = usePluginStore(s => s.contributions.pages);
   const contextRef = useRef(context);
   contextRef.current = context;
-  const themeRef = useRef(pluginTheme(theme));
-  themeRef.current = pluginTheme(theme);
+  useUiScale(); // re-render when the app font size changes
+  const rootPx = rootFontPx();
+  const themeRef = useRef(pluginTheme(theme, rootPx));
+  themeRef.current = pluginTheme(theme, rootPx);
   const pageIds = useMemo(() => pages.filter(p => p.pluginId === contribution.pluginId).map(p => p.id), [pages, contribution.pluginId]);
   const pageIdsRef = useRef(pageIds);
   pageIdsRef.current = pageIds;
@@ -103,8 +106,8 @@ export default function PluginFrame({ contribution, kind, context, className }: 
   }, [pluginId]);
 
   useEffect(() => {
-    post({ jsonrpc: '2.0', method: 'theme.changed', params: pluginTheme(theme) });
-  }, [theme, post]);
+    post({ jsonrpc: '2.0', method: 'theme.changed', params: pluginTheme(theme, rootPx) });
+  }, [theme, rootPx, post]);
 
   const contextKey = kind === 'panel' ? JSON.stringify(context ?? null) : '';
   useEffect(() => {

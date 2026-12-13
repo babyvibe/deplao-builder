@@ -37,7 +37,6 @@ import AccountAssignmentPopup from './AccountAssignmentPopup';
 import AiSuggestionMenu from './AiSuggestionMenu';
 import {SendCardModal} from '../groups/GroupModals';
 import {CreatePollDialog} from '../polls/CreatePollDialog';
-import {NoteViewModal} from '../groups/NoteViewModal';
 import BankCardModal from './BankCardModal';
 import ZaloCatalogPicker from '../zalo/catalog/ZaloCatalogPicker';
 import LibraryPickerModal from './LibraryPickerModal';
@@ -56,14 +55,33 @@ import {
 import ReminderPanel from '../reminders/ReminderPanel';
 import { matchesShortcut } from '../../common/inputs/LabelEmojiPicker';
 import { getCapability } from '../../../../configs/channels/channelConfig';
-import { isNonZalo, isTelegramBot, isTelegramUser, isTelegram, isFacebook, isZalo, CHANNEL, isTelegramForumGeneral, resolveChannel } from '@/lib/channels/channelHelper';
+import { isNonZalo, isTelegramBot, isTelegramUser, isTelegram, isFacebook, isZalo, isWhatsApp, isInstagram, CHANNEL, isTelegramForumGeneral, resolveChannel } from '@/lib/channels/channelHelper';
 import { isTelegramQuotePlaceholder, telegramQuoteMedia } from '@/lib/chat/messages/messageParser';
 import { getTelegramMembershipNotice } from '@/lib/telegram/telegramMembership';
 import * as channelIpc from '../../../lib/channels/channelIpc';
+import { waIpc, isWaFailure } from '@/lib/whatsapp/waIpc';
+import { igIpc } from '@/lib/instagram/igIpc';
+import { igFailure } from '../instagram/igFailure';
+import { IG_TEXT_LIMIT, IG_MAX_EDITS, IG_EDIT_WINDOW_MS, igEditBlockedReason, igTextCounter, isIgTextTooLong } from '../instagram/igMessageView';
+import { canEditWaMessage, waReadOnlyReason, WA_EDIT_WINDOW_MS, WA_TEXT_LIMIT } from '../whatsapp/waMessageView';
+import { buildWaTextPayload, isWaTextTooLong } from '../whatsapp/waComposerPayload';
 import { getAdapter } from '@/lib/channels/adapters/registry';
 import { extractVideoThumbViaCanvas } from '@/lib/chat/media/videoUtils';
 import { EMOJI_CATEGORIES, QUICK_EMOJIS } from '@/lib/chat/messages/emojiUtils';
-import PluginComposerButtons from '@/components/plugins/contributions/PluginComposerButtons';
+import { PluginComposerButtonIcon, pluginComposerButtonKey, usePluginComposerButtons } from '@/components/plugins/contributions/PluginComposerButtons';
+import MoreToolsMenu, { type MoreMenuTool } from './toolbar/MoreToolsMenu';
+import ComposerToolbarSettings, { type ToolbarSettingsTool } from './toolbar/ComposerToolbarSettings';
+import {
+  BankCardGlyph, builtinComposerToolLook, CatalogGlyph, ContactCardGlyph, FileGlyph, FormatGlyph, ImageGlyph, LabelGlyph,
+  LabelOffGlyph, MicGlyph, MoreGlyph, QuickMessageGlyph, StickerGlyph, VideoGlyph,
+} from './toolbar/composerTools';
+import {
+  defaultComposerToolbarLayout, isPinTool, pinToolId, pluginToolId, resolveComposerToolbarLayout, sameComposerToolbarLayout,
+  visibleComposerTools,
+} from '@/lib/chat/composer/composerToolbarLayout';
+import { useComposerToolbarStore } from '@/store/chat/composerToolbarStore';
+import { PIN_ICON_IDS, renderPinIcon } from '@/components/integration/pinIcons';
+import { isShipCustomerOrdersPin, ShipOrdersPinCount } from '@/components/integration/nhanhship/customer/ShipOrdersCount';
 import { TelegramMediaPicker, lastTelegramPickerTab } from '../telegram/stickers/TelegramMediaPicker';
 import { sendTelegramStickerItem, type TelegramStickerItem } from '@/lib/chat/telegram/telegramStickerStore';
 import { AlertIcon, AwardIcon, BellIcon, BookmarkIcon, BotIcon, ChartIcon, ChatIcon, CheckIcon, ClipboardListIcon, ClockIcon, CreditCardIcon, DollarIcon, EditIcon, FileTextIcon, FolderIcon, GiftIcon, GlobeIcon, ImageIcon, KeyIcon, LightbulbIcon, LightningIcon, LinkIcon, PackageIcon, PinIcon, PluginIcon, RefreshIcon, SearchIcon, SettingsIcon, ShoppingCartIcon, SmartphoneIcon, SmileIcon, SparklesIcon, StarIcon, StoreIcon, TagIcon, TargetIcon, TrashIcon, TrendingUpIcon, TruckIcon, UserIcon } from '@/components/common/icons';
@@ -71,6 +89,8 @@ import PeerInitials from '@/components/common/avatars/PeerInitials';
 import { ComposerTargetContext } from './composerTarget';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { rem, scalePx } from '@/lib/app/uiScale';
+import { Input } from '@/components/ui';
 
 /** How long a just-picked Zalo sticker waits for its details to be cached before it shows in the chat. */
 const STICKER_CACHE_WAIT_MS = 300;
@@ -119,7 +139,9 @@ export default function MessageInput() {
   const [showCatalog, setShowCatalog] = useState(false);
   const [showCreatePoll, setShowCreatePoll] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
-  const [showCreateNote, setShowCreateNote] = useState(false);
+  // ⋯ menu: the side it opens toward (the wider side of the toolbar); toolbar settings (gear in the menu)
+  const [moreAlign, setMoreAlign] = useState<'left' | 'right'>('right');
+  const [showToolbarSettings, setShowToolbarSettings] = useState(false);
   const [showFormatBar, setShowFormatBar] = useState(false);
   // Library picker
   const [showLibraryPicker, setShowLibraryPicker] = useState(false);
@@ -194,6 +216,8 @@ export default function MessageInput() {
   const stickerToolbarRef = useRef<HTMLDivElement>(null);
   const moreMenuBtnRef = useRef<HTMLButtonElement>(null);
   const aiMenuRef = useRef<HTMLDivElement>(null);
+  const toolbarRowRef = useRef<HTMLDivElement>(null);
+  const reminderBtnRef = useRef<HTMLButtonElement>(null);
   // Track IME composition state (Vietnamese, Chinese, etc.) to avoid
   // clearing input before compositionend on macOS
   const isComposingRef = useRef(false);
@@ -226,6 +250,7 @@ export default function MessageInput() {
   const activeTopicId = composerTarget ? composerTarget.topicId : storeTopicId;
   // Notes saved for this conversation: their number shows on the composer's note button
   const conversationNotes = useConversationNoteCount(commentMode ? null : activeAccountId, commentMode ? null : activeThreadId);
+  const showNotesPanel = useAppStore(s => s.showNotesPanel);
   const { showNotification, setGroupInfo, mergedInboxMode, toggleIntegrationQuickPanel, pinnedIntegrationShortcuts, unpinIntegrationShortcut, editPinnedShortcutIcon, openIntegrationPanelTo, isAiSuggestDisabled, aiSuggestKinds, aiSuggestCount } = useAppStore(useShallow(s => ({
     showNotification: s.showNotification, setGroupInfo: s.setGroupInfo, mergedInboxMode: s.mergedInboxMode,
     toggleIntegrationQuickPanel: s.toggleIntegrationQuickPanel, pinnedIntegrationShortcuts: s.pinnedIntegrationShortcuts,
@@ -267,9 +292,16 @@ export default function MessageInput() {
   // Employee mode: check permission to show/hide media features
   const empMode = useEmployeeStore(s => s.mode);
   const hasChatPermission = useEmployeeStore(s => s.mode !== 'employee' || !!s.permissions['chat']);
+  // Ship Nhanh pins (Tạo vận đơn) only on machines allowed to use the integration module (the shop machine always is).
+  const canUseIntegrations = useEmployeeStore(s => s.hasPermission('integration'));
   // Product catalog (ZL-04): Zalo Business accounts only
   const canSendProducts = channelCap.supportsProductCatalog && hasChatPermission
     && !!allAccounts.find((a) => a.zalo_id === activeAccountId)?.is_business;
+
+  // Composer toolbar: the user's layout (⋯ menu → gear); plugin buttons are placed one by one like the other tools
+  const composerToolbarSaved = useComposerToolbarStore(s => s.layout);
+  const pluginButtons = usePluginComposerButtons(activeAccountId, activeThreadId);
+  const integrationPanelOpen = useAppStore(s => s.showIntegrationQuickPanel);
 
   // state
   const [showLocalLabels, setShowLocalLabels] = useState(true);
@@ -285,8 +317,8 @@ export default function MessageInput() {
     const el = labelRowRef.current;
     if (!el) return;
 
-    // Assume 1 row ~ 28px (depends on the design); can be measured exactly from the first label
-    const rowHeight = 28;
+    // One label row is 28px at the 16px root; scaled with the UI font size (scalePx) so it matches the rem rows
+    const rowHeight = scalePx(28);
     const maxCollapsed = rowHeight * 2;
 
     // If scrollHeight > maxCollapsed => can expand
@@ -396,7 +428,9 @@ export default function MessageInput() {
     const account = getActiveAccount();
     if (!account) return;
     const channel = activeContact?.channel || CHANNEL.ZALO;
-    if (isNonZalo(channel)) {
+    if (!getCapability(channel as any).supportsTypingIndicator) {
+      // channel has no typing indicator: nothing is sent
+    } else if (isNonZalo(channel)) {
       channelIpc.sendTyping(channel as any, {
         accountId: activeAccountId,
         threadId: activeThreadId,
@@ -858,7 +892,15 @@ export default function MessageInput() {
       // Classify files (images: by MIME, or by extension when Windows leaves the MIME empty: .jfif / .webp…)
       const imageFiles = files.filter(f => isImageFile(f));
       const videoFiles = files.filter(f => !isImageFile(f) && f.type.startsWith('video/'));
-      const otherFiles = files.filter(f => !isImageFile(f) && !f.type.startsWith('video/'));
+      const nonMediaFiles = files.filter(f => !isImageFile(f) && !f.type.startsWith('video/'));
+      // A channel without file sending (only Instagram): refuse documents before anything is queued; its audio still goes
+      const dropCap = getCapability((activeContact?.channel || CHANNEL.ZALO) as any);
+      const otherFiles = dropCap.supportsFile
+        ? nonMediaFiles
+        : nonMediaFiles.filter(f => dropCap.supportsAudio && f.type.startsWith('audio/'));
+      if (otherFiles.length < nonMediaFiles.length) {
+        showNotification(tr('Instagram chỉ nhận ảnh, video và âm thanh. Hãy chọn tệp khác.'), 'error');
+      }
 
       // ── Images: add to clipboardImages ──
       for (const file of imageFiles) {
@@ -905,7 +947,7 @@ export default function MessageInput() {
               const ch = activeContact?.channel || CHANNEL.ZALO;
               if (isNonZalo(ch)) {
                 const r = await channelIpc.sendVideo(ch as any, { accountId: activeAccountId!, threadId: activeThreadId, threadType: activeThreadType, topicRootMessageId: activeTopicId || undefined, filePath: tempPath, body: '', quote: quotePayload || undefined });
-                if (!r.success) return { success: false, error: r.error || tr('Gửi video Facebook thất bại') };
+                if (!r.success) return { success: false, error: r.error || tr('Gửi video thất bại') };
                 return { success: true, msgId: (r as any)?.messageId };
               } else {
                 let thumbUrl = '';
@@ -1113,10 +1155,10 @@ export default function MessageInput() {
           e.stopPropagation();
           useAppStore.getState().toggleSearch();
           return;
-        case 'n': // Create internal note
+        case 'n': // Conversation notes panel
           e.preventDefault();
           e.stopPropagation();
-          setShowCreateNote(true);
+          useAppStore.getState().toggleNotesPanel();
           return;
         case 's': // Toggle AI Quick Panel
           e.preventDefault();
@@ -1295,8 +1337,8 @@ export default function MessageInput() {
         c_f27806: 'color:#f27806',
         c_f7b503: 'color:#f7b503',
         c_15a85f: 'color:#15a85f',
-        f_13: 'font-size:13px',
-        f_18: 'font-size:18px',
+        f_13: 'font-size:13px', // px-ok: Zalo text format code sent with the message, not UI size
+        f_18: 'font-size:18px', // px-ok: Zalo text format code sent with the message, not UI size
       };
       // Merge u and s
       const decorations: string[] = [];
@@ -1737,6 +1779,18 @@ export default function MessageInput() {
     const auth = getAuth();
     if (!auth) return;
 
+    // WhatsApp refuses a text over 65536 characters: keep the text in the box and say why
+    if (isWhatsApp(activeContact?.channel) && isWaTextTooLong(msgText)) {
+      showNotification(tr('Tin nhắn quá dài: WhatsApp nhận tối đa {{max}} ký tự', { max: WA_TEXT_LIMIT }), 'error');
+      return;
+    }
+
+    // Instagram refuses a text over 1000 characters: keep the text in the box and say why
+    if (isInstagram(activeContact?.channel) && isIgTextTooLong(msgText)) {
+      showNotification(tr('Tin nhắn quá dài: Instagram nhận tối đa {{max}} ký tự', { max: IG_TEXT_LIMIT }), 'error');
+      return;
+    }
+
     // ── Edit mode: call editMessage instead of sendMessage ────────────────
     if (editingMsg && hasText && !hasImages) {
       try {
@@ -1757,6 +1811,37 @@ export default function MessageInput() {
           const res: any = await ipc.fb?.editMessage({ accountId: activeAccountId, messageId: rawMsgId, text: msgText });
           if (res && res.success === false) {
             showNotification(tr('Sửa tin nhắn thất bại: {{v1}}', { v1: (res.error || 'Unknown error') }), 'error');
+            return;
+          }
+        } else if (isWhatsApp(activeContact?.channel)) {
+          // WhatsApp edits text only, within 15 minutes of sending
+          if (!canEditWaMessage(editingMsg)) {
+            showNotification(tr('WhatsApp chỉ cho sửa tin trong {{min}} phút sau khi gửi', { min: WA_EDIT_WINDOW_MS / 60000 }), 'error');
+            return;
+          }
+          const waEdit = buildWaTextPayload({ mentions, styles: buildStyles() });
+          const res = await waIpc.editMessage({
+            accountId: activeAccountId, threadId: activeThreadId, msgId: rawMsgId, fromMe: true, text: msgText,
+            ...(waEdit.styles ? { styles: waEdit.styles } : {}), ...(waEdit.mentions.length ? { mentions: waEdit.mentions } : {}),
+          });
+          if (isWaFailure(res)) {
+            showNotification(tr('Sửa tin nhắn thất bại: {{v1}}', { v1: res.error || 'Unknown error' }), 'error');
+            return;
+          }
+        }
+        else if (isInstagram(activeContact?.channel)) {
+          // Instagram edits text only, within 15 minutes of sending and at most 5 times
+          const blocked = igEditBlockedReason(editingMsg);
+          if (blocked) {
+            showNotification(blocked === 'count'
+              ? tr('Instagram chỉ cho sửa một tin tối đa {{count}} lần', { count: IG_MAX_EDITS })
+              : tr('Instagram chỉ cho sửa tin trong {{min}} phút sau khi gửi', { min: IG_EDIT_WINDOW_MS / 60000 }), 'error');
+            return;
+          }
+          const igRes: any = await igIpc.editMessage({ accountId: activeAccountId, threadId: activeThreadId, msgId: rawMsgId, text: msgText });
+          const igError = igFailure(igRes);
+          if (igError) {
+            showNotification(tr('Sửa tin nhắn thất bại: {{v1}}', { v1: igError }), 'error');
             return;
           }
         }
@@ -1830,7 +1915,7 @@ export default function MessageInput() {
             threadType: activeThreadType, channel: ch as any,
             sendFn: async () => {
               try {
-                if (isTelegram(ch)) {
+                if (isTelegram(ch) || isWhatsApp(ch) || isInstagram(ch)) {
                   // ONE album for the whole batch (Telegram groups up to 10 media per album). Sending a photo per
                   // message looked like spam and pushed the chat up by N bubbles.
                   const batch = await channelIpc.sendAttachments(ch, {
@@ -1841,7 +1926,7 @@ export default function MessageInput() {
                   });
                   if (!batch?.success) return { success: false, error: batch?.error || tr('Gửi ảnh Telegram thất bại') };
                   return { success: true, msgId: batch.messageId };
-                } else if (isNonZalo(ch)) {
+                } else if (isFacebook(ch)) {
                   const batchRes = await ipc.fb?.sendAttachments({
                     accountId: activeAccountId!, threadId: activeThreadId, filePaths: tempPaths,
                     typeChat: activeThreadType === 0 ? 'user' : null,
@@ -1849,6 +1934,8 @@ export default function MessageInput() {
                   });
                   if (!batchRes?.success) return { success: false, error: batchRes?.error || tr('Gửi ảnh Facebook thất bại') };
                   return { success: true, msgId: (batchRes as any)?.messageId };
+                } else if (!isZalo(ch)) {
+                  return { success: false, error: tr('Kênh này chưa hỗ trợ gửi ảnh') };
                 } else {
                   const res = await ipc.zalo?.sendImages({
                     auth, threadId: activeThreadId, type: activeThreadType, filePaths: tempPaths,
@@ -1982,7 +2069,20 @@ export default function MessageInput() {
           channel: activeChannel as any,
           sendFn: async () => {
             try {
-              const res = isTelegramUser(activeChannel) && activeTopicId && !isTelegramForumGeneral(activeTopicId)
+              // WhatsApp: formatting (*bold*, _italic_, ~strike~), real @mentions and @all go straight to wa:sendText
+              const waPayload = isWhatsApp(activeChannel) ? buildWaTextPayload({ mentions, styles: buildStyles(), quote: quotePayload }) : null;
+              const res = waPayload
+                ? await (async () => {
+                  const r = await waIpc.sendText({
+                    accountId: activeAccountId, threadId: activeThreadId, text: msgText,
+                    ...(waPayload.mentions.length ? { mentions: waPayload.mentions } : {}),
+                    ...(waPayload.mentionAll ? { mentionAll: true } : {}),
+                    ...(waPayload.styles ? { styles: waPayload.styles } : {}),
+                    ...(waPayload.replyTo ? { replyTo: waPayload.replyTo } : {}),
+                  });
+                  return isWaFailure(r) ? { success: false, error: r.error } : { success: true, messageId: r.messageId || r.msgId };
+                })()
+                : isTelegramUser(activeChannel) && activeTopicId && !isTelegramForumGeneral(activeTopicId)
                 ? await ((await import('@/lib/channels/adapters/registry')).getAdapter('telegram_user') as any)
                   .sendTopicMessage({
                     accountId: activeAccountId, threadId: activeThreadId, topicId: activeTopicId, text: msgText,
@@ -2150,7 +2250,7 @@ export default function MessageInput() {
       channel: ch as any,
       sendFn: async () => {
         try {
-          if (isTelegram(ch)) {
+          if (isTelegram(ch) || isWhatsApp(ch) || isInstagram(ch)) {
             // Same as the clipboard/paste path: the picked photos go out as ONE album, not one message each
             const batch = await channelIpc.sendAttachments(ch, {
               accountId: activeAccountId!, threadId: activeThreadId, threadType: activeThreadType,
@@ -2159,13 +2259,15 @@ export default function MessageInput() {
             });
             if (!batch?.success) return { success: false, error: batch?.error || tr('Gửi ảnh Telegram thất bại') };
             return { success: true, msgId: batch.messageId };
-          } else if (isNonZalo(ch)) {
+          } else if (isFacebook(ch)) {
             const batchRes = await ipc.fb?.sendAttachments({
               accountId: activeAccountId!, threadId: activeThreadId,
               filePaths, typeChat: activeThreadType === 0 ? 'user' : null,
             });
             if (!batchRes?.success) return { success: false, error: batchRes?.error || tr('Gửi ảnh Facebook thất bại') };
             return { success: true, msgId: (batchRes as any)?.messageId };
+          } else if (!isZalo(ch)) {
+            return { success: false, error: tr('Kênh này chưa hỗ trợ gửi ảnh') };
           } else {
             const res = await ipc.zalo?.sendImages({
               auth, threadId: activeThreadId, type: activeThreadType, filePaths,
@@ -2286,7 +2388,7 @@ export default function MessageInput() {
               topicRootMessageId: activeTopicId || undefined,
               filePath: videoPath, body: '', quote: quotePayload || undefined,
             });
-            if (!r.success) return { success: false, error: r.error || tr('Gửi video Facebook thất bại') };
+            if (!r.success) return { success: false, error: r.error || tr('Gửi video thất bại') };
             return { success: true, msgId: (r as any)?.messageId };
           } else {
             let thumbUrl = '';
@@ -2415,7 +2517,7 @@ export default function MessageInput() {
           // Telegram: a real voice message (OGG/Opus + duration). Previously Telegram recordings went through the Zalo path, so they always failed
           const telegramVoice = isTelegramUser(voiceChannel);
           // Facebook: same story; sent as an audio attachment (the upload turns .webm into audio/webm)
-          const facebookVoice = isFacebook(voiceChannel);
+          const facebookVoice = isFacebook(voiceChannel) || isWhatsApp(voiceChannel) || isInstagram(voiceChannel);
           addMessage(activeAccountId!, activeThreadId, {
             msg_id: voiceTempId, owner_zalo_id: activeAccountId!, thread_id: activeThreadId,
             thread_type: activeThreadType, sender_id: activeAccountId!, content: '🎤 Ghi âm',
@@ -2575,13 +2677,13 @@ export default function MessageInput() {
     <div className="space-y-3">
       {Object.entries(EMOJI_CATEGORIES).map(([category, emojis]) => (
         <div key={category}>
-          <p className="text-[11px] text-muted-foreground font-medium mb-1.5 px-1">{category}</p>
+          <p className="text-11 text-muted-foreground font-medium mb-1.5 px-1">{category}</p>
           <div className="grid grid-cols-8 gap-0.5">
             {emojis.map((emoji, idx) => (
               <button
                 key={`${category}-${emoji}-${idx}`}
                 onMouseDown={(e) => { e.preventDefault(); insertEmoji(emoji); }}
-                className="text-xl hover:bg-muted rounded-lg p-1 transition-colors aspect-square flex items-center justify-center hover:scale-110"
+                className="text-xl hover:bg-muted rounded-lg p-1 transition-colors aspect-square flex items-center justify-center hover:scale-110 press-sm"
                 title={emoji}
               >
                 {emoji}
@@ -3112,6 +3214,11 @@ export default function MessageInput() {
 
   const account = getActiveAccount();
   if (!activeThreadId) return null;
+  // WhatsApp channels (newsletters) and the Status feed are read-only
+  const waReadOnly = isWhatsApp(activeContact?.channel || account?.channel) ? waReadOnlyReason(activeThreadId) : '';
+  if (waReadOnly) {
+    return <div className="border-t border-border bg-card px-4 py-3 text-center text-sm text-muted-foreground flex-shrink-0">{waReadOnly}</div>;
+  }
   // Comments section: commenting rights are decided by the comments section (the discussion group allows commenting without joining)
   const telegramComposerBlocked = !commentMode && isTelegramUser(activeContact?.channel) && (
     activeContact?.telegram_can_send === 0 ||
@@ -3160,7 +3267,7 @@ export default function MessageInput() {
             type="button"
             disabled={joiningTelegramGroup}
             onClick={handleJoin}
-            className="mt-2 rounded-lg bg-sky-600 px-4 py-2 font-semibold text-white hover:bg-sky-500 disabled:cursor-wait disabled:opacity-60"
+            className="mt-2 rounded-lg bg-sky-600 px-4 py-2 font-semibold text-white hover:bg-sky-500 disabled:cursor-wait disabled:opacity-60 press"
           >
             {joiningTelegramGroup ? tr('Đang xử lý...') : joinAction === 'request' ? tr('Yêu cầu tham gia') : tr('Join Group')}
           </button>
@@ -3168,6 +3275,377 @@ export default function MessageInput() {
       </div>
     );
   }
+
+  // ── Composer toolbar: tools in the user's order (gear in the ⋯ menu); a tool hidden from the row lives in the ⋯ menu ──
+  const telegramUserChat = isTelegramUser(activeContact?.channel);
+  const visiblePinnedShortcuts = canUseIntegrations
+    ? pinnedIntegrationShortcuts
+    : pinnedIntegrationShortcuts.filter(shortcut => shortcut.integrationType !== 'nhanhship');
+  const toolbarDefaults = defaultComposerToolbarLayout(
+    visiblePinnedShortcuts.map(shortcut => pinToolId(shortcut.id)),
+    pluginButtons.buttons.map(button => pluginToolId(button.pluginId, button.id)),
+  );
+  const toolbarLayout = resolveComposerToolbarLayout(composerToolbarSaved, toolbarDefaults);
+  const pinByTool = new Map(visiblePinnedShortcuts.map(shortcut => [pinToolId(shortcut.id), shortcut] as const));
+  const pluginByTool = new Map(pluginButtons.buttons.map(button => [pluginToolId(button.pluginId, button.id), button] as const));
+  /** Only channels with their own sticker panel (Zalo, Facebook, personal Telegram): never open Zalo's panel for another channel. */
+  const hasStickerPicker = isZalo(activeContact?.channel || CHANNEL.ZALO) || isFacebook(activeContact?.channel) || telegramUserChat;
+  /** Usable in this conversation (channel, employee permission, groups only, comments section…). */
+  const toolAvailable = (id: string): boolean => {
+    switch (id) {
+      case 'sticker': return !!channelCap.supportsSticker && hasChatPermission && !isTelegramBot(activeContact?.channel) && hasStickerPicker;
+      case 'image': return !!channelCap.supportsImage && hasChatPermission;
+      case 'file': return !!channelCap.supportsFile && hasChatPermission;
+      case 'video': return !!channelCap.supportsVideo && hasChatPermission;
+      case 'voice': return !!channelCap.supportsAudio && hasChatPermission;
+      case 'format': return !!channelCap.supportsTextStyle && !commentMode;
+      case 'contactCard': return !!channelCap.supportsBusinessCard && hasChatPermission;
+      case 'bankCard': return !!channelCap.supportsBankCard && hasChatPermission;
+      case 'catalog': return !!canSendProducts;
+      case 'quickMessages': return !!channelCap.supportsQuickMessages;
+      case 'notes': case 'labels': case 'ai': case 'integrations': return !commentMode;
+      case 'poll': return !commentMode && activeThreadType === 1 && channelCap.supportsPoll !== false;
+      case 'reminder': return !commentMode && channelCap.supportsReminder !== false;
+      default:
+        if (pinByTool.has(id)) return !commentMode;
+        if (pluginByTool.has(id)) return !commentMode && !!activeAccountId;
+        return false;
+    }
+  };
+  const shownTools = visibleComposerTools(toolbarLayout, toolAvailable, isRecording);
+  const stickerOnBar = shownTools.bar.includes('sticker');
+  const aiOnBar = shownTools.bar.includes('ai');
+  const reminderOnBar = shownTools.bar.includes('reminder');
+  const toolLookContext = { telegramUser: telegramUserChat, isGroup: activeThreadType === 1, notesCount: conversationNotes.count };
+  const pluginToolBusy = (id: string) => {
+    const button = pluginByTool.get(id);
+    return !!button && pluginButtons.busy === pluginComposerButtonKey(button);
+  };
+
+  const openLibraryPicker = (type: 'image' | 'file' | 'video') => {
+    setLibraryPickerType(type);
+    setShowLibraryPicker(true);
+  };
+  const openPinnedShortcut = (shortcut: typeof pinnedIntegrationShortcuts[number]) => {
+    setPinnedCtxMenu(null);
+    setPinnedEditIconId(null);
+    openIntegrationPanelTo(shortcut.integrationId, shortcut.action);
+  };
+  const toggleAiMenu = () => {
+    setShowStickerPicker(false);
+    setShowAiMenu(v => !v);
+  };
+  const toggleMoreMenu = () => {
+    if (!showMoreMenu) {
+      // Open toward the wider side of the toolbar (with most tools hidden, ⋯ sits on the left)
+      const row = toolbarRowRef.current?.getBoundingClientRect();
+      const button = moreMenuBtnRef.current?.getBoundingClientRect();
+      if (row && button) setMoreAlign(button.left - row.left < row.right - button.right ? 'left' : 'right');
+      setShowStickerPicker(false);
+      setShowAiMenu(false);
+    }
+    setShowMoreMenu(v => !v);
+  };
+  /** A tool chosen in the ⋯ menu does what its toolbar button does. */
+  const runToolFromMenu = (id: string) => {
+    setShowMoreMenu(false);
+    switch (id) {
+      case 'sticker': handleSendSticker(); return;
+      case 'image': case 'file': case 'video': openLibraryPicker(id); return;
+      case 'voice': void handleVoiceToggle(); return;
+      case 'format': setShowFormatBar(v => !v); return;
+      case 'contactCard': setShowSendCard(true); return;
+      case 'bankCard': setShowBankCard(true); return;
+      case 'catalog': setShowCatalog(true); return;
+      case 'quickMessages': setShowQuickManager(v => !v); return;
+      case 'notes': useAppStore.getState().toggleNotesPanel(); return;
+      case 'labels': toggleLocalLabels(); return;
+      case 'ai': toggleAiMenu(); return;
+      case 'poll': setShowCreatePoll(true); return;
+      case 'reminder': setShowReminderPopup(true); return;
+      case 'integrations': toggleIntegrationQuickPanel(); return;
+    }
+    const shortcut = pinByTool.get(id);
+    if (shortcut) {
+      openPinnedShortcut(shortcut);
+      return;
+    }
+    const button = pluginByTool.get(id);
+    if (button) void pluginButtons.run(button);
+  };
+  const moreMenuTools = (): MoreMenuTool[] => shownTools.more.map((id) => {
+    const shortcut = pinByTool.get(id);
+    if (shortcut) {
+      // "Đơn của khách" keeps its order count in the ⋯ menu too.
+      const icon = isShipCustomerOrdersPin(shortcut)
+        ? <span className="relative inline-flex">{renderPinIcon(shortcut.icon)}<ShipOrdersPinCount accountId={activeAccountId} threadId={activeThreadId} className="-right-2.5 -top-2" /></span>
+        : renderPinIcon(shortcut.icon);
+      return { id, label: shortcut.actionLabel, sublabel: shortcut.integrationName, icon, onSelect: () => runToolFromMenu(id) };
+    }
+    const button = pluginByTool.get(id);
+    if (button) {
+      return {
+        id, label: button.title, sublabel: button.pluginName, icon: <PluginComposerButtonIcon button={button} />,
+        disabled: pluginToolBusy(id), onSelect: () => runToolFromMenu(id),
+      };
+    }
+    const look = builtinComposerToolLook(id, toolLookContext);
+    const labels = id === 'labels';
+    return {
+      id,
+      label: labels ? (showLocalLabels ? tr('Ẩn nhãn local') : tr('Hiện nhãn local')) : (look?.label || id),
+      sublabel: look?.sublabel,
+      icon: labels && !showLocalLabels ? <LabelOffGlyph size={16} /> : look?.icon,
+      color: look?.color,
+      active: (id === 'format' && (showFormatBar || activeFmts.size > 0)) || (id === 'ai' && aiSuggestOn)
+        || (id === 'notes' && showNotesPanel) || (id === 'quickMessages' && showQuickManager)
+        || (id === 'integrations' && integrationPanelOpen),
+      disabled: (sending && ['image', 'file', 'video', 'voice', 'contactCard', 'bankCard', 'catalog'].includes(id)) || (id === 'video' && isRecording),
+      onSelect: () => runToolFromMenu(id),
+    };
+  });
+  /** Every tool of the layout for the settings dialog, usable here or not (the dialog dims the others). */
+  const toolbarSettingsTools = (): ToolbarSettingsTool[] => [...toolbarLayout.bar, ...toolbarLayout.more].map((id) => {
+    const shortcut = pinByTool.get(id);
+    if (shortcut) {
+      return {
+        id, label: shortcut.actionLabel, sublabel: shortcut.integrationName, icon: renderPinIcon(shortcut.icon),
+        available: toolAvailable(id), onUnpin: () => unpinIntegrationShortcut(shortcut.id),
+      };
+    }
+    const button = pluginByTool.get(id);
+    if (button) {
+      return { id, label: button.title, sublabel: button.pluginName, icon: <PluginComposerButtonIcon button={button} />, available: toolAvailable(id) };
+    }
+    const look = builtinComposerToolLook(id, { telegramUser: telegramUserChat });
+    return { id, label: look?.label || id, icon: look?.icon, available: toolAvailable(id) };
+  });
+
+  /** A tool used from the ⋯ menu opens its pop-up over the ⋯ button, lined up like the menu. */
+  const morePopover = (content: React.ReactNode, widthClass: string, ref?: React.Ref<HTMLDivElement>) => (
+    <div ref={ref} className={`pointer-events-none absolute inset-y-0 ${moreAlign === 'left' ? 'left-0' : 'right-0'} ${widthClass}`}>
+      <div className="pointer-events-auto">{content}</div>
+    </div>
+  );
+  // Sticker (hidden in employee mode without permission). Personal Telegram: the Emoji · Sticker · GIF panel syncs with the account;
+  // Telegram bots have no account sticker-set API → hidden
+  const stickerPopover = !showStickerPicker ? null
+    : telegramUserChat ? (activeAccountId ? (
+        <TelegramMediaPicker
+          accountId={activeAccountId}
+          initialTab="stickers"
+          emoji={renderEmojiGrid()}
+          canSendMedia={hasChatPermission}
+          onPick={handleSendTelegramSticker}
+          onClose={() => setShowStickerPicker(false)}
+          anchorRef={stickerOnBar ? stickerToolbarRef : moreMenuBtnRef}
+          className="absolute bottom-full left-0 mb-2 z-50"
+        />
+      ) : null)
+    : isFacebook(activeContact?.channel) ? (activeAccountId ? (
+        <FacebookStickerPicker
+          accountId={activeAccountId}
+          imageStickers={activeThreadType !== 1}
+          onPick={handleSendFacebookSticker}
+          onClose={() => setShowStickerPicker(false)}
+        />
+      ) : null)
+    : !hasStickerPicker ? null : (
+      <StickerPicker
+        getAuth={getAuth}
+        onSelect={handleSendStickerItem}
+        onSelectGif={isZalo(activeContact?.channel || CHANNEL.ZALO) ? handleSendZaloGif : undefined}
+        onClose={() => setShowStickerPicker(false)}
+        onInsertEmoji={(emoji) => { insertEmoji(emoji); }}
+      />
+    );
+  const stickerPopoverWidth = telegramUserChat ? 'w-[22rem]' : isFacebook(activeContact?.channel) ? 'w-80' : 'w-96';
+  const aiPopover = showAiMenu ? (
+    <AiSuggestionMenu accountId={activeAccountId} threadId={activeThreadId} channel={activeContact?.channel}
+      kind={aiSuggestKind} onAssistantChanged={aiSuggest.refresh} />
+  ) : null;
+
+  /** One tool on the row. */
+  const renderBarTool = (id: string): React.ReactNode => {
+    switch (id) {
+      case 'sticker': return (
+        <div className="relative" ref={stickerToolbarRef}>
+          <ToolbarBtn onClick={handleSendSticker} title={telegramUserChat ? tr('Sticker · GIF') : tr('Sticker')} active={showStickerPicker}>
+            <StickerGlyph />
+          </ToolbarBtn>
+          {stickerPopover}
+        </div>
+      );
+      // Send image / file / video → open the library (hidden in employee mode without permission)
+      case 'image': return (
+        <ToolbarBtn onClick={() => openLibraryPicker('image')} title={tr('Gửi ảnh')} disabled={sending}><ImageGlyph /></ToolbarBtn>
+      );
+      case 'file': return (
+        <ToolbarBtn onClick={() => openLibraryPicker('file')} title={tr('Gửi file')} disabled={sending}><FileGlyph /></ToolbarBtn>
+      );
+      case 'video': return (
+        <ToolbarBtn onClick={() => openLibraryPicker('video')} title={tr('Gửi video')} disabled={sending || isRecording}><VideoGlyph /></ToolbarBtn>
+      );
+      // Voice recording (hidden in employee mode without permission); while recording it stays on the row (stop + timer)
+      case 'voice': return (
+        <>
+          <ToolbarBtn
+            onClick={handleVoiceToggle}
+            title={isRecording ? tr('Dừng & gửi ghi âm') : tr('Ghi âm giọng nói')}
+            disabled={sending}
+            active={isRecording}
+          >
+            {isRecording ? (
+              <svg width="1.125rem" height="1.125rem" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+                <rect x="6" y="6" width="12" height="12" rx="2" className="text-red-400"/>
+              </svg>
+            ) : <MicGlyph />}
+          </ToolbarBtn>
+          {isRecording && (
+            <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-red-950/30 border border-red-800/40">
+              <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse"/>
+              <span className="text-xs text-red-300 font-mono tabular-nums">
+                {Math.floor(recordingDuration / 60).toString().padStart(2, '0')}:{(recordingDuration % 60).toString().padStart(2, '0')}
+              </span>
+              <button
+                onClick={cancelRecording}
+                className="ml-1 text-muted-foreground hover:text-red-400 transition-colors"
+                title={tr('Huỷ ghi âm')}
+              >
+                <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+                </svg>
+              </button>
+            </div>
+          )}
+        </>
+      );
+      case 'format': return (
+        <ToolbarBtn onClick={() => setShowFormatBar(v => !v)} title={tr('Định dạng')} active={showFormatBar || activeFmts.size > 0}><FormatGlyph /></ToolbarBtn>
+      );
+      case 'contactCard': return (
+        <ToolbarBtn onClick={() => setShowSendCard(true)} title={tr('Gửi danh thiếp')} disabled={sending}><ContactCardGlyph /></ToolbarBtn>
+      );
+      case 'bankCard': return (
+        <ToolbarBtn onClick={() => setShowBankCard(true)} title={tr('Gửi thẻ ngân hàng')} disabled={sending}><BankCardGlyph /></ToolbarBtn>
+      );
+      // Send product from the Zalo Business catalog (ZL-04)
+      case 'catalog': return (
+        <ToolbarBtn onClick={() => setShowCatalog(true)} title={tr('Gửi sản phẩm (Zalo Business)')} disabled={sending}><CatalogGlyph /></ToolbarBtn>
+      );
+      case 'quickMessages': return (
+        <ToolbarBtn onClick={() => setShowQuickManager(v => !v)} title={tr('Tin nhắn nhanh')} active={showQuickManager}><QuickMessageGlyph /></ToolbarBtn>
+      );
+      // Notes panel (Ctrl+N; Zalo group notes from its header): a conversation with saved notes shows their number in orange
+      case 'notes': return (
+        <button
+          type="button"
+          onClick={() => useAppStore.getState().toggleNotesPanel()}
+          title={conversationNotes.count > 0
+            ? tr('{{count}} ghi chú đã lưu (Ctrl+N)', { count: conversationNotes.count })
+            : tr('Ghi chú (Ctrl+N)')}
+          className={`h-8 min-w-[2rem] px-1.5 rounded-lg flex items-center justify-center gap-1 transition-colors hover:bg-muted ${
+            conversationNotes.count > 0 ? 'text-orange-400 hover:text-orange-300' : 'text-muted-foreground hover:text-foreground'
+          } ${showNotesPanel ? 'bg-muted' : ''} press`}
+        >
+          <FileTextIcon className="w-[1.125rem] h-[1.125rem]" />
+          {conversationNotes.count > 0 && <span className="text-xs font-semibold tabular-nums leading-none">{conversationNotes.count}</span>}
+        </button>
+      );
+      case 'labels': return (
+        <ToolbarBtn onClick={toggleLocalLabels} title={showLocalLabels ? tr('Ẩn nhãn local') : tr('Hiện nhãn local')}>
+          {showLocalLabels ? <LabelGlyph /> : <LabelOffGlyph />}
+        </ToolbarBtn>
+      );
+      // AI suggestions toggle with dropdown
+      case 'ai': return (
+        <div ref={aiMenuRef} className="relative">
+          <ToolbarBtn
+            onClick={toggleAiMenu}
+            title={aiSuggest.loading ? tr('Gợi ý AI: đang gợi ý câu trả lời…')
+              : aiSuggest.error ? tr('Gợi ý AI: không gọi được AI ({{error}})', { error: aiSuggest.error }) : tr('Gợi ý AI')}
+            active={aiSuggestOn}
+          >
+            <span className="leading-none relative">
+              <BotIcon className="w-5 h-5" />
+              {/* AI in progress: the star turns into a small spinner at the corner of the button; the most recent call failed: red star */}
+              {aiSuggest.loading ? (
+                <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 animate-spin rounded-full border-[1.5px] border-current border-t-transparent" aria-hidden="true" />
+              ) : (
+                <SparklesIcon className={`absolute bottom-4 left-2 w-3 h-3${aiSuggest.error ? ' ai-tool-sparkle-error' : ''}`} />
+              )}
+            </span>
+          </ToolbarBtn>
+          {aiPopover}
+        </div>
+      );
+      case 'poll': return (
+        <ToolbarBtn onClick={() => setShowCreatePoll(true)} title={tr('Tạo bình chọn')}><ChartIcon className="w-[1.125rem] h-[1.125rem]" /></ToolbarBtn>
+      );
+      case 'reminder': return (
+        <ToolbarBtn ref={reminderBtnRef} onClick={() => setShowReminderPopup(true)} title={tr('Tạo nhắc hẹn')} active={showReminderPopup}>
+          <ClockIcon className="w-[1.125rem] h-[1.125rem]" />
+        </ToolbarBtn>
+      );
+      case 'integrations': return (
+        <ToolbarBtn onClick={() => toggleIntegrationQuickPanel()} title={tr('Tích hợp nhanh')} active={integrationPanelOpen}>
+          <PluginIcon className="w-[1.125rem] h-[1.125rem]" />
+        </ToolbarBtn>
+      );
+    }
+    // Integration shortcut pinned from the integration panel (right click: change the icon / unpin)
+    const shortcut = pinByTool.get(id);
+    if (shortcut) return (
+      <div className="relative flex-shrink-0">
+        <ToolbarBtn
+          onClick={() => openPinnedShortcut(shortcut)}
+          title={tr('{{actionLabel}} ({{integrationName}})\nChuột phải để sửa / xóa', { actionLabel: shortcut.actionLabel, integrationName: shortcut.integrationName })}
+          onContextMenu={e => {
+            e.preventDefault();
+            setPinnedEditIconId(null);
+            setPinnedCtxMenu(pinnedCtxMenu === shortcut.id ? null : shortcut.id);
+          }}
+        >
+          {renderPinIcon(shortcut.icon, 'w-[1.125rem] h-[1.125rem]')}
+        </ToolbarBtn>
+        {/* "Đơn của khách" (Ship Nhanh): order count of this conversation in the icon's corner */}
+        {isShipCustomerOrdersPin(shortcut) && <ShipOrdersPinCount accountId={activeAccountId} threadId={activeThreadId} />}
+        {pinnedCtxMenu === shortcut.id && (
+          <PinContextMenu
+            onEditIcon={() => {
+              setPinnedCtxMenu(null);
+              setPinnedEditIconId(shortcut.id);
+            }}
+            onDelete={() => {
+              unpinIntegrationShortcut(shortcut.id);
+              setPinnedCtxMenu(null);
+            }}
+            onClose={() => setPinnedCtxMenu(null)}
+          />
+        )}
+        {pinnedEditIconId === shortcut.id && (
+          <PinEmojiPicker
+            onSelect={icon => { editPinnedShortcutIcon(shortcut.id, icon); setPinnedEditIconId(null); }}
+            onClose={() => setPinnedEditIconId(null)}
+          />
+        )}
+      </div>
+    );
+    // Plugin button (contributes.composerButtons): belongs to the conversation, not the comments section
+    const button = pluginByTool.get(id);
+    if (button) return (
+      <button
+        type="button"
+        title={`${button.title} (${button.pluginName})`}
+        disabled={pluginToolBusy(id)}
+        onClick={() => { void pluginButtons.run(button); }}
+        className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-50 transition-colors press-sm"
+      >
+        <PluginComposerButtonIcon button={button} />
+      </button>
+    );
+    return null;
+  };
 
   return (
     <div
@@ -3187,7 +3665,7 @@ export default function MessageInput() {
           onDrop={(e) => { e.preventDefault(); e.stopPropagation(); }}
         >
           <div className="flex flex-col items-center gap-3 text-center">
-            <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" strokeWidth="1.5" className="drop-shadow-lg">
+            <svg width="3rem" height="3rem" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" strokeWidth="1.5" className="drop-shadow-lg">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
               <polyline points="17 8 12 3 7 8"/>
               <line x1="12" y1="3" x2="12" y2="15"/>
@@ -3291,8 +3769,8 @@ export default function MessageInput() {
 
       {/* Local label row - Pancake-style horizontal pills */}
       {showLocalLabels && localLabels.length > 0 && (
-        <div className="flex items-start gap-1.5 px-3 py-2 border-b border-border/50 transition-all">
-          <div ref={labelRowRef} className="flex flex-wrap gap-1.5 flex-1 min-w-0 transition-all" style={{ maxHeight: localLabelExpanded ? 'none' : 56, overflow: localLabelExpanded ? 'visible' : 'hidden',}}>
+        <div className="flex items-start gap-1.5 px-3 py-2 border-b border-border/50 transition-colors">
+          <div ref={labelRowRef} className="flex flex-wrap gap-1.5 flex-1 min-w-0" style={{ maxHeight: localLabelExpanded ? 'none' : rem(56), overflow: localLabelExpanded ? 'visible' : 'hidden',}}>
             {localLabels.map(label => {
             const active = threadLocalLabelIds.has(label.id);
             const isToggling = togglingLocalLabelId === label.id;
@@ -3301,9 +3779,10 @@ export default function MessageInput() {
                 key={label.id}
                 onClick={() => handleToggleLocalLabel(label)}
                 disabled={isToggling}
-                className={`inline-flex items-center gap-1 px-3 text-[12px] py-1 rounded-full text-[11px] font-medium whitespace-nowrap transition-all duration-150 border ${
+                aria-pressed={active}
+                className={`inline-flex items-center gap-1 px-3 text-12 py-1 rounded-full text-11 font-medium whitespace-nowrap transition-[opacity,transform,box-shadow] duration-150 border ${
                   isToggling ? 'scale-95 opacity-60' : 'hover:scale-[1.03]'
-                } ${active ? 'shadow-sm' : ''}`}
+                } ${active ? 'shadow-sm' : ''} press`}
                 style={active ? {
                   backgroundColor: label.color || '#3b82f6',
                   color: label.text_color || '#fff',
@@ -3319,12 +3798,8 @@ export default function MessageInput() {
                 {label.emoji ? (
                   <span className="text-xs leading-none">{label.emoji}</span>
                 ) : ''}
+                {/* Attached = the solid colour; no extra check mark after the name. */}
                 <span className="leading-none">{label.name}</span>
-                {active && (
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" className="flex-shrink-0 ml-0.5 opacity-70">
-                    <polyline points="20 6 9 17 4 12"/>
-                  </svg>
-                )}
               </button>
             );
           })}
@@ -3340,18 +3815,18 @@ export default function MessageInput() {
             {localLabelCanExpand && (
               <button type="button" onClick={() => setLocalLabelExpanded(v => !v)} className="text-muted-foreground hover:text-foreground/80 flex-shrink-0" title={localLabelExpanded ? tr('Thu gọn') : tr('Xem tất cả')}>
                 {localLabelExpanded ? (
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <svg width="1.125rem" height="1.125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                       <polyline points="6 9 12 15 18 9" />
                     </svg>
                 ) : (
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <svg width="1.125rem" height="1.125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                       <polyline points="6 15 12 9 18 15" />
                     </svg>
                 )}
               </button>
             )}
             <button type="button" onClick={() => { setShowLocalLabels(false); localStorage.setItem('show_local_labels', '0'); }} className="text-red-400 hover:text-red-300 flex-shrink-0" title={tr('Đóng danh sách nhãn')}>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+              <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                 <line x1="18" y1="6" x2="6" y2="18"/>
                 <line x1="6" y1="6" x2="18" y2="18"/>
               </svg>
@@ -3374,12 +3849,12 @@ export default function MessageInput() {
             }
           }}
         >
-          <span className="text-[10px] text-muted-foreground flex-shrink-0 mr-0.5">🎭</span>
+          <span className="text-10 text-muted-foreground flex-shrink-0 mr-0.5">🎭</span>
           {inlineStickerSuggestions.map((s: any) => (
             <button
               key={s.id}
               onClick={() => handleInlineStickerSend(s)}
-              className="flex-shrink-0 w-12 h-12 rounded-xl hover:bg-muted/80 flex items-center justify-center overflow-hidden transition-all hover:scale-110 p-0.5"
+              className="flex-shrink-0 w-12 h-12 rounded-xl hover:bg-muted/80 flex items-center justify-center overflow-hidden transition-[color,background-color,border-color,transform] hover:scale-110 p-0.5 press-sm"
               title={s.text || tr('Sticker {{id}} - bấm để gửi', { id: s.id })}
             >
               {s.stickerUrl ? (
@@ -3401,7 +3876,7 @@ export default function MessageInput() {
               if (inlineStickerTimerRef.current) clearTimeout(inlineStickerTimerRef.current);
               setInlineStickerSuggestions([]);
             }}
-            className="flex-shrink-0 w-6 h-6 rounded-full hover:bg-muted flex items-center justify-center text-muted-foreground hover:text-foreground/80 text-[10px] transition-colors ml-0.5"
+            className="flex-shrink-0 w-6 h-6 rounded-full hover:bg-muted flex items-center justify-center text-muted-foreground hover:text-foreground/80 text-10 transition-colors ml-0.5 press-sm"
             title={tr('Ẩn gợi ý sticker')}
           >
             ✕
@@ -3441,22 +3916,22 @@ export default function MessageInput() {
                         showNotification(tr('Đã copy số điện thoại'), 'success');
                       }).catch(() => {});
                     }}
-                    className="text-[10px] text-blue-400/60 hover:text-blue-200 transition-colors px-1 py-0.5 rounded hover:bg-blue-800/40"
+                    className="text-10 text-blue-400/60 hover:text-blue-200 transition-colors px-1 py-0.5 rounded hover:bg-blue-800/40 press-sm"
                     title={tr('Copy số điện thoại')}
                   >
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                       <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
                       <path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/>
                     </svg>
                   </button>
                 </div>
               </div>
-              <span className="text-[11px] text-blue-300/70 flex-shrink-0 bg-blue-900/40 px-2.5 py-1 rounded-full border border-blue-500/30">
+              <span className="text-11 text-blue-300/70 flex-shrink-0 bg-blue-900/40 px-2.5 py-1 rounded-full border border-blue-500/30">
                 {tr('Danh thiếp')}
               </span>
               <button
                 onClick={() => { setContactCardSuggestion(null); setContactCardLoading(false); lastDetectedPhoneRef.current = ''; }}
-                className="flex-shrink-0 w-5 h-5 rounded-full hover:bg-blue-800/50 flex items-center justify-center text-blue-300/70 hover:text-blue-200 text-xs transition-colors"
+                className="flex-shrink-0 w-5 h-5 rounded-full hover:bg-blue-800/50 flex items-center justify-center text-blue-300/70 hover:text-blue-200 text-xs transition-colors press-sm"
                 title={tr('Bỏ gợi ý')}
               >
                 ✕
@@ -3466,349 +3941,62 @@ export default function MessageInput() {
         </div>
       )}
 
-      {/* ── Toolbar row ── */}
-      <div className="flex items-center gap-1 px-2 pt-2 pb-1 border-b border-border/50">
-        {/* Emoji / Expressions */}
-        {/* Sticker (hidden in employee mode without permission). Personal Telegram: the Emoji · Sticker · GIF panel syncs with the account;
-            Telegram bots have no account sticker-set API → hidden */}
-        {channelCap.supportsSticker && hasChatPermission && !isTelegramBot(activeContact?.channel) && (
-        <div className="relative" ref={stickerToolbarRef}>
-          <ToolbarBtn onClick={handleSendSticker} title={isTelegramUser(activeContact?.channel) ? tr('Sticker · GIF') : tr('Sticker')} active={showStickerPicker}>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="10" r="1.5"/><circle cx="15" cy="10" r="1.5"/><path d="M9 15s1.5 2 3 2 3-2 3-2"/>
-            </svg>
-          </ToolbarBtn>
-          {showStickerPicker && (
-            isTelegramUser(activeContact?.channel)
-            ? activeAccountId ? (
-                <TelegramMediaPicker
-                  accountId={activeAccountId}
-                  initialTab="stickers"
-                  emoji={renderEmojiGrid()}
-                  canSendMedia={hasChatPermission}
-                  onPick={handleSendTelegramSticker}
-                  onClose={() => setShowStickerPicker(false)}
-                  anchorRef={stickerToolbarRef}
-                  className="absolute bottom-full left-0 mb-2 z-50"
-                />
-              ) : null
-            : isFacebook(activeContact?.channel) ? (activeAccountId ? (
-                <FacebookStickerPicker
-                  accountId={activeAccountId}
-                  imageStickers={activeThreadType !== 1}
-                  onPick={handleSendFacebookSticker}
-                  onClose={() => setShowStickerPicker(false)}
-                />
-              ) : null)
-            : <StickerPicker
-                getAuth={getAuth}
-                onSelect={handleSendStickerItem}
-                onSelectGif={isZalo(activeContact?.channel || CHANNEL.ZALO) ? handleSendZaloGif : undefined}
-                onClose={() => setShowStickerPicker(false)}
-                onInsertEmoji={(emoji) => { insertEmoji(emoji); }}
-              />
-          )}
-        </div>
-        )}
+      {/* ── Toolbar row: tools in the user's order (⋯ menu → gear); a tool hidden from the row is in the ⋯ menu ── */}
+      <div ref={toolbarRowRef} className="flex items-center gap-1 px-2 pt-2 pb-1 border-b border-border/50">
+        {shownTools.bar.map((id, index) => (
+          <React.Fragment key={id}>
+            {/* Pinned integration shortcuts start after a thin divider */}
+            {isPinTool(id) && index > 0 && !isPinTool(shownTools.bar[index - 1]) && <div className="w-px h-4 bg-muted mx-0.5 flex-shrink-0" />}
+            {renderBarTool(id)}
+          </React.Fragment>
+        ))}
 
-        {/* Send image → open the library (hidden in employee mode without permission) */}
-        {channelCap.supportsImage && hasChatPermission && (
-          <ToolbarBtn
-            onClick={() => {
-              setLibraryPickerType('image');
-              setShowLibraryPicker(true);
-            }}
-            title={tr('Gửi ảnh')}
-            disabled={sending}
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>
-            </svg>
-          </ToolbarBtn>
-        )}
-
-        {/* Send file → open the library (hidden in employee mode without permission) */}
-        {channelCap.supportsFile && hasChatPermission && (
-        <ToolbarBtn
-          onClick={() => {
-            setLibraryPickerType('file');
-            setShowLibraryPicker(true);
-          }}
-          title={tr('Gửi file')}
-          disabled={sending}
-        >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
-          </svg>
-        </ToolbarBtn>
-        )}
-
-        {/* Send video → open the library (hidden in employee mode without permission) */}
-        {channelCap.supportsVideo && hasChatPermission && (
-        <ToolbarBtn
-          onClick={() => {
-            setLibraryPickerType('video');
-            setShowLibraryPicker(true);
-          }}
-          title={tr('Gửi video')}
-          disabled={sending || isRecording}
-        >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <polygon points="23 7 16 12 23 17 23 7"/>
-            <rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
-          </svg>
-        </ToolbarBtn>
-        )}
-
-        {/* Voice recording (hidden in employee mode without permission) */}
-        {hasChatPermission && (<React.Fragment>
-        <ToolbarBtn
-          onClick={handleVoiceToggle}
-          title={isRecording ? tr('Dừng & gửi ghi âm') : tr('Ghi âm giọng nói')}
-          disabled={sending}
-          active={isRecording}
-        >
-          {isRecording ? (
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" stroke="none">
-              <rect x="6" y="6" width="12" height="12" rx="2" className="text-red-400"/>
-            </svg>
-          ) : (
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/>
-              <path d="M19 10v2a7 7 0 01-14 0v-2"/>
-              <line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/>
-            </svg>
-          )}
-        </ToolbarBtn>
-        {isRecording && (
-          <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-red-950/30 border border-red-800/40">
-            <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse"/>
-            <span className="text-xs text-red-300 font-mono tabular-nums">
-              {Math.floor(recordingDuration / 60).toString().padStart(2, '0')}:{(recordingDuration % 60).toString().padStart(2, '0')}
-            </span>
-            <button
-              onClick={cancelRecording}
-              className="ml-1 text-muted-foreground hover:text-red-400 transition-colors"
-              title={tr('Huỷ ghi âm')}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-              </svg>
-            </button>
-          </div>
-        )}
-        </React.Fragment>)}
-
-        {/* Text formatting */}
-        {channelCap.supportsTextStyle && !commentMode && (
-        <ToolbarBtn onClick={() => setShowFormatBar(v => !v)} title={tr('Định dạng')} active={showFormatBar || activeFmts.size > 0}>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/>
-          </svg>
-        </ToolbarBtn>
-        )}
-
-        {/* Send contact card (hidden in employee mode without permission) */}
-        {channelCap.supportsBusinessCard && hasChatPermission && (
-        <ToolbarBtn onClick={() => setShowSendCard(true)} title={tr('Gửi danh thiếp')} disabled={sending}>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <rect x="2" y="4" width="20" height="16" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/>
-            <circle cx="8" cy="15" r="1.5"/><line x1="11" y1="15" x2="16" y2="15"/>
-          </svg>
-        </ToolbarBtn>
-        )}
-
-        {/* Send bank card (hidden in employee mode without permission) */}
-        {channelCap.supportsBankCard && hasChatPermission && (
-        <ToolbarBtn onClick={() => setShowBankCard(true)} title={tr('Gửi thẻ ngân hàng')} disabled={sending}>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/>
-            <line x1="5" y1="15" x2="7" y2="15"/><line x1="9" y1="15" x2="13" y2="15"/>
-          </svg>
-        </ToolbarBtn>
-        )}
-        {/* Send product from the Zalo Business catalog (ZL-04) */}
-        {canSendProducts && (
-        <ToolbarBtn onClick={() => setShowCatalog(true)} title={tr('Gửi sản phẩm (Zalo Business)')} disabled={sending}>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/>
-            <path d="M16 10a4 4 0 0 1-8 0"/>
-          </svg>
-        </ToolbarBtn>
-        )}
-        {/* Plugin buttons (contributes.composerButtons): belong to the conversation, not the comments section */}
-        {!commentMode && <PluginComposerButtons accountId={activeAccountId} threadId={activeThreadId} />}
-        {/* Quick messages */}
+        {/* ⋯: the tools moved off the row (by default poll, reminder, integrations) and the gear of the toolbar settings */}
         <div className="relative">
-          <ToolbarBtn onClick={() => setShowQuickManager(v => !v)} title={tr('Tin nhắn nhanh')} active={showQuickManager}>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
-            </svg>
+          <ToolbarBtn ref={moreMenuBtnRef} onClick={toggleMoreMenu} title={tr('Thêm tính năng')} active={showMoreMenu}>
+            <MoreGlyph />
           </ToolbarBtn>
-          {showQuickManager && (
-              <QuickMessageManagerPanel
-                  onSelect={handleSelectFromPanel}
-                  onClose={() => {
-                    setShowQuickManager(false);
-                    if (activeAccountId) {
-                      const account = getActiveAccount();
-                      if (account) {
-                        const channelCap = getCapability((account.channel || CHANNEL.ZALO) as any);
-                        const auth = buildZaloAuth(account);
-                        const mode = channelCap.quickMessageSyncMode === 'local' ? 'local' : ((localStorage.getItem(`qm_mode_${activeAccountId}`) as 'zalo' | 'local') || 'local');
-                        if (channelCap.quickMessageSyncMode !== 'local') invalidateZaloQuickMessageCache(activeAccountId);
-                        fetchQuickMessages(auth, activeAccountId, mode, true).then(setQuickMessages).catch(() => {});
-                      }
-                    }
-                  }}
-              />
+          {!stickerOnBar && stickerPopover && morePopover(stickerPopover, stickerPopoverWidth)}
+          {!aiOnBar && aiPopover && morePopover(aiPopover, 'w-72', aiMenuRef)}
+          {showMoreMenu && (
+            <MoreToolsMenu
+              title={activeThreadType === 1 ? tr('Tính năng nhóm') : tr('Tính năng')}
+              tools={moreMenuTools()}
+              align={moreAlign}
+              anchorRef={moreMenuBtnRef}
+              onCustomize={() => { setShowMoreMenu(false); setShowToolbarSettings(true); }}
+              onClose={() => setShowMoreMenu(false)}
+            />
           )}
         </div>
 
-        {/* Notes (Zalo group notes + local notes, Ctrl+N): a conversation with saved notes shows their number in orange */}
-        {!commentMode && activeThreadId && (
-          <button
-            type="button"
-            onClick={() => setShowCreateNote(true)}
-            title={conversationNotes.count > 0
-              ? tr('{{count}} ghi chú đã lưu (Ctrl+N)', { count: conversationNotes.count })
-              : tr('Ghi chú (Ctrl+N)')}
-            className={`h-8 min-w-[2rem] px-1.5 rounded-lg flex items-center justify-center gap-1 transition-colors hover:bg-muted ${
-              conversationNotes.count > 0 ? 'text-orange-400 hover:text-orange-300' : 'text-muted-foreground hover:text-foreground'
-            } ${showCreateNote ? 'bg-muted' : ''}`}
-          >
-            <FileTextIcon className="w-[18px] h-[18px]" />
-            {conversationNotes.count > 0 && <span className="text-xs font-semibold tabular-nums leading-none">{conversationNotes.count}</span>}
-          </button>
-        )}
-
-        {!commentMode && <ToolbarBtn onClick={toggleLocalLabels} title={showLocalLabels ? tr('Ẩn nhãn local') : tr('Hiện nhãn local')}>
-          {showLocalLabels ? (
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M20.59 13.41l-7.17 7.17a2 2 0 01-2.83 0L2 12V2h10l8.59 8.59a2 2 0 010 2.82z"/>
-                <line x1="7" y1="7" x2="7.01" y2="7"/>
-              </svg>
-          ) : (
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M2 12V2h10l8.59 8.59a2 2 0 010 2.82l-7.17 7.17a2 2 0 01-2.83 0L6 13" />
-                <line x1="3" y1="3" x2="21" y2="21" />
-              </svg>
-          )}
-        </ToolbarBtn>}
-
-        {/* ── Pinned integration shortcuts ── */}
-        {!commentMode && pinnedIntegrationShortcuts.length > 0 && (
-          <>
-            <div className="w-px h-4 bg-muted mx-0.5 flex-shrink-0" />
-            {pinnedIntegrationShortcuts.map(shortcut => (
-              <div key={shortcut.id} className="relative flex-shrink-0">
-                <ToolbarBtn
-                  onClick={() => {
-                    setPinnedCtxMenu(null);
-                    setPinnedEditIconId(null);
-                    openIntegrationPanelTo(shortcut.integrationId, shortcut.action);
-                  }}
-                  title={tr('{{icon}} {{actionLabel}} ({{integrationName}})\nChuột phải để sửa / xóa', { icon: shortcut.icon, actionLabel: shortcut.actionLabel, integrationName: shortcut.integrationName })}
-                  onContextMenu={e => {
-                    e.preventDefault();
-                    setPinnedEditIconId(null);
-                    setPinnedCtxMenu(pinnedCtxMenu === shortcut.id ? null : shortcut.id);
-                  }}
-                >
-                  <span className="text-base leading-none">{shortcut.icon}</span>
-                </ToolbarBtn>
-
-                {/* Right-click context menu */}
-                {pinnedCtxMenu === shortcut.id && (
-                  <PinContextMenu
-                    onEditIcon={() => {
-                      setPinnedCtxMenu(null);
-                      setPinnedEditIconId(shortcut.id);
-                    }}
-                    onDelete={() => {
-                      unpinIntegrationShortcut(shortcut.id);
-                      setPinnedCtxMenu(null);
-                    }}
-                    onClose={() => setPinnedCtxMenu(null)}
-                  />
-                )}
-
-                {/* Icon edit picker (opens after choosing "Đổi icon" (Change icon) from the context menu) */}
-                {pinnedEditIconId === shortcut.id && (
-                  <PinEmojiPicker
-                    onSelect={icon => { editPinnedShortcutIcon(shortcut.id, icon); setPinnedEditIconId(null); }}
-                    onClose={() => setPinnedEditIconId(null)}
-                  />
-                )}
-              </div>
-            ))}
-          </>
-        )}
-
-        {/* AI Suggestions toggle with dropdown */}
-        {!commentMode && <div ref={aiMenuRef} className="relative">
-          <ToolbarBtn
-            onClick={() => {
-              setShowStickerPicker(false);
-              setShowAiMenu(v => !v);
+        {/* Quick messages and the reminder place themselves (fixed), wherever their button is */}
+        {showQuickManager && (
+          <QuickMessageManagerPanel
+            onSelect={handleSelectFromPanel}
+            onClose={() => {
+              setShowQuickManager(false);
+              if (activeAccountId) {
+                const account = getActiveAccount();
+                if (account) {
+                  const channelCap = getCapability((account.channel || CHANNEL.ZALO) as any);
+                  const auth = buildZaloAuth(account);
+                  const mode = channelCap.quickMessageSyncMode === 'local' ? 'local' : ((localStorage.getItem(`qm_mode_${activeAccountId}`) as 'zalo' | 'local') || 'local');
+                  if (channelCap.quickMessageSyncMode !== 'local') invalidateZaloQuickMessageCache(activeAccountId);
+                  fetchQuickMessages(auth, activeAccountId, mode, true).then(setQuickMessages).catch(() => {});
+                }
+              }
             }}
-            title={aiSuggest.loading ? tr('Gợi ý AI: đang gợi ý câu trả lời…')
-              : aiSuggest.error ? tr('Gợi ý AI: không gọi được AI ({{error}})', { error: aiSuggest.error }) : tr('Gợi ý AI')}
-            active={aiSuggestOn}
-          >
-            <span className="leading-none relative">
-              <BotIcon className="w-5 h-5" />
-              {/* AI in progress: the star turns into a small spinner at the corner of the button; the most recent call failed: red star */}
-              {aiSuggest.loading ? (
-                <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 animate-spin rounded-full border-[1.5px] border-current border-t-transparent" aria-hidden="true" />
-              ) : (
-                <SparklesIcon className={`absolute bottom-4 left-2 w-3 h-3${aiSuggest.error ? ' ai-tool-sparkle-error' : ''}`} />
-              )}
-            </span>
-          </ToolbarBtn>
-          {showAiMenu && (
-            <AiSuggestionMenu accountId={activeAccountId} threadId={activeThreadId} channel={activeContact?.channel}
-              kind={aiSuggestKind} onAssistantChanged={aiSuggest.refresh} />
-          )}
-        </div>}
-
-        {/* More features - groups: poll / appointment reminder / integrations; users: appointment reminder / integrations (comments section: none) */}
-        {!commentMode && <div className="relative">
-          <ToolbarBtn
-            ref={moreMenuBtnRef}
-            onClick={() => setShowMoreMenu(v => !v)}
-            title={tr('Thêm tính năng')}
-            active={showMoreMenu}
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-              <circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>
-            </svg>
-          </ToolbarBtn>
-
-          {/* More menu dropdown */}
-          {showMoreMenu && (
-            <MoreMenuDropdown
-              isGroup={activeThreadType === 1}
-              onCreatePoll={() => { setShowMoreMenu(false); setShowCreatePoll(true); }}
-              onCreateReminder={() => { setShowMoreMenu(false); setShowReminderPopup(true); }}
-              onOpenIntegration={() => { setShowMoreMenu(false); toggleIntegrationQuickPanel(); }}
-              onClose={() => setShowMoreMenu(false)}
-              supportsPoll={channelCap.supportsPoll}
-              supportsReminder={channelCap.supportsReminder}
-            />
-          )}
-
-          {/* Reminder popup */}
-          {showReminderPopup && activeThreadId && (
-            <ReminderPanel
-              threadId={activeThreadId}
-              threadType={activeThreadType || 0}
-              onClose={() => setShowReminderPopup(false)}
-              anchorRef={moreMenuBtnRef}
-            />
-          )}
-
-        </div>}
+          />
+        )}
+        {showReminderPopup && activeThreadId && (
+          <ReminderPanel
+            threadId={activeThreadId}
+            threadType={activeThreadType || 0}
+            onClose={() => setShowReminderPopup(false)}
+            anchorRef={reminderOnBar ? reminderBtnRef : moreMenuBtnRef}
+          />
+        )}
 
         {/* Shortcuts: keyboard icon, click to see the list of shortcuts */}
         <div className="relative ml-auto">
@@ -3818,7 +4006,7 @@ export default function MessageInput() {
             title={tr('Phím tắt')}
             active={showShortcuts}
           >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <svg width="1.125rem" height="1.125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
               <rect x="2" y="4" width="20" height="16" rx="2" />
               <line x1="6" y1="8" x2="6.01" y2="8" />
               <line x1="10" y1="8" x2="10.01" y2="8" />
@@ -3843,6 +4031,19 @@ export default function MessageInput() {
         </div>
 
       </div>
+
+      {/* Toolbar settings (gear in the ⋯ menu): changes apply at once */}
+      {showToolbarSettings && (
+        <ComposerToolbarSettings
+          open
+          layout={toolbarLayout}
+          tools={toolbarSettingsTools()}
+          customized={!sameComposerToolbarLayout(toolbarLayout, toolbarDefaults)}
+          onChange={next => useComposerToolbarStore.getState().setLayout(next)}
+          onReset={() => useComposerToolbarStore.getState().resetLayout()}
+          onClose={() => setShowToolbarSettings(false)}
+        />
+      )}
 
       {/* ── Format bar (expandable) ── */}
       {showFormatBar && (
@@ -3887,7 +4088,7 @@ export default function MessageInput() {
               key={st}
               onMouseDown={(e) => { e.preventDefault(); applyFormat(st); }}
               title={label}
-              className={`w-5 h-5 rounded-full border-2 transition-all hover:scale-110 ${activeFmts.has(st) ? 'border-white scale-110' : 'border-transparent'}`}
+              className={`w-5 h-5 rounded-full border-2 transition-[color,background-color,border-color,transform] hover:scale-110 ${activeFmts.has(st) ? 'border-white scale-110' : 'border-transparent'}`}
               style={{ backgroundColor: color }}
             />
           ))}
@@ -3908,7 +4109,7 @@ export default function MessageInput() {
                   }
                 }}
                 title={tr('Xóa tất cả định dạng')}
-              className="text-xs text-muted-foreground hover:text-red-400 px-1.5 py-0.5 rounded hover:bg-muted transition-colors"
+              className="text-xs text-muted-foreground hover:text-red-400 px-1.5 py-0.5 rounded hover:bg-muted transition-colors press"
             >{tr('✕ Xóa định dạng')}</button>
           )}
 
@@ -3958,17 +4159,6 @@ export default function MessageInput() {
         />
       )}
 
-      {/* Create Note Modal - group only */}
-      {showCreateNote && activeThreadId && (
-        <NoteViewModal
-          groupId={activeThreadId}
-          initialTitle=""
-          isGroup={isGroupThread}
-          activeAccountId={activeAccountId || ''}
-          onClose={() => { setShowCreateNote(false); conversationNotes.refresh(); }}
-        />
-      )}
-
       {/* ── Input row ── */}
       <div className="relative flex items-end gap-2 px-3 py-2">
         {/* Bot Menu button, before the message input */}
@@ -4001,7 +4191,7 @@ export default function MessageInput() {
                   handleToggleBotMenu();
                 }
               }}
-              className={`px-3 py-2 text-xs font-medium rounded-xl transition-colors ${showBotMenu ? 'bg-blue-600 text-white-important' : menuBtnType === 'main_app' ? 'bg-green-600 text-white-important hover:bg-green-500' : 'bg-blue-600/80 text-white-important hover:bg-blue-500'}`}
+              className={`px-3 py-2 text-xs font-medium rounded-xl transition-colors ${showBotMenu ? 'bg-blue-600 text-white-important' : menuBtnType === 'main_app' ? 'bg-green-600 text-white-important hover:bg-green-500' : 'bg-blue-600/80 text-white-important hover:bg-blue-500'} press`}
             >
               {menuBtnLabel}
             </button>
@@ -4068,7 +4258,7 @@ export default function MessageInput() {
               {(mentionList.syncing || mentionList.searching) && (
                 <span className="flex items-center gap-1 text-cyan-400 flex-shrink-0">
                   <Spinner size={3} />
-                  <span className="text-[10px]">{mentionList.searching ? tr('Đang tìm trên Telegram...') : tr('Đang tải thành viên...')}</span>
+                  <span className="text-10">{mentionList.searching ? tr('Đang tìm trên Telegram...') : tr('Đang tải thành viên...')}</span>
                 </span>
               )}
             </p>
@@ -4083,12 +4273,12 @@ export default function MessageInput() {
                 {member.avatar ? (
                   <img src={toLocalMediaUrl(member.avatar)} alt="" className="w-7 h-7 rounded-full object-cover flex-shrink-0" />
                 ) : (
-                  <PeerInitials id={member.userId} name={member.displayName} fallback="U" className="w-7 h-7 text-[10px]" />
+                  <PeerInitials id={member.userId} name={member.displayName} fallback="U" className="w-7 h-7 text-10" />
                 )}
                 <div className="flex-1 min-w-0">
                   <p className="text-sm text-foreground truncate">{member.displayName}</p>
                   {member.username && (
-                    <p className="text-[11px] text-cyan-400 truncate">@{member.username}</p>
+                    <p className="text-11 text-cyan-400 truncate">@{member.username}</p>
                   )}
                 </div>
               </button>
@@ -4131,6 +4321,11 @@ export default function MessageInput() {
             style={{ minHeight: '2rem', maxHeight: '8rem', wordBreak: 'break-word', whiteSpace: 'pre-wrap', lineHeight: '1.5' }}
             spellCheck={false}
           />
+          {isInstagram(activeContact?.channel) && igTextCounter(text.length).show && (
+            <span className={`pointer-events-none absolute bottom-0 right-0 rounded bg-card/90 px-1 text-11 tabular-nums ${igTextCounter(text.length).over ? 'text-red-400' : 'text-muted-foreground'}`}>
+              {igTextCounter(text.length).remaining}
+            </span>
+          )}
         </div>
 
         {/* Emoji button, next to the like / send button */}
@@ -4138,7 +4333,7 @@ export default function MessageInput() {
           <button
             onMouseDown={(e) => { e.preventDefault(); setShowEmojiPicker(v => !v); setShowStickerPicker(false); }}
             title={tr('Biểu cảm')}
-            className={`w-9 h-9 rounded-lg flex items-center justify-center text-xl transition-colors ${showEmojiPicker ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`}
+            className={`w-9 h-9 rounded-lg flex items-center justify-center text-xl transition-colors ${showEmojiPicker ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'} press-sm`}
           >
             <SmileIcon className="w-5 h-5" />
           </button>
@@ -4172,16 +4367,16 @@ export default function MessageInput() {
           <button
             onClick={handleSend}
             disabled={sending}
-            className={`flex-shrink-0 w-9 h-9 rounded-lg disabled:opacity-50 flex items-center justify-center text-white transition-colors ${isUrlOnly(text.trim()) && clipboardImages.length === 0 ? 'bg-green-600 hover:bg-green-700' : 'bg-blue-600 hover:bg-blue-700'}`}
+            className={`flex-shrink-0 w-9 h-9 rounded-lg disabled:opacity-50 flex items-center justify-center text-white transition-colors ${isUrlOnly(text.trim()) && clipboardImages.length === 0 ? 'bg-green-600 hover:bg-green-700' : 'bg-blue-600 hover:bg-blue-700'} press-sm`}
             title={isUrlOnly(text.trim()) && clipboardImages.length === 0 ? tr('Gửi link (Enter)') : tr('Gửi (Enter)')}
           >
             {isUrlOnly(text.trim()) && clipboardImages.length === 0 ? (
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/>
                 <path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/>
               </svg>
             ) : (
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>
               </svg>
             )}
@@ -4190,7 +4385,7 @@ export default function MessageInput() {
           <button
             onClick={handleSendLike}
             disabled={sending}
-            className="flex-shrink-0 w-9 h-9 rounded-lg hover:bg-muted flex items-center justify-center text-blue-400 hover:text-blue-300 transition-colors text-xl"
+            className="flex-shrink-0 w-9 h-9 rounded-lg hover:bg-muted flex items-center justify-center text-blue-400 hover:text-blue-300 transition-colors text-xl press-sm"
             title={tr('Gửi 👍')}
           >
             👍
@@ -4204,15 +4399,15 @@ export default function MessageInput() {
         if (!ownerAcc) return null;
         return (
           <div className="flex items-center gap-2 px-3 py-1.5 bg-blue-950/50 border-t border-blue-900/40">
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-blue-400 flex-shrink-0">
+            <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-blue-400 flex-shrink-0">
               <path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/>
             </svg>
-            <span className="text-[11px] text-muted-foreground flex-shrink-0">{tr('Đang trả lời từ:')}</span>
+            <span className="text-11 text-muted-foreground flex-shrink-0">{tr('Đang trả lời từ:')}</span>
             {ownerAcc.avatar_url
               ? <img src={ownerAcc.avatar_url} alt="" className="w-4 h-4 rounded-full object-cover flex-shrink-0" />
-              : <div className="w-4 h-4 rounded-full bg-blue-600 flex items-center justify-center text-white text-[7px] font-bold flex-shrink-0">{(ownerAcc.full_name || ownerAcc.zalo_id).charAt(0).toUpperCase()}</div>
+              : <div className="w-4 h-4 rounded-full bg-blue-600 flex items-center justify-center text-white text-7 font-bold flex-shrink-0">{(ownerAcc.full_name || ownerAcc.zalo_id).charAt(0).toUpperCase()}</div>
             }
-            <span className="text-[11px] text-blue-300 font-medium truncate">{ownerAcc.full_name || ownerAcc.zalo_id}</span>
+            <span className="text-11 text-blue-300 font-medium truncate">{ownerAcc.full_name || ownerAcc.zalo_id}</span>
           </div>
         );
       })()}
@@ -4281,41 +4476,7 @@ function PinContextMenu({ onEditIcon, onDelete, onClose }: {
   );
 }
 
-// ─── Pin emoji picker (for editing pinned shortcut icons) ─────────────────────
-const PIN_EMOJIS_TOOLBAR = [
-  { id: 'cart', icon: <ShoppingCartIcon className="w-4 h-4" /> },
-  { id: 'package', icon: <PackageIcon className="w-4 h-4" /> },
-  { id: 'search', icon: <SearchIcon className="w-4 h-4" /> },
-  { id: 'user', icon: <UserIcon className="w-4 h-4" /> },
-  { id: 'clipboard', icon: <ClipboardListIcon className="w-4 h-4" /> },
-  { id: 'credit', icon: <CreditCardIcon className="w-4 h-4" /> },
-  { id: 'truck', icon: <TruckIcon className="w-4 h-4" /> },
-  { id: 'chart', icon: <ChartIcon className="w-4 h-4" /> },
-  { id: 'dollar', icon: <DollarIcon className="w-4 h-4" /> },
-  { id: 'store', icon: <StoreIcon className="w-4 h-4" /> },
-  { id: 'lightning', icon: <LightningIcon className="w-4 h-4" /> },
-  { id: 'link', icon: <LinkIcon className="w-4 h-4" /> },
-  { id: 'key', icon: <KeyIcon className="w-4 h-4" /> },
-  { id: 'star', icon: <StarIcon className="w-4 h-4" /> },
-  { id: 'pin', icon: <PinIcon className="w-4 h-4" /> },
-  { id: 'tag', icon: <TagIcon className="w-4 h-4" /> },
-  { id: 'phone', icon: <SmartphoneIcon className="w-4 h-4" /> },
-  { id: 'check', icon: <CheckIcon className="w-4 h-4" /> },
-  { id: 'bell', icon: <BellIcon className="w-4 h-4" /> },
-  { id: 'edit', icon: <EditIcon className="w-4 h-4" /> },
-  { id: 'target', icon: <TargetIcon className="w-4 h-4" /> },
-  { id: 'folder', icon: <FolderIcon className="w-4 h-4" /> },
-  { id: 'lightbulb', icon: <LightbulbIcon className="w-4 h-4" /> },
-  { id: 'refresh', icon: <RefreshIcon className="w-4 h-4" /> },
-  { id: 'trending', icon: <TrendingUpIcon className="w-4 h-4" /> },
-  { id: 'gift', icon: <GiftIcon className="w-4 h-4" /> },
-  { id: 'chat', icon: <ChatIcon className="w-4 h-4" /> },
-  { id: 'bookmark', icon: <BookmarkIcon className="w-4 h-4" /> },
-  { id: 'settings', icon: <SettingsIcon className="w-4 h-4" /> },
-  { id: 'globe', icon: <GlobeIcon className="w-4 h-4" /> },
-  { id: 'award', icon: <AwardIcon className="w-4 h-4" /> },
-];
-
+// ─── Pin icon picker (for editing pinned shortcut icons) ──────────────────────
 function PinEmojiPicker({ onSelect, onClose }: { onSelect: (icon: string) => void; onClose: () => void }) {
   const ref = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
@@ -4330,12 +4491,12 @@ function PinEmojiPicker({ onSelect, onClose }: { onSelect: (icon: string) => voi
       className="absolute bottom-full right-0 mb-2 bg-card border border-input rounded-xl shadow-2xl z-50 p-3 w-64"
       onClick={e => e.stopPropagation()}
     >
-      <p className="text-[11px] text-muted-foreground mb-2 font-medium">{tr('Chọn icon:')}</p>
+      <p className="text-11 text-muted-foreground mb-2 font-medium">{tr('Chọn icon:')}</p>
       <div className="grid grid-cols-8 gap-0.5">
-        {PIN_EMOJIS_TOOLBAR.map(item => (
-          <button key={item.id} onClick={() => onSelect(item.id)}
-            className="w-10 h-10 flex items-center justify-center rounded hover:bg-muted transition-colors">
-            {item.icon}
+        {PIN_ICON_IDS.map(id => (
+          <button key={id} onClick={() => onSelect(id)}
+            className="h-8 w-full flex items-center justify-center rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors press">
+            {renderPinIcon(id)}
           </button>
         ))}
       </div>
@@ -4357,7 +4518,7 @@ const ToolbarBtn = React.forwardRef<HTMLButtonElement, {
       title={title}
       onContextMenu={onContextMenu}
       className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed
-        ${active ? 'bg-blue-600 text-white' : 'text-muted-foreground hover:text-foreground hover:bg-muted'}`}
+        ${active ? 'bg-blue-600 text-white' : 'text-muted-foreground hover:text-foreground hover:bg-muted'} press-sm`}
     >
       {children}
     </button>
@@ -4591,7 +4752,7 @@ function StickerPicker({
           <button
             key={t.key}
             onClick={() => { setTab(t.key); if (t.key === 'recent' || t.key === 'store' || t.key === 'gif' || t.key === 'emoji') setKeyword(''); }}
-            className={`flex-1 py-2 text-[11px] font-semibold tracking-wide transition-colors place-content-center flex ${
+            className={`flex-1 py-2 text-11 font-semibold tracking-wide transition-colors place-content-center flex ${
               (tab === t.key || (tab === 'search' && t.key === 'store'))
                 ? 'text-blue-400 border-b-2 border-blue-400'
                 : 'text-muted-foreground hover:text-foreground'
@@ -4605,22 +4766,22 @@ function StickerPicker({
       {/* Search input (always visible except the emoji tab; the GIF tab has its own) */}
       {tab !== 'emoji' && tab !== 'gif' && (
         <div className="px-3 py-2 flex-shrink-0">
-          <div className="flex items-center gap-2 bg-muted rounded-lg px-3 py-1.5">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground flex-shrink-0">
-              <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
-            </svg>
-            <input
-              autoFocus
-              type="text"
-              value={keyword}
-              onChange={(e) => setKeyword(e.target.value)}
-              placeholder={tr('Tìm kiếm sticker...')}
-              className="flex-1 bg-transparent text-sm text-foreground placeholder-subtle-foreground focus:outline-none"
-            />
-            {keyword && (
-              <button onClick={() => { setKeyword(''); setTab('store'); }} className="text-muted-foreground hover:text-foreground text-sm">✕</button>
-            )}
-          </div>
+          <Input
+            autoFocus
+            controlSize="sm"
+            value={keyword}
+            onChange={(e) => setKeyword(e.target.value)}
+            placeholder={tr('Tìm kiếm sticker...')}
+            leftIcon={
+              <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
+              </svg>
+            }
+            rightSlot={keyword ? (
+              <button type="button" onClick={() => { setKeyword(''); setTab('store'); }} aria-label={tr('Xoá tìm kiếm')}
+                className="text-muted-foreground hover:text-foreground text-sm">✕</button>
+            ) : undefined}
+          />
         </div>
       )}
 
@@ -4676,13 +4837,13 @@ function StickerPicker({
         <div className="flex-1 overflow-y-auto p-2 space-y-3">
           {Object.entries(EMOJI_CATEGORIES).map(([category, emojis]) => (
             <div key={category}>
-              <p className="text-[11px] text-muted-foreground font-medium mb-1.5 px-1">{category}</p>
+              <p className="text-11 text-muted-foreground font-medium mb-1.5 px-1">{category}</p>
               <div className="grid grid-cols-6 gap-1">
                 {emojis.map((emoji, idx) => (
                   <button
                     key={`${category}-${emoji}-${idx}`}
                     onClick={() => { onInsertEmoji?.(emoji); onClose(); }}
-                    className="text-xl hover:bg-muted rounded-lg p-1 transition-colors aspect-square flex items-center justify-center"
+                    className="text-xl hover:bg-muted rounded-lg p-1 transition-colors aspect-square flex items-center justify-center press-sm"
                     title={emoji}
                   >
                     {emoji}
@@ -4702,7 +4863,7 @@ function StickerItem({ sticker, onSelect }: { sticker: StickerDetail; onSelect: 
   return (
     <button
       onClick={() => onSelect(sticker)}
-      className="aspect-square rounded-xl hover:bg-muted flex items-center justify-center overflow-hidden transition-colors p-0.5"
+      className="aspect-square rounded-xl hover:bg-muted flex items-center justify-center overflow-hidden transition-colors p-0.5 press-sm"
       title={sticker.text || String(sticker.id)}
     >
       {sticker.stickerUrl ? (
@@ -4733,91 +4894,10 @@ function FmtBtn({ children, active, onClick, title }: {
       title={title}
       className={`w-7 h-7 rounded flex items-center justify-center transition-colors ${
         active ? 'bg-blue-600 text-white' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-      }`}
+      } press-sm`}
     >
       {children}
     </button>
-  );
-}
-
-// ─── MoreMenuDropdown ─────────────────────────────────────────────────────────
-function MoreMenuDropdown({ isGroup, onCreatePoll, onCreateReminder, onOpenIntegration, onClose, supportsPoll, supportsReminder }: {
-  isGroup: boolean;
-  onCreatePoll: () => void;
-  onCreateReminder: () => void;
-  onOpenIntegration: () => void;
-  onClose: () => void;
-  supportsPoll?: boolean;
-  supportsReminder?: boolean;
-}) {
-  const ref = React.useRef<HTMLDivElement>(null);
-
-  React.useEffect(() => {
-    const h = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
-    };
-    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    setTimeout(() => {
-      document.addEventListener('mousedown', h);
-      document.addEventListener('keydown', k);
-    }, 0);
-    return () => {
-      document.removeEventListener('mousedown', h);
-      document.removeEventListener('keydown', k);
-    };
-  }, [onClose]);
-
-  const pollItem = {
-    icon: <ChartIcon className="w-4 h-4" />,
-    label: tr('Tạo bình chọn'),
-    sublabel: tr('Khảo sát ý kiến nhóm'),
-    color: 'text-blue-400',
-    onClick: onCreatePoll,
-  };
-
-  const reminderItem = {
-    icon: <ClockIcon className="w-4 h-4" />,
-    label: tr('Tạo nhắc hẹn'),
-    sublabel: isGroup ? tr('Nhắc nhở lịch nhóm') : tr('Nhắc nhở trong hội thoại'),
-    color: 'text-green-400',
-    onClick: onCreateReminder,
-  };
-
-  const integrationItem = {
-    icon: <PluginIcon className="w-4 h-4" />,
-    label: tr('Tích hợp nhanh'),
-    sublabel: tr('Tra cứu đơn, sản phẩm, vận chuyển...'),
-    color: 'text-purple-400',
-    onClick: onOpenIntegration,
-  };
-
-  // Notes have their own button in the toolbar (with the number of saved notes)
-  const items = isGroup
-    ? [supportsPoll !== false && pollItem, supportsReminder !== false && reminderItem, integrationItem].filter(Boolean)
-    : [supportsReminder !== false && reminderItem, integrationItem].filter(Boolean);
-
-  return (
-    <div
-      ref={ref}
-      className="absolute bottom-full right-0 mb-2 bg-card border border-border rounded-2xl shadow-2xl z-50 w-56 py-2 overflow-hidden"
-    >
-      <p className="text-[11px] text-muted-foreground px-4 pt-1 pb-2 font-medium uppercase tracking-wide">
-        {isGroup ? tr('Tính năng nhóm') : tr('Tính năng')}
-      </p>
-      {items.map((item) => (
-        <button
-          key={item.label}
-          onClick={item.onClick}
-          className="w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted/70 cursor-pointer"
-        >
-          <span className={`flex-shrink-0 ${item.color}`}>{item.icon}</span>
-          <div className="min-w-0">
-            <p className="text-sm font-medium text-foreground">{item.label}</p>
-            <p className="text-[11px] text-muted-foreground leading-tight">{item.sublabel}</p>
-          </div>
-        </button>
-      ))}
-    </div>
   );
 }
 
@@ -4847,7 +4927,7 @@ function ShortcutsPopup({ onClose }: { onClose: () => void }) {
     { key: 'Ctrl + P', desc: tr('Ghim / bỏ ghim hội thoại trong app') },
     { key: 'Ctrl + K', desc: tr('Tìm kiếm hội thoại') },
     { key: 'Ctrl + F', desc: tr('Tìm kiếm tin nhắn trong hội thoại') },
-    { key: 'Ctrl + N', desc: tr('Tạo ghi chú nội bộ') },
+    { key: 'Ctrl + N', desc: tr('Mở / đóng ghi chú hội thoại') },
     { key: 'Ctrl + S', desc: tr('Mở trợ lý AI') },
     { key: 'Ctrl + I', desc: tr('Mở thông tin hội thoại') },
     { key: 'Ctrl + T', desc: tr('Ẩn / hiện danh sách tag nhanh') },
@@ -4858,14 +4938,14 @@ function ShortcutsPopup({ onClose }: { onClose: () => void }) {
       ref={ref}
       className="absolute bottom-full right-0 mb-2 bg-card border border-border rounded-2xl shadow-2xl z-50 w-72 py-3 px-4"
     >
-      <p className="text-[11px] text-muted-foreground font-medium uppercase tracking-wide mb-3">
+      <p className="text-11 text-muted-foreground font-medium uppercase tracking-wide mb-3">
         {tr('Phím tắt hội thoại')}
       </p>
       <div className="flex flex-col gap-1.5">
         {SHORTCUTS.map(sc => (
           <div key={sc.key} className="flex items-center justify-between gap-4">
             <span className="text-xs text-muted-foreground">{sc.desc}</span>
-            <kbd className="flex-shrink-0 text-[11px] font-mono px-2 py-1 rounded-md bg-muted text-foreground border border-input leading-none">
+            <kbd className="flex-shrink-0 text-11 font-mono px-2 py-1 rounded-md bg-muted text-foreground border border-input leading-none">
               {sc.key}
             </kbd>
           </div>

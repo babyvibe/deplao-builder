@@ -8,9 +8,11 @@ import { useAccountStore } from '@/store/accounts/accountStore';
 import { showConfirm } from '@/components/common/ConfirmDialog';
 import { Spinner } from '@/components/common/PageLoading';
 import { KeyIcon, PlusIcon } from '@/components/common/icons';
-import { AccountOption, AccountPicker, Badge, btn, ErrorBox, Field, fmtAgo, fmtTime, inputCls, OneTimeSecret, Section } from './apiUi';
+import type { AccountInfo } from '@/store/accounts/accountStore';
+import { AccountPicker, Badge, btn, ErrorBox, Field, fmtAgo, fmtTime, OneTimeSecret, Section } from './apiUi';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { Button, Checkbox, Dialog, DialogBody, DialogClose, DialogFooter, DialogHeader, DialogTitle, Input, NumberInput, Select, Textarea } from '@/components/ui';
 
 const ERP_ROLES: Array<{ id: ApiKeyRecord['erp_role']; label: string }> = [
   { id: 'member', label: tr('Thành viên') },
@@ -27,12 +29,8 @@ const EXPIRY_OPTIONS = [
   { days: 365, label: tr('1 năm') },
 ];
 
-export function useAccountOptions(): AccountOption[] {
-  const accounts = useAccountStore(s => s.accounts);
-  return useMemo(
-    () => accounts.map(a => ({ id: a.zalo_id, name: a.full_name, channel: String(a.channel || 'zalo') })),
-    [accounts],
-  );
+export function useAccountOptions(): AccountInfo[] {
+  return useAccountStore(s => s.accounts);
 }
 
 export function parseIpList(text: string): string[] {
@@ -58,6 +56,8 @@ export default function ApiKeysPanel({ scopes, presets }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [includeRevoked, setIncludeRevoked] = useState(false);
   const [creating, setCreating] = useState(false);
+  // Bumped on every open so the form starts empty each time.
+  const [formRound, setFormRound] = useState(0);
   const [created, setCreated] = useState<{ name: string; key: string } | null>(null);
   const [usage, setUsage] = useState<Record<string, string>>({});
 
@@ -119,28 +119,26 @@ export default function ApiKeysPanel({ scopes, presets }: Props) {
         <OneTimeSecret title={tr('API key "{{name}}"', { name: created.name })} value={created.key} onDone={() => setCreated(null)} />
       )}
 
-      {creating ? (
-        <KeyForm
-          scopes={scopes}
-          presets={presets}
-          accounts={accounts}
-          onCancel={() => setCreating(false)}
-          onCreated={(name, key) => {
-            setCreating(false);
-            setCreated({ name, key });
-            load();
-          }}
-        />
-      ) : (
-        <div className="flex items-center justify-between">
-          <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
-            <input type="checkbox" checked={includeRevoked} onChange={e => setIncludeRevoked(e.target.checked)} /> {tr('Hiện key đã thu hồi')}
-          </label>
-          <button type="button" className={btn.primary} onClick={() => setCreating(true)}>
-            {trx('<0/>Tạo API key', { 0: <PlusIcon className="w-3.5 h-3.5 inline mr-1" /> })}
-          </button>
-        </div>
-      )}
+      <KeyForm
+        key={formRound}
+        open={creating}
+        scopes={scopes}
+        presets={presets}
+        accounts={accounts}
+        onCancel={() => setCreating(false)}
+        onCreated={(name, key) => {
+          setCreating(false);
+          setCreated({ name, key });
+          load();
+        }}
+      />
+
+      <div className="flex items-center justify-between">
+        <Checkbox checked={includeRevoked} onCheckedChange={setIncludeRevoked} label={tr('Hiện key đã thu hồi')} />
+        <Button leftIcon={<PlusIcon className="size-3.5" />} onClick={() => { setFormRound(n => n + 1); setCreating(true); }}>
+          {tr('Tạo API key…')}
+        </Button>
+      </div>
 
       <ErrorBox message={error} />
       {loading ? (
@@ -154,7 +152,7 @@ export default function ApiKeysPanel({ scopes, presets }: Props) {
 
 export function KeysTable({ keys, accounts, usage, onRevoke, onPurge, onUsage }: {
   keys: ApiKeyRecord[];
-  accounts: AccountOption[];
+  accounts: AccountInfo[];
   usage: Record<string, string>;
   onRevoke: (k: ApiKeyRecord) => void;
   onPurge: (k: ApiKeyRecord) => void;
@@ -169,7 +167,7 @@ export function KeysTable({ keys, accounts, usage, onRevoke, onPurge, onUsage }:
       </Section>
     );
   }
-  const accountName = (id: string) => accounts.find(a => a.id === id)?.name || id;
+  const accountName = (id: string) => accounts.find(a => a.zalo_id === id)?.full_name || id;
   return (
     <div className="space-y-2">
       {keys.map(k => {
@@ -180,7 +178,7 @@ export function KeysTable({ keys, accounts, usage, onRevoke, onPurge, onUsage }:
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-foreground truncate">{k.name}</p>
-                <p className="text-[11px] text-subtle-foreground font-mono">{k.key_prefix}…</p>
+                <p className="text-11 text-subtle-foreground font-mono">{k.key_prefix}…</p>
               </div>
               <div className="flex items-center gap-1.5 flex-shrink-0">
                 <Badge tone={st.tone}>{st.label}</Badge>
@@ -191,7 +189,7 @@ export function KeysTable({ keys, accounts, usage, onRevoke, onPurge, onUsage }:
               {k.scopes.slice(0, 8).map(s => <Badge key={s}>{s}</Badge>)}
               {k.scopes.length > 8 && <Badge>+{k.scopes.length - 8}</Badge>}
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-0.5 text-[11px] text-muted-foreground">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-0.5 text-11 text-muted-foreground">
               <p>{trx('Tài khoản: {{v1}}', { v1: k.account_ids === null ? tr('tất cả') : k.account_ids.map(accountName).join(', ') || tr('không có') })}</p>
               <p>{trx('IP được phép: {{v1}}', { v1: k.allowed_ips && k.allowed_ips.length ? k.allowed_ips.join(', ') : tr('mọi IP') })}</p>
               <p>{trx('Dùng lần cuối: {{v1}}{{v2}}', { v1: fmtAgo(k.last_used_at), v2: k.last_used_ip ? ` · ${k.last_used_ip}` : '' })}</p>
@@ -211,10 +209,11 @@ export function KeysTable({ keys, accounts, usage, onRevoke, onPurge, onUsage }:
   );
 }
 
-export function KeyForm({ scopes, presets, accounts, onCancel, onCreated }: {
+export function KeyForm({ open, scopes, presets, accounts, onCancel, onCreated }: {
+  open: boolean;
   scopes: ApiScopeInfo[];
   presets: Record<string, ApiScopePreset>;
-  accounts: AccountOption[];
+  accounts: AccountInfo[];
   onCancel: () => void;
   onCreated: (name: string, key: string) => void;
 }) {
@@ -252,6 +251,8 @@ export function KeyForm({ scopes, presets, accounts, onCancel, onCreated }: {
   const submit = async () => {
     if (!name.trim()) { setError(tr('Đặt tên cho key (vd: Website, n8n, Chatbot).')); return; }
     if (selected.size === 0) { setError(tr('Chọn ít nhất một quyền.')); return; }
+    if (name.length > 100) { setError(tr('Tên tối đa {{max}} ký tự.', { max: 100 })); return; }
+    if (note.length > 500) { setError(tr('Ghi chú tối đa {{max}} ký tự.', { max: 500 })); return; }
     if (accountIds !== null && accountIds.length === 0) { setError(tr('Chọn ít nhất một tài khoản hoặc để "Tất cả tài khoản".')); return; }
     const input: ApiKeyCreateInput = {
       name: name.trim(),
@@ -281,75 +282,81 @@ export function KeyForm({ scopes, presets, accounts, onCancel, onCreated }: {
   };
 
   return (
-    <Section title={tr('Tạo API key')} icon={<KeyIcon className="w-4 h-4" />}>
-      <Field label={tr('Tên')}>
-        <input className={inputCls} value={name} maxLength={100} placeholder={tr('Website bán hàng')} onChange={e => setName(e.target.value)} />
-      </Field>
-
-      <div className="space-y-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-medium text-foreground/80">{tr('Quyền')}</span>
-          {Object.entries(presets).map(([id, p]) => (
-            <button key={id} type="button" className={btn.secondary} onClick={() => setSelected(new Set(p.scopes))}>{p.label}</button>
-          ))}
-          <button type="button" className={btn.link} onClick={() => setSelected(new Set())}>{tr('Bỏ chọn hết')}</button>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-72 overflow-y-auto pr-1">
-          {groups.map(([group, list]) => (
-            <div key={group} className="bg-muted rounded-lg px-3 py-2 space-y-1">
-              <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">{group}</p>
-              {list.map(sc => (
-                <label key={sc.id} className="flex items-start gap-2 text-xs text-foreground/80 cursor-pointer">
-                  <input type="checkbox" className="mt-0.5" checked={selected.has(sc.id)} onChange={() => toggleScope(sc.id)} />
-                  <span>
-                    {sc.label} <span className="text-[10px] text-subtle-foreground font-mono">{sc.id}</span>
-                  </span>
-                </label>
-              ))}
-            </div>
-          ))}
-        </div>
-        {selected.has('admin') && (
-          <p className="text-[11px] text-warning">{tr('Quyền "admin" bao gồm mọi quyền khác, kể cả quản lý nhân viên và cài đặt. Chỉ cấp cho hệ thống bạn hoàn toàn tin tưởng.')}</p>
-        )}
-      </div>
-
-      <Field label={tr('Tài khoản được dùng')}>
-        <AccountPicker accounts={accounts} value={accountIds} onChange={setAccountIds} />
-      </Field>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        <Field label={tr('IP được phép')} hint={tr('Mỗi dòng một IP hoặc dải CIDR (vd 203.0.113.5, 10.0.0.0/8). Để trống = mọi IP.')}>
-          <textarea className={`${inputCls} font-mono`} rows={3} value={ips} onChange={e => setIps(e.target.value)} />
+    <Dialog open={open} onOpenChange={o => { if (!o) onCancel(); }} size="lg" dirty={name !== '' || ips !== '' || note !== ''}>
+      <DialogHeader>
+        <DialogTitle>{tr('Tạo API key')}</DialogTitle>
+        <DialogClose />
+      </DialogHeader>
+      <DialogBody className="space-y-4">
+        <Field label={tr('Tên')}>
+          <Input value={name} limit={100} placeholder={tr('Website bán hàng')} onChange={e => setName(e.target.value)} />
         </Field>
-        <div className="space-y-3">
-          <Field label={tr('Giới hạn request/phút')} hint={tr('0 = không giới hạn (mặc định). Bạn tự đặt nếu muốn chặn hệ thống gọi quá dày.')}>
-            <input className={inputCls} type="number" min={0} value={rate} onChange={e => setRate(e.target.value)} />
+
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-foreground/80">{tr('Quyền')}</span>
+            {Object.entries(presets).map(([id, p]) => (
+              <button key={id} type="button" className={`press ${btn.secondary}`} onClick={() => setSelected(new Set(p.scopes))}>{p.label}</button>
+            ))}
+            <button type="button" className={btn.link} onClick={() => setSelected(new Set())}>{tr('Bỏ chọn hết')}</button>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-72 overflow-y-auto pr-1">
+            {groups.map(([group, list]) => (
+              <div key={group} className="bg-muted rounded-lg px-3 py-2 space-y-1">
+                <p className="text-11 font-semibold text-muted-foreground uppercase tracking-wide">{group}</p>
+                {list.map(sc => (
+                  <Checkbox
+                    key={sc.id}
+                    checked={selected.has(sc.id)}
+                    onCheckedChange={() => toggleScope(sc.id)}
+                    label={<>{sc.label} <span className="text-10 text-subtle-foreground font-mono">{sc.id}</span></>}
+                  />
+                ))}
+              </div>
+            ))}
+          </div>
+          {selected.has('admin') && (
+            <p className="text-11 text-warning">{tr('Quyền "admin" bao gồm mọi quyền khác, kể cả quản lý nhân viên và cài đặt. Chỉ cấp cho hệ thống bạn hoàn toàn tin tưởng.')}</p>
+          )}
+        </div>
+
+        <Field label={tr('Tài khoản được dùng')}>
+          <AccountPicker accounts={accounts} value={accountIds} onChange={setAccountIds} />
+        </Field>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <Field label={tr('IP được phép')} hint={tr('Mỗi dòng một IP hoặc dải CIDR (vd 203.0.113.5, 10.0.0.0/8). Để trống = mọi IP.')}>
+            <Textarea rows={3} className="font-mono" value={ips} onChange={e => setIps(e.target.value)} />
           </Field>
-          <Field label={tr('Vai trò ERP')} hint={tr('Quyền khi key gọi API công việc, dự án, chấm công…')}>
-            <select className={inputCls} value={erpRole} onChange={e => setErpRole(e.target.value as ApiKeyRecord['erp_role'])}>
-              {ERP_ROLES.map(r => <option key={r.id} value={r.id}>{r.label}</option>)}
-            </select>
+          <div className="space-y-3">
+            <Field label={tr('Giới hạn request/phút')} hint={tr('0 = không giới hạn (mặc định). Bạn tự đặt nếu muốn chặn hệ thống gọi quá dày.')}>
+              <NumberInput value={rate} onChange={setRate} />
+            </Field>
+            <Field label={tr('Vai trò ERP')} hint={tr('Quyền khi key gọi API công việc, dự án, chấm công…')}>
+              <Select value={erpRole} onChange={e => setErpRole(e.target.value as ApiKeyRecord['erp_role'])}>
+                {ERP_ROLES.map(r => <option key={r.id} value={r.id}>{r.label}</option>)}
+              </Select>
+            </Field>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <Field label={tr('Hết hạn')}>
+            <Select value={expiryDays} onChange={e => setExpiryDays(Number(e.target.value))}>
+              {EXPIRY_OPTIONS.map(o => <option key={o.days} value={o.days}>{o.label}</option>)}
+            </Select>
+          </Field>
+          <Field label={tr('Ghi chú')}>
+            <Input value={note} limit={500} placeholder={tr('Ai dùng, để làm gì')} onChange={e => setNote(e.target.value)} />
           </Field>
         </div>
-      </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        <Field label={tr('Hết hạn')}>
-          <select className={inputCls} value={expiryDays} onChange={e => setExpiryDays(Number(e.target.value))}>
-            {EXPIRY_OPTIONS.map(o => <option key={o.days} value={o.days}>{o.label}</option>)}
-          </select>
-        </Field>
-        <Field label={tr('Ghi chú')}>
-          <input className={inputCls} value={note} maxLength={500} placeholder={tr('Ai dùng, để làm gì')} onChange={e => setNote(e.target.value)} />
-        </Field>
-      </div>
-
-      <ErrorBox message={error} />
-      <div className="flex justify-end gap-2">
-        <button type="button" className={btn.secondary} onClick={onCancel} disabled={saving}>{tr('Huỷ')}</button>
-        <button type="button" className={btn.primary} onClick={submit} disabled={saving}>{saving ? <Spinner size={3} /> : tr('Tạo key')}</button>
-      </div>
-    </Section>
+        <ErrorBox message={error} />
+      </DialogBody>
+      <DialogFooter>
+        <Button variant="secondary" onClick={onCancel} disabled={saving}>{tr('Huỷ')}</Button>
+        <Button loading={saving} onClick={submit}>{tr('Tạo key')}</Button>
+      </DialogFooter>
+    </Dialog>
   );
 }

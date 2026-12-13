@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import DataAccessor, { isReadFailure, readFailureMessage } from '@/lib/data/DataAccessor';
+import { isZalo } from '@/lib/channels/channelHelper';
 import { hasHiddenScanConsent } from '@/lib/crm/hiddenScanConsent';
 import { useAppStore } from '@/store/app/appStore';
 import { useAccountStore } from '@/store/accounts/accountStore';
@@ -47,6 +48,8 @@ export function useGroupMemberSync({
     const accountState = useAccountStore.getState();
     const account = accountState.accounts.find((item) => item.zalo_id === accountId) ?? accountState.getActiveAccount();
     if (!account || account.zalo_id !== accountId) return 'failed';
+    // The hidden-member scan sends a Zalo session: never for another channel
+    if (!isZalo(account.channel)) return 'skipped';
 
     // Sending the Zalo cookie to the server → consent is required first
     if (!hasHiddenScanConsent()) {

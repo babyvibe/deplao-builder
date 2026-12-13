@@ -13,6 +13,7 @@
 import DatabaseService from '../database/DatabaseService';
 import EventBroadcaster from '../event/EventBroadcaster';
 import Logger from '../../utils/Logger';
+import type { Channel } from '../../configs/channels/channelConfig';
 
 /** Diagnostic log for Zalo delivered / seen events: at most this many lines per app run. */
 const ZALO_RECEIPT_LOG_LIMIT = 40;
@@ -86,7 +87,8 @@ export function messageTimestampById(
   ownerId: string,
   threadId: string,
   msgIds: Array<string | number | null | undefined>,
-  channel: 'zalo' | 'telegram_user' | 'telegram_bot' | 'facebook',
+  // Every channel stored in the shared messages table (WhatsApp / Instagram included).
+  channel: Channel,
 ): number {
   const db = DatabaseService.getInstance();
   const thread = String(threadId ?? '');

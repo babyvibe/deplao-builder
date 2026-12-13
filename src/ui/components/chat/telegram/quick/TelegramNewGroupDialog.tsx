@@ -43,6 +43,8 @@ export default function TelegramNewGroupDialog({ account, onClose, onOpenConvers
   };
 
   const create = async () => {
+    // Over-long name is checked on save, not while typing (form-kit)
+    if (name.trim().length > 128) { setError(tr('Tên nhóm tối đa 128 ký tự.')); return; }
     const title = name.trim();
     if (!title || creating) return;
     setCreating(true);
@@ -92,7 +94,7 @@ export default function TelegramNewGroupDialog({ account, onClose, onOpenConvers
         {step === 'members' && (
           <>
             <TelegramPeoplePicker accountId={accountId} selected={members} onChange={setMembers} />
-            <p className="text-[11px] leading-4 text-subtle-foreground">
+            <p className="text-11 leading-4 text-subtle-foreground">
               {tr('Có thể bỏ qua để tạo nhóm chỉ có bạn, mời người sau. Nhóm thường tối đa 200 thành viên — Telegram tự nâng cấp thành siêu nhóm khi cần.')}
             </p>
           </>
@@ -103,8 +105,8 @@ export default function TelegramNewGroupDialog({ account, onClose, onOpenConvers
             <div className="flex items-center gap-4">
               <TelegramPhotoField value={photo} onChange={setPhoto} disabled={creating} />
               <div className="min-w-0 flex-1 space-y-1.5">
-                <FieldLabel htmlFor="tg-group-name" hint={`${name.trim().length}/128`}>{tr('Tên nhóm')}</FieldLabel>
-                <Input id="tg-group-name" autoFocus value={name} maxLength={128} onChange={e => setName(e.target.value)}
+                <FieldLabel htmlFor="tg-group-name">{tr('Tên nhóm')}</FieldLabel>
+                <Input id="tg-group-name" autoFocus value={name} limit={128} onChange={e => { setName(e.target.value); setError(''); }}
                   onKeyDown={e => { if (e.key === 'Enter') void create(); }} placeholder={tr('Ví dụ: Khách sỉ Hoa Lan')} />
               </div>
             </div>

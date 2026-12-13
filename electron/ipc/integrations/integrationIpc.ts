@@ -6,6 +6,7 @@ import WorkspaceManager from '../../../src/utils/app/WorkspaceManager';
 import Logger from '../../../src/utils/Logger';
 import { proxyToBossWithResult } from '../network/proxyHelper';
 import { tr } from '../../../src/shared/i18n';
+import { registerNhanhShipIpc } from './nhanhShipIpc';
 
 function isEmployeeMode(): boolean {
     try {
@@ -114,10 +115,12 @@ export function registerIntegrationIpc(): void {
         const { id, action, params } = args || ({} as any);
         try {
             const data = await IntegrationRegistry.executeAction(id, action, params || {});
-            Logger.info(`[IntegrationIpc] execute ${action} response: ${JSON.stringify(data)?.slice(0, 1200)}`);
+            // Ship Nhanh results carry customer names / phones: log the action only, never the response.
+            const isShip = IntegrationRegistry.getConfig(id)?.type === 'nhanhship';
+            if (!isShip) Logger.info(`[IntegrationIpc] execute ${action} response: ${JSON.stringify(data)?.slice(0, 1200)}`);
             const nestedError = extractActionError(data);
             if (nestedError) {
-                Logger.warn(`[IntegrationIpc] execute ${action} (nested error): ${nestedError}`);
+                Logger.warn(`[IntegrationIpc] execute ${action} (nested error)${isShip ? '' : `: ${nestedError}`}`);
                 return { success: false, error: nestedError, data };
             }
             return { success: true, data };
@@ -135,10 +138,11 @@ export function registerIntegrationIpc(): void {
         const { type, action, params } = args || ({} as any);
         try {
             const data = await IntegrationRegistry.executeActionByType(type, action, params || {});
-            Logger.info(`[IntegrationIpc] executeByType ${type}.${action} response: ${JSON.stringify(data)?.slice(0, 1200)}`);
+            const isShip = type === 'nhanhship';
+            if (!isShip) Logger.info(`[IntegrationIpc] executeByType ${type}.${action} response: ${JSON.stringify(data)?.slice(0, 1200)}`);
             const nestedError = extractActionError(data);
             if (nestedError) {
-                Logger.warn(`[IntegrationIpc] executeByType ${type}.${action} (nested error): ${nestedError}`);
+                Logger.warn(`[IntegrationIpc] executeByType ${type}.${action} (nested error)${isShip ? '' : `: ${nestedError}`}`);
                 return { success: false, error: nestedError, data };
             }
             return { success: true, data };
@@ -205,5 +209,8 @@ export function registerIntegrationIpc(): void {
     ipcMain.handle('tunnel:getAll', () => ({
         tunnels: TunnelService.getAllTunnels(),
     }));
+
+    // ─── Ship Nhanh connection (nhanhship:*) ─────────────────────────────────
+    registerNhanhShipIpc();
 }
 

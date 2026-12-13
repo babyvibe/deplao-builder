@@ -1,5 +1,7 @@
 import React from 'react';
 import { AlertIcon, BotIcon, LightningIcon, PluginIcon, RefreshIcon, ShuffleIcon, SparklesIcon, TargetIcon } from '@/components/common/icons';
+import { BrandLogo } from '@/components/common/brand/BrandLogo';
+import { aiPlatformBrand } from '@/components/common/brand/brandLogos';
 import { PLUGIN_AI_PLATFORM } from '../../../../shared/ai/pluginAiProvider';
 import { tr } from '../../../../shared/i18n';
 
@@ -27,6 +29,12 @@ export const AI_PLATFORM_META: Record<string, AIPlatformMeta> = {
   // The label is the generic one; aiAssistantSubtitle swaps in the provider's own label when it is known.
   plugin:     { label: tr('Ứng dụng'), color: 'bg-teal-600', icon: <PluginIcon className="w-4 h-4" /> },
 };
+
+/** Real logo of an AI platform on a tile; 'plugin' and unknown platforms keep the coloured icon tile. */
+export function AIPlatformLogo({ platform, size = 40, className }: { platform?: string | null; size?: number; className?: string }) {
+  const meta = getAIPlatformMeta(platform);
+  return <BrandLogo brand={aiPlatformBrand(platform)} size={size} className={className} fallback={meta.icon} fallbackClassName={meta.color} />;
+}
 
 /** Unknown platforms (old builds, imported data) fall back to OpenAI as before. */
 export function getAIPlatformMeta(platform?: string | null): AIPlatformMeta {

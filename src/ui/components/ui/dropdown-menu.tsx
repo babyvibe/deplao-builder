@@ -1,7 +1,15 @@
 /**
  * DropdownMenu: click-to-open menu portaled into `document.body` and positioned next to its
- * trigger with `getBoundingClientRect` (flips above when there is no room below, clamped to the
- * viewport, re-positioned on scroll/resize in a rAF).
+ * trigger (the trigger rect via `getBoundingClientRect`, the menu size via offsetWidth/offsetHeight;
+ * flips above when there is no room below, clamped to the viewport, re-positioned on scroll/resize
+ * in a rAF).
+ *
+ * Motion: enter 180 ms, exit 120 ms, growing from the trigger side (`transform-origin` from the
+ * computed position). The menu stays mounted for the exit. Keyboard-opened menus skip the animation
+ * through `html[data-input='kbd'] [data-kit-pop]` in index.css.
+ *
+ * Layering: `z-[9999]`, like every kit layer (see the rule in dialog.tsx). A menu opened inside a
+ * Dialog is appended to `<body>` later, so it stays above that Dialog.
  *
  * ```tsx
  * <DropdownMenu align="end" trigger={<Button variant="ghost" size="icon"><MoreIcon className="w-4 h-4" /></Button>}>
@@ -30,6 +38,8 @@ import React, {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '@/lib/cn';
+import { scalePx } from '@/lib/app/uiScale';
+import { POPOVER_EXIT_MS, usePresence } from './popover';
 
 export type DropdownMenuAlign = 'start' | 'end';
 export type DropdownMenuSide = 'bottom' | 'top';
@@ -48,6 +58,8 @@ interface MenuPosition {
   top: number;
   left: number;
   placement: DropdownMenuSide;
+  /** Corner next to the trigger, used as `transform-origin`. */
+  origin: string;
 }
 
 function computePosition(
@@ -59,20 +71,24 @@ function computePosition(
 ): MenuPosition {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const fitsBelow = trigger.bottom + GAP + menuHeight <= vh - VIEWPORT_MARGIN;
-  const fitsAbove = trigger.top - GAP - menuHeight >= VIEWPORT_MARGIN;
+  // GAP and the margin are px at the 16 px root; trigger rects are real px, so scale them here.
+  const gap = scalePx(GAP);
+  const margin = scalePx(VIEWPORT_MARGIN);
+  const fitsBelow = trigger.bottom + gap + menuHeight <= vh - margin;
+  const fitsAbove = trigger.top - gap - menuHeight >= margin;
 
   let placement: DropdownMenuSide = side;
   if (side === 'bottom' && !fitsBelow && fitsAbove) placement = 'top';
   else if (side === 'top' && !fitsAbove && fitsBelow) placement = 'bottom';
 
-  const rawTop = placement === 'bottom' ? trigger.bottom + GAP : trigger.top - GAP - menuHeight;
+  const rawTop = placement === 'bottom' ? trigger.bottom + gap : trigger.top - gap - menuHeight;
   const rawLeft = align === 'start' ? trigger.left : trigger.right - menuWidth;
 
   return {
-    top: Math.round(clamp(rawTop, VIEWPORT_MARGIN, vh - VIEWPORT_MARGIN - menuHeight)),
-    left: Math.round(clamp(rawLeft, VIEWPORT_MARGIN, vw - VIEWPORT_MARGIN - menuWidth)),
+    top: Math.round(clamp(rawTop, margin, vh - margin - menuHeight)),
+    left: Math.round(clamp(rawLeft, margin, vw - margin - menuWidth)),
     placement,
+    origin: `${placement === 'top' ? 'bottom' : 'top'} ${align === 'start' ? 'left' : 'right'}`,
   };
 }
 
@@ -115,6 +131,8 @@ export const DropdownMenu = forwardRef<HTMLSpanElement, DropdownMenuProps>(funct
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const isControlled = open !== undefined;
   const isOpen = isControlled ? !!open : uncontrolledOpen;
+  // Keeps the menu mounted for the exit animation after it closes.
+  const present = usePresence(isOpen, POPOVER_EXIT_MS);
   const isOpenRef = useRef(isOpen);
   isOpenRef.current = isOpen;
   const onOpenChangeRef = useRef(onOpenChange);
@@ -183,10 +201,11 @@ export const DropdownMenu = forwardRef<HTMLSpanElement, DropdownMenuProps>(funct
       >
         {trigger}
       </span>
-      {isOpen &&
+      {present &&
         createPortal(
           <MenuPanel
             id={menuId}
+            open={isOpen}
             triggerRef={triggerRef}
             align={align}
             side={side}
@@ -206,6 +225,8 @@ DropdownMenu.displayName = 'DropdownMenu';
 // ─── Menu panel (mounted only while open, so position/focus state resets) ─────
 interface MenuPanelProps {
   id: string;
+  /** False while the menu is closing: it keeps its place for the exit animation, inert. */
+  open: boolean;
   triggerRef: React.RefObject<HTMLElement>;
   align: DropdownMenuAlign;
   side: DropdownMenuSide;
@@ -215,7 +236,17 @@ interface MenuPanelProps {
   children: React.ReactNode;
 }
 
-function MenuPanel({ id, triggerRef, align, side, className, initialFocus, onClose, children }: MenuPanelProps) {
+function MenuPanel({
+  id,
+  open,
+  triggerRef,
+  align,
+  side,
+  className,
+  initialFocus,
+  onClose,
+  children,
+}: MenuPanelProps) {
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [position, setPosition] = useState<MenuPosition | null>(null);
   const positionRef = useRef<MenuPosition | null>(null);
@@ -226,7 +257,7 @@ function MenuPanel({ id, triggerRef, align, side, className, initialFocus, onClo
     const trigger = triggerRef.current;
     const menu = menuRef.current;
     if (!trigger || !menu) return;
-    // offsetWidth/Height ignore the popupIn transform, unlike getBoundingClientRect on the menu.
+    // offsetWidth/Height ignore the enter transform, unlike getBoundingClientRect on the menu.
     const next = computePosition(trigger.getBoundingClientRect(), menu.offsetWidth, menu.offsetHeight, align, side);
     const prev = positionRef.current;
     if (prev && prev.top === next.top && prev.left === next.left && prev.placement === next.placement) return;
@@ -234,8 +265,9 @@ function MenuPanel({ id, triggerRef, align, side, className, initialFocus, onClo
     setPosition(next);
   }, [triggerRef, align, side]);
 
-  // Measure after mount (before paint) and follow the trigger on resize / any scroll.
+  // Measure after mount (before paint) and follow the trigger on resize / any scroll while open.
   useLayoutEffect(() => {
+    if (!open) return;
     updatePosition();
     let frame = 0;
     const schedule = () => {
@@ -252,21 +284,22 @@ function MenuPanel({ id, triggerRef, align, side, className, initialFocus, onClo
       window.removeEventListener('scroll', schedule, true);
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [updatePosition]);
+  }, [open, updatePosition]);
 
-  // Focus the first (or last) enabled item once the menu is positioned and visible.
-  // `initialFocus` is intentionally read once, at the moment the menu becomes visible.
-  const positioned = position !== null;
-  const initialFocusRef = useRef(initialFocus);
+  // Focus the first (or last) enabled item once the menu is positioned and open.
+  // `initialFocus` is read when the menu opens (the parent sets it just before opening).
+  const ready = open && position !== null;
   useEffect(() => {
-    if (!positioned) return;
+    if (!ready) return;
     const items = getItems(menuRef.current);
-    const target = initialFocusRef.current === 'last' ? items[items.length - 1] : items[0];
+    const target = initialFocus === 'last' ? items[items.length - 1] : items[0];
     (target ?? menuRef.current)?.focus({ preventScroll: true });
-  }, [positioned]);
+  }, [ready]);
 
   // Outside click, Escape (captured so it never reaches an enclosing Dialog) and window blur.
+  // Only while open: a closing menu ignores input.
   useEffect(() => {
+    if (!open) return;
     const onDocumentMouseDown = (e: MouseEvent) => {
       const target = e.target as Node | null;
       if (!target) return;
@@ -289,9 +322,10 @@ function MenuPanel({ id, triggerRef, align, side, className, initialFocus, onClo
       document.removeEventListener('keydown', onDocumentKeyDown, true);
       window.removeEventListener('blur', onWindowBlur);
     };
-  }, [triggerRef]);
+  }, [open, triggerRef]);
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!open) return;
     if (e.key === 'Tab') {
       // Close and hand focus back to the trigger; the browser then continues tabbing from there.
       onCloseRef.current(true);
@@ -328,17 +362,21 @@ function MenuPanel({ id, triggerRef, align, side, className, initialFocus, onClo
       id={id}
       role="menu"
       tabIndex={-1}
+      data-kit-pop=""
+      data-state={open ? 'open' : 'closed'}
       data-side={position?.placement}
       className={cn(
-        'fixed z-[60] max-h-[calc(100vh-1rem)] min-w-[10rem] overflow-y-auto rounded-lg border border-border bg-popover p-1 text-sm text-foreground shadow-xl outline-none',
+        'fixed z-[9999] max-h-[calc(100vh-1rem)] min-w-[10rem] overflow-y-auto rounded-lg border border-border bg-popover p-1 text-sm text-foreground shadow-xl outline-none',
+        // Enter 180 ms / exit 120 ms, same keyframes as Popover (index.css).
+        'data-[state=open]:animate-[popupIn_180ms_var(--ease-out)]',
+        'data-[state=closed]:animate-[popupOut_120ms_var(--ease-out)_forwards] data-[state=closed]:pointer-events-none',
         className,
       )}
       style={{
         top: position?.top ?? 0,
         left: position?.left ?? 0,
         visibility: position ? undefined : 'hidden',
-        transformOrigin: position?.placement === 'top' ? 'bottom' : 'top',
-        animation: position ? 'popupIn 120ms ease-out' : undefined,
+        transformOrigin: position?.origin,
       }}
       onKeyDown={onKeyDown}
     >
@@ -384,7 +422,8 @@ export const DropdownMenuItem = forwardRef<HTMLButtonElement, DropdownMenuItemPr
         tabIndex={-1}
         disabled={disabled}
         className={cn(
-          'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-foreground hover:bg-muted focus:bg-muted focus:outline-none disabled:pointer-events-none disabled:opacity-50',
+          // No transition: the highlight follows the pointer or the arrow keys at once.
+          'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-foreground transition-none hover:bg-muted focus:bg-muted focus:outline-none disabled:pointer-events-none disabled:opacity-50',
           destructive && 'text-destructive hover:bg-destructive/10 focus:bg-destructive/10',
           className,
         )}

@@ -1,0 +1,25 @@
+[
+  {
+    "type": "lidMapping",
+    "data": {
+      "lid": "222222222222222@lid",
+      "phoneJid": "84912345678@s.whatsapp.net",
+      "phone": "84912345678"
+    }
+  },
+  {
+    "type": "call",
+    "data": {
+      "kind": "offer",
+      "callId": "C0FFEE1234567890",
+      "from": {
+        "jid": "222222222222222@lid",
+        "lid": "222222222222222@lid",
+        "phone": "84912345678"
+      },
+      "chat": "222222222222222@lid",
+      "media": "video",
+      "timestamp": 1765500000000
+    }
+  }
+]

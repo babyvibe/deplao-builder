@@ -27,11 +27,17 @@ import { useChatStore } from '@/store/chat/chatStore';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { messageQueue, generateTempId, extractMsgIdFromResponse } from '@/lib/chat/send/MessageQueue';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
+import type { Channel } from '../../../../configs/channels/channelConfig';
 import { isNonZalo, CHANNEL, isZalo, isTelegram, isFacebook } from '@/lib/channels/channelHelper';
 import ChannelBadge from '@/components/common/avatars/ChannelBadge';
 import { CloseIcon, EditIcon, FolderIcon, ImageIcon, MonitorIcon, RefreshIcon, SendIcon, StarIcon, TrashIcon } from '@/components/common/icons';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { rem } from '@/lib/app/uiScale';
+import { Input } from '@/components/ui';
+import { useOverlayMotion } from '@/components/ui/dialog';
+import AccountSelect from '@/components/common/accounts/AccountSelect';
+import { showConfirm } from '@/components/common/ConfirmDialog';
 
 interface LibraryItem {
   uuid: string;
@@ -94,6 +100,10 @@ export default function LibraryPickerModal({
     ...(replyToMsgId && /^\d+$/.test(String(replyToMsgId)) ? { replyToMsgId: String(replyToMsgId) } : {}),
   };
   const topicField = topicRootMessageId ? { topic_id: String(topicRootMessageId) } : {};
+  // Enter / exit motion: the overlay, and one hook per right-click menu (called before any return)
+  const overlayMotionRef = useOverlayMotion('dialog');
+  const menuMotionRef = useOverlayMotion('popover');
+  const folderMenuMotionRef = useOverlayMotion('popover');
   const accounts = useAccountStore(state => state.accounts);
   const libraryAccounts = useMemo(() => Array.from(new Map(
     accounts.filter(account => !!account.zalo_id).map(account => [account.zalo_id, account]),
@@ -133,7 +143,6 @@ export default function LibraryPickerModal({
   const closeMenus = useCallback(() => {
     setMenuTarget(null); setMenuPos(null);
     setMoveFolderTarget(null); setFolderPos(null);
-    setScopeDropdownOpen(false);
   }, []);
 
   const handleMenuClick = useCallback((e: React.MouseEvent, uuid: string) => {
@@ -147,9 +156,6 @@ export default function LibraryPickerModal({
 
   // Drag & drop upload
   const [isDragOver, setIsDragOver] = useState(false);
-  // Library scope dropdown
-  const [scopeDropdownOpen, setScopeDropdownOpen] = useState(false);
-  const scopeDropdownRef = useRef<HTMLDivElement>(null);
 
   const gridRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -190,17 +196,6 @@ export default function LibraryPickerModal({
     }
   }, [changeLibraryScope, libraryAccounts, libraryScope, zaloId]);
 
-  // Close scope dropdown on outside click
-  useEffect(() => {
-    if (!scopeDropdownOpen) return;
-    const handler = (e: MouseEvent) => {
-      if (scopeDropdownRef.current && !scopeDropdownRef.current.contains(e.target as Node)) {
-        setScopeDropdownOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, [scopeDropdownOpen]);
 
   // ── Load folders (filtered by type) ───────────────────────────
 
@@ -366,8 +361,11 @@ export default function LibraryPickerModal({
   };
 
   const handleDeleteFolder = async (id: number) => {
-    // Use Electron's confirm dialog (window.confirm is available)
-    const ok = window.confirm?.(tr('Xoá thư mục này? File trong thư mục sẽ không bị xoá.')) ?? true;
+    const ok = await showConfirm({
+      title: tr('Xoá thư mục này? File trong thư mục sẽ không bị xoá.'),
+      confirmText: tr('Xoá thư mục'),
+      variant: 'danger',
+    });
     if (!ok) return;
     try {
       await DataAccessor.deleteLibraryFolder(id);
@@ -416,7 +414,11 @@ export default function LibraryPickerModal({
 
   /** Permanently delete the item */
   const handleDeleteItem = async (uuid: string) => {
-    const ok = window.confirm?.(tr('Xoá file này khỏi thư viện? Hành động này không thể hoàn tác.')) ?? true;
+    const ok = await showConfirm({
+      title: tr('Xoá file này khỏi thư viện? Hành động này không thể hoàn tác.'),
+      confirmText: tr('Xoá'),
+      variant: 'danger',
+    });
     if (!ok) return;
     const res = await DataAccessor.deleteLibraryItem(uuid);
     if (res.success) {
@@ -479,8 +481,7 @@ export default function LibraryPickerModal({
   const getTargetAccount = () => useAccountStore.getState().accounts.find(
     account => account.zalo_id === zaloId || account.facebook_id === zaloId,
   );
-  const getTargetChannel = () => (getTargetAccount()?.channel || CHANNEL.ZALO) as
-    'zalo' | 'facebook' | 'telegram_bot' | 'telegram_user';
+  const getTargetChannel = () => (getTargetAccount()?.channel || CHANNEL.ZALO) as Channel;
 
   /** Get the auth object from the current account */
   const getAuthForZaloId = async (): Promise<any> => {
@@ -824,45 +825,45 @@ export default function LibraryPickerModal({
     return (
     <div key={folder.id}>
       {isRenaming ? (
-        <div className="px-2 py-1" style={{ paddingLeft: `${12 + depth * 16}px` }}>
-          <input autoFocus
+        <div className="px-2 py-1" style={{ paddingLeft: `${rem(12 + depth * 16)}` }}>
+          <Input controlSize="sm" autoFocus
             value={folderInput.value}
             onChange={e => setFolderInput({ ...folderInput, value: e.target.value })}
             onKeyDown={e => { if (e.key === 'Enter') submitFolderInput(); if (e.key === 'Escape') setFolderInput(null); }}
             onBlur={() => setTimeout(() => submitFolderInput(), 200)}
-            className="w-full px-2 py-1 text-xs bg-muted border border-blue-500 rounded-lg text-foreground outline-none"
+            className="w-full"
           />
         </div>
       ) : (
       <div
         onContextMenu={(e) => { e.preventDefault(); setShowFolderMenu(showFolderMenu === folder.id ? null : folder.id); }}
-        className={`flex items-center gap-1 px-3 py-1.5 rounded-lg cursor-pointer text-sm transition-all group relative ${
+        className={`flex items-center gap-1 px-3 py-1.5 rounded-lg cursor-pointer text-sm transition-colors group relative ${
           activeFolderId === folder.id
             ? 'bg-blue-600/30 text-blue-300'
             : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
         }`}
-        style={{ paddingLeft: `${12 + depth * 16}px` }}
+        style={{ paddingLeft: `${rem(12 + depth * 16)}` }}
       >
         <span onClick={() => setActiveFolderId(activeFolderId === folder.id ? undefined as any : folder.id)} className="flex items-center gap-2 flex-1 min-w-0">
           <span><FolderIcon className="w-4 h-4" /></span>
           <span className="truncate">{folder.name}</span>
           {libraryScope === 'all' && (
-            <span className="text-[9px] text-subtle-foreground truncate max-w-20">
+            <span className="text-9 text-subtle-foreground truncate max-w-20">
               {libraryAccounts.find(account => account.zalo_id === folder.owner_zalo_id)?.display_name
                 || libraryAccounts.find(account => account.zalo_id === folder.owner_zalo_id)?.full_name
                 || tr('Trang')}
             </span>
           )}
-          <span className="text-[10px] mb-2">{folder.item_count || 0}</span>
+          <span className="text-10 mb-2">{folder.item_count || 0}</span>
         </span>
 
         {/* ⋯ menu button */}
         <div className="relative">
           <button onClick={(e) => { e.stopPropagation(); setShowFolderMenu(showFolderMenu === folder.id ? null : folder.id); }}
-            className="p-1 rounded-md text-muted-foreground hover:text-foreground opacity-0 group-hover:opacity-100 transition-all text-sm">⋯</button>
+            className="p-1 rounded-md text-muted-foreground hover:text-foreground opacity-0 group-hover:opacity-100 transition-[color,background-color,border-color,opacity] text-sm">⋯</button>
 
           {showFolderMenu === folder.id && (
-            <div className="absolute right-0 top-full mt-1 bg-muted border border-input rounded-xl shadow-2xl z-50 py-1 w-40"
+            <FolderActionMenu className="absolute right-0 top-full mt-1 origin-top-right bg-muted border border-input rounded-xl shadow-2xl z-50 py-1 w-40"
               onClick={e => e.stopPropagation()}>
               <button onClick={() => handleAddChildFolder(folder.id)}
                 className="w-full text-left px-3 py-1.5 text-xs text-foreground hover:bg-accent flex items-center gap-2">{trx('<0/> Thêm thư mục con', { 0: <FolderIcon className="w-4 h-4 inline" /> })}</button>
@@ -870,7 +871,7 @@ export default function LibraryPickerModal({
                 className="w-full text-left px-3 py-1.5 text-xs text-foreground hover:bg-accent flex items-center gap-2">{trx('<0/> Đổi tên', { 0: <EditIcon className="w-3.5 h-3.5" /> })}</button>
               <button onClick={() => handleDeleteFolder(folder.id)}
                 className="w-full text-left px-3 py-1.5 text-xs text-red-400 hover:bg-accent flex items-center gap-2">{trx('<0/> Xoá', { 0: <TrashIcon className="w-4 h-4 inline" /> })}</button>
-            </div>
+            </FolderActionMenu>
           )}
         </div>
       </div>
@@ -889,10 +890,10 @@ export default function LibraryPickerModal({
       <React.Fragment key={folder.id}>
         <button onClick={() => handleMoveToFolder(itemUuid, folder.id)}
           className="w-full text-left px-3 py-1.5 text-xs text-foreground hover:bg-muted flex items-center gap-2 truncate"
-          style={{ paddingLeft: `${12 + depth * 16}px` }}>
+          style={{ paddingLeft: `${rem(12 + depth * 16)}` }}>
           <span><FolderIcon className="w-4 h-4" /></span>
           <span className="truncate">{folder.name}</span>
-          {folder.item_count ? <span className="ml-auto text-[10px] text-muted-foreground">{folder.item_count}</span> : null}
+          {folder.item_count ? <span className="ml-auto text-10 text-muted-foreground">{folder.item_count}</span> : null}
         </button>
         {children.map(child => renderFolderPickerItem(child, itemUuid, depth + 1))}
       </React.Fragment>
@@ -900,8 +901,8 @@ export default function LibraryPickerModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={onClose}>
-      <div className="w-full max-w-5xl h-[85vh] bg-card border border-border rounded-2xl shadow-2xl flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
+    <div ref={overlayMotionRef} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={onClose}>
+      <div data-overlay-panel className="w-full max-w-5xl h-[85vh] bg-card border border-border rounded-2xl shadow-2xl flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-3 border-b border-border/50">
           <h2 className="text-lg font-semibold text-foreground">{typeLabel}</h2>
@@ -916,20 +917,20 @@ export default function LibraryPickerModal({
             <div className="flex items-center justify-between px-4 py-2 border-b border-border/50">
               <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">{tr('Thư mục')}</span>
               <button onClick={() => handleCreateFolder()}
-                className="w-7 h-7 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-lg font-bold flex items-center justify-center transition-colors shadow-md"
+                className="w-7 h-7 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-lg font-bold flex items-center justify-center transition-colors shadow-md press-sm"
                 title={tr('Tạo thư mục mới')}
               >＋</button>
             </div>
             <div className="flex-1 overflow-y-auto py-2 px-2 space-y-0.5">
               <div onClick={() => setActiveFolderId(undefined as any)}
-                className={`flex items-center gap-2 px-3 py-1.5 rounded-lg cursor-pointer text-sm transition-all ${
+                className={`flex items-center gap-2 px-3 py-1.5 rounded-lg cursor-pointer text-sm transition-colors ${
                   activeFolderId === undefined ? 'bg-blue-600/30 text-blue-300' : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
                 }`}>
                 <span>📂</span>
                 <span className="flex-1">{tr('Tất cả')}</span>
               </div>
               <div onClick={() => setActiveFolderId(-1)}
-                className={`flex items-center gap-2 px-3 py-1.5 rounded-lg cursor-pointer text-sm transition-all ${
+                className={`flex items-center gap-2 px-3 py-1.5 rounded-lg cursor-pointer text-sm transition-colors ${
                   activeFolderId === -1 ? 'bg-blue-600/30 text-blue-300' : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
                 }`}>
                 <StarIcon className="w-4 h-4 text-yellow-400" />
@@ -938,13 +939,13 @@ export default function LibraryPickerModal({
               <div className="h-px bg-muted/50 my-2" />
               {folderInput?.mode === 'create' && (
                 <div className="px-2 py-1">
-                  <input autoFocus
+                  <Input controlSize="sm" autoFocus
                     value={folderInput.value}
                     onChange={e => setFolderInput({ ...folderInput, value: e.target.value })}
                     onKeyDown={e => { if (e.key === 'Enter') submitFolderInput(); if (e.key === 'Escape') setFolderInput(null); }}
                     onBlur={() => setTimeout(() => submitFolderInput(), 200)}
                     placeholder={tr('Tên thư mục...')}
-                    className="w-full px-2 py-1 text-xs bg-muted border border-border-strong rounded-lg text-foreground placeholder-subtle-foreground outline-none"
+                    className="w-full"
                   />
                 </div>
               )}
@@ -958,103 +959,22 @@ export default function LibraryPickerModal({
           {/* ─── Right content (70%) ─── */}
           <div className="w-3/4 flex flex-col">
             <div className="flex items-center gap-2 px-4 py-2 border-b border-border/50">
-              {/* Library scope dropdown */}
-              <div className="relative shrink-0" ref={scopeDropdownRef}>
-                <button
-                  onClick={() => setScopeDropdownOpen(p => !p)}
-                  className="flex items-center gap-2 px-3 py-1.5 bg-muted border border-input rounded-lg text-sm text-left hover:border-border-strong transition-colors min-w-[160px] max-w-[200px]"
-                  title={tr('Chọn phạm vi thư viện')}
-                >
-                  {libraryScope === 'all' ? (
-                    <>
-                      <span className="w-6 h-6 rounded-full bg-gradient-to-br from-blue-500 to-purple-500 flex items-center justify-center text-white text-[10px] font-bold flex-shrink-0 text-white-important">★</span>
-                      <span className="text-foreground truncate">{tr('Tất cả trang')}</span>
-                    </>
-                  ) : (() => {
-                    const acc = libraryAccounts.find(a => a.zalo_id === libraryScope);
-                    return acc ? (
-                      <>
-                        <div className="relative flex-shrink-0">
-                          <div className="w-6 h-6 rounded-full overflow-hidden ring-1 ring-foreground/10">
-                            {acc.avatar_url ? (
-                              <img src={acc.avatar_url} alt="" className="w-full h-full object-cover"
-                                onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
-                            ) : (
-                              <div className="w-full h-6 bg-blue-600 flex items-center justify-center text-white font-bold text-[10px]">
-                                {(acc.display_name || acc.full_name || '?').charAt(0).toUpperCase()}
-                              </div>
-                            )}
-                          </div>
-                          <div className="absolute -top-0.5 -left-0.5 z-10 pointer-events-none scale-[0.6]">
-                            <ChannelBadge channel={(acc.channel as any) || CHANNEL.ZALO} size="sm" />
-                          </div>
-                        </div>
-                        <span className="text-foreground truncate">{acc.display_name || acc.full_name || acc.zalo_id}</span>
-                      </>
-                    ) : (
-                      <span className="text-subtle-foreground">{tr('Chọn trang...')}</span>
-                    );
-                  })()}
-                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={`ml-auto flex-shrink-0 text-muted-foreground transition-transform ${scopeDropdownOpen ? 'rotate-180' : ''}`}>
-                    <polyline points="6 9 12 15 18 9"/>
-                  </svg>
-                </button>
-                {scopeDropdownOpen && (
-                  <div className="absolute left-0 top-full mt-1 bg-muted border border-input rounded-xl shadow-2xl z-50 overflow-hidden min-w-[200px] max-h-[280px] overflow-y-auto">
-                    {/* All pages */}
-                    <button
-                      onClick={() => { changeLibraryScope('all'); setScopeDropdownOpen(false); }}
-                      className={`w-full flex items-center gap-3 px-3 py-2.5 transition-colors ${libraryScope === 'all' ? 'bg-blue-500/10' : 'hover:bg-accent'}`}
-                    >
-                      <span className="w-8 h-8 rounded-full bg-gradient-to-br from-blue-500 to-purple-500 flex items-center justify-center text-white text-xs font-bold flex-shrink-0 text-white-important">★</span>
-                      <div className="flex-1 min-w-0 text-left">
-                        <span className="text-sm text-foreground block">{tr('Tất cả trang')}</span>
-                        <span className="text-[10px] text-muted-foreground block">{trx('{{count}} trang', { count: libraryAccounts.length })}</span>
-                      </div>
-                      {libraryScope === 'all' && (
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" strokeWidth="2.5" className="flex-shrink-0"><polyline points="20 6 9 17 4 12"/></svg>
-                      )}
-                    </button>
-                    <div className="border-t border-input/50" />
-                    {/* Individual accounts */}
-                    {libraryAccounts.map(acc => {
-                      const isChecked = libraryScope === acc.zalo_id;
-                      return (
-                        <button key={acc.zalo_id}
-                          onClick={() => { changeLibraryScope(acc.zalo_id); setScopeDropdownOpen(false); }}
-                          className={`w-full flex items-center gap-3 px-3 py-2.5 transition-colors ${isChecked ? 'bg-blue-500/10' : 'hover:bg-accent'}`}
-                        >
-                          <div className="relative flex-shrink-0">
-                            <div className="w-8 h-8 rounded-full overflow-hidden ring-1 ring-foreground/10">
-                              {acc.avatar_url ? (
-                                <img src={acc.avatar_url} alt="" className="w-full h-full object-cover"
-                                  onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
-                              ) : (
-                                <div className="w-full h-8 bg-blue-600 flex items-center justify-center text-white font-bold text-xs">
-                                  {(acc.display_name || acc.full_name || '?').charAt(0).toUpperCase()}
-                                </div>
-                              )}
-                            </div>
-                            <div className="absolute -top-0.5 -left-0.5 z-10 pointer-events-none scale-[0.6]">
-                              <ChannelBadge channel={(acc.channel as any) || CHANNEL.ZALO} size="sm" />
-                            </div>
-                          </div>
-                          <div className="flex-1 min-w-0 text-left">
-                            <span className="text-sm text-foreground truncate block">{acc.display_name || acc.full_name || acc.zalo_id}</span>
-                            <span className="text-[10px] text-muted-foreground truncate block">{acc.phone || acc.zalo_id}</span>
-                          </div>
-                          {isChecked && (
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" strokeWidth="2.5" className="flex-shrink-0"><polyline points="20 6 9 17 4 12"/></svg>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-              <input value={search} onChange={e => setSearch(e.target.value)}
+              {/* Library scope: the kit account picker, with an "all pages" row first */}
+              <AccountSelect
+                accounts={libraryAccounts}
+                value={libraryScope === 'all' ? null : libraryScope}
+                onChange={(id) => changeLibraryScope(id ?? 'all')}
+                allLabel={tr('Tất cả trang')}
+                allDetail={tr('{{count}} trang', { count: libraryAccounts.length })}
+                placeholder={tr('Chọn trang...')}
+                controlSize="sm"
+                align="start"
+                triggerClassName="min-w-40 max-w-[12.5rem] shrink-0"
+                aria-label={tr('Chọn phạm vi thư viện')}
+              />
+              <Input value={search} onChange={e => setSearch(e.target.value)}
                 placeholder={tr('Tìm trong thư viện...')}
-                className="min-w-0 flex-1 px-3 py-1.5 bg-muted border border-input rounded-lg text-sm text-foreground placeholder-subtle-foreground"
+                className="min-w-0 flex-1"
               />
             </div>
 
@@ -1064,7 +984,7 @@ export default function LibraryPickerModal({
               onDragEnter={handleDragEnter}
               onDragLeave={handleDragLeave}
               onDrop={handleDrop}
-              className={`flex-1 overflow-y-auto p-4 transition-all ${isDragOver ? 'bg-blue-900/20 border-2 border-dashed border-blue-500/50 rounded-lg' : ''}`}>
+              className={`flex-1 overflow-y-auto p-4 transition-colors ${isDragOver ? 'bg-blue-900/20 border-2 border-dashed border-blue-500/50 rounded-lg' : ''}`}>
               {items.length === 0 && !loading && (
                 <div className="flex flex-col items-center justify-center h-full text-muted-foreground">
                   <span className="text-4xl mb-2">📂</span>
@@ -1080,7 +1000,7 @@ export default function LibraryPickerModal({
                     <div key={item.uuid} className="relative group">
                       {/*** Thumbnail (overflow-hidden removed — dropdowns render here without being clipped) ***/}
                       <div onClick={() => toggleSelect(item.uuid)}
-                        className={`relative aspect-square rounded-xl cursor-pointer border-2 transition-all ${
+                        className={`relative aspect-square rounded-xl cursor-pointer border-2 transition-[color,background-color,border-color,box-shadow] ${
                           selected.has(item.uuid) ? 'border-blue-500 ring-2 ring-blue-500/40' : 'border-transparent hover:border-border-strong'
                         }`}>
                         {/*** Clip only the images, not the dropdown ***/}
@@ -1092,7 +1012,7 @@ export default function LibraryPickerModal({
                         <div className={`absolute top-1 left-1 z-10 ${!item.is_favorite ? 'opacity-0 group-hover:opacity-100' : ''} transition-opacity`}>
                           <div className="bg-accent backdrop-blur-sm rounded-lg p-1 shadow-lg">
                             <button onClick={(e) => { e.stopPropagation(); handleToggleFavorite(item.uuid, item.is_favorite); }}
-                              className="text-[11px] leading-none block" title={item.is_favorite ? tr('Bỏ yêu thích') : tr('Yêu thích')}>
+                              className="text-11 leading-none block" title={item.is_favorite ? tr('Bỏ yêu thích') : tr('Yêu thích')}>
                               {item.is_favorite ? <StarIcon className="w-4 h-4 text-yellow-400" /> : <StarIcon className="w-4 h-4 text-muted-foreground" />}
                             </button>
                           </div>
@@ -1101,7 +1021,7 @@ export default function LibraryPickerModal({
                         {/*** ⋮ button (top-right, on hover): the menu is fixed at modal level ***/}
                         <div className="absolute top-1 right-1 z-20 opacity-0 group-hover:opacity-100 transition-opacity">
                           <button onClick={(e) => handleMenuClick(e, item.uuid)}
-                            className="bg-accent backdrop-blur-sm rounded-lg p-2 shadow-lg text-foreground hover:text-foreground text-sm leading-none">⋮</button>
+                            className="bg-accent backdrop-blur-sm rounded-lg p-2 shadow-lg text-foreground hover:text-foreground text-sm leading-none press">⋮</button>
                         </div>
 
                         {selected.has(item.uuid) && (
@@ -1115,17 +1035,17 @@ export default function LibraryPickerModal({
                       <div className="mt-0.5 px-0.5">
                         {editingName === item.uuid ? (
                           <div className="flex items-center gap-1">
-                            <input ref={editInputRef} value={editingValue}
+                            <Input controlSize="sm" ref={editInputRef} value={editingValue}
                               onChange={e => setEditingValue(e.target.value)}
                               onBlur={() => submitRename(item.uuid)}
                               onKeyDown={e => { if (e.key === 'Enter') submitRename(item.uuid); if (e.key === 'Escape') setEditingName(null); }}
-                              className="flex-1 text-[10px] bg-muted border border-border-strong rounded px-1 py-0.5 text-foreground outline-none"
+                              className="flex-1"
                             />
                             <button onClick={() => submitRename(item.uuid)}
                               className="text-green-400 hover:text-green-300 text-xs">✓</button>
                           </div>
                         ) : (
-                          <span className="block text-[10px] text-muted-foreground truncate">{item.name}</span>
+                          <span className="block text-10 text-muted-foreground truncate">{item.name}</span>
                         )}
                       </div>
 
@@ -1141,7 +1061,7 @@ export default function LibraryPickerModal({
                     <div key={item.uuid} className="relative group">
                       {/*** Thumbnail (overflow-hidden removed for dropdown) ***/}
                       <div onClick={() => toggleSelect(item.uuid)}
-                        className={`relative aspect-video rounded-xl cursor-pointer border-2 transition-all ${
+                        className={`relative aspect-video rounded-xl cursor-pointer border-2 transition-colors ${
                           selected.has(item.uuid) ? 'border-blue-500' : 'border-transparent hover:border-border-strong'
                         }`}>
                         {/*** Clip the video icon separately ***/}
@@ -1153,7 +1073,7 @@ export default function LibraryPickerModal({
                         <div className={`absolute top-1 left-1 z-10 ${!item.is_favorite ? 'opacity-0 group-hover:opacity-100' : ''} transition-opacity`}>
                           <div className="bg-black/50 backdrop-blur-sm rounded-lg p-1 shadow-lg">
                             <button onClick={(e) => { e.stopPropagation(); handleToggleFavorite(item.uuid, item.is_favorite); }}
-                              className="text-[11px] leading-none block" title={item.is_favorite ? tr('Bỏ yêu thích') : tr('Yêu thích')}>
+                              className="text-11 leading-none block" title={item.is_favorite ? tr('Bỏ yêu thích') : tr('Yêu thích')}>
                               {item.is_favorite ? <StarIcon className="w-4 h-4 text-yellow-400" /> : <StarIcon className="w-4 h-4 text-muted-foreground" />}
                             </button>
                           </div>
@@ -1168,11 +1088,11 @@ export default function LibraryPickerModal({
                         <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/70 p-1.5 pointer-events-none">
                           {editingName === item.uuid ? (
                             <div className="flex items-center gap-1 w-full pointer-events-auto">
-                              <input ref={editInputRef} value={editingValue}
+                              <Input controlSize="sm" ref={editInputRef} value={editingValue}
                                 onChange={e => setEditingValue(e.target.value)}
                                 onBlur={() => submitRename(item.uuid)}
                                 onKeyDown={e => { if (e.key === 'Enter') submitRename(item.uuid); if (e.key === 'Escape') setEditingName(null); }}
-                                className="flex-1 text-xs bg-card border border-border-strong rounded px-1 py-0.5 text-foreground outline-none"
+                                className="flex-1"
                               />
                               <button onClick={() => submitRename(item.uuid)}
                                 className="text-green-400 hover:text-green-300 text-xs">✓</button>
@@ -1198,18 +1118,18 @@ export default function LibraryPickerModal({
                 <div className="space-y-2">
                   {items.filter(i => i.type === 'file').map(item => (
                     <div key={item.uuid} onClick={() => toggleSelect(item.uuid)}
-                      className={`flex items-center gap-3 px-4 py-3 rounded-xl cursor-pointer border transition-all group ${
+                      className={`flex items-center gap-3 px-4 py-3 rounded-xl cursor-pointer border transition-colors group ${
                         selected.has(item.uuid) ? 'border-blue-500 bg-blue-500/10' : 'border-border/50 hover:border-border-strong bg-card/50'
                       }`}>
                       <span className="text-2xl">{getFileIcon(item.name)}</span>
                       <div className="flex-1 min-w-0">
                         {editingName === item.uuid ? (
                           <div className="flex items-center gap-1">
-                            <input ref={editInputRef} value={editingValue}
+                            <Input controlSize="sm" ref={editInputRef} value={editingValue}
                               onChange={e => setEditingValue(e.target.value)}
                               onBlur={() => submitRename(item.uuid)}
                               onKeyDown={e => { if (e.key === 'Enter') submitRename(item.uuid); if (e.key === 'Escape') setEditingName(null); }}
-                              className="flex-1 text-sm bg-muted border border-border-strong rounded px-2 py-1 text-foreground outline-none"
+                              className="flex-1"
                               onClick={e => e.stopPropagation()}
                             />
                             <button onClick={(e) => { e.stopPropagation(); submitRename(item.uuid); }}
@@ -1225,7 +1145,7 @@ export default function LibraryPickerModal({
                       {/*** ⋮ Menu button ***/}
                       <div className="relative opacity-0 group-hover:opacity-100 transition-opacity">
                         <button onClick={(e) => handleMenuClick(e, item.uuid)}
-                          className="bg-black/40 hover:bg-black/60 rounded-lg px-1.5 py-1 text-sm text-foreground/80 hover:text-white">⋮</button>
+                          className="bg-black/40 hover:bg-black/60 rounded-lg px-1.5 py-1 text-sm text-foreground/80 hover:text-white press">⋮</button>
                       </div>
                       {selected.has(item.uuid) && <span className="text-blue-400 ml-1">✓</span>}
                     </div>
@@ -1247,10 +1167,10 @@ export default function LibraryPickerModal({
           <input ref={directInputRef} type="file" multiple accept={getAcceptType(initialType)} onChange={handleDirectFile} className="hidden" />
           <button onClick={() => fileInputRef.current?.click()} disabled={uploading}
             title={tr('Lưu vào thư viện của {{uploadOwnerLabel}}', { uploadOwnerLabel })}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-700/80 hover:bg-indigo-600 text-white-important text-xs rounded-lg transition-colors disabled:opacity-50"><SendIcon className="w-4 h-4 inline" /> {uploading ? tr('Đang tải...') : tr('Upload vào {{uploadOwnerLabel}}', { uploadOwnerLabel })}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-700/80 hover:bg-indigo-600 text-white-important text-xs rounded-lg transition-colors disabled:opacity-50 press"><SendIcon className="w-4 h-4 inline" /> {uploading ? tr('Đang tải...') : tr('Upload vào {{uploadOwnerLabel}}', { uploadOwnerLabel })}
           </button>
           <button onClick={() => directInputRef.current?.click()}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-muted hover:bg-accent text-foreground text-xs rounded-lg transition-colors">{trx('<0/> Chọn từ Máy tính', { 0: <MonitorIcon className="w-4 h-4 inline" /> })}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-muted hover:bg-accent text-foreground text-xs rounded-lg transition-colors press">{trx('<0/> Chọn từ Máy tính', { 0: <MonitorIcon className="w-4 h-4 inline" /> })}
           </button>
           <div className="flex-1" />
           <span className="text-xs text-muted-foreground">{trx('{{count}} file', { count: selectedItems.length })}</span>
@@ -1259,7 +1179,7 @@ export default function LibraryPickerModal({
               selectedItems.length > 0
                 ? 'bg-blue-600 hover:bg-blue-500 text-white'
                 : 'bg-muted text-muted-foreground cursor-not-allowed'
-            }`}>
+            } press`}>
             {trx('Gửi {{v1}}', { v1: selectedItems.length ? `${selectedItems.length} file` : '' })}
           </button>
         </div>
@@ -1272,7 +1192,7 @@ export default function LibraryPickerModal({
         return (
           <>
             <div className="fixed inset-0 z-[99]" onClick={closeMenus} />
-            <div className="fixed z-[100] bg-card border border-input rounded-xl shadow-2xl py-1 w-48"
+            <div ref={menuMotionRef} className="fixed z-[100] origin-top-left bg-card border border-input rounded-xl shadow-2xl py-1 w-48"
               style={{ top: menuPos.top, left: menuPos.left }} onClick={e => e.stopPropagation()}>
               <button onClick={() => { handleToggleFavorite(item.uuid, item.is_favorite); closeMenus(); }}
                 className="w-full text-left px-3 py-1.5 text-xs text-foreground hover:bg-muted flex items-center gap-2">
@@ -1310,9 +1230,9 @@ export default function LibraryPickerModal({
         return (
           <>
             <div className="fixed inset-0 z-[99]" onClick={closeMenus} />
-            <div className="fixed z-[100] bg-card border border-input rounded-xl shadow-2xl py-1 min-w-[180px] max-h-[260px] overflow-y-auto"
+            <div ref={folderMenuMotionRef} className="fixed z-[100] origin-top-left bg-card border border-input rounded-xl shadow-2xl py-1 min-w-[11.25rem] max-h-[16.25rem] overflow-y-auto"
               style={{ top: folderPos.top, left: folderPos.left }} onClick={e => e.stopPropagation()}>
-              <div className="px-3 py-1.5 text-[10px] text-muted-foreground uppercase tracking-wider">{tr('Chuyển đến')}</div>
+              <div className="px-3 py-1.5 text-10 text-muted-foreground uppercase tracking-wider">{tr('Chuyển đến')}</div>
               {rootFolders.length === 0 && (
                 <p className="px-3 py-2 text-xs text-muted-foreground">{tr('Chưa có thư mục')}</p>
               )}
@@ -1333,6 +1253,14 @@ export default function LibraryPickerModal({
 // ── ImagePreview component ─────────────────────────────────────
 
 /** Show the image with fallbacks: _thumbLocalPath/_localPath (boss) → thumbUrl → fileUrl (employee) → placeholder */
+// Folder ⋯ menu: its own component so the motion hook is called unconditionally (the menu is in a list loop)
+function FolderActionMenu({ className, onClick, children }: {
+  className: string; onClick?: (e: React.MouseEvent<HTMLDivElement>) => void; children: React.ReactNode;
+}) {
+  const motionRef = useOverlayMotion('popover');
+  return <div ref={motionRef} className={className} onClick={onClick}>{children}</div>;
+}
+
 function ImagePreview({ item }: { item: any }) {
   const [src, setSrc] = useState<string | null>(null);
   const [err, setErr] = useState(false);

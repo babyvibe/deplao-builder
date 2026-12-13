@@ -1,15 +1,17 @@
 import React, { useRef } from 'react';
 import ipc from '@/lib/ipc';
+import { BrandLogo } from '@/components/common/brand/BrandLogo';
 import {
-  AlertIcon, BotIcon, ChartIcon, ChatIcon, CheckIcon, ClipboardListIcon, FileTextIcon, LightningIcon, RocketIcon,
+  AlertIcon, BotIcon, ChartIcon, ChatIcon, CheckIcon, ClipboardListIcon, FileTextIcon, LightningIcon,
   SparklesIcon, SunIcon, TargetIcon, TerminalIcon, WrenchIcon,
 } from '@/components/common/icons';
 import { Badge, BulletList, Card, Paragraph, SectionTitle, StepList } from './introUi';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { githubIssueUrl } from '@/lib/app/appLinks';
 
 const NINE_ROUTER_DASHBOARD_URL = 'http://localhost:20128';
-const NINE_ROUTER_ISSUE_URL = 'https://github.com/babyvibe/deplao-builder/issues/31';
+const NINE_ROUTER_ISSUE_URL = githubIssueUrl(31);
 
 /**
  * Opens another page of the app like the "Tất cả tính năng" (All features) panel: changes the view, then tells the target page to open the right tab.
@@ -50,14 +52,14 @@ function SetupStep({ n, title, tag, done, children }: {
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 mb-1 flex-wrap">
           <span className="text-foreground text-xs font-semibold">{title}</span>
-          {tag && <span className="text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded-full">{tag}</span>}
+          {tag && <span className="text-10 text-muted-foreground bg-muted px-1.5 py-0.5 rounded-full">{tag}</span>}
           {done && (
-            <span className="text-[10px] text-success bg-success/15 px-1.5 py-0.5 rounded-full inline-flex items-center gap-0.5">
+            <span className="text-10 text-success bg-success/15 px-1.5 py-0.5 rounded-full inline-flex items-center gap-0.5">
               {trx('<0/> xong', { 0: <CheckIcon className="w-3 h-3" /> })}
             </span>
           )}
         </div>
-        <div className="text-muted-foreground text-[11px] leading-relaxed space-y-1.5">{children}</div>
+        <div className="text-muted-foreground text-11 leading-relaxed space-y-1.5">{children}</div>
       </div>
     </div>
   );
@@ -87,6 +89,9 @@ export function AIAssistantPanel() {
             {trx('Nền tảng hỗ trợ: <0>OpenAI, Google Gemini, Anthropic Claude, DeepSeek, Grok (xAI), Mistral AI</0> và các cổng trung gian <1>9Router</1> (chạy trên máy bạn, có model miễn phí), <2>OpenRouter</2> (một API key dùng nhiều model).', { 0: <strong />, 1: <strong />, 2: <strong /> })}
           </p>
         </div>
+        <Paragraph>
+          {trx('Có gói ChatGPT Plus, Pro hoặc Claude? Cài ứng dụng <0>Trợ lý AI trên máy</0> từ <1>Kho ứng dụng</1> (Công cụ → Ứng dụng, API & Webhook) để chạy AI bằng gói đó, không cần API key và không trả tiền theo token.', { 0: <strong className="text-foreground font-semibold" />, 1: <strong className="text-foreground font-semibold" /> })}
+        </Paragraph>
         <button
           type="button"
           onClick={() => nineRouterRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
@@ -101,8 +106,8 @@ export function AIAssistantPanel() {
         <div className="grid grid-cols-2 gap-2">
           {FEATURES.map(f => (
             <div key={f.name} className="bg-muted rounded-lg p-2.5">
-              <p className="text-foreground text-[11px] font-medium">{f.icon} {f.name}</p>
-              <p className="text-muted-foreground text-[11px] mt-0.5">{f.desc}</p>
+              <p className="text-foreground text-11 font-medium">{f.icon} {f.name}</p>
+              <p className="text-muted-foreground text-11 mt-0.5">{f.desc}</p>
             </div>
           ))}
         </div>
@@ -178,9 +183,7 @@ export function AIAssistantPanel() {
       {/* ─── 9Router: free AI through a relay gateway that runs on the machine ───────── */}
       <div ref={nineRouterRef} className="border-t border-border/50 pt-4 space-y-4">
         <div className="flex items-start gap-3">
-          <span className="w-9 h-9 rounded-xl bg-primary/10 border border-primary/30 text-primary flex items-center justify-center flex-shrink-0">
-            <RocketIcon className="w-4 h-4" />
-          </span>
+          <BrandLogo brand="9router" size={36} className="rounded-xl flex-shrink-0" />
           <div>
             <h3 className="text-foreground font-bold text-base">{tr('9Router - dùng AI miễn phí ngay trên máy bạn')}</h3>
             <p className="text-muted-foreground text-xs mt-0.5 leading-relaxed">
@@ -246,8 +249,8 @@ export function AIAssistantPanel() {
             <div className="flex items-start gap-2.5">
               <SunIcon className="w-4 h-4 text-primary flex-shrink-0 mt-0.5" />
               <div>
-                <p className="text-foreground text-[11px] font-semibold">{tr('Danh sách model 9Router là danh sách có sẵn trong Deplao')}</p>
-                <p className="text-muted-foreground text-[11px] leading-relaxed mt-0.5">
+                <p className="text-foreground text-11 font-semibold">{tr('Danh sách model 9Router là danh sách có sẵn trong Deplao')}</p>
+                <p className="text-muted-foreground text-11 leading-relaxed mt-0.5">
                   {trx('Danh sách này chưa tự đồng bộ theo Dashboard 9Router. Model mới hoặc model không có trong danh sách: chọn <0>Custom model - tự nhập...</0> rồi gõ đúng tên model như trong Dashboard. Gặp lỗi kết nối 9Router? ', { 0: <strong className="text-foreground" /> })}
                   <button
                     type="button"
@@ -290,14 +293,14 @@ export function AIAssistantPanel() {
           <button
             type="button"
             onClick={openAIAssistantPage}
-            className="px-4 py-2 bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-medium rounded-lg transition-colors"
+            className="px-4 py-2 bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-medium rounded-lg transition-colors press"
           >
             {tr('Mở trang Trợ lý AI →')}
           </button>
           <button
             type="button"
             onClick={() => ipc.shell?.openExternal(NINE_ROUTER_DASHBOARD_URL)}
-            className="px-4 py-2 bg-muted hover:bg-accent text-foreground text-xs font-medium rounded-lg transition-colors"
+            className="px-4 py-2 bg-muted hover:bg-accent text-foreground text-xs font-medium rounded-lg transition-colors press"
           >
             {tr('Mở Dashboard 9Router')}
           </button>

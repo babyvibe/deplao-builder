@@ -3,7 +3,7 @@
 SDK cho plugin Deplao.
 
 - **UI plugin (iframe):** không cần cài gì. Thêm `<script src="/__deplao/sdk.js"></script>` vào trang của plugin; Deplao phục vụ đúng phiên bản khớp với app. File `web.js` ở đây là bản sao cho bundler hoặc UI chạy trên server ngoài (plugin remote).
-- **Giao diện:** tự do — HTML/CSS/JS thuần, Tailwind, React, Vue, Svelte… (build ra file tĩnh trong thư mục UI của plugin), CSS hoàn toàn của bạn. Muốn hợp theme sáng/tối của Deplao thì đọc `deplao.ui.theme()` / `onTheme()` hoặc dùng các biến CSS `--dp-*` mà SDK gắn sẵn lên trang (tuỳ chọn).
+- **Giao diện:** tự do — HTML/CSS/JS thuần, Tailwind, React, Vue, Svelte… (build ra file tĩnh trong thư mục UI của plugin), CSS hoàn toàn của bạn. Muốn hợp theme sáng/tối của Deplao thì đọc `deplao.ui.theme()` / `onTheme()` hoặc dùng các biến CSS `--dp-*` mà SDK gắn sẵn lên trang (tuỳ chọn). `--dp-font-size` là cỡ chữ gốc của Deplao: đặt `html { font-size: var(--dp-font-size, 16px) }` và ghi kích thước bằng rem để trang theo Cài đặt → Cỡ chữ.
 - **Backend (runtime `local`):** nhận `ctx.deplao` trong `activate`, `nodes`, `routes`, `handlers`, `commands`, `aiProviders`. Kiểu xem `index.d.ts` (`PluginBackend`, `BackendContext`).
 
 ```js

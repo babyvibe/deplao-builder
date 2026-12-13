@@ -135,6 +135,7 @@ const FIELDS: Record<string, FieldDef> = {
 const ZALO_MESSAGE = ['content', 'fromName', 'fromId', 'threadId', 'isGroup', 'groupName', 'threadType', 'msgId', 'cliMsgId', 'images', 'images[0]', 'fromPhone', 'timestamp', 'isSelf', 'zaloId'];
 const FB_MESSAGE = ['content', 'fromName', 'fromId', 'threadId', 'messageId', 'attachments', 'msgType', 'typeChat', 'isSelf', 'timestamp', 'fbAccountId'];
 const TG_MESSAGE = ['content', 'fromName', 'fromId', 'chatId', 'threadId', 'isGroup', 'messageId', 'msgType', 'caption', 'preview', 'attachments', 'fromPhone', 'isSelf', 'timestamp', 'accountId'];
+const CHANNEL_MESSAGE = ['content', 'fromName', 'fromId', 'chatId', 'threadId', 'isGroup', 'messageId', 'msgType', 'preview', 'attachments', 'isSelf', 'timestamp', 'accountId'];
 const TGBOT_MESSAGE = ['content', 'fromName', 'fromId', 'chatId', 'chatType', 'chatTitle', 'messageId', 'isSelf', 'timestamp', 'accountId'];
 
 const TRIGGER_FIELDS: Record<string, string[]> = {
@@ -159,6 +160,8 @@ const TRIGGER_FIELDS: Record<string, string[]> = {
   'fb.trigger.unsend':      ['messageId', 'threadId', 'fbAccountId'],
   'fb.trigger.groupEvent':  ['groupEventType', 'threadId', 'fromName', 'actorFbId', 'participantId', 'participantName', 'participants', 'fbAccountId'],
   'tg.trigger.message':     TG_MESSAGE,
+  'wa.trigger.message':     CHANNEL_MESSAGE,
+  'ig.trigger.message':     CHANNEL_MESSAGE,
   'tg.trigger.unsend':      ['chatId', 'messageId', 'threadId', 'accountId', 'timestamp'],
   'tg.trigger.groupEvent':  ['eventType', 'fromName', 'fromId', 'memberNames', 'memberIds', 'chatId', 'systemText', 'accountId', 'timestamp'],
   'tgbot.trigger.message':       TGBOT_MESSAGE,

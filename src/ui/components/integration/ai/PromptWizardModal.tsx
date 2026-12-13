@@ -10,6 +10,7 @@ import { Spinner } from '@/components/common/PageLoading';
 import { AlertIcon, BookIcon, BotIcon, BrainIcon, CalendarIcon, CampaignIcon, ChatIcon, CheckIcon, ClipboardListIcon, CloseIcon, CoffeeIcon, DollarIcon, EditIcon, FileTextIcon, HeadphonesIcon, HeartIcon, HomeIcon, LightningIcon, MapPinIcon, MonitorIcon, PackageIcon, PaletteIcon, RefreshIcon, RocketIcon, SearchIcon, ShieldIcon, ShoppingCartIcon, SmileIcon, SparklesIcon, StarIcon, SunIcon, TargetIcon, TruckIcon, UserIcon, UsersIcon } from '@/components/common/icons';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { Dialog, DialogBody, DialogFooter, DialogHeader, Input, Textarea } from '@/components/ui';
 
 
 // ─── Data: Industries ──────────────────────────────────────────────────────────
@@ -579,31 +580,34 @@ Viết tự nhiên, cụ thể, dùng emoji, có thể copy dùng ngay. Không d
 
   // ─── Render ──────────────────────────────────────────────────────────────
 
+  // Typed data that a close would lose: the dialog asks before it closes.
+  const wizardDirty = !!(quickIndustry || quickGoal || customIndustry || chatRefineInput
+    || extraInfo.products || extraInfo.price || extraInfo.usp || extraInfo.policy || extraInfo.insight);
+
   return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={onClose}>
-      <div className="bg-popover border border-border rounded-2xl shadow-2xl w-[780px] max-h-[88vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
+    <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }} size="xl" dirty={wizardDirty}>
         {/* ─ Header ─ */}
-        <div className="px-5 py-3 border-b border-border flex items-center gap-3 flex-shrink-0">
+        <DialogHeader className="items-center gap-3 border-b border-border px-5 py-3">
           <SparklesIcon className="w-5 h-5 text-yellow-400" />
           <div className="flex-1 min-w-0">
             <h2 className="text-sm font-bold text-foreground">{tr('Gợi ý Prompt bằng AI')}</h2>
-            <p className="text-[10px] text-muted-foreground">{tr('Tạo prompt chuyên nghiệp trong vài phút - không cần biết viết prompt')}</p>
+            <p className="text-10 text-muted-foreground">{tr('Tạo prompt chuyên nghiệp trong vài phút - không cần biết viết prompt')}</p>
           </div>
           {/* Tab switcher */}
           <div className="flex items-center bg-card rounded-lg p-0.5 gap-0.5 flex-shrink-0">
             <button onClick={() => { setTab('create'); if (step === 5 && !result) setStep(1); }}
-              className={`px-3 py-1 rounded-md text-xs transition-colors ${tab === 'create' ? 'bg-blue-600 text-white' : 'text-muted-foreground hover:text-foreground'}`}>{trx('<0/> Tạo mới', { 0: <PaletteIcon className="w-4 h-4 inline" /> })}
+              className={`px-3 py-1 rounded-md text-xs transition-colors ${tab === 'create' ? 'bg-blue-600 text-white' : 'text-muted-foreground hover:text-foreground'} press`}>{trx('<0/> Tạo mới', { 0: <PaletteIcon className="w-4 h-4 inline" /> })}
             </button>
             <button onClick={() => setTab('library')}
-              className={`px-3 py-1 rounded-md text-xs transition-colors ${tab === 'library' ? 'bg-blue-600 text-white' : 'text-muted-foreground hover:text-foreground'}`}>
+              className={`px-3 py-1 rounded-md text-xs transition-colors ${tab === 'library' ? 'bg-blue-600 text-white' : 'text-muted-foreground hover:text-foreground'} press`}>
               {trx('<0/> Thư viện', { 0: <BookIcon className="w-4 h-4 inline" /> })}
             </button>
           </div>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors flex-shrink-0 w-7 h-7 flex items-center justify-center rounded-lg hover:bg-card"><CloseIcon className="w-4 h-4" /></button>
-        </div>
+          <button onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors flex-shrink-0 w-7 h-7 flex items-center justify-center rounded-lg hover:bg-card press-sm"><CloseIcon className="w-4 h-4" /></button>
+        </DialogHeader>
 
         {/* ─ Body ─ */}
-        <div className="flex-1 overflow-y-auto">
+        <DialogBody className="space-y-0 p-0">
           {tab === 'create' && step < 5 && (
             <div className="p-5">
               {/* Quick mode bar */}
@@ -613,26 +617,26 @@ Viết tự nhiên, cụ thể, dùng emoji, có thể copy dùng ngay. Không d
                   <span className="text-xs font-medium text-foreground/80">{tr('Chế độ nhanh - 1 click ra prompt')}</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <input type="text" value={quickIndustry} onChange={e => setQuickIndustry(e.target.value)}
+                  <Input controlSize="sm" type="text" value={quickIndustry} onChange={e => setQuickIndustry(e.target.value)}
                     placeholder={tr('VD: Bán mỹ phẩm, spa, bất động sản...')}
-                    className="flex-1 bg-muted border border-input rounded-lg px-3 py-1.5 text-xs text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500"/>
-                  <input type="text" value={quickGoal} onChange={e => setQuickGoal(e.target.value)}
+                    className="flex-1"/>
+                  <Input controlSize="sm" type="text" value={quickGoal} onChange={e => setQuickGoal(e.target.value)}
                     placeholder={tr('Mục tiêu (tuỳ chọn)')}
-                    className="w-40 bg-muted border border-input rounded-lg px-3 py-1.5 text-xs text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500"/>
+                    className="w-40"/>
                   <button onClick={handleQuickGenerate} disabled={generating || !assistantId}
-                    className="px-3 py-1.5 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white text-xs font-medium rounded-lg transition-all disabled:opacity-50 flex-shrink-0 whitespace-nowrap">
+                    className="px-3 py-1.5 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white text-xs font-medium rounded-lg transition-[color,background-color,border-color,opacity] disabled:opacity-50 flex-shrink-0 whitespace-nowrap press">
                     {generating ? <Spinner size={4} /> : <LightningIcon className="w-4 h-4" />} {tr('Tạo nhanh')}
                   </button>
                 </div>
                 {!assistantId && (
-                  <p className="text-[10px] text-amber-400 mt-1.5">{trx('<0/> Lưu trợ lý AI trước để sử dụng tính năng gợi ý (cần API Key hoạt động)', { 0: <AlertIcon className="w-3 h-3 inline" /> })}</p>
+                  <p className="text-10 text-amber-400 mt-1.5">{trx('<0/> Lưu trợ lý AI trước để sử dụng tính năng gợi ý (cần API Key hoạt động)', { 0: <AlertIcon className="w-3 h-3 inline" /> })}</p>
                 )}
               </div>
 
               {/* Divider */}
               <div className="flex items-center gap-3 mb-4">
                 <div className="flex-1 border-t border-border"/>
-                <span className="text-[10px] text-muted-foreground">{tr('hoặc wizard chi tiết')}</span>
+                <span className="text-10 text-muted-foreground">{tr('hoặc wizard chi tiết')}</span>
                 <div className="flex-1 border-t border-border"/>
               </div>
 
@@ -641,9 +645,9 @@ Viết tự nhiên, cụ thể, dùng emoji, có thể copy dùng ngay. Không d
                 {([1, 2, 3, 4] as WizardStep[]).map(s => (
                   <React.Fragment key={s}>
                     <button onClick={() => { if (s < step || (s === step)) setStep(s); }}
-                      className={`w-7 h-7 rounded-full text-xs font-bold flex items-center justify-center transition-all ${
+                      className={`w-7 h-7 rounded-full text-xs font-bold flex items-center justify-center transition-[color,background-color,border-color,transform] ${
                         s === step ? 'bg-blue-600 text-white scale-110' : s < step ? 'bg-blue-600/30 text-blue-400 cursor-pointer hover:bg-blue-600/50' : 'bg-muted text-muted-foreground'
-                      }`}>{s}</button>
+                      } press-sm`}>{s}</button>
                     {s < 4 && <div className={`flex-1 h-0.5 rounded ${s < step ? 'bg-blue-600/50' : 'bg-muted'}`}/>}
                   </React.Fragment>
                 ))}
@@ -653,40 +657,40 @@ Viết tự nhiên, cụ thể, dùng emoji, có thể copy dùng ngay. Không d
               {step === 1 && (
                 <div>
                   <h3 className="text-sm font-semibold text-foreground mb-1">{tr('🧱 Bước 1: Chọn ngành nghề')}</h3>
-                  <p className="text-[10px] text-muted-foreground mb-3">{tr('Chọn ngành để AI tạo prompt phù hợp nhất')}</p>
-                  <input type="text" value={industrySearch} onChange={e => setIndustrySearch(e.target.value)}
+                  <p className="text-10 text-muted-foreground mb-3">{tr('Chọn ngành để AI tạo prompt phù hợp nhất')}</p>
+                  <Input controlSize="sm" type="text" value={industrySearch} onChange={e => setIndustrySearch(e.target.value)}
                     placeholder={tr('Tìm ngành...')}
-                    className="w-full bg-card border border-border rounded-lg px-3 py-2 text-xs text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500 mb-3"/>
-                  <div className="grid grid-cols-3 gap-2 max-h-[260px] overflow-y-auto pr-1">
+                    className="w-full mb-3"/>
+                  <div className="grid grid-cols-3 gap-2 max-h-[16.25rem] overflow-y-auto pr-1">
                     {filteredIndustries.map(ind => (
                       <button key={ind.key} onClick={() => setSelectedIndustry(ind.key)}
-                        className={`p-3 rounded-xl border text-left transition-all ${
+                        className={`p-3 rounded-xl border text-left transition-[color,background-color,border-color,box-shadow] ${
                           selectedIndustry === ind.key
                             ? 'bg-blue-600/20 border-blue-500 ring-1 ring-blue-500/50'
                             : 'bg-card/60 border-border hover:border-input hover:bg-card'
-                        }`}>
+                        } press-lg`}>
                         <span className="text-xl">{ind.icon}</span>
                         <p className="text-xs font-medium text-foreground mt-1">{ind.label}</p>
-                        <p className="text-[10px] text-muted-foreground mt-0.5">{ind.desc}</p>
+                        <p className="text-10 text-muted-foreground mt-0.5">{ind.desc}</p>
                       </button>
                     ))}
                     {/* Custom */}
                     <button onClick={() => setSelectedIndustry('custom')}
-                      className={`p-3 rounded-xl border text-left transition-all ${
+                      className={`p-3 rounded-xl border text-left transition-[color,background-color,border-color,box-shadow] ${
                         selectedIndustry === 'custom'
                           ? 'bg-blue-600/20 border-blue-500 ring-1 ring-blue-500/50'
                           : 'bg-card/60 border-border hover:border-input hover:bg-card'
-                      }`}>
+                      } press-lg`}>
                       <EditIcon className="w-5 h-5" />
                       <p className="text-xs font-medium text-foreground mt-1">{tr('Khac')}</p>
-                      <p className="text-[10px] text-muted-foreground mt-0.5">{tr('Tự nhập ngành')}</p>
+                      <p className="text-10 text-muted-foreground mt-0.5">{tr('Tự nhập ngành')}</p>
                     </button>
                   </div>
                   {selectedIndustry === 'custom' && (
-                    <input type="text" value={customIndustry} onChange={e => setCustomIndustry(e.target.value)}
+                    <Input controlSize="sm" type="text" value={customIndustry} onChange={e => setCustomIndustry(e.target.value)}
                       placeholder={tr('Nhập tên ngành nghề...')}
                       autoFocus
-                      className="w-full mt-3 bg-card border border-border rounded-lg px-3 py-2 text-xs text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500"/>
+                      className="w-full mt-3"/>
                   )}
                 </div>
               )}
@@ -695,19 +699,19 @@ Viết tự nhiên, cụ thể, dùng emoji, có thể copy dùng ngay. Không d
               {step === 2 && (
                 <div>
                   <h3 className="text-sm font-semibold text-foreground mb-1">{trx('<0/> Bước 2: Mục tiêu sử dụng AI', { 0: <TargetIcon className="w-4 h-4 inline" /> })}</h3>
-                  <p className="text-[10px] text-muted-foreground mb-3">{tr('Có thể chọn nhiều mục tiêu')}</p>
+                  <p className="text-10 text-muted-foreground mb-3">{tr('Có thể chọn nhiều mục tiêu')}</p>
                   <div className="grid grid-cols-2 gap-2">
                     {GOALS.map(g => (
                       <button key={g.key} onClick={() => setSelectedGoals(toggleMulti(selectedGoals, g.key))}
-                        className={`p-3 rounded-xl border text-left transition-all flex items-start gap-3 ${
+                        className={`p-3 rounded-xl border text-left transition-[color,background-color,border-color,box-shadow] flex items-start gap-3 ${
                           selectedGoals.includes(g.key)
                             ? 'bg-blue-600/20 border-blue-500 ring-1 ring-blue-500/50'
                             : 'bg-card/60 border-border hover:border-input hover:bg-card'
-                        }`}>
+                        } press-lg`}>
                         <span className="text-xl flex-shrink-0">{g.icon}</span>
                         <div className="min-w-0">
                           <p className="text-xs font-medium text-foreground">{g.label}</p>
-                          <p className="text-[10px] text-muted-foreground mt-0.5">{g.desc}</p>
+                          <p className="text-10 text-muted-foreground mt-0.5">{g.desc}</p>
                         </div>
                         {selectedGoals.includes(g.key) && <span className="text-blue-400 text-sm flex-shrink-0 ml-auto">✓</span>}
                       </button>
@@ -720,18 +724,18 @@ Viết tự nhiên, cụ thể, dùng emoji, có thể copy dùng ngay. Không d
               {step === 3 && (
                 <div>
                   <h3 className="text-sm font-semibold text-foreground mb-1">{trx('<0/> Bước 3: Phong cách trả lời', { 0: <UsersIcon className="w-4 h-4 inline" /> })}</h3>
-                  <p className="text-[10px] text-muted-foreground mb-3">{tr('Chọn nhiều để phối hợp phong cách → tạo tone prompt')}</p>
+                  <p className="text-10 text-muted-foreground mb-3">{tr('Chọn nhiều để phối hợp phong cách → tạo tone prompt')}</p>
                   <div className="grid grid-cols-3 gap-2">
                     {TONES.map(t => (
                       <button key={t.key} onClick={() => setSelectedTones(toggleMulti(selectedTones, t.key))}
-                        className={`p-3 rounded-xl border text-center transition-all ${
+                        className={`p-3 rounded-xl border text-center transition-[color,background-color,border-color,box-shadow] ${
                           selectedTones.includes(t.key)
                             ? 'bg-blue-600/20 border-blue-500 ring-1 ring-blue-500/50'
                             : 'bg-card/60 border-border hover:border-input hover:bg-card'
-                        }`}>
+                        } press`}>
                         <span className="text-xl">{t.icon}</span>
                         <p className="text-xs font-medium text-foreground mt-1">{t.label}</p>
-                        <p className="text-[10px] text-muted-foreground mt-0.5">{t.desc}</p>
+                        <p className="text-10 text-muted-foreground mt-0.5">{t.desc}</p>
                         {selectedTones.includes(t.key) && <span className="text-blue-400 text-xs mt-1 block">✓</span>}
                       </button>
                     ))}
@@ -745,39 +749,39 @@ Viết tự nhiên, cụ thể, dùng emoji, có thể copy dùng ngay. Không d
                   <div className="flex items-center justify-between mb-1">
                     <h3 className="text-sm font-semibold text-foreground">{trx('<0/> Bước 4: Thông tin bổ sung', { 0: <EditIcon className="w-4 h-4 inline" /> })}</h3>
                     <button onClick={handleAutoFillExtra} disabled={generating || !assistantId}
-                      className="text-[10px] px-2.5 py-1 rounded-lg bg-purple-600/20 text-purple-400 hover:bg-purple-600/30 border border-purple-600/30 transition-colors disabled:opacity-50">
+                      className="text-10 px-2.5 py-1 rounded-lg bg-purple-600/20 text-purple-400 hover:bg-purple-600/30 border border-purple-600/30 transition-colors disabled:opacity-50 press">
                       {generating ? <>{trx('<0/> Đang gợi ý...', { 0: <Spinner size={3} /> })}</> : <>{trx('<0/> Tôi chưa có → AI tự đề xuất', { 0: <BotIcon className="w-4 h-4 inline" /> })}</>}
                     </button>
                   </div>
-                  <p className="text-[10px] text-muted-foreground mb-3">{tr('Tuỳ chọn - thêm thông tin để prompt chính xác hơn. Không cần POS hay file, nhập trực tiếp tại đây.')}</p>
+                  <p className="text-10 text-muted-foreground mb-3">{tr('Tuỳ chọn - thêm thông tin để prompt chính xác hơn. Không cần POS hay file, nhập trực tiếp tại đây.')}</p>
                   <div className="space-y-4">
 
                     {/* Product overview */}
                     <div>
-                      <label className="block text-[10px] text-muted-foreground mb-1">{tr('Mô tả chung về sản phẩm/dịch vụ')}</label>
-                      <textarea value={extraInfo.products} onChange={e => setExtraInfo({ ...extraInfo, products: e.target.value })}
+                      <label className="block text-10 text-muted-foreground mb-1">{tr('Mô tả chung về sản phẩm/dịch vụ')}</label>
+                      <Textarea value={extraInfo.products} onChange={e => setExtraInfo({ ...extraInfo, products: e.target.value })}
                         rows={2}
                         placeholder={tr('VD: Shop chuyên skincare Hàn Quốc, chủ yếu kem dưỡng, serum, tẩy trang cho da dầu mụn...')}
-                        className="w-full bg-card border border-border rounded-lg px-3 py-2 text-xs text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500 resize-y min-h-[48px]"/>
+                        className="w-full resize-y min-h-12"/>
                     </div>
 
                     {/* Structured product lines */}
                     <div>
                       <div className="flex items-center justify-between mb-1.5">
-                        <label className="text-[10px] text-muted-foreground flex items-center gap-1">{trx('<0/> Danh sách sản phẩm chi tiết<1>(sẽ đính kèm vào prompt)</1>', { 0: <PackageIcon className="w-4 h-4 inline" />, 1: <span className="text-[9px] text-muted-foreground" /> })}
+                        <label className="text-10 text-muted-foreground flex items-center gap-1">{trx('<0/> Danh sách sản phẩm chi tiết<1>(sẽ đính kèm vào prompt)</1>', { 0: <PackageIcon className="w-4 h-4 inline" />, 1: <span className="text-9 text-muted-foreground" /> })}
                         </label>
-                        <span className="text-[9px] text-muted-foreground">{productLines.filter(p => p.name.trim()).length} {tr('sản phẩm')}</span>
+                        <span className="text-9 text-muted-foreground">{productLines.filter(p => p.name.trim()).length} {tr('sản phẩm')}</span>
                       </div>
                       <div className="bg-card rounded-xl border border-border/50 overflow-hidden">
                         {/* Table header */}
                         <div className="grid grid-cols-[1fr_140px_1fr_32px] gap-1.5 px-3 py-1.5 bg-card border-b border-border/50">
-                          <span className="text-[9px] text-muted-foreground font-semibold uppercase tracking-wide">{tr('Tên sản phẩm')}</span>
-                          <span className="text-[9px] text-muted-foreground font-semibold uppercase tracking-wide">{tr('Giá')}</span>
-                          <span className="text-[9px] text-muted-foreground font-semibold uppercase tracking-wide">{tr('Ghi chú (mô tả, SKU...)')}</span>
+                          <span className="text-9 text-muted-foreground font-semibold uppercase tracking-wide">{tr('Tên sản phẩm')}</span>
+                          <span className="text-9 text-muted-foreground font-semibold uppercase tracking-wide">{tr('Giá')}</span>
+                          <span className="text-9 text-muted-foreground font-semibold uppercase tracking-wide">{tr('Ghi chú (mô tả, SKU...)')}</span>
                           <span/>
                         </div>
                         {/* Product rows */}
-                        <div className="max-h-[200px] overflow-y-auto">
+                        <div className="max-h-[12.5rem] overflow-y-auto">
                           {productLines.map((line, idx) => (
                             <div key={idx} className="grid grid-cols-[1fr_140px_1fr_32px] gap-1.5 px-3 py-1 items-center border-b border-border/50 last:border-b-0 hover:bg-muted/20 transition-colors">
                               <input type="text" value={line.name}
@@ -793,54 +797,54 @@ Viết tự nhiên, cụ thể, dùng emoji, có thể copy dùng ngay. Không d
                                 placeholder={tr('VD: Chiết xuất tự nhiên, best seller...')}
                                 className="bg-transparent border-0 text-xs text-muted-foreground placeholder-subtle-foreground focus:outline-none py-1"/>
                               <button onClick={() => { if (productLines.length > 1) setProductLines(productLines.filter((_, i) => i !== idx)); }}
-                                className="w-6 h-6 flex items-center justify-center rounded text-muted-foreground hover:text-red-400 hover:bg-red-900/20 transition-colors text-[10px]"
+                                className="w-6 h-6 flex items-center justify-center rounded text-muted-foreground hover:text-red-400 hover:bg-red-900/20 transition-colors text-10 press-sm"
                                 title={tr('Xóa dòng')}>✕</button>
                             </div>
                           ))}
                         </div>
                         {/* Add row button */}
                         <button onClick={() => setProductLines([...productLines, { name: '', price: '', note: '' }])}
-                          className="w-full px-3 py-1.5 text-[10px] text-muted-foreground hover:text-blue-400 hover:bg-muted/30 transition-colors border-t border-border/30 flex items-center justify-center gap-1">
+                          className="w-full px-3 py-1.5 text-10 text-muted-foreground hover:text-blue-400 hover:bg-muted/30 transition-colors border-t border-border/30 flex items-center justify-center gap-1 press">
                           {tr('+ Thêm sản phẩm')}
                         </button>
                       </div>
-                      <p className="text-[9px] text-muted-foreground mt-1">{trx('<0/> Nhập tên + giá → AI sẽ biết chính xác sản phẩm để tư vấn. Không cần file hay POS.', { 0: <SunIcon className="w-4 h-4 inline" /> })}</p>
+                      <p className="text-9 text-muted-foreground mt-1">{trx('<0/> Nhập tên + giá → AI sẽ biết chính xác sản phẩm để tư vấn. Không cần file hay POS.', { 0: <SunIcon className="w-4 h-4 inline" /> })}</p>
                     </div>
 
                     {/* Price + USP row */}
                     <div className="grid grid-cols-2 gap-3">
                       <div>
-                        <label className="block text-[10px] text-muted-foreground mb-1">{tr('Mức giá chung')}</label>
-                        <textarea value={extraInfo.price} onChange={e => setExtraInfo({ ...extraInfo, price: e.target.value })}
+                        <label className="block text-10 text-muted-foreground mb-1">{tr('Mức giá chung')}</label>
+                        <Textarea value={extraInfo.price} onChange={e => setExtraInfo({ ...extraInfo, price: e.target.value })}
                           rows={2}
                           placeholder={tr('VD: Skincare: 199k-599k\nCombo tiết kiệm: 399k (2 sản phẩm)\nFreeship đơn từ 500k')}
-                          className="w-full bg-card border border-border rounded-lg px-3 py-2 text-xs text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500 resize-y min-h-[56px]"/>
+                          className="w-full resize-y min-h-14"/>
                       </div>
                       <div>
-                        <label className="block text-[10px] text-muted-foreground mb-1">{tr('Điểm khác biệt (USP)')}</label>
-                        <textarea value={extraInfo.usp} onChange={e => setExtraInfo({ ...extraInfo, usp: e.target.value })}
+                        <label className="block text-10 text-muted-foreground mb-1">{tr('Điểm khác biệt (USP)')}</label>
+                        <Textarea value={extraInfo.usp} onChange={e => setExtraInfo({ ...extraInfo, usp: e.target.value })}
                           rows={2}
                           placeholder={tr('VD: Chiết xuất tự nhiên 100%\nCam kết hoàn tiền nếu không hiệu quả\nNhập khẩu chính hãng Hàn Quốc')}
-                          className="w-full bg-card border border-border rounded-lg px-3 py-2 text-xs text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500 resize-y min-h-[56px]"/>
+                          className="w-full resize-y min-h-14"/>
                       </div>
                     </div>
 
                     {/* Policy */}
                     <div>
-                      <label className="block text-[10px] text-muted-foreground mb-1">{tr('Chính sách (ship, đổi trả, bảo hành...)')}</label>
-                      <textarea value={extraInfo.policy} onChange={e => setExtraInfo({ ...extraInfo, policy: e.target.value })}
+                      <label className="block text-10 text-muted-foreground mb-1">{tr('Chính sách (ship, đổi trả, bảo hành...)')}</label>
+                      <Textarea value={extraInfo.policy} onChange={e => setExtraInfo({ ...extraInfo, policy: e.target.value })}
                         rows={2}
                         placeholder={tr('VD: Freeship đơn 500k, đổi trả 7 ngày\nBảo hành 12 tháng\nCOD toàn quốc')}
-                        className="w-full bg-card border border-border rounded-lg px-3 py-2 text-xs text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500 resize-y min-h-[56px]"/>
+                        className="w-full resize-y min-h-14"/>
                     </div>
 
                     {/* Customer insight */}
                     <div>
-                      <label className="block text-[10px] text-muted-foreground mb-1">{tr('Insight khách hàng')}</label>
-                      <textarea value={extraInfo.insight} onChange={e => setExtraInfo({ ...extraInfo, insight: e.target.value })}
+                      <label className="block text-10 text-muted-foreground mb-1">{tr('Insight khách hàng')}</label>
+                      <Textarea value={extraInfo.insight} onChange={e => setExtraInfo({ ...extraInfo, insight: e.target.value })}
                         rows={3}
                         placeholder={tr('VD: Khách thường so sánh giá với hàng Trung Quốc, cần chứng minh chất lượng\nPhần lớn là nữ 25-35 tuổi, quan tâm thành phần\nHay hỏi \'dùng bao lâu có kết quả?\'')}
-                        className="w-full bg-card border border-border rounded-lg px-3 py-2 text-xs text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500 resize-y min-h-[72px]"/>
+                        className="w-full resize-y min-h-[4.5rem]"/>
                     </div>
                   </div>
                 </div>
@@ -855,11 +859,11 @@ Viết tự nhiên, cụ thể, dùng emoji, có thể copy dùng ngay. Không d
               <div>
                 <div className="flex items-center justify-between mb-2">
                   <h3 className="text-sm font-semibold text-foreground">{trx('<0/> Prompt đã tạo', { 0: <FileTextIcon className="w-4 h-4 inline" /> })}</h3>
-                  <span className="text-[10px] text-muted-foreground">{trx('{{count}} ký tự', { count: editablePrompt.length })}</span>
+                  <span className="text-10 text-muted-foreground">{trx('{{count}} ký tự', { count: editablePrompt.length })}</span>
                 </div>
-                <textarea value={editablePrompt} onChange={e => setEditablePrompt(e.target.value)}
+                <Textarea value={editablePrompt} onChange={e => setEditablePrompt(e.target.value)}
                   rows={10}
-                  className="w-full bg-card border border-border rounded-xl px-4 py-3 text-xs text-foreground leading-relaxed focus:outline-none focus:border-blue-500 resize-y font-mono"/>
+                  className="w-full resize-y font-mono"/>
               </div>
 
               {/* Breakdown sections */}
@@ -869,26 +873,26 @@ Viết tự nhiên, cụ thể, dùng emoji, có thể copy dùng ngay. Không d
                   <div className="grid grid-cols-2 gap-2">
                     {result.role && (
                       <div className="bg-card rounded-lg p-3 border border-border/50">
-                        <p className="text-[10px] font-semibold text-blue-400 mb-1">{trx('<0/> Vai trò AI', { 0: <TargetIcon className="w-4 h-4 inline" /> })}</p>
-                        <p className="text-[10px] text-muted-foreground leading-relaxed whitespace-pre-wrap">{result.role.replace(/^🎯\s*/, '').substring(0, 200)}</p>
+                        <p className="text-10 font-semibold text-blue-400 mb-1">{trx('<0/> Vai trò AI', { 0: <TargetIcon className="w-4 h-4 inline" /> })}</p>
+                        <p className="text-10 text-muted-foreground leading-relaxed whitespace-pre-wrap">{result.role.replace(/^🎯\s*/, '').substring(0, 200)}</p>
                       </div>
                     )}
                     {result.context && (
                       <div className="bg-card rounded-lg p-3 border border-border/50">
-                        <p className="text-[10px] font-semibold text-green-400 mb-1">{trx('<0/> Context', { 0: <BrainIcon className="w-4 h-4 inline" /> })}</p>
-                        <p className="text-[10px] text-muted-foreground leading-relaxed whitespace-pre-wrap">{result.context.replace(/^🧠\s*/, '').substring(0, 200)}</p>
+                        <p className="text-10 font-semibold text-green-400 mb-1">{trx('<0/> Context', { 0: <BrainIcon className="w-4 h-4 inline" /> })}</p>
+                        <p className="text-10 text-muted-foreground leading-relaxed whitespace-pre-wrap">{result.context.replace(/^🧠\s*/, '').substring(0, 200)}</p>
                       </div>
                     )}
                     {result.tone && (
                       <div className="bg-card rounded-lg p-3 border border-border/50">
-                        <p className="text-[10px] font-semibold text-purple-400 mb-1">{trx('<0/> Tone', { 0: <UsersIcon className="w-4 h-4 inline" /> })}</p>
-                        <p className="text-[10px] text-muted-foreground leading-relaxed whitespace-pre-wrap">{result.tone.replace(/^🗣️\s*/, '').substring(0, 200)}</p>
+                        <p className="text-10 font-semibold text-purple-400 mb-1">{trx('<0/> Tone', { 0: <UsersIcon className="w-4 h-4 inline" /> })}</p>
+                        <p className="text-10 text-muted-foreground leading-relaxed whitespace-pre-wrap">{result.tone.replace(/^🗣️\s*/, '').substring(0, 200)}</p>
                       </div>
                     )}
                     {result.constraints && (
                       <div className="bg-card rounded-lg p-3 border border-border/50">
-                        <p className="text-[10px] font-semibold text-red-400 mb-1">{tr('Ràng buộc')}</p>
-                        <p className="text-[10px] text-muted-foreground leading-relaxed whitespace-pre-wrap">{result.constraints.replace(/^❌\s*/, '').substring(0, 200)}</p>
+                        <p className="text-10 font-semibold text-red-400 mb-1">{tr('Ràng buộc')}</p>
+                        <p className="text-10 text-muted-foreground leading-relaxed whitespace-pre-wrap">{result.constraints.replace(/^❌\s*/, '').substring(0, 200)}</p>
                       </div>
                     )}
                   </div>
@@ -899,18 +903,18 @@ Viết tự nhiên, cụ thể, dùng emoji, có thể copy dùng ngay. Không d
               {showImprove && (
                 <div className="bg-card rounded-xl p-4 border border-purple-600/30">
                   <h4 className="text-xs font-semibold text-purple-400 mb-2">{trx('<0/> Cải thiện prompt', { 0: <SparklesIcon className="w-4 h-4 inline" /> })}</h4>
-                  <p className="text-[10px] text-muted-foreground mb-3">{tr('Chọn hướng cải thiện - AI sẽ viết lại prompt')}</p>
+                  <p className="text-10 text-muted-foreground mb-3">{tr('Chọn hướng cải thiện - AI sẽ viết lại prompt')}</p>
                   <div className="grid grid-cols-2 gap-2">
                     {IMPROVE_OPTIONS.map(opt => (
                       <button key={opt.key} onClick={() => handleImprove(opt.key)} disabled={improveLoading}
-                        className="flex items-center gap-2 p-2 rounded-lg bg-muted/50 hover:bg-muted border border-input hover:border-purple-500/50 transition-colors text-left disabled:opacity-50">
+                        className="flex items-center gap-2 p-2 rounded-lg bg-muted/50 hover:bg-muted border border-input hover:border-purple-500/50 transition-colors text-left disabled:opacity-50 press">
                         <span className="text-sm">{opt.icon}</span>
-                        <span className="text-[10px] text-foreground/80">{opt.label}</span>
+                        <span className="text-10 text-foreground/80">{opt.label}</span>
                       </button>
                     ))}
                   </div>
                   {improveLoading && (
-                    <div className="flex items-center gap-2 mt-3 text-[10px] text-purple-400">
+                    <div className="flex items-center gap-2 mt-3 text-10 text-purple-400">
                       {trx('<0/>Đang cải thiện prompt...', { 0: <Spinner size={3} /> })}
                     </div>
                   )}
@@ -922,15 +926,15 @@ Viết tự nhiên, cụ thể, dùng emoji, có thể copy dùng ngay. Không d
                 <div className="bg-card rounded-xl border border-blue-600/30 overflow-hidden">
                   <div className="px-4 py-2 border-b border-border/50">
                     <h4 className="text-xs font-semibold text-blue-400">{trx('<0/> Chỉnh sửa bằng hội thoại', { 0: <ChatIcon className="w-4 h-4 inline" /> })}</h4>
-                    <p className="text-[10px] text-muted-foreground">{tr('Chat với AI để tinh chỉnh prompt')}</p>
+                    <p className="text-10 text-muted-foreground">{tr('Chat với AI để tinh chỉnh prompt')}</p>
                   </div>
                   <div className="max-h-40 overflow-y-auto p-3 space-y-2">
                     {chatRefineHistory.length === 0 && (
-                      <p className="text-[10px] text-muted-foreground text-center py-2">{tr('VD: "Prompt này hơi cứng", "Thêm phần xử lý từ chối"')}</p>
+                      <p className="text-10 text-muted-foreground text-center py-2">{tr('VD: "Prompt này hơi cứng", "Thêm phần xử lý từ chối"')}</p>
                     )}
                     {chatRefineHistory.map((msg, i) => (
                       <div key={i} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                        <div className={`max-w-[80%] rounded-lg px-3 py-1.5 text-[10px] ${
+                        <div className={`max-w-[80%] rounded-lg px-3 py-1.5 text-10 ${
                           msg.role === 'user' ? 'bg-blue-600/30 text-blue-200' : 'bg-muted text-foreground/80'
                         }`}>
                           <span className="whitespace-pre-wrap">{msg.content.substring(0, 500)}</span>
@@ -948,13 +952,13 @@ Viết tự nhiên, cụ thể, dùng emoji, có thể copy dùng ngay. Không d
                     )}
                   </div>
                   <div className="px-3 pb-3 flex items-center gap-2">
-                    <input type="text" value={chatRefineInput} onChange={e => setChatRefineInput(e.target.value)}
+                    <Input controlSize="sm" type="text" value={chatRefineInput} onChange={e => setChatRefineInput(e.target.value)}
                       onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleChatRefineSend(); } }}
                       placeholder={tr('Nhập yêu cầu chỉnh sửa...')}
-                      className="flex-1 bg-muted border border-input rounded-lg px-3 py-1.5 text-[10px] text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500"/>
+                      className="flex-1"/>
                     <button onClick={handleChatRefineSend} disabled={chatRefineLoading || !chatRefineInput.trim()}
-                      className="w-7 h-7 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 flex items-center justify-center text-white transition-colors flex-shrink-0">
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+                      className="w-7 h-7 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 flex items-center justify-center text-white transition-colors flex-shrink-0 press-sm">
+                      <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="currentColor"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
                     </button>
                   </div>
                 </div>
@@ -965,16 +969,16 @@ Viết tự nhiên, cụ thể, dùng emoji, có thể copy dùng ngay. Không d
           {/* ─── Library tab ─── */}
           {tab === 'library' && !previewTemplate && (
             <div className="p-5">
-              <p className="text-[10px] text-muted-foreground mb-3">{tr('Chọn template có sẵn - preview → áp dụng ngay')}</p>
+              <p className="text-10 text-muted-foreground mb-3">{tr('Chọn template có sẵn - preview → áp dụng ngay')}</p>
               <div className="grid grid-cols-2 gap-2">
                 {PROMPT_TEMPLATES.map(tpl => (
                   <button key={tpl.id} onClick={() => setPreviewTemplate(tpl)}
-                    className="p-3 rounded-xl bg-card border border-border hover:border-blue-500/50 hover:bg-card transition-all text-left">
+                    className="p-3 rounded-xl bg-card border border-border hover:border-blue-500/50 hover:bg-card transition-colors text-left press-lg">
                     <div className="flex items-center gap-2 mb-1">
                       <span className="text-lg">{tpl.icon}</span>
                       <span className="text-xs font-medium text-foreground">{tpl.label}</span>
                     </div>
-                    <p className="text-[10px] text-muted-foreground">{tpl.desc}</p>
+                    <p className="text-10 text-muted-foreground">{tpl.desc}</p>
                   </button>
                 ))}
               </div>
@@ -984,26 +988,26 @@ Viết tự nhiên, cụ thể, dùng emoji, có thể copy dùng ngay. Không d
           {/* Library preview */}
           {tab === 'library' && previewTemplate && (
             <div className="p-5 space-y-3">
-              <button onClick={() => setPreviewTemplate(null)} className="text-[10px] text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1">
+              <button onClick={() => setPreviewTemplate(null)} className="text-10 text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1">
                 {tr('← Quay lại thư viện')}
               </button>
               <div className="flex items-center gap-2">
                 <span className="text-xl">{previewTemplate.icon}</span>
                 <div>
                   <h3 className="text-sm font-semibold text-foreground">{previewTemplate.label}</h3>
-                  <p className="text-[10px] text-muted-foreground">{previewTemplate.desc}</p>
+                  <p className="text-10 text-muted-foreground">{previewTemplate.desc}</p>
                 </div>
               </div>
               <div className="bg-card border border-border rounded-xl px-4 py-3">
-                <pre className="text-[11px] text-foreground/80 leading-relaxed whitespace-pre-wrap font-sans">{previewTemplate.prompt}</pre>
+                <pre className="text-11 text-foreground/80 leading-relaxed whitespace-pre-wrap font-sans">{previewTemplate.prompt}</pre>
               </div>
               <div className="flex items-center gap-2">
                 <button onClick={() => { onApply(previewTemplate.prompt); showNotification(tr('Đã áp dụng template!'), 'success'); onClose(); }}
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium rounded-lg transition-colors">
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium rounded-lg transition-colors press">
                   {trx('<0/> Áp dụng', { 0: <CheckIcon className="w-4 h-4 inline" /> })}
                 </button>
                 <button onClick={() => { navigator.clipboard.writeText(previewTemplate.prompt); showNotification(tr('Đã copy!'), 'success'); }}
-                  className="px-4 py-2 bg-muted hover:bg-accent text-foreground text-xs rounded-lg transition-colors">{trx('<0/> Copy', { 0: <ClipboardListIcon className="w-4 h-4 inline" /> })}
+                  className="px-4 py-2 bg-muted hover:bg-accent text-foreground text-xs rounded-lg transition-colors press">{trx('<0/> Copy', { 0: <ClipboardListIcon className="w-4 h-4 inline" /> })}
                 </button>
                 <button onClick={() => {
                   setEditablePrompt(previewTemplate.prompt);
@@ -1011,16 +1015,16 @@ Viết tự nhiên, cụ thể, dùng emoji, có thể copy dùng ngay. Không d
                   setTab('create');
                   setStep(5);
                 }}
-                  className="px-4 py-2 bg-muted hover:bg-accent text-foreground text-xs rounded-lg transition-colors">
+                  className="px-4 py-2 bg-muted hover:bg-accent text-foreground text-xs rounded-lg transition-colors press">
                   {trx('<0/> Chỉnh sửa', { 0: <EditIcon className="w-4 h-4 inline" /> })}
                 </button>
               </div>
             </div>
           )}
-        </div>
+        </DialogBody>
 
         {/* ─ Footer ─ */}
-        <div className="px-5 py-3 border-t border-border flex items-center gap-2 flex-shrink-0">
+        <DialogFooter className="items-center justify-start gap-2 border-t border-border px-5 py-3">
           {tab === 'create' && step < 5 && (
             <>
               {step > 1 && (
@@ -1030,17 +1034,17 @@ Viết tự nhiên, cụ thể, dùng emoji, có thể copy dùng ngay. Không d
                 </button>
               )}
               <div className="flex-1"/>
-              <span className="text-[10px] text-muted-foreground">{trx('Bước {{step}}/4', { step })}</span>
+              <span className="text-10 text-muted-foreground">{trx('Bước {{step}}/4', { step })}</span>
               {step < 4 && (
                 <button onClick={() => setStep((step + 1) as WizardStep)}
                   disabled={step === 1 && !selectedIndustry}
-                  className="px-4 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium rounded-lg transition-colors disabled:opacity-50">
+                  className="px-4 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium rounded-lg transition-colors disabled:opacity-50 press">
                   {tr('Tiếp theo →')}
                 </button>
               )}
               {step === 4 && (
                 <button onClick={handleGenerate} disabled={generating || !assistantId}
-                  className="px-4 py-1.5 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white text-xs font-medium rounded-lg transition-all disabled:opacity-50">
+                  className="px-4 py-1.5 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white text-xs font-medium rounded-lg transition-[color,background-color,border-color,opacity] disabled:opacity-50 press">
                   {generating ? <>{trx('<0/> Đang tạo...', { 0: <Spinner size={3} /> })}</> : <>{trx('<0/> Tạo prompt', { 0: <SparklesIcon className="w-4 h-4 inline" /> })}</>}
                 </button>
               )}
@@ -1053,31 +1057,30 @@ Viết tự nhiên, cụ thể, dùng emoji, có thể copy dùng ngay. Không d
               </button>
               <div className="flex-1"/>
               <button onClick={() => setShowChatRefine(!showChatRefine)}
-                className={`px-3 py-1.5 text-xs rounded-lg border transition-colors ${showChatRefine ? 'bg-blue-600/20 text-blue-400 border-blue-600/40' : 'text-muted-foreground hover:text-foreground border-input'}`}>{trx('<0/> Chat chỉnh sửa', { 0: <ChatIcon className="w-4 h-4 inline" /> })}
+                className={`px-3 py-1.5 text-xs rounded-lg border transition-colors ${showChatRefine ? 'bg-blue-600/20 text-blue-400 border-blue-600/40' : 'text-muted-foreground hover:text-foreground border-input'} press`}>{trx('<0/> Chat chỉnh sửa', { 0: <ChatIcon className="w-4 h-4 inline" /> })}
               </button>
               <button onClick={() => setShowImprove(!showImprove)}
-                className={`px-3 py-1.5 text-xs rounded-lg border transition-colors ${showImprove ? 'bg-purple-600/20 text-purple-400 border-purple-600/40' : 'text-muted-foreground hover:text-foreground border-input'}`}>
+                className={`px-3 py-1.5 text-xs rounded-lg border transition-colors ${showImprove ? 'bg-purple-600/20 text-purple-400 border-purple-600/40' : 'text-muted-foreground hover:text-foreground border-input'} press`}>
                 {trx('<0/> Cải thiện', { 0: <SparklesIcon className="w-4 h-4 inline" /> })}
               </button>
               <button onClick={handleRegenerate} disabled={generating}
-                className="px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground border border-input rounded-lg transition-colors disabled:opacity-50">
+                className="px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground border border-input rounded-lg transition-colors disabled:opacity-50 press">
                 {generating ? <Spinner size={3} /> : <RefreshIcon className="w-4 h-4 inline" />} {tr('Tạo lại')}
               </button>
-              <button onClick={handleCopy} className="px-3 py-1.5 text-xs bg-muted hover:bg-accent text-foreground rounded-lg transition-colors">{trx('<0/> Copy', { 0: <ClipboardListIcon className="w-4 h-4 inline" /> })}
+              <button onClick={handleCopy} className="px-3 py-1.5 text-xs bg-muted hover:bg-accent text-foreground rounded-lg transition-colors press">{trx('<0/> Copy', { 0: <ClipboardListIcon className="w-4 h-4 inline" /> })}
               </button>
               <button onClick={handleApply}
-                className="px-4 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium rounded-lg transition-colors">
+                className="px-4 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium rounded-lg transition-colors press">
                 {trx('<0/> Áp dụng', { 0: <CheckIcon className="w-4 h-4 inline" /> })}
               </button>
             </>
           )}
 
           {tab === 'library' && !previewTemplate && (
-            <div className="flex-1 text-center text-[10px] text-muted-foreground">{trx('{{count}} templates có sẵn', { count: PROMPT_TEMPLATES.length })}</div>
+            <div className="flex-1 text-center text-10 text-muted-foreground">{trx('{{count}} templates có sẵn', { count: PROMPT_TEMPLATES.length })}</div>
           )}
-        </div>
-      </div>
-    </div>
+        </DialogFooter>
+    </Dialog>
   );
 }
 

@@ -1,22 +1,26 @@
 /**
  * Settings → Internet & Cloud → Data sync: ONE setting for the data (DB) and the images/files (media) of the open
- * workspace (sync.get / sync.apply - src/shared/cloud/cloudContracts.ts):
- *  1. Sync settings: draft form, saved with ONE button ("Lưu thiết lập" (Save settings), "Bật đồng bộ" (Turn on sync) when it is off): account, time
- *     range, mode (Off · Hourly · Realtime), with images/videos/files (on by default) + shared files, backup password.
- *     While syncing, it collapses into a one-line summary + "Thay đổi" (Change).
- *  2. Status: Data (last sync, copy on R2, scope, progress of the original snapshot; Sync now, Restore…) and
- *     Images & files (how much is uploaded, progress, reason for waiting; Pause / Resume).
- *  3. Advanced (SyncAdvanced, open by default): image download, keep / delete files on the machine, R2 cleanup, standby machine, DB copy, log.
- * The first time you turn it on, a backup password is needed: not set (or main reports PASSPHRASE_REQUIRED) → password dialog, then save again.
+ * workspace (sync.get / sync.apply - src/shared/cloud/cloudContracts.ts). One component, drawn per tab with `view`:
+ *  - 'overview' (tab "Kết nối & Đồng bộ", area Data sync): notices, the "Kho lưu" (Storage) card (StoragePicker compact) and three cards:
+ *    1. "Thiết lập đồng bộ" (Sync settings): one-line summary + "Thay đổi" (Change) / "Bật đồng bộ…" (Turn on sync…), which open the
+ *       settings FORM in a dialog (draft saved with ONE button "Lưu thiết lập" / "Bật đồng bộ": account, time range, mode,
+ *       with images/videos/files + shared files, backup password). The dialog closes after a successful save.
+ *    2. "Trạng thái" (Status): data (last sync, copy on the store, scope, snapshot progress) + a compact images line (Pause / Resume);
+ *       "Đồng bộ ngay" (Sync now) and "Khôi phục…" (Restore…).
+ *    3. "Mức sử dụng & Chi phí" (UsageCard compact; "Xem chi tiết" → tab usage).
+ *  - 'storage': full StoragePicker + image/file options (SyncMediaOptions); 'usage': StoreUsage + full UsageCard;
+ *    'advanced': standby machine, copies on the store (SyncAdvanced); 'log': sync log (SyncLog).
+ * The first time you turn it on, a backup password is needed: not set (or main reports PASSPHRASE_REQUIRED) → the password dialog
+ * opens ON TOP of the settings dialog (the kit dialog stack gives Escape / focus to the top one), then saves again.
  *
- * Storage (when the storage status is known - storage.status()): the "Kho lưu" (Storage) card (StoragePicker: R2 / Google Drive) at the top of the section and
- * "Mức sử dụng & chi phí" (Usage & cost) (UsageCard) below the Status part; the wording uses the selected storage name (StorageContext). Unknown
- * storage (old app build) → as before: R2, ready when the Cloudflare connection is ready, without these two cards.
+ * Storage (when the storage status is known - storage.status()): the wording uses the selected storage name (StorageContext). Unknown
+ * storage (old app build) → as before: R2, ready when the Cloudflare connection is ready, without the Storage / Usage cards.
  */
 import React, { useRef, useState } from 'react';
 import { showConfirm } from '@/components/common/ConfirmDialog';
 import {
   AlertIcon,
+  ClockIcon,
   DatabaseIcon,
   EditIcon,
   ExternalLinkIcon,
@@ -24,8 +28,21 @@ import {
   PauseIcon,
   PlayIcon,
   RefreshIcon,
+  ShuffleIcon,
 } from '@/components/common/icons';
-import { Badge, Button, Card, Checkbox } from '@/components/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  Checkbox,
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui';
 import { cn } from '@/lib/cn';
 import {
   sameScope,
@@ -75,7 +92,7 @@ import { RestoreStateBanner } from '../restore/RestoreStateBanner';
 import { RestoreWizard, type RestoreWizardOptions } from '../restore/RestoreWizard';
 import { ScopePicker, ScopeRow, useScopeAccounts } from './ScopePicker';
 import { StoragePicker } from './StoragePicker';
-import { SyncAdvanced } from './SyncAdvanced';
+import { SyncAdvanced, SyncLog, SyncMediaOptions } from './SyncAdvanced';
 import {
   describeSyncConfig,
   normalizeSyncConfig,
@@ -91,7 +108,14 @@ import { UsageCard } from './UsageCard';
 import { tr } from '../../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 
+/** Which part of the data sync to draw (one per tab of the page). */
+export type SyncView = 'overview' | 'storage' | 'usage' | 'advanced' | 'log';
+
 export interface SyncSectionProps {
+  /** Part to draw (default 'overview'). */
+  view?: SyncView;
+  /** Open another tab of the page ("Xem chi tiết" → 'usage', "Chọn kho lưu" outside the storage tabs → 'storage'). */
+  onOpenTab?: (view: SyncView) => void;
   connection: CloudConnectionStatus | null;
   /**
    * Storage (storage.status()). Missing (undefined) = taken from StorageContext; null = unknown (old app build) → as before:
@@ -112,10 +136,8 @@ export interface SyncSectionProps {
   showRestoreBanner?: boolean;
   /** Account to pick / show the name; defaults to the account of the open workspace. */
   accounts?: ReadonlyArray<ScopeAccount>;
-  /** Open the form by default when sync is on (test). */
+  /** Open the settings dialog by default (test). */
   initialEditing?: boolean;
-  /** Open the Advanced section by default (default on). */
-  initialAdvancedOpen?: boolean;
   /** Log read earlier (test). */
   initialLog?: SyncLogEntry[] | null;
 }
@@ -142,7 +164,7 @@ async function confirmSyncChange(
   const evicted = media.totals.evicted;
   const strands = media.enabled && evicted > 0 && !(after.mode !== 'off' && after.includeMedia);
   const strandText = strands
-    ? tr('{{v1}} file đã dọn khỏi máy (chỉ còn trên {{label}}) sẽ không mở được cho tới khi bật lại — nên tải về máy trước: Nâng cao → Tải lại toàn bộ file đã dọn.', { v1: fmtNum(evicted), label })
+    ? tr('{{v1}} file đã dọn khỏi máy (chỉ còn trên {{label}}) sẽ không mở được cho tới khi bật lại, nên tải về máy trước: Nâng cao → Tải lại toàn bộ file đã dọn.', { v1: fmtNum(evicted), label })
     : '';
   const join = (...parts: string[]) => parts.filter(Boolean).join(' ');
 
@@ -187,6 +209,8 @@ export default function SyncSection(props: SyncSectionProps) {
 }
 
 function SyncSectionBody({
+  view: part = 'overview',
+  onOpenTab,
   connection,
   storage,
   onStorage,
@@ -199,7 +223,6 @@ function SyncSectionBody({
   showRestoreBanner = true,
   accounts: accountsProp,
   initialEditing = false,
-  initialAdvancedOpen = true,
   initialLog = null,
 }: SyncSectionProps) {
   const view = overviewOrDefault(overview);
@@ -215,6 +238,10 @@ function SyncSectionBody({
   const pickerRef = useRef<HTMLDivElement | null>(null);
   const [pickerFlash, setPickerFlash] = useState(false);
   const focusPicker = () => {
+    if (part !== 'overview' && part !== 'storage') {
+      onOpenTab?.('storage');
+      return;
+    }
     pickerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     setPickerFlash(true);
     window.setTimeout(() => setPickerFlash(false), 1800);
@@ -230,7 +257,6 @@ function SyncSectionBody({
   const [wizard, setWizard] = useState<RestoreWizardOptions | null>(null);
 
   const syncOn = saved.mode !== 'off';
-  const editing = !syncOn || formOpen;
   const value = draft ?? saved;
   const dirty = !sameSyncConfig(value, saved);
   const problem = scopeProblem(value.scope);
@@ -335,32 +361,185 @@ function SyncSectionBody({
       ? tr('Tắt theo dõi bản sao (máy dự phòng) để đổi kho lưu.')
       : null;
 
+  const notice = (
+    <StorageRequiredNotice
+      storage={storage}
+      connection={connection}
+      onConnect={onConnect}
+      onRecheck={onRecheck}
+      rechecking={rechecking}
+      onPickStore={storage ? focusPicker : undefined}
+    />
+  );
+
+  const picker = (compact: boolean) => storage && (
+    <div ref={pickerRef} className="scroll-mt-4">
+      <StoragePicker
+        storage={storage}
+        connection={connection}
+        lockReason={storeLockReason}
+        inUse={syncOn || media.enabled}
+        onStorage={onStorage}
+        onProviderChanged={() => onRefresh?.()}
+        onConnect={onConnect}
+        highlight={pickerFlash}
+        compact={compact}
+      />
+    </div>
+  );
+
+  const usageKey = `${storage?.ready ? 1 : 0}|${storage?.google?.email ?? ''}|${connection?.accountId ?? ''}`;
+
+  // Dialogs of every view (the advanced tab's standby card opens the restore wizard too).
+  const dialogs = (
+    <>
+      <Dialog
+        open={formOpen}
+        onOpenChange={next => { if (!next && !locked) cancelEdit(); }}
+        dirty={dirty}
+        size="lg"
+      >
+        <DialogHeader>
+          <div className="min-w-0">
+            <DialogTitle>{syncOn ? tr('Thiết lập đồng bộ') : tr('Bật đồng bộ')}</DialogTitle>
+            <DialogDescription>
+              {tr('Dữ liệu được mã hoá trên máy trước khi tải lên {{label}} của bạn.', { label })}
+            </DialogDescription>
+          </div>
+          <DialogClose />
+        </DialogHeader>
+        <DialogBody>
+          <ScopePicker
+            label={tr('Tài khoản và thời gian đồng bộ')}
+            value={value.scope}
+            accounts={accounts}
+            disabled={formDisabled}
+            onChange={scope => edit({ scope })}
+          />
+          <ScopeRow label={tr('Chế độ')}>
+            <PillGroup
+              label={tr('Chế độ đồng bộ')}
+              value={value.mode}
+              disabled={locked}
+              onChange={(mode: DbSyncMode) => edit({ mode })}
+              options={SYNC_MODES.map(mode => ({
+                value: mode,
+                label: SYNC_MODE_LABEL[mode],
+                disabled: mode !== 'off' && !ready,
+              }))}
+            />
+            <p className="text-13 text-muted-foreground">{syncModeNote(value.mode, label)}</p>
+          </ScopeRow>
+          <ScopeRow label={tr('Ảnh, file')}>
+            <div className="space-y-2.5 pt-1.5">
+              <Checkbox
+                checked={value.includeMedia}
+                disabled={formDisabled}
+                onCheckedChange={includeMedia => edit({ includeMedia })}
+                label={tr('Kèm ảnh, video, file')}
+                description={tr('Chạy nền, tải dần lên {{label}}. Bỏ chọn thì chỉ đồng bộ tin nhắn, danh bạ, cài đặt.', { label })}
+              />
+              {value.includeMedia && (
+                <Checkbox
+                  className="pl-6"
+                  checked={value.includeShared}
+                  disabled={formDisabled}
+                  onCheckedChange={includeShared => edit({ includeShared })}
+                  label={tr('File chung (thư viện media, công việc, file tải lên)')}
+                />
+              )}
+            </div>
+          </ScopeRow>
+          <div className="space-y-1.5 border-t border-border pt-5">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-sm font-medium text-foreground">{tr('Mật khẩu sao lưu')}</p>
+              <Badge size="sm" variant={db.passphraseSet ? 'success' : 'default'}>{db.passphraseSet ? tr('Đã đặt') : tr('Chưa đặt')}</Badge>
+              <Button
+                variant="link"
+                size="sm"
+                disabled={!ready || locked}
+                onClick={() => setPassDialog(db.passphraseSet ? 'change' : 'set')}
+              >
+                {db.passphraseSet ? tr('Đổi mật khẩu') : tr('Đặt mật khẩu')}
+              </Button>
+            </div>
+            <p className="flex items-start gap-1.5 text-13 leading-relaxed text-muted-foreground">
+              <AlertIcon className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-warning" />
+              <span>{tr('Lưu mã hoá trên máy này để app tự đồng bộ. Quên mật khẩu thì máy khác không mở được bản trên {{label}}.', { label })}</span>
+            </p>
+          </div>
+        </DialogBody>
+        <DialogFooter>
+          {dirty && <span className="mr-auto text-13 text-warning">{problem || tr('Chưa lưu thay đổi')}</span>}
+          <Button variant="secondary" disabled={locked} onClick={cancelEdit}>{tr('Huỷ')}</Button>
+          <Button
+            loading={applying}
+            disabled={!dirty || !!problem || busy === 'pass' || (!ready && value.mode !== 'off')}
+            onClick={() => void save()}
+          >
+            {turningOn ? tr('Bật đồng bộ') : tr('Lưu thiết lập')}
+          </Button>
+        </DialogFooter>
+      </Dialog>
+      {passDialog && (
+        <PassphraseDialog
+          kind={passDialog}
+          busy={busy === 'pass' || applying}
+          onCancel={closePassDialog}
+          onSubmit={pass => void submitPassphrase(pass)}
+        />
+      )}
+      {wizard && (
+        <RestoreWizard
+          {...wizard}
+          open
+          onClose={() => { setWizard(null); onRefresh?.(); }}
+        />
+      )}
+    </>
+  );
+
+  if (part !== 'overview') {
+    return (
+      <div className="space-y-4">
+        {notice}
+        {part === 'storage' && (
+          <>
+            {picker(false)}
+            <SyncMediaOptions
+              overview={view}
+              ready={ready}
+              onMedia={next => patchOverview({ media: next })}
+              onRefresh={onRefresh}
+            />
+          </>
+        )}
+        {part === 'usage' && (
+          <>
+            <StoreUsage db={db} media={media} provider={provider} accountId={connection?.accountId ?? null} />
+            {storage && <UsageCard provider={provider} accountId={connection?.accountId ?? null} reloadKey={usageKey} />}
+          </>
+        )}
+        {part === 'advanced' && (
+          <SyncAdvanced
+            overview={view}
+            ready={ready}
+            onDb={next => patchOverview({ db: next })}
+            onRefresh={onRefresh}
+            onWizard={setWizard}
+            hideStandby={!!db.following}
+          />
+        )}
+        {part === 'log' && <SyncLog db={db} initialLog={initialLog} />}
+        {dialogs}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       {showRestoreBanner && <RestoreStateBanner />}
-      <StorageRequiredNotice
-        storage={storage}
-        connection={connection}
-        onConnect={onConnect}
-        onRecheck={onRecheck}
-        rechecking={rechecking}
-        onPickStore={storage ? focusPicker : undefined}
-      />
-
-      {storage && (
-        <div ref={pickerRef} className="scroll-mt-4">
-          <StoragePicker
-            storage={storage}
-            connection={connection}
-            lockReason={storeLockReason}
-            inUse={syncOn || media.enabled}
-            onStorage={onStorage}
-            onProviderChanged={() => onRefresh?.()}
-            onConnect={onConnect}
-            highlight={pickerFlash}
-          />
-        </div>
-      )}
+      {notice}
 
       {!syncOn && media.enabled && (
         <Notice
@@ -388,127 +567,37 @@ function SyncSectionBody({
         />
       )}
 
-      <Card className={cn('space-y-4 p-4', !ready && 'opacity-60')}>
-        <div className="flex flex-wrap items-start gap-3">
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold text-foreground">{tr('Thiết lập đồng bộ')}</p>
-            {syncOn ? (
-              <p className="mt-1 flex items-start gap-2 text-sm text-foreground">
-                <span className="mt-1.5 h-2 w-2 flex-shrink-0 rounded-full bg-success" aria-hidden="true" />
-                <span>{trx('Đang đồng bộ: {{v1}}', { v1: describeSyncConfig(saved, accounts) })}</span>
-              </p>
-            ) : (
-              <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-                {hasCopy
-                  ? tr('Đang tắt. Bản trên {{label}} vẫn giữ và vẫn khôi phục được.', { label })
-                  : tr('Chọn tài khoản, thời gian và chế độ rồi bấm Bật đồng bộ. Dữ liệu được mã hoá trên máy trước khi tải lên {{label}} của bạn.', { label })}
-              </p>
-            )}
-          </div>
-          {syncOn && !formOpen && (
-            <Button size="sm" variant="outline" leftIcon={<EditIcon className="h-4 w-4" />} onClick={() => setFormOpen(true)}>
-              {tr('Thay đổi')}
-            </Button>
+      {picker(true)}
+
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,19rem),1fr))] gap-4">
+        <Card className={cn('flex flex-col gap-4 p-6', !ready && 'opacity-60')}>
+          <CardHeading icon={<ShuffleIcon />} title={tr('Thiết lập đồng bộ')} />
+          {syncOn ? (
+            <p className="flex items-start gap-2 text-sm text-foreground">
+              <span className="mt-1.5 h-2 w-2 flex-shrink-0 rounded-full bg-success" aria-hidden="true" />
+              <span>{trx('Đang đồng bộ: {{v1}}', { v1: describeSyncConfig(saved, accounts) })}</span>
+            </p>
+          ) : (
+            <p className="text-13 leading-relaxed text-muted-foreground">
+              {hasCopy
+                ? tr('Đang tắt. Bản trên {{label}} vẫn giữ và vẫn khôi phục được.', { label })
+                : tr('Chọn tài khoản, thời gian và chế độ rồi bấm Bật đồng bộ. Dữ liệu được mã hoá trên máy trước khi tải lên {{label}} của bạn.', { label })}
+            </p>
           )}
-        </div>
-
-        {editing && (
-          <div className="space-y-4">
-            <ScopePicker
-              label={tr('Tài khoản và thời gian đồng bộ')}
-              value={value.scope}
-              accounts={accounts}
-              disabled={formDisabled}
-              onChange={scope => edit({ scope })}
-            />
-            <ScopeRow label={tr('Chế độ')}>
-              <PillGroup
-                label={tr('Chế độ đồng bộ')}
-                value={value.mode}
-                disabled={locked}
-                onChange={(mode: DbSyncMode) => edit({ mode })}
-                options={SYNC_MODES.map(mode => ({
-                  value: mode,
-                  label: SYNC_MODE_LABEL[mode],
-                  disabled: mode !== 'off' && !ready,
-                }))}
-              />
-              <p className="text-xs text-muted-foreground">{syncModeNote(value.mode, label)}</p>
-            </ScopeRow>
-            <ScopeRow label={tr('Ảnh, file')}>
-              <div className="space-y-2.5 pt-1.5">
-                <Checkbox
-                  checked={value.includeMedia}
-                  disabled={formDisabled}
-                  onCheckedChange={includeMedia => edit({ includeMedia })}
-                  label={tr('Kèm ảnh, video, file')}
-                  description={tr('Chạy nền, tải dần lên {{label}}. Bỏ chọn thì chỉ đồng bộ tin nhắn, danh bạ, cài đặt.', { label })}
-                />
-                {value.includeMedia && (
-                  <Checkbox
-                    className="pl-6"
-                    checked={value.includeShared}
-                    disabled={formDisabled}
-                    onCheckedChange={includeShared => edit({ includeShared })}
-                    label={tr('File chung (thư viện media, công việc, file tải lên)')}
-                  />
-                )}
-              </div>
-            </ScopeRow>
-          </div>
-        )}
-
-        <div className="space-y-1 border-t border-border pt-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <p className="text-sm font-medium text-foreground">{tr('Mật khẩu sao lưu')}</p>
-            <Badge size="sm" variant={db.passphraseSet ? 'success' : 'default'}>{db.passphraseSet ? tr('Đã đặt') : tr('Chưa đặt')}</Badge>
-            <Button
-              variant="link"
-              size="sm"
-              className="text-xs"
-              disabled={!ready || locked}
-              onClick={() => setPassDialog(db.passphraseSet ? 'change' : 'set')}
-            >
-              {db.passphraseSet ? tr('Đổi mật khẩu') : tr('Đặt mật khẩu')}
-            </Button>
-          </div>
-          <p className="flex items-start gap-1.5 text-xs leading-relaxed text-muted-foreground">
-            <AlertIcon className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-warning" />
-            <span>{tr('Lưu mã hoá trên máy này để app tự đồng bộ. Quên mật khẩu thì máy khác không mở được bản trên {{label}}.', { label })}</span>
-          </p>
-        </div>
-
-        {editing && (
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
-            {dirty && <span className="mr-auto text-xs text-warning">{problem || tr('Chưa lưu thay đổi')}</span>}
-            {(dirty || formOpen) && (
-              <Button size="sm" variant="ghost" disabled={locked} onClick={cancelEdit}>{tr('Huỷ')}</Button>
+          <div className="mt-auto">
+            {syncOn ? (
+              <Button variant="outline" leftIcon={<EditIcon className="size-4" />} onClick={() => setFormOpen(true)}>
+                {tr('Thay đổi')}
+              </Button>
+            ) : (
+              <Button onClick={() => setFormOpen(true)}>{tr('Bật đồng bộ…')}</Button>
             )}
-            <Button
-              size="sm"
-              loading={applying}
-              disabled={!dirty || !!problem || busy === 'pass' || (!ready && value.mode !== 'off')}
-              onClick={() => void save()}
-            >
-              {turningOn ? tr('Bật đồng bộ') : tr('Lưu thiết lập')}
-            </Button>
           </div>
-        )}
-      </Card>
+        </Card>
 
-      <Card className="p-4">
-        <p className="text-sm font-semibold text-foreground">{tr('Trạng thái')}</p>
-        <div className="divide-y divide-border">
-          <DataStatus
-            db={db}
-            mode={saved.mode}
-            scope={saved.scope}
-            accounts={accounts}
-            ready={ready}
-            syncing={busy === 'sync'}
-            onSyncNow={() => void syncNow()}
-            onRestore={openRestore}
-          />
+        <Card className="flex flex-col gap-4 p-6">
+          <CardHeading icon={<DatabaseIcon />} title={tr('Trạng thái')} />
+          <DataStatus db={db} mode={saved.mode} scope={saved.scope} accounts={accounts} />
           <MediaStatus
             media={media}
             includeMedia={saved.includeMedia}
@@ -517,98 +606,64 @@ function SyncSectionBody({
             onPause={() => void pauseMedia()}
             onResume={() => void resumeMedia()}
           />
-        </div>
-        <StoreUsage db={db} media={media} provider={provider} accountId={connection?.accountId ?? null} />
-      </Card>
+          <div className="mt-auto flex flex-wrap gap-2">
+            <Button
+              className="min-w-32 flex-1"
+              leftIcon={<RefreshIcon className="size-4" />}
+              loading={busy === 'sync'}
+              disabled={!ready || saved.mode === 'off' || db.workspaces.some(w => w.state === 'syncing' || w.state === 'snapshotting')}
+              onClick={() => void syncNow()}
+            >
+              {tr('Đồng bộ ngay')}
+            </Button>
+            <Button variant="outline" className="min-w-32 flex-1" leftIcon={<ClockIcon className="size-4" />} disabled={!ready} onClick={openRestore}>
+              {tr('Khôi phục…')}
+            </Button>
+          </div>
+        </Card>
 
-      {storage && (
-        <UsageCard
-          provider={provider}
-          accountId={connection?.accountId ?? null}
-          reloadKey={`${storage.ready ? 1 : 0}|${storage.google?.email ?? ''}|${connection?.accountId ?? ''}`}
-        />
-      )}
+        {storage && (
+          <UsageCard
+            variant="compact"
+            provider={provider}
+            accountId={connection?.accountId ?? null}
+            reloadKey={usageKey}
+            onDetails={onOpenTab ? () => onOpenTab('usage') : undefined}
+          />
+        )}
+      </div>
 
-      <SyncAdvanced
-        overview={view}
-        ready={ready}
-        onMedia={next => patchOverview({ media: next })}
-        onDb={next => patchOverview({ db: next })}
-        onRefresh={onRefresh}
-        onWizard={setWizard}
-        hideStandby={!!db.following}
-        initialOpen={initialAdvancedOpen}
-        initialLog={initialLog}
-      />
-
-      {passDialog && (
-        <PassphraseDialog
-          kind={passDialog}
-          busy={busy === 'pass' || applying}
-          onCancel={closePassDialog}
-          onSubmit={pass => void submitPassphrase(pass)}
-        />
-      )}
-      {wizard && (
-        <RestoreWizard
-          {...wizard}
-          open
-          onClose={() => { setWizard(null); onRefresh?.(); }}
-        />
-      )}
+      {dialogs}
     </div>
+  );
+}
+
+/** Card title with a small tinted icon tile. */
+function CardHeading({ icon, title }: { icon: React.ReactNode; title: React.ReactNode }) {
+  return (
+    <p className="flex items-center gap-3 text-15 font-semibold text-foreground">
+      <span aria-hidden="true" className="flex size-9 flex-shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary [&>svg]:size-[1.125rem]">
+        {icon}
+      </span>
+      {title}
+    </p>
   );
 }
 
 // ─── Status ────────────────────────────────────────────────────────────────────────
 
-function StatusHeading({ icon, title, actions }: { icon: React.ReactNode; title: React.ReactNode; actions?: React.ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <p className="flex items-center gap-2 text-sm font-medium text-foreground">
-        <span className="text-muted-foreground [&>svg]:h-4 [&>svg]:w-4" aria-hidden="true">{icon}</span>
-        {title}
-      </p>
-      {actions != null && <div className="ml-auto flex flex-wrap gap-2">{actions}</div>}
-    </div>
-  );
-}
-
 /** Data: one block for each workspace on the machine (last sync, copy on the storage, scope, progress of the original snapshot / errors). */
-function DataStatus({ db, mode, scope, accounts, ready, syncing, onSyncNow, onRestore }: {
+function DataStatus({ db, mode, scope, accounts }: {
   db: DbSyncStatus;
   mode: DbSyncMode;
   /** Saved scope (a workspace without its own scope uses this one). */
   scope: CloudScope;
   accounts: ReadonlyArray<ScopeAccount>;
-  ready: boolean;
-  syncing: boolean;
-  onSyncNow: () => void;
-  onRestore: () => void;
 }) {
   const label = useStoreLabel();
   const workspaces = db.workspaces;
-  const working = workspaces.some(w => w.state === 'syncing' || w.state === 'snapshotting');
   return (
-    <section aria-label={tr('Dữ liệu')} className="space-y-3 py-3">
-      <StatusHeading
-        icon={<DatabaseIcon />}
-        title={tr('Dữ liệu')}
-        actions={(
-          <>
-            <Button size="sm" variant="outline" disabled={!ready} onClick={onRestore}>{tr('Khôi phục…')}</Button>
-            <Button
-              size="sm"
-              leftIcon={<RefreshIcon className="h-4 w-4" />}
-              loading={syncing}
-              disabled={!ready || mode === 'off' || working}
-              onClick={onSyncNow}
-            >
-              {tr('Đồng bộ ngay')}
-            </Button>
-          </>
-        )}
-      />
+    <section aria-label={tr('Dữ liệu')} className="space-y-3">
       {workspaces.length > 0 ? (
         <div className="space-y-3">
           {workspaces.map(ws => (
@@ -621,7 +676,7 @@ function DataStatus({ db, mode, scope, accounts, ready, syncing, onSyncNow, onRe
           ))}
         </div>
       ) : (
-        <p className="text-xs text-muted-foreground">
+        <p className="text-13 text-muted-foreground">
           {mode === 'off' ? tr('Chưa có bản nào trên {{label}}.', { label }) : tr('Đang chuẩn bị bản gốc đầu tiên…')}
         </p>
       )}
@@ -647,24 +702,24 @@ function WorkspaceStatus({ ws, showName, scopeText }: { ws: DbSyncWorkspaceStatu
     <div className="flex items-start gap-2.5">
       <span className={cn('mt-1.5 h-2 w-2 flex-shrink-0 rounded-full', dot)} aria-hidden="true" />
       <div className="min-w-0 flex-1 space-y-0.5">
-        {showName && <p className="text-[11px] font-medium uppercase tracking-wider text-subtle-foreground">{ws.name}</p>}
+        {showName && <p className="text-13 font-medium uppercase tracking-wider text-subtle-foreground">{ws.name}</p>}
         <p className="text-sm text-foreground">
           {ws.lastSyncAt ? tr('Đồng bộ gần nhất {{v1}} · {{v2}} thay đổi', { v1: fmtSyncTime(ws.lastSyncAt), v2: fmtNum(ws.lastChanges) }) : tr('Chưa đồng bộ lần nào')}
         </p>
-        <p className="text-xs text-muted-foreground">
+        <p className="text-13 text-muted-foreground">
           {ws.baseAt
             ? tr('Bản trên {{label}}: gốc {{v1}} + {{v2}} đoạn · {{v3}} · đã mã hoá', { label, v1: fmtWhen(ws.baseAt), v2: fmtNum(ws.segments), v3: fmtBytes(ws.bytes) })
             : tr('Chưa có bản trên {{label}}', { label })}
         </p>
-        <p className="text-xs text-muted-foreground">{trx('Phạm vi: {{scopeText}}', { scopeText })}</p>
+        <p className="text-13 text-muted-foreground">{trx('Phạm vi: {{scopeText}}', { scopeText })}</p>
         {ws.progress && <SnapshotProgress progress={ws.progress} />}
         {stateText && !ws.progress && (
-          <p className={cn('flex items-center gap-1.5 text-xs', ws.state === 'error' ? 'text-destructive' : ws.state === 'paused' ? 'text-warning' : 'text-muted-foreground')}>
+          <p className={cn('flex items-center gap-1.5 text-13', ws.state === 'error' ? 'text-destructive' : ws.state === 'paused' ? 'text-warning' : 'text-muted-foreground')}>
             {working && <CloudSpinner className="h-3.5 w-3.5" />}{stateText}
           </p>
         )}
         {!stateText && !ws.progress && waitText && (
-          <p className="text-xs text-muted-foreground" title={tr('Bản gốc chép và nén cả dữ liệu nên chờ lúc máy rảnh.')}>{waitText}</p>
+          <p className="text-13 text-muted-foreground" title={tr('Bản gốc chép và nén cả dữ liệu nên chờ lúc máy rảnh.')}>{waitText}</p>
         )}
       </div>
     </div>
@@ -687,13 +742,13 @@ function MediaStatus({ media, includeMedia, ready, busy, onPause, onResume }: {
   const showTotals = media.enabled || t.files > 0;
   const actions = includeMedia && media.enabled ? (
     media.paused ? (
-      <Button size="sm" variant="outline" leftIcon={<PlayIcon className="h-4 w-4" />} loading={busy === 'resume'} disabled={!ready} onClick={onResume}>
+      <Button size="sm" variant="ghost" leftIcon={<PlayIcon className="h-4 w-4" />} loading={busy === 'resume'} disabled={!ready} onClick={onResume}>
         {tr('Tiếp tục')}
       </Button>
     ) : (
       <Button
         size="sm"
-        variant="outline"
+        variant="ghost"
         leftIcon={<PauseIcon className="h-4 w-4" />}
         loading={busy === 'pause'}
         disabled={!ready || (!media.running && t.pending === 0)}
@@ -705,10 +760,16 @@ function MediaStatus({ media, includeMedia, ready, busy, onPause, onResume }: {
   ) : undefined;
 
   return (
-    <section aria-label={tr('Ảnh và file')} className="space-y-2 py-3">
-      <StatusHeading icon={<ImageIcon />} title={tr('Ảnh & file')} actions={actions} />
+    <section aria-label={tr('Ảnh và file')} className="space-y-2 border-t border-border pt-3">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <p className="flex flex-shrink-0 items-center gap-2 whitespace-nowrap text-sm font-medium text-foreground">
+          <ImageIcon className="size-4 text-muted-foreground" />
+          {tr('Ảnh & file')}
+        </p>
+        {actions != null && <div className="ml-auto flex-shrink-0">{actions}</div>}
+      </div>
       {!includeMedia ? (
-        <p className="text-xs text-muted-foreground">
+        <p className="text-13 text-muted-foreground">
           {tr('Không kèm ảnh, video, file')}{t.uploaded > 0 ? tr(' · {{v1}} file đã lên {{label}} vẫn giữ', { v1: fmtNum(t.uploaded), label }) : ''}.
         </p>
       ) : (
@@ -721,9 +782,9 @@ function MediaStatus({ media, includeMedia, ready, busy, onPause, onResume }: {
               <ProgressBar value={pct} tone={media.lastError ? 'warning' : 'primary'} label={tr('Tiến độ tải ảnh, file lên {{label}}', { label })} />
             </>
           )}
-          <p className={cn('text-xs', DETAIL_TONE[detail.tone])}>{detail.text}</p>
+          <p className={cn('text-13', DETAIL_TONE[detail.tone])}>{detail.text}</p>
           {media.enabled && media.lastError && !isMediaBackingOff(media) && (
-            <p className="text-xs text-destructive">{media.lastError}</p>
+            <p className="text-13 text-destructive">{media.lastError}</p>
           )}
         </>
       )}
@@ -746,12 +807,11 @@ function StoreUsage({ db, media, provider, accountId }: {
   if (total <= 0) return null;
   if (provider === 'gdrive') {
     return (
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-6 py-4 text-13 text-muted-foreground">
         <span>{tr('Dung lượng trên Google Drive: {{v1}}', { v1: fmtBytes(total) })}</span>
         <Button
           variant="link"
           size="sm"
-          className="text-xs"
           rightIcon={<ExternalLinkIcon className="h-3.5 w-3.5" />}
           onClick={() => openExternalUrl(GOOGLE_DRIVE_URL)}
         >
@@ -762,12 +822,12 @@ function StoreUsage({ db, media, provider, accountId }: {
   }
   const cost = r2MonthlyUsd(total);
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-6 py-4 text-13 text-muted-foreground">
       <span>{trx('Dung lượng R2: {{v1}} · {{v2}}', { v1: fmtBytes(total), v2: cost > 0 ? tr('ước tính {{v1}} USD/tháng', { v1: fmtUsd(cost) }) : tr('trong phần miễn phí 10 GB') })}</span>
       <Button
         variant="link"
         size="sm"
-        className="text-xs"
+        className="text-13"
         rightIcon={<ExternalLinkIcon className="h-3.5 w-3.5" />}
         onClick={() => openExternalUrl(r2DashboardUrl(accountId))}
       >

@@ -57,7 +57,7 @@ export function TypingIndicator({ activeAccountId, activeThreadId, contactList }
       {firstAvatar ? (
         <img src={toLocalMediaUrl(firstAvatar)} className="pv-avatar w-4 h-4 rounded-full object-cover flex-shrink-0 opacity-80" alt="" />
       ) : (
-        <PeerInitials id={firstUid} name={resolveName(firstUid)} single className="pv-avatar w-4 h-4 text-[9px] opacity-80" />
+        <PeerInitials id={firstUid} name={resolveName(firstUid)} single className="pv-avatar w-4 h-4 text-9 opacity-80" />
       )}
       <div className="flex items-center gap-1.5 bg-card backdrop-blur-sm border border-border/60 rounded-full px-2.5 py-1 shadow-md">
         <div className="flex items-center gap-0.5">
@@ -65,7 +65,7 @@ export function TypingIndicator({ activeAccountId, activeThreadId, contactList }
           <span className="w-1.5 h-1.5 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
           <span className="w-1.5 h-1.5 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
         </div>
-        <span className="pv-name text-[11px] text-muted-foreground italic leading-none">{nameText}</span>
+        <span className="pv-name text-11 text-muted-foreground italic leading-none">{nameText}</span>
       </div>
     </div>
   );

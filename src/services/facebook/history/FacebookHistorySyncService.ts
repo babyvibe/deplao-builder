@@ -1,5 +1,5 @@
 /**
- * Syncs Facebook messages over a time range for the whole account (popup "Đồng bộ tin nhắn Facebook", similar to syncing from the Zalo phone
+ * Syncs Facebook messages over a time range for the whole account ("Tải tin nhắn cũ" in the top bar, shared with the other non-Zalo channels; like syncing from the Zalo phone
  * app). Runs in the background on the machine that keeps the Facebook connection and reports progress via `event:fbHistorySync`:
  *  1. Get the conversation list: the bridge inbox page + the GraphQL list page by page (keeps going until the whole time range is covered,
  *     previously only the 50 most recent conversations).

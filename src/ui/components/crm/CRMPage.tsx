@@ -27,16 +27,13 @@ import AccountSelectorDropdown from '@/components/common/accounts/AccountSelecto
 import { getCapability, resolveAccountChannel, type Channel } from '../../../configs/channels/channelConfig';
 import { buildCRMContactFilters } from '../../../shared/crm/crmContactFilters';
 import { campaignInvitesToGroups } from '../../../shared/crm/campaignCopy';
-import ScanPanel from './scan/ScanPanel';
-import ScanHistoryTab from './scan/ScanHistoryTab';
-import ScanStatsTab from './scan/ScanStatsTab';
 import { Spinner } from '@/components/common/PageLoading';
 import { CHANNEL } from '@/lib/channels/channelHelper';
 import {
   CampaignIcon, ChartIcon, ClipboardListIcon, CloudIcon, HardDriveIcon, PlusIcon, SearchIcon, SendIcon, UserIcon,
   UserPlusIcon, UsersIcon, WifiIcon
 } from '@/components/common/icons';
-import { Button, EmptyState } from '@/components/ui';
+import { Button, Dialog, EmptyState } from '@/components/ui';
 import { tr, appLocale } from '../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 
@@ -50,6 +47,7 @@ let crmCampaignsOwner: string | null = null;
 
 /** Fixed empty array: `labels[id] || []` creates a new array on every render, which makes the contact query run again and again. */
 const NO_LABELS: LabelData[] = [];
+const NO_LOCAL_LABELS: Array<{ id: number; name: string }> = [];
 
 /** Short load-error notice above the list: the old data (if any) is still shown, not replaced by "trống" (empty). */
 function LoadFailedBanner({ text, onRetry, busy }: { text: string; onRetry: () => void; busy?: boolean }) {
@@ -72,7 +70,7 @@ function WizardStepIndicator({ currentStep }: { currentStep: number }) {
       {steps.map((s, i) => (
         <React.Fragment key={s.num}>
           <div className="flex items-center gap-2">
-            <div className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold ${
+            <div className={`w-6 h-6 rounded-full flex items-center justify-center text-11 font-bold ${
               s.num < currentStep
                 ? 'bg-blue-600 text-white'
                 : s.num === currentStep
@@ -111,8 +109,9 @@ export default function CRMPage() {
   const channelCap = getCapability((activeAccount?.channel || CHANNEL.ZALO) as Channel);
 
   const zaloLabels: LabelData[] = (activeAccountId && labels[activeAccountId]) || NO_LABELS;
-  // The conversation list of a Zalo label only affects the query when filtering by a Zalo label
-  const labelsForFilter = store.filterLabelIds.length > 0 ? zaloLabels : NO_LABELS;
+  // Merging same-name Deplao + Zalo labels needs the label names and the Zalo conversation lists, so pass them whenever any label filter is set
+  const labelFilterOn = store.filterLabelIds.length > 0 || store.filterLocalLabelIds.length > 0;
+  const labelsForFilter = labelFilterOn ? zaloLabels : NO_LABELS;
 
   const [showCreateCampaign, setShowCreateCampaign] = useState(false);
   const [showCloneCampaign, setShowCloneCampaign] = useState(false);
@@ -218,11 +217,11 @@ export default function CRMPage() {
         filterContactTypes: store.filterContactTypes,
         filterGender: store.filterGender,
         filterBirthday: store.filterBirthday,
-      }, labelsForFilter),
+      }, labelsForFilter, undefined, labelFilterOn ? localLabels : NO_LOCAL_LABELS),
       ...range,
     };
   }, [store.searchText, store.filterContactTypes, store.sortBy, store.sortDir, store.filterLabelIds,
-    store.filterLocalLabelIds, store.filterGender, store.filterBirthday, labelsForFilter]);
+    store.filterLocalLabelIds, store.filterGender, store.filterBirthday, labelsForFilter, labelFilterOn, localLabels]);
 
   // Filters changed continuously → several loads overlapping: only accept the result of the latest one
   const contactsSeqRef = useRef(0);
@@ -301,11 +300,9 @@ export default function CRMPage() {
       campaigns: !channelCap.supportsCampaigns,
       history: !channelCap.supportsCRMHistory,
       groups: !channelCap.supportsCRMGroups,
-      scan: !channelCap.supportsScanData,
-      scan_history: !channelCap.supportsScanData,
-      scan_stats: !channelCap.supportsScanData,
     };
-    if (disabledTabs[store.tab]) store.setTab('contacts');
+    // A remembered scan tab (removed) or a tab this channel does not support falls back to contacts
+    if (disabledTabs[store.tab] || (['scan', 'scan_history', 'scan_stats'] as string[]).includes(store.tab as string)) store.setTab('contacts');
     // Do not leave a filter that only makes sense on Zalo hanging when switching accounts.
     // If kept, the UI has hidden the filter but the Telegram query would still return empty.
     if (!channelCap.supportsLabel) {
@@ -746,13 +743,12 @@ export default function CRMPage() {
       {/* Top bar */}
       <div className="flex items-center gap-3 px-5 py-3 border-b border-border flex-shrink-0 bg-card">
         <div className="flex bg-muted rounded-lg p-0.5">
-          {(['search', 'contacts', 'groups', 'requests', 'campaigns', 'history', 'scan', 'scan_history', 'scan_stats'] as const).filter(t => {
+          {(['search', 'contacts', 'groups', 'requests', 'campaigns', 'history'] as const).filter(t => {
             if (t === 'search') return channelCap.supportsCRMSearch;
             if (t === 'requests') return channelCap.supportsFriendRequest;
             if (t === 'campaigns') return channelCap.supportsCampaigns;
             if (t === 'history') return channelCap.supportsCRMHistory;
             if (t === 'groups') return channelCap.supportsCRMGroups;
-            if (t === 'scan' || t === 'scan_history' || t === 'scan_stats') return channelCap.supportsScanData;
             return true; // contacts always shown
           }).map(t => (
             <button key={t} onClick={() => {
@@ -762,7 +758,7 @@ export default function CRMPage() {
                 try { localStorage.setItem('scanTabSeen', 'true'); } catch {}
               }
             }}
-              className={`px-4 py-1.5 rounded-md text-xs font-medium flex transition-colors ${store.tab === t ? 'bg-blue-600 text-white' : 'text-muted-foreground hover:text-foreground'}`}>
+              className={`px-4 py-1.5 rounded-md text-xs font-medium flex transition-colors ${store.tab === t ? 'bg-blue-600 text-white' : 'text-muted-foreground hover:text-foreground'} press`}>
               {t === 'search' ? <>{trx('<0/> Tìm kiếm', { 0: <SearchIcon className="w-4 h-4 mr-2" /> })}</>
                 : t === 'contacts' ? <>{trx('<0/> Liên hệ{{v1}}', { 0: <UserIcon className="w-4 h-4 mr-2" />, v1: store.totalContacts ? ` (${store.totalContacts})` : '' })}</>
                 : t === 'groups' ? (
@@ -783,9 +779,6 @@ export default function CRMPage() {
                 )
                 : t === 'campaigns' ? <>{trx('<0/> Chiến dịch{{v1}}', { 0: <CampaignIcon className="w-4 h-4 mr-2" />, v1: store.campaigns.length ? ` (${store.campaigns.length})` : '' })}</>
                 : t === 'history' ? <>{trx('<0/> Lịch sử', { 0: <ClipboardListIcon className="w-4 h-4 mr-2" /> })}</>
-                : t === 'scan' ? <>{trx('<0/> Quét dữ liệu', { 0: <SearchIcon className="w-4 h-4 mr-2" /> })}</>
-                : t === 'scan_history' ? <>{trx('<0/> Lịch sử quét', { 0: <ClipboardListIcon className="w-4 h-4 mr-2" /> })}</>
-                : t === 'scan_stats' ? <>{trx('<0/> Thống kê', { 0: <ChartIcon className="w-4 h-4 mr-2" /> })}</>
                 : t}
             </button>
           ))}
@@ -794,7 +787,7 @@ export default function CRMPage() {
         {/* Navigate to Analytics / Reports */}
         <button
           onClick={() => navigateToAnalytics('overview')}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors press-sm"
           title={tr('Xem báo cáo & phân tích')}
         ><ChartIcon className="w-4 h-4 inline" /> </button>
         {/* Account selector */}
@@ -939,27 +932,6 @@ export default function CRMPage() {
             </div>
           )}
 
-          {/* ── Scan Data tab ── */}
-          {store.tab === 'scan' && (
-            <div className="flex-1 overflow-hidden">
-              <ScanPanel accountId={activeAccountId || ''} />
-            </div>
-          )}
-
-          {/* ── Scan History tab ── */}
-          {store.tab === 'scan_history' && (
-            <div className="flex-1 overflow-hidden">
-              <ScanHistoryTab accountId={activeAccountId || ''} />
-            </div>
-          )}
-
-          {/* ── Scan Stats tab ── */}
-          {store.tab === 'scan_stats' && (
-            <div className="flex-1 overflow-hidden">
-              <ScanStatsTab accountId={activeAccountId || ''} />
-            </div>
-          )}
-
         </div>
 
         <QueueStatusBar status={queueStatus} />
@@ -1024,10 +996,7 @@ export default function CRMPage() {
 
       {/* Bulk local label modal (multi-select) */}
       {showBulkLocalModal && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50"
-          onClick={() => setShowBulkLocalModal(false)}>
-          <div className="bg-card border border-input rounded-2xl w-80 p-5 shadow-2xl"
-            onClick={e => e.stopPropagation()}>
+        <Dialog open onOpenChange={open => { if (!open) setShowBulkLocalModal(false); }} size="sm" className="w-80 p-5">
             <h3 className="font-semibold text-foreground mb-1">{trx('<0/> Gán Nhãn Local', { 0: <HardDriveIcon className="w-4 h-4 inline" /> })}</h3>
             <p className="text-xs text-muted-foreground mb-3">
               {trx('Áp dụng cho <0>{{count}}</0> liên hệ đã chọn<1>(chọn nhiều)</1>', { 0: <span className="text-blue-400 font-medium" />, count: store.selectedContactIds.size, 1: <span className="text-muted-foreground ml-1" /> })}
@@ -1044,26 +1013,22 @@ export default function CRMPage() {
               />
             )}
             <div className="flex gap-2 mt-4">
-              <button onClick={() => setShowBulkLocalModal(false)}
-                className="flex-1 py-2 rounded-xl bg-muted text-foreground/80 text-sm hover:bg-accent">
+              <Button variant="secondary" onClick={() => setShowBulkLocalModal(false)}
+                className="flex-1">
                 {tr('Hủy')}
-              </button>
-              <button onClick={handleApplyBulkLocalLabel}
+              </Button>
+              <Button onClick={handleApplyBulkLocalLabel}
                 disabled={bulkLocalLabelIds.length === 0 || applyingBulkLabel}
-                className="flex-1 py-2 rounded-xl bg-blue-600 text-white text-sm hover:bg-blue-700 disabled:opacity-40">
+                className="flex-1">
                 {applyingBulkLabel ? tr('Đang gán...') : tr('Áp dụng')}
-              </button>
+              </Button>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
 
       {/* Bulk Zalo label modal (single-select) */}
       {showBulkZaloModal && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50"
-          onClick={() => setShowBulkZaloModal(false)}>
-          <div className="bg-card border border-input rounded-2xl w-80 p-5 shadow-2xl"
-            onClick={e => e.stopPropagation()}>
+        <Dialog open onOpenChange={open => { if (!open) setShowBulkZaloModal(false); }} size="sm" className="w-80 p-5">
             <h3 className="font-semibold text-foreground mb-1">{trx('<0/> Gán nhãn Zalo', { 0: <CloudIcon className="w-4 h-4 inline" /> })}</h3>
             <p className="text-xs text-muted-foreground mb-3">
               {trx('Áp dụng cho <0>{{count}}</0> liên hệ đã chọn<1>(chỉ 1 nhãn / hội thoại)</1>', { 0: <span className="text-blue-400 font-medium" />, count: store.selectedContactIds.size, 1: <span className="text-muted-foreground ml-1" /> })}
@@ -1079,34 +1044,30 @@ export default function CRMPage() {
               />
             )}
             <div className="flex gap-2 mt-4">
-              <button onClick={() => setShowBulkZaloModal(false)}
-                className="flex-1 py-2 rounded-xl bg-muted text-foreground/80 text-sm hover:bg-accent">
+              <Button variant="secondary" onClick={() => setShowBulkZaloModal(false)}
+                className="flex-1">
                 {tr('Hủy')}
-              </button>
-              <button onClick={handleApplyBulkLabel}
+              </Button>
+              <Button onClick={handleApplyBulkLabel}
                 disabled={bulkLabelIds.length === 0 || applyingBulkLabel}
-                className="flex-1 py-2 rounded-xl bg-blue-600 text-white text-sm hover:bg-blue-700 disabled:opacity-40">
+                className="flex-1">
                 {applyingBulkLabel ? tr('Đang gán...') : tr('Áp dụng')}
-              </button>
+              </Button>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
 
       {/* Add to campaign modal */}
       {addToCampaignModal && !showCreateInAddModal && (() => {
         const availableCampaigns = store.campaigns.filter(c => c.status !== 'done');
         return (
-          <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50"
-            onClick={() => setAddToCampaignModal(false)}>
-            <div className="bg-card border border-input rounded-2xl w-80 p-5 shadow-2xl"
-              onClick={e => e.stopPropagation()}>
+          <Dialog open onOpenChange={open => { if (!open) setAddToCampaignModal(false); }} size="sm" className="w-80 p-5">
               <div className="flex items-center justify-between mb-3">
                 <h3 className="font-semibold text-foreground">{tr('Chọn chiến dịch')}</h3>
                 <button
                   onClick={() => setShowCreateInAddModal(true)}
-                  className="flex items-center gap-1 text-xs text-blue-400 hover:text-blue-300 transition-colors px-2 py-1 rounded-lg hover:bg-blue-500/10">
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                  className="flex items-center gap-1 text-xs text-blue-400 hover:text-blue-300 transition-colors px-2 py-1 rounded-lg hover:bg-blue-500/10 press">
+                  <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                     <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
                   </svg>
                   {tr('Tạo mới')}
@@ -1117,7 +1078,7 @@ export default function CRMPage() {
                 /* ── Empty state ── */
                 <div className="flex flex-col items-center py-4 gap-3">
                   <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center">
-                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-muted-foreground">
+                    <svg width="1.5rem" height="1.5rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-muted-foreground">
                       <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>
                     </svg>
                   </div>
@@ -1125,18 +1086,18 @@ export default function CRMPage() {
                   <p className="text-xs text-muted-foreground text-center leading-relaxed">
                     {tr('Tất cả chiến dịch đã hoàn thành hoặc chưa có chiến dịch nào.')}
                   </p>
-                  <button
+                  <Button
                     onClick={() => setShowCreateInAddModal(true)}
-                    className="w-full py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm transition-colors flex items-center justify-center gap-1.5">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                    className="w-full gap-1.5">
+                    <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                       <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
                     </svg>
                     {tr('Tạo chiến dịch mới')}
-                  </button>
-                  <button onClick={() => setAddToCampaignModal(false)}
-                    className="w-full py-1.5 rounded-xl bg-muted text-foreground/80 text-sm hover:bg-accent transition-colors">
+                  </Button>
+                  <Button variant="secondary" onClick={() => setAddToCampaignModal(false)}
+                    className="w-full">
                     {tr('Hủy')}
-                  </button>
+                  </Button>
                 </div>
               ) : (
                 /* ── Campaign list ── */
@@ -1159,9 +1120,9 @@ export default function CRMPage() {
                     ))}
                   </div>
                   <div className="flex gap-2 mt-4">
-                    <button onClick={() => setAddToCampaignModal(false)}
-                      className="flex-1 py-2 rounded-xl bg-muted text-foreground/80 text-sm hover:bg-accent">{tr('Hủy')}</button>
-                    <button disabled={!selectedCampaignForAdd}
+                    <Button variant="secondary" onClick={() => setAddToCampaignModal(false)}
+                      className="flex-1">{tr('Hủy')}</Button>
+                    <Button disabled={!selectedCampaignForAdd}
                       onClick={async () => {
                         if (!selectedCampaignForAdd || !activeAccountId) return;
                         const contacts = store.contacts
@@ -1172,14 +1133,13 @@ export default function CRMPage() {
                         store.clearSelection();
                         setAddToCampaignModal(false);
                       }}
-                      className="flex-1 py-2 rounded-xl bg-blue-600 text-white text-sm hover:bg-blue-700 disabled:opacity-40">
+                      className="flex-1">
                       {trx('Thêm {{count}} liên hệ', { count: store.selectedContactIds.size })}
-                    </button>
+                    </Button>
                   </div>
                 </>
               )}
-            </div>
-          </div>
+          </Dialog>
         );
       })()}
 
@@ -1209,13 +1169,10 @@ export default function CRMPage() {
 
       {/* ── Confirm leave groups modal ── */}
       {showLeaveGroupConfirm && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50"
-          onClick={() => { if (!leavingGroups) setShowLeaveGroupConfirm(false); }}>
-          <div className="bg-card border border-input rounded-2xl w-[380px] p-6 shadow-2xl"
-            onClick={e => e.stopPropagation()}>
+        <Dialog open onOpenChange={open => { if (!open && !leavingGroups) setShowLeaveGroupConfirm(false); }} closeOnOverlay={!leavingGroups} closeOnEscape={!leavingGroups} size="sm" className="w-[23.75rem] p-6">
             <div className="flex items-center gap-3 mb-3">
               <div className="w-9 h-9 rounded-xl bg-red-500/15 border border-red-500/30 flex items-center justify-center flex-shrink-0">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#f87171" strokeWidth="2.5">
+                <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="#f87171" strokeWidth="2.5">
                   <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
                   <polyline points="16 17 21 12 16 7"/>
                   <line x1="21" y1="12" x2="9" y2="12"/>
@@ -1234,24 +1191,23 @@ export default function CRMPage() {
               </span>{tr('. Sau khi rời, tài khoản sẽ không còn trong nhóm đó nữa.')}
             </p>
             <div className="flex gap-2">
-              <button
+              <Button variant="secondary"
                 onClick={() => setShowLeaveGroupConfirm(false)}
                 disabled={leavingGroups}
-                className="flex-1 py-2 rounded-xl bg-muted text-foreground/80 text-sm hover:bg-accent disabled:opacity-40 transition-colors">
+                className="flex-1">
                 {tr('Hủy')}
-              </button>
-              <button
+              </Button>
+              <Button variant="destructive"
                 onClick={handleConfirmLeaveGroups}
                 disabled={leavingGroups}
-                className="flex-1 py-2 rounded-xl bg-red-600 text-white text-sm hover:bg-red-700 disabled:opacity-50 transition-colors flex items-center justify-center gap-1.5">
+                className="flex-1 gap-1.5">
                 {leavingGroups
                   ? <>{trx('<0/>Đang rời...', { 0: <Spinner size={3} /> })}</>
                   : tr('Xác nhận rời nhóm')
                 }
-              </button>
+              </Button>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
     </div>
   );

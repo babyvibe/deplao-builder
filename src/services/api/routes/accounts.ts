@@ -5,7 +5,7 @@
  * proxy:getForAccount, proxy:setAccount, proxy:list.
  */
 import { s } from '../schema';
-import { ApiError, route, RouteDef } from '../types';
+import { API_CHANNELS, ApiError, route, RouteDef } from '../types';
 import { accountAllowed } from '../auth/ApiAuth';
 import { CHANNELS } from '../channels/ChannelActions';
 import { accountParams, scrub } from './common';
@@ -34,7 +34,7 @@ export function accountRoutes(): RouteDef[] {
             method: 'GET', path: '/accounts', scope: 'accounts:read', tags: ['Tài khoản'], operationId: 'listAccounts',
             summary: tr('Danh sách tài khoản (Zalo, Facebook, Telegram) mà key được phép'),
             query: s.object({
-                channel: s.enum(['zalo', 'facebook', 'telegram_user', 'telegram_bot'] as const).optional().describe(tr('Lọc theo kênh')),
+                channel: s.enum(API_CHANNELS).optional().describe(tr('Lọc theo kênh')),
                 online: s.boolean().optional().describe(tr('Chỉ tài khoản đang online')),
             }),
             response: s.array(accountSchema),

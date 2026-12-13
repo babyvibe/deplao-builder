@@ -149,10 +149,10 @@ export class TelegramUserAdapter extends BaseChannelAdapter {
     }
   }
 
-  async removeMember(params: { accountId: string; threadId: string; userId: string }): Promise<ActionResult> {
+  async removeMember(params: { accountId: string; threadId: string; userId: string }): Promise<ActionResult & { code?: 'NOT_PARTICIPANT' }> {
     try {
       const res = await ipc.telegramUser?.deleteChatUser({ accountId: params.accountId, chatId: params.threadId, userId: params.userId });
-      return { success: res?.success ?? false, error: res?.error };
+      return { success: res?.success ?? false, error: res?.error, ...(res?.code ? { code: res.code } : {}) };
     } catch (err: any) {
       return { success: false, error: err.message };
     }
@@ -397,10 +397,10 @@ export class TelegramUserAdapter extends BaseChannelAdapter {
     }
   }
 
-  async getForumTopics(params: { accountId: string; threadId: string }): Promise<ActionResult & { topics?: any[] }> {
+  async getForumTopics(params: { accountId: string; threadId: string }): Promise<ActionResult & { topics?: any[]; code?: string }> {
     try {
       const res = await ipc.telegramUser?.getForumTopics({ accountId: params.accountId, chatId: params.threadId });
-      return { success: res?.success ?? false, topics: res?.topics, error: res?.error };
+      return { success: res?.success ?? false, topics: res?.topics, error: res?.error, code: res?.code };
     } catch (err: any) {
       return { success: false, error: err.message };
     }
@@ -424,10 +424,10 @@ export class TelegramUserAdapter extends BaseChannelAdapter {
     }
   }
 
-  async createForumTopic(params: { accountId: string; threadId: string; title: string }): Promise<ActionResult & { topicId?: string }> {
+  async createForumTopic(params: { accountId: string; threadId: string; title: string }): Promise<ActionResult & { topicId?: string; code?: string }> {
     try {
       const res = await ipc.telegramUser?.createForumTopic({ accountId: params.accountId, chatId: params.threadId, title: params.title });
-      return { success: res?.success ?? false, topicId: res?.topicId, error: res?.error };
+      return { success: res?.success ?? false, topicId: res?.topicId, error: res?.error, code: res?.code };
     } catch (err: any) {
       return { success: false, error: err.message };
     }

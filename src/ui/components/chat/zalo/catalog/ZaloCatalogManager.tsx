@@ -15,11 +15,13 @@ import {
 } from './zaloCatalogData';
 import { tr } from '../../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import {
+  Button, Dialog, DialogClose, DialogHeader, DialogTitle, Input, Textarea,
+} from '@/components/ui';
 
 interface ProductDraft { id?: string; createdAt?: number; name: string; price: string; description: string; photos: string[] }
 
 const emptyDraft = (): ProductDraft => ({ name: '', price: '', description: '', photos: [] });
-const inputClass = 'w-full rounded-lg border border-input bg-muted px-2.5 py-1.5 text-sm text-foreground placeholder-subtle-foreground focus:border-blue-500 focus:outline-none';
 
 export default function ZaloCatalogManager({ accountId, initialCatalogId, onClose }: {
   accountId: string;
@@ -132,14 +134,16 @@ export default function ZaloCatalogManager({ accountId, initialCatalogId, onClos
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => { if (!busy) onClose(); }}>
-      <div className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-input bg-card shadow-2xl"
-        onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center gap-2 border-b border-border px-4 py-3">
-          <p className="flex-1 text-sm font-semibold text-foreground">{tr('Quản lý danh mục sản phẩm (Zalo Business)')}</p>
-          <button type="button" onClick={onClose} disabled={busy} aria-label={tr('Đóng')}
-            className="rounded-lg px-2 py-1 text-sm text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50">✕</button>
-        </div>
+    <Dialog
+      open
+      onOpenChange={open => { if (!open && !busy) onClose(); }}
+      size="xl"
+      className="max-h-[85vh] max-w-3xl"
+    >
+        <DialogHeader className="border-b border-border px-4 py-3">
+          <DialogTitle className="flex-1 text-sm font-semibold">{tr('Quản lý danh mục sản phẩm (Zalo Business)')}</DialogTitle>
+          <DialogClose disabled={busy} aria-label={tr('Đóng')} />
+        </DialogHeader>
         {error && <p role="alert" className="border-b border-border px-4 py-2 text-xs text-destructive">{error}</p>}
 
         <div className="flex min-h-0 flex-1">
@@ -148,9 +152,9 @@ export default function ZaloCatalogManager({ accountId, initialCatalogId, onClos
               <div key={c.id} className={`group rounded-lg px-2 py-1.5 ${c.id === catalogId ? 'bg-muted' : 'hover:bg-muted/60'}`}>
                 {renaming?.id === c.id ? (
                   <div className="flex gap-1">
-                    <input autoFocus value={renaming.name} onChange={(e) => setRenaming({ id: c.id, name: e.target.value })}
+                    <Input autoFocus value={renaming.name} onChange={(e) => setRenaming({ id: c.id, name: e.target.value })}
                       onKeyDown={(e) => { if (e.key === 'Enter') void renameCatalog(); if (e.key === 'Escape') setRenaming(null); }}
-                      className={inputClass} />
+ />
                   </div>
                 ) : (
                   <div className="flex items-center gap-1">
@@ -168,10 +172,10 @@ export default function ZaloCatalogManager({ accountId, initialCatalogId, onClos
               </div>
             ))}
             <div className="flex gap-1 pt-2">
-              <input value={newCatalog} onChange={(e) => setNewCatalog(e.target.value)} placeholder={tr('Danh mục mới')}
-                onKeyDown={(e) => { if (e.key === 'Enter') void createCatalog(); }} className={inputClass} />
+              <Input value={newCatalog} onChange={(e) => setNewCatalog(e.target.value)} placeholder={tr('Danh mục mới')}
+                onKeyDown={(e) => { if (e.key === 'Enter') void createCatalog(); }} />
               <button type="button" disabled={busy || !newCatalog.trim()} onClick={() => void createCatalog()}
-                className="flex-shrink-0 rounded-lg bg-blue-600 px-2 text-sm text-white disabled:opacity-50">+</button>
+                className="flex-shrink-0 rounded-lg bg-blue-600 px-2 text-sm text-white disabled:opacity-50 press">+</button>
             </div>
           </aside>
 
@@ -179,31 +183,27 @@ export default function ZaloCatalogManager({ accountId, initialCatalogId, onClos
             {draft ? (
               <div className="space-y-2.5">
                 <p className="text-sm font-semibold text-foreground">{draft.id ? tr('Sửa sản phẩm') : tr('Thêm sản phẩm')}</p>
-                <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder={tr('Tên sản phẩm')} className={inputClass} />
-                <input value={draft.price} onChange={(e) => setDraft({ ...draft, price: e.target.value })} placeholder={tr('Giá (VNĐ)')} inputMode="numeric" className={inputClass} />
-                <textarea value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} placeholder={tr('Mô tả')} rows={4}
-                  className={`${inputClass} resize-none`} />
+                <Input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder={tr('Tên sản phẩm')} />
+                <Input value={draft.price} onChange={(e) => setDraft({ ...draft, price: e.target.value })} placeholder={tr('Giá (VNĐ)')} inputMode="numeric" />
+                <Textarea value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} placeholder={tr('Mô tả')} rows={4}
+                  className="resize-none" />
                 <div className="flex flex-wrap gap-2">
                   {draft.photos.map((url, i) => (
                     <div key={url} className="relative h-16 w-16 overflow-hidden rounded-lg border border-border">
                       <img src={url} alt="" className="h-full w-full object-cover" />
                       <button type="button" aria-label={tr('Bỏ ảnh')} onClick={() => setDraft({ ...draft, photos: draft.photos.filter((_, j) => j !== i) })}
-                        className="absolute right-0.5 top-0.5 rounded-full bg-black/60 px-1 text-[10px] text-white">✕</button>
+                        className="absolute right-0.5 top-0.5 rounded-full bg-black/60 px-1 text-10 text-white">✕</button>
                     </div>
                   ))}
                   {draft.photos.length < ZALO_PRODUCT_MAX_PHOTOS && (
                     <button type="button" disabled={busy} onClick={() => void pickPhotos()}
-                      className="h-16 w-16 rounded-lg border border-dashed border-border text-xs text-muted-foreground hover:bg-muted disabled:opacity-50">{tr('+ Ảnh')}</button>
+                      className="h-16 w-16 rounded-lg border border-dashed border-border text-xs text-muted-foreground hover:bg-muted disabled:opacity-50 press-sm">{tr('+ Ảnh')}</button>
                   )}
                 </div>
-                <p className="text-[11px] text-muted-foreground">{trx('Tối đa {{ZALO_PRODUCT_MAX_PHOTOS}} ảnh. Lưu xong sản phẩm hiện ngay trên Zalo của tài khoản.', { ZALO_PRODUCT_MAX_PHOTOS })}</p>
+                <p className="text-11 text-muted-foreground">{trx('Tối đa {{ZALO_PRODUCT_MAX_PHOTOS}} ảnh. Lưu xong sản phẩm hiện ngay trên Zalo của tài khoản.', { ZALO_PRODUCT_MAX_PHOTOS })}</p>
                 <div className="flex gap-2">
-                  <button type="button" onClick={() => setDraft(null)} disabled={busy}
-                    className="flex-1 rounded-xl py-2 text-sm text-muted-foreground hover:bg-muted">{tr('Huỷ')}</button>
-                  <button type="button" onClick={() => void saveProduct()} disabled={busy}
-                    className="flex-1 rounded-xl bg-blue-600 py-2 text-sm font-medium text-white hover:bg-blue-500 disabled:opacity-50">
-                    {busy ? tr('Đang lưu...') : tr('Lưu sản phẩm')}
-                  </button>
+                  <Button type="button" variant="secondary" onClick={() => setDraft(null)} disabled={busy} className="flex-1">{tr('Huỷ')}</Button>
+                  <Button type="button" onClick={() => void saveProduct()} disabled={busy} loading={busy} className="flex-1">{tr('Lưu sản phẩm')}</Button>
                 </div>
               </div>
             ) : (
@@ -211,7 +211,7 @@ export default function ZaloCatalogManager({ accountId, initialCatalogId, onClos
                 <div className="mb-2 flex items-center justify-between">
                   <p className="text-xs text-muted-foreground">{trx('{{count}} sản phẩm', { count: products.length })}</p>
                   <button type="button" disabled={!catalogId || busy} onClick={() => setDraft(emptyDraft())}
-                    className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-500 disabled:opacity-50">{tr('+ Thêm sản phẩm')}</button>
+                    className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-500 disabled:opacity-50 press">{tr('+ Thêm sản phẩm')}</button>
                 </div>
                 <div className="divide-y divide-border">
                   {products.map((p) => (
@@ -233,7 +233,6 @@ export default function ZaloCatalogManager({ accountId, initialCatalogId, onClos
             )}
           </section>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

@@ -1,0 +1,48 @@
+[
+  {
+    "type": "lidMapping",
+    "data": {
+      "lid": "222222222222222@lid",
+      "phoneJid": "84912345678@s.whatsapp.net",
+      "phone": "84912345678"
+    }
+  },
+  {
+    "type": "message",
+    "data": {
+      "id": "3EB0IMAGE0000001",
+      "chat": "222222222222222@lid",
+      "chatType": "lid",
+      "sender": "222222222222222@lid",
+      "senderLid": "222222222222222@lid",
+      "senderPhone": "84912345678",
+      "pushName": "Lan Nguyễn",
+      "fromMe": false,
+      "chatLid": "222222222222222@lid",
+      "chatPhone": "84912345678",
+      "timestamp": 1765500000000,
+      "type": "image",
+      "text": "Mẫu mới",
+      "attachments": [
+        {
+          "kind": "image",
+          "mimetype": "image/jpeg",
+          "size": 123456,
+          "width": 1080,
+          "height": 1350,
+          "thumbnail": "/9j/",
+          "mediaRef": {
+            "mediaType": "image",
+            "directPath": "/v/t62.7118-24/11111111_222222222_333333333_n.enc?ccb=11-4",
+            "url": "https://mmg.whatsapp.net/v/t62.7118-24/11111111_222222222_333333333_n.enc?ccb=11-4",
+            "mediaKey": "AQIDBAUGBwg=",
+            "fileSha256": "CQkJCQ==",
+            "fileEncSha256": "CAgICA==",
+            "fileLength": 123456,
+            "mimetype": "image/jpeg"
+          }
+        }
+      ]
+    }
+  }
+]

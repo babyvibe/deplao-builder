@@ -73,7 +73,7 @@ jobs:
   build-windows:
     needs: resolve-tag
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
 
     steps:
       - name: 📥 Checkout code
@@ -87,8 +87,22 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
+      # Go bridges (Messenger + protocol v3 WhatsApp / Instagram) are built from source on every OS. The Go version
+      # comes from go.mod; the module cache is keyed on every bridge go.sum. meta/ is the pinned submodule checked
+      # out above (submodules: recursive) and the build script refuses any other revision.
+      - name: 🟢 Setup Go (go.mod)
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: src/bridge-e2ee/go.mod
+          cache-dependency-path: |
+            src/bridge-e2ee/go.sum
+            src/bridge-e2ee/login/go.sum
+            src/bridge-*/go.sum
       - name: 📦 Install dependencies
         run: npm ci --legacy-peer-deps
+
+      - name: 🏗️ Build Go bridges (go test + vet + build)
+        run: npm run build:bridge-e2ee
 
       - name: 🏗️ Compile TypeScript (electron)
         run: npx tsc -p tsconfig.electron.prod.json
@@ -131,7 +145,7 @@ jobs:
     # supported"). macos-15 cũng là Apple Silicon. Ghim số, không dùng macos-latest (đã là macOS 26) để bản build
     # không tự đổi môi trường.
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 45
 
     steps:
       - name: 📥 Checkout code
@@ -145,8 +159,25 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
+      # Go bridges (Messenger + protocol v3 WhatsApp / Instagram) are built from source on every OS. The Go version
+      # comes from go.mod; the module cache is keyed on every bridge go.sum. meta/ is the pinned submodule checked
+      # out above (submodules: recursive) and the build script refuses any other revision.
+      - name: 🟢 Setup Go (go.mod)
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: src/bridge-e2ee/go.mod
+          cache-dependency-path: |
+            src/bridge-e2ee/go.sum
+            src/bridge-e2ee/login/go.sum
+            src/bridge-*/go.sum
       - name: 📦 Install dependencies
         run: npm ci --legacy-peer-deps
+
+      - name: 🏗️ Build Go bridges (go test + vet + build)
+        run: npm run build:bridge-e2ee
+        env:
+          # One universal (arm64 + x64) binary per bridge: the app is packaged for both mac architectures
+          DEPLAO_BRIDGE_DARWIN_ARCHS: arm64,amd64
 
       - name: 🏗️ Compile TypeScript (electron)
         run: npx tsc -p tsconfig.electron.prod.json
@@ -206,7 +237,7 @@ jobs:
     # ubuntu-latest chuyển dần sang Ubuntu 26 từ 19/10/2026: module native (better-sqlite3) build trên glibc mới có thể
     # không chạy được trên Ubuntu / Debian cũ hơn. Ghim 24.04 như các bản trước (26.10.4 build trên 24.04).
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
 
     steps:
       - name: 📥 Checkout code
@@ -220,11 +251,17 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
-      - name: 🟢 Setup Go 1.x
+      # Go bridges (Messenger + protocol v3 WhatsApp / Instagram) are built from source on every OS. The Go version
+      # comes from go.mod; the module cache is keyed on every bridge go.sum. meta/ is the pinned submodule checked
+      # out above (submodules: recursive) and the build script refuses any other revision.
+      - name: 🟢 Setup Go (go.mod)
         uses: actions/setup-go@v5
         with:
-          go-version: 'stable'
-          cache: false
+          go-version-file: src/bridge-e2ee/go.mod
+          cache-dependency-path: |
+            src/bridge-e2ee/go.sum
+            src/bridge-e2ee/login/go.sum
+            src/bridge-*/go.sum
 
       - name: 📦 Install system dependencies
         run: |
@@ -237,7 +274,7 @@ jobs:
       - name: 📦 Install npm dependencies
         run: npm ci --legacy-peer-deps
 
-      - name: 🏗️ Build E2EE bridge (Go)
+      - name: 🏗️ Build Go bridges (go test + vet + build)
         run: npm run build:bridge-e2ee
 
       - name: 🏗️ Compile TypeScript (electron)

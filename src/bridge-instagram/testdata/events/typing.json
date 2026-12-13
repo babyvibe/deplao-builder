@@ -1,0 +1,22 @@
+{
+  "name": "typing",
+  "description": "Peer is typing (long thread id + IG user id mapped)",
+  "input": {
+    "kind": "typing",
+    "typing": {
+      "threadId": "340282366841710300949128113546890001",
+      "senderId": 5550002,
+      "activityStatus": 1
+    }
+  },
+  "events": [
+    {
+      "type": "typing",
+      "data": {
+        "threadId": "100000000000002",
+        "senderId": "100000000000002",
+        "typing": true
+      }
+    }
+  ]
+}

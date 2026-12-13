@@ -1,8 +1,7 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useId, useRef } from 'react';
 import DataAccessor from '@/lib/data/DataAccessor';
 import ipc from '@/lib/ipc';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
-import { Spinner } from '@/components/common/PageLoading';
 import { AlertIcon, ChartIcon, ChatIcon, ClipboardListIcon, EditIcon, PauseIcon, RocketIcon, SendIcon, ShuffleIcon, TagIcon, UserCheckIcon, UsersIcon } from '@/components/common/icons';
 import { parseMarkup } from '../../../../services/crm/message-markup';
 import { type Channel } from '../../../../configs/channels/channelConfig';
@@ -16,6 +15,10 @@ import SuccessLabelPicker from './SuccessLabelPicker';
 import { useAppStore, type LabelData } from '@/store/app/appStore';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import {
+  Button, Checkbox, DateInput, Dialog, DialogBody, DialogClose, DialogDescription, DialogFooter,
+  DialogHeader, DialogTitle, FormField, Input, NumberInput, RichTextInput, type RichTextInputHandle, Textarea,
+} from '@/components/ui';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -179,6 +182,13 @@ const INVITE_ERROR_LABELS: Record<number, string> = {
   245: tr('Người lạ'),       122: tr('Bị chặn'),            247: tr('Bị bỏ qua nhóm'),
 };
 
+// ── Field errors ──────────────────────────────────────────────────────────────
+
+/** Fields that can show an error line, in screen order: Save puts the cursor in the first wrong one. */
+type CampaignField = 'name' | 'actions' | 'content' | 'friendReq' | 'groups';
+type FieldErrors = Partial<Record<CampaignField, string>>;
+const FIELD_ORDER: CampaignField[] = ['name', 'actions', 'content', 'friendReq', 'groups'];
+
 // ── Live Preview Component ─────────────────────────────────────────────────────
 
 function LivePreview({
@@ -243,10 +253,10 @@ function LivePreview({
     <div className="flex flex-col gap-1" style={{ maxWidth: '11.25rem' }}>
       {paths.map((p, i) => (
         <div key={`${kind}-${i}`} className="flex items-center gap-1.5 bg-muted border border-input rounded-xl px-2 py-1.5">
-          <span className={`w-6 h-6 rounded-md flex items-center justify-center text-[10px] flex-shrink-0 ${
+          <span className={`w-6 h-6 rounded-md flex items-center justify-center text-10 flex-shrink-0 ${
             kind === 'video' ? 'bg-fuchsia-500/20 text-fuchsia-300' : 'bg-slate-500/20 text-slate-300'
           }`}>{kind === 'video' ? '▶' : '📄'}</span>
-          <span className="text-[10px] text-foreground/80 truncate">{basename(p)}</span>
+          <span className="text-10 text-foreground/80 truncate">{basename(p)}</span>
         </div>
       ))}
     </div>
@@ -256,9 +266,9 @@ function LivePreview({
     <div className="flex flex-col h-full min-h-0">
       {/* Header */}
       <div className="flex items-center justify-between mb-3 flex-shrink-0">
-        <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">{tr('Xem trước')}</span>
+        <span className="text-11 font-semibold text-muted-foreground uppercase tracking-wider">{tr('Xem trước')}</span>
         {!isFR && blocks.length > 1 && (
-          <span className="text-[10px] text-muted-foreground">
+          <span className="text-10 text-muted-foreground">
             {mode === 'random' ? tr('🎲 Random') : tr('📨 Tất cả')}
           </span>
         )}
@@ -269,11 +279,11 @@ function LivePreview({
         <div className="flex gap-1 mb-2 flex-wrap flex-shrink-0">
           {blocks.map((b, i) => (
             <button key={b.id} onClick={() => onTabChange(i)}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors border ${
+              className={`px-2.5 py-1 rounded-lg text-11 font-medium transition-colors border ${
                 i === activeIdx
                   ? 'bg-blue-600 text-white border-blue-500'
                   : 'border-input text-muted-foreground hover:text-foreground hover:border-border-strong'
-              }`}>
+              } press`}>
               {trx('Nội dung {{v1}}', { v1: i + 1 })}
             </button>
           ))}
@@ -284,10 +294,10 @@ function LivePreview({
       <div className="flex-1 min-h-0 flex flex-col border border-input rounded-xl overflow-hidden">
         {/* Top bar */}
         <div className="flex items-center gap-2 px-3 py-2 bg-muted border-b border-input flex-shrink-0">
-          <div className="w-6 h-6 rounded-full bg-blue-600 flex items-center justify-center text-white text-[10px] font-bold flex-shrink-0">{supportsFormatting ? 'Z' : 'T'}</div>
+          <div className="w-6 h-6 rounded-full bg-blue-600 flex items-center justify-center text-white text-10 font-bold flex-shrink-0">{supportsFormatting ? 'Z' : 'T'}</div>
           <div className="flex-1 min-w-0">
-            <p className="text-[11px] font-semibold text-foreground truncate">{tr('Nguyễn Văn A')}</p>
-            <p className="text-[9px] text-muted-foreground">{supportsFormatting ? 'Zalo' : 'Telegram'}</p>
+            <p className="text-11 font-semibold text-foreground truncate">{tr('Nguyễn Văn A')}</p>
+            <p className="text-9 text-muted-foreground">{supportsFormatting ? 'Zalo' : 'Telegram'}</p>
           </div>
         </div>
 
@@ -295,7 +305,7 @@ function LivePreview({
         <div className="flex-1 overflow-y-auto p-3 space-y-2 bg-card">
           {/* Timestamp */}
           <div className="flex justify-center">
-            <span className="text-[9px] text-muted-foreground bg-muted px-2 py-0.5 rounded-full">{tr('Hôm nay 12:00')}</span>
+            <span className="text-9 text-muted-foreground bg-muted px-2 py-0.5 rounded-full">{tr('Hôm nay 12:00')}</span>
           </div>
 
           {(previewText || hasAttachments) ? (
@@ -317,15 +327,15 @@ function LivePreview({
                   </React.Fragment>
                 ))}
                 {plan?.fallback && (
-                  <span className="text-[9px] text-warning text-right" style={{ maxWidth: '11.25rem' }}>{COMBINE_FALLBACK_LABEL[plan.fallback]}</span>
+                  <span className="text-9 text-warning text-right" style={{ maxWidth: '11.25rem' }}>{COMBINE_FALLBACK_LABEL[plan.fallback]}</span>
                 )}
                 {/* Status tick */}
-                <span className="text-[9px] text-muted-foreground">{tr('✓✓ Đã gửi')}</span>
+                <span className="text-9 text-muted-foreground">{tr('✓✓ Đã gửi')}</span>
               </div>
             </div>
           ) : (
             <div className="flex justify-center py-4">
-              <p className="text-[11px] text-muted-foreground italic">
+              <p className="text-11 text-muted-foreground italic">
                 {isFR ? tr('Soạn lời nhắn kết bạn...') : tr('Soạn nội dung tin nhắn...')}
               </p>
             </div>
@@ -334,7 +344,7 @@ function LivePreview({
           {/* Friend request chip */}
           {isFR && previewText && (
             <div className="flex justify-center">
-              <div className="border border-blue-500/40 rounded-xl px-3 py-2 text-[11px] text-blue-400 text-center max-w-[90%]">{trx('<0/> Lời mời kết bạn gửi kèm nội dung trên', { 0: <UserCheckIcon className="w-4 h-4 inline" /> })}
+              <div className="border border-blue-500/40 rounded-xl px-3 py-2 text-11 text-blue-400 text-center max-w-[90%]">{trx('<0/> Lời mời kết bạn gửi kèm nội dung trên', { 0: <UserCheckIcon className="w-4 h-4 inline" /> })}
               </div>
             </div>
           )}
@@ -343,7 +353,7 @@ function LivePreview({
 
       {/* Mode explanation */}
       {!isFR && blocks.length > 1 && (
-        <div className="mt-2 px-2 text-[10px] text-muted-foreground flex-shrink-0">
+        <div className="mt-2 px-2 text-10 text-muted-foreground flex-shrink-0">
           {mode === 'random'
             ? tr('🎲 Mỗi người nhận ngẫu nhiên 1 trong {{count}} nội dung', { count: blocks.length })
             : tr('📨 Mỗi người nhận cả {{count}} nội dung lần lượt', { count: blocks.length })}
@@ -356,15 +366,23 @@ function LivePreview({
 // ── Group Picker ──────────────────────────────────────────────────────────────
 
 function GroupPicker({
-  zaloId, inviteGroupIds, onToggle,
+  zaloId, inviteGroupIds, onToggle, minListHeight = false, error,
 }: {
+  /** Keep the checkbox list at least ~3 rows tall (the parent scrolls when space runs out). */
+  minListHeight?: boolean;
   zaloId?: string;
   inviteGroupIds: string[];
   onToggle: (id: string) => void;
+  /** Error line under the list (form kit), e.g. Save with no group picked. */
+  error?: string;
 }) {
   const [groups, setGroups] = useState<{ contact_id: string; display_name: string; avatar_url?: string }[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [search, setSearch] = useState('');
+  const errorId = useId();
+  const errorLine = error
+    ? <p id={errorId} role="alert" className="mt-2 text-13 text-destructive flex-shrink-0">{error}</p>
+    : null;
 
   useEffect(() => {
     if (loaded || !zaloId) return;
@@ -382,33 +400,40 @@ function GroupPicker({
   const visible = groups.filter(g => !search.trim() || g.display_name.toLowerCase().includes(search.toLowerCase()));
 
   return (
-    <div className="flex flex-col h-full min-h-0">
-      <p className="text-[11px] text-yellow-500 bg-yellow-500/10 border border-yellow-500/20 rounded-lg px-2.5 py-1.5 mb-2 flex-shrink-0">
+    <div className="flex flex-col flex-1 min-h-0">
+      <p className="text-11 text-yellow-500 bg-yellow-500/10 border border-yellow-500/20 rounded-lg px-2.5 py-1.5 mb-2 flex-shrink-0">
         {trx('<0/> Chỉ mời được bạn bè - Không mời được người lạ', { 0: <AlertIcon className="w-4 h-4 inline" /> })}
       </p>
       {!zaloId ? (
-        <p className="text-xs text-muted-foreground py-4 text-center">{tr('Mở modal từ tab Chiến dịch để xem danh sách nhóm')}</p>
+        <>
+          <p className="text-xs text-muted-foreground py-4 text-center">{tr('Mở modal từ tab Chiến dịch để xem danh sách nhóm')}</p>
+          {errorLine}
+        </>
       ) : !loaded ? (
-        <div className="flex items-center gap-2 text-xs text-muted-foreground py-3">
-          <svg className="animate-spin w-3.5 h-3.5" viewBox="0 0 24 24" fill="none"><path d="M21 12a9 9 0 1 1-6.219-8.56" stroke="currentColor" strokeWidth="2.5"/></svg>
-          {tr('Đang tải nhóm...')}
-        </div>
+        <>
+          <div className="flex items-center gap-2 text-xs text-muted-foreground py-3">
+            <svg className="animate-spin w-3.5 h-3.5" viewBox="0 0 24 24" fill="none"><path d="M21 12a9 9 0 1 1-6.219-8.56" stroke="currentColor" strokeWidth="2.5"/></svg>
+            {tr('Đang tải nhóm...')}
+          </div>
+          {errorLine}
+        </>
       ) : (
         <>
           {/* Search + select all */}
-          <div className="flex items-center gap-2 border border-input rounded-lg px-2.5 py-1.5 mb-2 flex-shrink-0">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground flex-shrink-0">
-              <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
-            </svg>
-            <input value={search} onChange={e => setSearch(e.target.value)}
-              placeholder={tr('Tìm nhóm...')} className="flex-1 text-xs text-foreground bg-transparent focus:outline-none placeholder-subtle-foreground" />
+          <div className="flex items-center gap-2 mb-2 flex-shrink-0">
+            <Input controlSize="sm" wrapperClassName="flex-1 min-w-0" className="flex-1 min-w-0" value={search} onChange={e => setSearch(e.target.value)}
+              aria-describedby={error ? errorId : undefined}
+              leftIcon={<svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+              </svg>}
+              placeholder={tr('Tìm nhóm...')} />
             {(() => {
               const allSel = visible.length > 0 && visible.every(g => inviteGroupIds.includes(g.contact_id));
               return visible.length > 1 ? (
                 <button onClick={() => visible.forEach(g => {
                   if (allSel ? inviteGroupIds.includes(g.contact_id) : !inviteGroupIds.includes(g.contact_id))
                     onToggle(g.contact_id);
-                })} className="text-[10px] text-blue-400 hover:text-blue-300 flex-shrink-0">
+                })} className="text-10 text-blue-400 hover:text-blue-300 flex-shrink-0">
                   {allSel ? tr('Bỏ tất cả') : tr('Chọn tất cả')}
                 </button>
               ) : null;
@@ -416,24 +441,24 @@ function GroupPicker({
           </div>
 
           {inviteGroupIds.length > 0 && (
-            <p className="text-[11px] text-blue-400 mb-1.5 flex-shrink-0">{trx('✓ {{count}} nhóm đã chọn', { count: inviteGroupIds.length })}</p>
+            <p className="text-11 text-blue-400 mb-1.5 flex-shrink-0">{trx('✓ {{count}} nhóm đã chọn', { count: inviteGroupIds.length })}</p>
           )}
 
-          <div className="flex-1 min-h-0 overflow-y-auto border border-input rounded-lg divide-y divide-border/50">
+          <div className={`flex-1 min-h-0 overflow-y-auto border ${error ? 'border-destructive' : 'border-input'} rounded-lg divide-y divide-border/50${minListHeight ? ' min-h-32' : ''}`}>
             {visible.map(g => {
               const checked = inviteGroupIds.includes(g.contact_id);
               return (
                 <label key={g.contact_id}
                   className={`flex items-center gap-2 px-2.5 py-2 cursor-pointer transition-colors ${checked ? 'bg-blue-500/10' : 'hover:bg-muted/40'}`}>
                   <div onClick={() => onToggle(g.contact_id)}
-                    className={`w-4 h-4 rounded border-2 flex items-center justify-center flex-shrink-0 transition-all ${
+                    className={`w-4 h-4 rounded border-2 flex items-center justify-center flex-shrink-0 transition-colors ${
                       checked ? 'bg-blue-500 border-blue-500' : 'border-border-strong hover:border-blue-400'
                     }`}>
-                    {checked && <svg width="8" height="6" viewBox="0 0 8 6" fill="none"><path d="M1 3L3 5L7 1" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>}
+                    {checked && <svg width="0.5rem" height="0.375rem" viewBox="0 0 8 6" fill="none"><path d="M1 3L3 5L7 1" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>}
                   </div>
                   {g.avatar_url
                     ? <img src={toLocalMediaUrl(g.avatar_url)} alt="" className="w-6 h-6 rounded-full object-cover flex-shrink-0" />
-                    : <div className="w-6 h-6 rounded-full bg-blue-700 flex items-center justify-center text-white text-[9px] font-bold flex-shrink-0">{(g.display_name||'?').charAt(0).toUpperCase()}</div>
+                    : <div className="w-6 h-6 rounded-full bg-blue-700 flex items-center justify-center text-white text-9 font-bold flex-shrink-0">{(g.display_name||'?').charAt(0).toUpperCase()}</div>
                   }
                   <span className={`flex-1 text-xs truncate ${checked ? 'text-foreground font-medium' : 'text-foreground/80'}`}>{g.display_name}</span>
                 </label>
@@ -443,12 +468,13 @@ function GroupPicker({
               <p className="text-xs text-muted-foreground text-center py-4">{groups.length === 0 ? tr('Chưa có nhóm nào. Đồng bộ nhóm trước.') : tr('Không tìm thấy')}</p>
             )}
           </div>
+          {errorLine}
 
           <details className="mt-2 flex-shrink-0">
-            <summary className="text-[10px] text-muted-foreground cursor-pointer hover:text-muted-foreground select-none">{trx('<0/> Mã lỗi thường gặp', { 0: <ClipboardListIcon className="w-4 h-4 inline" /> })}</summary>
+            <summary className="text-10 text-muted-foreground cursor-pointer hover:text-muted-foreground select-none">{trx('<0/> Mã lỗi thường gặp', { 0: <ClipboardListIcon className="w-4 h-4 inline" /> })}</summary>
             <div className="mt-1 flex flex-wrap gap-1">
               {Object.entries(INVITE_ERROR_LABELS).map(([c, l]) => (
-                <span key={c} className="text-[9px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded">{c}: {l}</span>
+                <span key={c} className="text-9 text-muted-foreground bg-muted px-1.5 py-0.5 rounded">{c}: {l}</span>
               ))}
             </div>
           </details>
@@ -500,7 +526,7 @@ function MarkupPreview({ text, className = 'text-foreground/80' }: { text: strin
 // ── Block Editor ──────────────────────────────────────────────────────────────
 
 function BlockEditor({
-  block, onUpdate, channel, supportsTagAll = true, supportsFormatting = true,
+  block, onUpdate, channel, supportsTagAll = true, supportsFormatting = true, editorRef, error, onEditorBlur,
 }: {
   block: ContentBlock;
   onUpdate: (u: Partial<ContentBlock>) => void;
@@ -508,31 +534,13 @@ function BlockEditor({
   channel: string;
   supportsTagAll?: boolean;
   supportsFormatting?: boolean;
+  /** Handle of the text editor, owned by the modal so Save can put the cursor in it. */
+  editorRef: React.RefObject<RichTextInputHandle>;
+  /** Error line under the text editor (form kit). */
+  error?: string;
+  onEditorBlur?: () => void;
 }) {
-  const taRef = useRef<HTMLTextAreaElement>(null);
-
-  const insertVar = (v: string) => {
-    const ta = taRef.current;
-    if (!ta) { onUpdate({ text: block.text + v }); return; }
-    const s = ta.selectionStart ?? block.text.length;
-    const e = ta.selectionEnd ?? block.text.length;
-    onUpdate({ text: block.text.slice(0, s) + v + block.text.slice(e) });
-    setTimeout(() => { ta.focus(); ta.setSelectionRange(s + v.length, s + v.length); }, 0);
-  };
-
-  // Wrap the selected text in a pair of markup tags ([b]…[/b], [red]…[/red]…).
-  // With no selection, insert an empty pair of tags and put the cursor in the middle.
-  const wrapSelection = (tag: string) => {
-    const ta = taRef.current;
-    const open = `[${tag}]`, close = `[/${tag}]`;
-    if (!ta) { onUpdate({ text: `${block.text}${open}${close}` }); return; }
-    const s = ta.selectionStart ?? block.text.length;
-    const e = ta.selectionEnd ?? block.text.length;
-    const sel = block.text.slice(s, e);
-    onUpdate({ text: block.text.slice(0, s) + open + sel + close + block.text.slice(e) });
-    const caret = s + open.length + sel.length;
-    setTimeout(() => { ta.focus(); ta.setSelectionRange(caret, caret); }, 0);
-  };
+  const insertVar = (v: string) => editorRef.current?.insertText(v);
 
   const pickImages = async () => {
     const r = await ipc.file?.openDialog({
@@ -562,16 +570,16 @@ function BlockEditor({
   /** One attachment row (video / file) with its remove button. */
   const attachmentChip = (kind: 'video' | 'file', filePath: string, index: number) => (
     <div key={`${kind}-${index}`} className="flex items-center gap-1.5 bg-card border border-input rounded-lg px-2 py-1 max-w-full">
-      <span className={`w-5 h-5 rounded flex items-center justify-center text-[9px] flex-shrink-0 ${
+      <span className={`w-5 h-5 rounded flex items-center justify-center text-9 flex-shrink-0 ${
         kind === 'video' ? 'bg-fuchsia-500/20 text-fuchsia-300' : 'bg-slate-500/20 text-slate-300'
       }`}>{kind === 'video' ? '▶' : '📄'}</span>
-      <span className="text-[10px] text-foreground/80 truncate max-w-[7.5rem]" title={filePath}>{basename(filePath)}</span>
+      <span className="text-10 text-foreground/80 truncate max-w-[7.5rem]" title={filePath}>{basename(filePath)}</span>
       <button type="button"
         onClick={() => onUpdate(kind === 'video'
           ? { videos: (block.videos ?? []).filter((_, j) => j !== index) }
           : { files: (block.files ?? []).filter((_, j) => j !== index) })}
         className="text-muted-foreground hover:text-red-400 flex-shrink-0" title={tr('Bỏ đính kèm')}>
-        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
+        <svg width="0.625rem" height="0.625rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
           <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
         </svg>
       </button>
@@ -579,66 +587,50 @@ function BlockEditor({
   );
 
   return (
-    <div className="flex flex-col gap-2 h-full min-h-0">
+    <div className="flex flex-1 flex-col gap-2">
       {/* Variable chips */}
       <div className="flex items-center gap-1.5 flex-shrink-0">
-        <span className="text-[10px] text-muted-foreground">{tr('Chèn biến:')}</span>
+        <span className="text-10 text-muted-foreground">{tr('Chèn biến:')}</span>
         {TEMPLATE_VARS.map(v => (
           <button key={v} type="button" onClick={() => insertVar(v)}
-            className="text-[11px] px-2 py-0.5 rounded-full border border-blue-500/30 text-blue-400 hover:bg-blue-500/15 font-mono transition-colors">
+            className="text-11 px-2 py-0.5 rounded-full border border-blue-500/30 text-blue-400 hover:bg-blue-500/15 font-mono transition-colors press">
             {v}
           </button>
         ))}
         <TemplateVarHelp channel={channel} />
       </div>
 
-      {/* Formatting toolbar */}
-      {supportsFormatting && <div className="flex items-center gap-1 flex-wrap flex-shrink-0">
-        <button type="button" onClick={() => wrapSelection('b')} title={tr('In đậm')}
-          className="text-[12px] font-bold w-6 h-6 rounded border border-input text-foreground/80 hover:bg-muted transition-colors">B</button>
-        <button type="button" onClick={() => wrapSelection('i')} title={tr('In nghiêng')}
-          className="text-[12px] italic w-6 h-6 rounded border border-input text-foreground/80 hover:bg-muted transition-colors">I</button>
-        <button type="button" onClick={() => wrapSelection('u')} title={tr('Gạch chân')}
-          className="text-[12px] underline w-6 h-6 rounded border border-input text-foreground/80 hover:bg-muted transition-colors">U</button>
-        <button type="button" onClick={() => wrapSelection('s')} title={tr('Gạch ngang')}
-          className="text-[12px] line-through w-6 h-6 rounded border border-input text-foreground/80 hover:bg-muted transition-colors">S</button>
-        <span className="w-px h-4 bg-accent mx-0.5" />
-        {([['red','#db342e'],['orange','#f27806'],['yellow','#f7b503'],['green','#15a85f']] as const).map(([tag, hex]) => (
-          <button key={tag} type="button" onClick={() => wrapSelection(tag)} title={tr('Màu {{tag}}', { tag })}
-            className="w-5 h-5 rounded-full border border-border-strong hover:scale-110 transition-transform" style={{ background: hex }} />
-        ))}
-        <span className="w-px h-4 bg-accent mx-0.5" />
-        <button type="button" onClick={() => wrapSelection('big')} title={tr('Cỡ lớn')}
-          className="text-[13px] font-semibold px-1.5 h-6 rounded border border-input text-foreground/80 hover:bg-muted transition-colors">A+</button>
-        <button type="button" onClick={() => wrapSelection('small')} title={tr('Cỡ nhỏ')}
-          className="text-[10px] px-1.5 h-6 rounded border border-input text-foreground/80 hover:bg-muted transition-colors">A-</button>
-      </div>}
-
-      {/* Textarea - takes most space */}
-      <textarea
-        ref={taRef}
-        value={block.text}
-        onChange={e => onUpdate({ text: e.target.value })}
-        placeholder={tr('Soạn nội dung tin nhắn...\nDùng {name} để chèn tên người nhận')}
-        className="flex-1 min-h-0 w-full bg-card border border-input rounded-xl px-3 py-2.5 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500 resize-none transition-colors"
-      />
+      {/* Rich editor: shows styles instead of [b] tags, stores the same markup */}
+      <FormField label={null} error={error} data-field="content" className="flex-1">
+        <RichTextInput
+          key={block.id}
+          ref={editorRef}
+          value={block.text}
+          onChange={text => onUpdate({ text })}
+          onBlur={onEditorBlur}
+          formatting={supportsFormatting}
+          placeholder={tr('Soạn nội dung tin nhắn...\nDùng {name} để chèn tên người nhận')}
+          aria-label={tr('Nội dung tin nhắn')}
+          className="flex-1 w-full"
+          editorClassName="flex-1 min-h-40"
+        />
+      </FormField>
 
       {/* @all tag when sending to a group */}
-      {supportsTagAll && <label className="flex items-center gap-2 flex-shrink-0 cursor-pointer text-xs text-muted-foreground select-none flex-wrap">
-        <input type="checkbox" checked={!!block.tagAll} onChange={e => onUpdate({ tagAll: e.target.checked })}
-          className="accent-blue-500 w-3.5 h-3.5" />
-        {tr('Tag toàn nhóm khi gửi vào nhóm')}
+      {supportsTagAll && <div className="flex items-center gap-2 flex-shrink-0 flex-wrap">
+        <Checkbox checked={!!block.tagAll} onCheckedChange={next => onUpdate({ tagAll: next })}
+          label={tr('Tag toàn nhóm khi gửi vào nhóm')} />
         {block.tagAll && (
-          <span className="flex items-center gap-1" onClick={e => e.preventDefault()}>
+          <span className="flex items-center gap-1">
             <span className="font-mono text-blue-400">@</span>
-            <input type="text" value={block.tagAllText ?? 'all'}
+            <Input controlSize="sm" type="text" value={block.tagAllText ?? 'all'}
               onChange={e => onUpdate({ tagAllText: e.target.value })}
               placeholder={tr('all')}
-              className="w-28 bg-card border border-border rounded px-1.5 py-0.5 font-mono text-blue-400 text-xs focus:outline-none focus:border-blue-500" />
+              className="w-28 font-mono" />
           </span>
         )}
         <span className="text-subtle-foreground">{tr('(bỏ qua với chat cá nhân)')}</span>
-      </label>}
+      </div>}
 
       {/* Images */}
       <div className="flex-shrink-0">
@@ -651,7 +643,7 @@ function BlockEditor({
                 <button type="button"
                   onClick={() => onUpdate({ images: block.images.filter((_, j) => j !== i) })}
                   className="absolute inset-0 bg-black/60 opacity-0 group-hover/img:opacity-100 flex items-center justify-center text-red-400 transition-opacity">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                  <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                     <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
                   </svg>
                 </button>
@@ -661,7 +653,7 @@ function BlockEditor({
         )}
         <button type="button" onClick={pickImages}
           className="w-full flex items-center justify-center gap-1.5 py-1.5 text-xs text-muted-foreground hover:text-blue-400 border border-dashed border-input hover:border-blue-500/50 rounded-lg transition-colors">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/>
             <polyline points="21 15 16 10 5 21"/>
           </svg>
@@ -677,24 +669,27 @@ function BlockEditor({
           </div>
         )}
         <button type="button" onClick={pickVideos}
-          className="w-full flex items-center justify-center gap-1.5 py-1.5 text-xs text-muted-foreground hover:text-fuchsia-400 border border-dashed border-input hover:border-fuchsia-500/50 rounded-lg transition-colors">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          className="w-full flex items-center justify-center gap-1.5 py-1.5 text-xs text-muted-foreground hover:text-fuchsia-400 border border-dashed border-input hover:border-fuchsia-500/50 rounded-lg transition-colors press-sm">
+          <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <rect x="2" y="4" width="20" height="16" rx="2"/><polygon points="10 9 15 12 10 15"/>
           </svg>
           {(block.videos?.length ?? 0) > 0 ? tr('{{count}} video · thêm tiếp', { count: block.videos!.length }) : tr('Đính kèm video (tuỳ chọn)')}
         </button>
-        {(block.files?.length ?? 0) > 0 && (
+        {/* Instagram cannot send documents */}
+        {channel !== 'instagram' && (block.files?.length ?? 0) > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {(block.files ?? []).map((p, i) => attachmentChip('file', p, i))}
           </div>
         )}
-        <button type="button" onClick={pickFiles}
-          className="w-full flex items-center justify-center gap-1.5 py-1.5 text-xs text-muted-foreground hover:text-emerald-400 border border-dashed border-input hover:border-emerald-500/50 rounded-lg transition-colors">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>
-          </svg>
-          {(block.files?.length ?? 0) > 0 ? tr('{{count}} tệp · thêm tiếp', { count: block.files!.length }) : tr('Đính kèm tệp (tuỳ chọn)')}
-        </button>
+        {channel !== 'instagram' && (
+          <button type="button" onClick={pickFiles}
+            className="w-full flex items-center justify-center gap-1.5 py-1.5 text-xs text-muted-foreground hover:text-emerald-400 border border-dashed border-input hover:border-emerald-500/50 rounded-lg transition-colors press-sm">
+            <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>
+            </svg>
+            {(block.files?.length ?? 0) > 0 ? tr('{{count}} tệp · thêm tiếp', { count: block.files!.length }) : tr('Đính kèm tệp (tuỳ chọn)')}
+          </button>
+        )}
       </div>
     </div>
   );
@@ -707,8 +702,8 @@ export default function CampaignCreateModal({
 }: CampaignCreateModalProps) {
   const [name,          setName]         = useState(initialData?.name ?? '');
   const [type,          setType]         = useState<CampaignType>(initialData?.campaign_type ?? 'message');
-  // Telegram and Facebook run message campaigns only (CRMChannelCapabilityService); Zalo keeps every type.
-  const messageOnlyCampaign = channel === 'telegram_user' || channel === 'telegram_bot' || channel === 'facebook';
+  // Telegram, Facebook, WhatsApp and Instagram run message campaigns only (CRMChannelCapabilityService); Zalo keeps every type.
+  const messageOnlyCampaign = channel !== 'zalo';
   const zaloCampaign = channel === 'zalo';
   const availableTypes = messageOnlyCampaign ? TYPE_OPTIONS.filter(opt => opt.value === 'message') : TYPE_OPTIONS;
   const [saving,        setSaving]       = useState(false);
@@ -833,49 +828,105 @@ export default function CampaignCreateModal({
   const blockHasContent = (b: ContentBlock): boolean =>
     !!b.text.trim() || b.images.length > 0 || (b.videos?.length ?? 0) > 0 || (b.files?.length ?? 0) > 0;
 
-  const isValid = (): boolean => {
-    if (!name.trim()) return false;
-    if (type === 'invite_to_group') return inviteGroupIds.length > 0;
-    if (type === 'mixed') {
-      if (!mixedActions.length) return false;
-      if (mixedActions.includes('message') && !contentConfig.blocks.some(blockHasContent)) return false;
-      if (mixedActions.includes('friend_request') && !friendReqMsg.trim()) return false;
-      if (mixedActions.includes('invite_to_groups') && !inviteGroupIds.length) return false;
-    } else {
-      if (hasMsg && !contentConfig.blocks.some(blockHasContent)) return false;
-      if (hasFR && !friendReqMsg.trim()) return false;
-    }
-    return true;
+  /**
+   * Error of each field for the current values (the rules of the old all-or-nothing check). Only fields the
+   * current type / mixed actions show can fail, so an empty result means the campaign can be saved.
+   */
+  const validate = (): FieldErrors => {
+    const found: FieldErrors = {};
+    if (!name.trim()) found.name = tr('Nhập tên chiến dịch.');
+    if (type === 'mixed' && !mixedActions.length) found.actions = tr('Chọn ít nhất 1 hành động.');
+    if (hasMsg && !contentConfig.blocks.some(blockHasContent)) found.content = tr('Nhập nội dung tin nhắn.');
+    if (hasFR && !friendReqMsg.trim()) found.friendReq = tr('Nhập lời nhắn kết bạn.');
+    if (hasInvite && !inviteGroupIds.length) found.groups = tr('Chọn ít nhất 1 nhóm để mời.');
+    return found;
+  };
+
+  // ── Field errors (form kit): shown on Save, or on blur when the field has text or already shows one; never
+  // while typing. `errors` marks the fields allowed to show their error; the text comes from the current values,
+  // so a fixed field (or one a type / action change hid) loses its error at once.
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const liveErrors = validate();
+  const shownError = (field: CampaignField) => (errors[field] ? liveErrors[field] : undefined);
+  const formRef = useRef<HTMLDivElement>(null);
+  const contentEditorRef = useRef<RichTextInputHandle>(null);
+  const nameId = useId();
+
+  // Drop the mark of a fixed field, so its error does not come back while the user keeps typing.
+  useEffect(() => {
+    const now = validate();
+    setErrors(prev => {
+      const fixed = FIELD_ORDER.filter(field => prev[field] && !now[field]);
+      if (!fixed.length) return prev;
+      const next = { ...prev };
+      for (const field of fixed) delete next[field];
+      return next;
+    });
+    // validate() reads exactly these values
+  }, [name, type, mixedActions, contentConfig, friendReqMsg, inviteGroupIds]);
+
+  /** Leaving a field: check it when it has text or already shows an error. */
+  const checkOnLeave = (field: CampaignField, hasText: boolean) => {
+    if (!hasText && !errors[field]) return;
+    const message = validate()[field];
+    setErrors(prev => (prev[field] === message ? prev : { ...prev, [field]: message }));
+  };
+
+  /** Brings the field (with its error line) into view and puts the cursor in it: editor, first control, or the box. */
+  const focusField = (field: CampaignField) => {
+    // After the error lines render, so the scroll accounts for them
+    requestAnimationFrame(() => {
+      const box = formRef.current?.querySelector<HTMLElement>(`[data-field="${field}"]`);
+      if (!box) return;
+      box.scrollIntoView({ block: 'center' });
+      if (field === 'content' && contentEditorRef.current) {
+        contentEditorRef.current.focus();
+        return;
+      }
+      const control = box.querySelector<HTMLElement>('input:not([disabled]), textarea:not([disabled])');
+      (control ?? box).focus({ preventScroll: true });
+    });
   };
 
   const handleSave = async () => {
-    if (!isValid()) return;
+    // Save is never locked: a wrong field shows its error and gets the cursor instead
+    const found = validate();
+    setErrors(found);
+    const firstWrong = FIELD_ORDER.find(field => found[field]);
+    if (firstWrong) {
+      focusField(firstWrong);
+      return;
+    }
     setSaving(true);
     // The custom input is only clamped when leaving the field → clamp again in case Save is pressed while still typing
     const [saveDelayMin, saveDelayMax] = effectiveContactDelayRange(delayMin, delayMax);
     const finalDelaySec = Math.round((saveDelayMin + saveDelayMax) / 2);
-    await onSave({
-      name: name.trim(),
-      channel,
-      template_message: hasMsg ? JSON.stringify(contentConfig) : '',
-      friend_request_message: friendReqMsg.trim(),
-      campaign_type: type,
-      mixed_config: buildMixedConfig(),
-      delay_seconds: finalDelaySec,
-      delay_min_seconds: saveDelayMin,
-      delay_max_seconds: saveDelayMax,
-      per_contact_delay_min_seconds: pcDelayMin,
-      per_contact_delay_max_seconds: pcDelayMax,
-      daily_send_limit: dailyLimit,
-      daily_start_time: dailyStartTime,
-      stop_after_failures: stopAfterFailures,
-      stop_strangers_only: countStrangersOnly ? 1 : 0,
-      stop_resume_next_day: stopResumeNextDay ? 1 : 0,
-      success_local_labels: JSON.stringify(successLocalLabelIds),
-      // Zalo keeps one label per conversation → store at most one, so the screen and the queue agree
-      success_zalo_labels: JSON.stringify(supportsZaloLabels ? successZaloLabelIds.slice(0, 1) : []),
-    });
-    setSaving(false);
+    try {
+      await onSave({
+        name: name.trim(),
+        channel,
+        template_message: hasMsg ? JSON.stringify(contentConfig) : '',
+        friend_request_message: friendReqMsg.trim(),
+        campaign_type: type,
+        mixed_config: buildMixedConfig(),
+        delay_seconds: finalDelaySec,
+        delay_min_seconds: saveDelayMin,
+        delay_max_seconds: saveDelayMax,
+        per_contact_delay_min_seconds: pcDelayMin,
+        per_contact_delay_max_seconds: pcDelayMax,
+        daily_send_limit: dailyLimit,
+        daily_start_time: dailyStartTime,
+        stop_after_failures: stopAfterFailures,
+        stop_strangers_only: countStrangersOnly ? 1 : 0,
+        stop_resume_next_day: stopResumeNextDay ? 1 : 0,
+        success_local_labels: JSON.stringify(successLocalLabelIds),
+        // Zalo keeps one label per conversation → store at most one, so the screen and the queue agree
+        success_zalo_labels: JSON.stringify(supportsZaloLabels ? successZaloLabelIds.slice(0, 1) : []),
+      });
+    } finally {
+      // A failed save must not leave the button spinning
+      setSaving(false);
+    }
     onClose();
   };
 
@@ -897,45 +948,44 @@ export default function CampaignCreateModal({
     || (hasMsg && hasFR);
 
   // ── Render ───────────────────────────────────────────────────────────────
-  return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4" onClick={onClose}>
-      <div
-        className="bg-card border border-border rounded-2xl w-full max-w-[1060px] shadow-2xl flex flex-col"
-        style={{ height: 'min(92vh, 42.5rem)' }}
-        onClick={e => e.stopPropagation()}
-      >
-        {/* ── Topbar ── */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-border flex-shrink-0">
-          <div>
-            <h3 className="font-bold text-foreground text-[15px]">
-              {editMode ? <>{trx('<0/> Chỉnh sửa chiến dịch', { 0: <EditIcon className="w-4 h-4 inline" /> })}</> : <>{trx('<0/> Tạo chiến dịch mới', { 0: <RocketIcon className="w-4 h-4 inline" /> })}</>}
-            </h3>
-            <p className="text-[11px] text-muted-foreground mt-0.5">{tr('Cấu hình nội dung và phương thức gửi')}</p>
-          </div>
-          <button onClick={onClose}
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-            </svg>
-          </button>
-        </div>
+  // The dialog asks before closing once the form differs from what it opened with (edit mode starts with saved values)
+  const formKey = JSON.stringify([name, type, friendReqMsg, contentConfig, mixedActions, inviteGroupIds, dailyLimit,
+    dailyStartTime, stopAfterFailures, successLocalLabelIds, successZaloLabelIds, delayMin, delayMax, pcDelayMin, pcDelayMax]);
+  const [openedKey] = useState(formKey);
 
-        {/* ── 3-column body ── */}
-        <div className="flex-1 min-h-0 flex overflow-hidden">
+  return (
+    <Dialog open onOpenChange={open => { if (!open) onClose(); }} size="full" dirty={formKey !== openedKey}
+      className="h-[min(92vh,42.5rem)] max-w-[66.25rem] p-0">
+      <DialogHeader className="border-b border-border px-5 py-3.5">
+        <div className="min-w-0">
+          <DialogTitle className="text-15 font-bold">
+            {editMode ? <>{trx('<0/> Chỉnh sửa chiến dịch', { 0: <EditIcon className="w-4 h-4 inline" /> })}</> : <>{trx('<0/> Tạo chiến dịch mới', { 0: <RocketIcon className="w-4 h-4 inline" /> })}</>}
+          </DialogTitle>
+          <DialogDescription className="mt-0.5 text-11">{tr('Cấu hình nội dung và phương thức gửi')}</DialogDescription>
+        </div>
+        <DialogClose />
+      </DialogHeader>
+
+      {/* ── 3-column body ── */}
+      <DialogBody className="min-h-0 flex-1 overflow-hidden p-0">
+        <div ref={formRef} className="flex-1 min-h-0 flex overflow-hidden">
 
           {/* ── LEFT: Settings ── */}
           <div className="w-52 flex-shrink-0 border-r border-border flex flex-col overflow-y-auto p-4 gap-5">
             {/* Campaign name */}
             <div>
-              <label className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider block mb-1.5">{tr('Tên chiến dịch *')}</label>
-              <input value={name} onChange={e => setName(e.target.value)}
-                placeholder={tr('Nhập tên...')}
-                className="w-full bg-card border border-input rounded-lg px-2.5 py-2 text-xs text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500 transition-colors" />
+              <label htmlFor={nameId} className="text-10 font-semibold text-muted-foreground uppercase tracking-wider block mb-1.5">{tr('Tên chiến dịch *')}</label>
+              <FormField label={null} error={shownError('name')} data-field="name">
+                <Input id={nameId} controlSize="sm" value={name} onChange={e => setName(e.target.value)}
+                  onBlur={() => checkOnLeave('name', !!name.trim())}
+                  placeholder={tr('Nhập tên...')}
+                  className="w-full" />
+              </FormField>
             </div>
 
             {/* Type */}
             <div>
-              <label className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider block mb-1.5">{tr('Loại *')}</label>
+              <label className="text-10 font-semibold text-muted-foreground uppercase tracking-wider block mb-1.5">{tr('Loại *')}</label>
               <div className="space-y-1">
                 {availableTypes.map(opt => (
                   <button key={opt.value} type="button" onClick={() => setType(opt.value)}
@@ -954,10 +1004,10 @@ export default function CampaignCreateModal({
               </div>
             </div>
 
-            {/* Mixed actions */}
+            {/* Mixed actions: an empty choice is reported at once (a minimum-count rule), the box takes the cursor on Save */}
             {type === 'mixed' && (
-              <div>
-                <label className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider block mb-1.5">{tr('Hành động')}</label>
+              <div data-field="actions" tabIndex={-1} className="outline-none">
+                <label className="text-10 font-semibold text-muted-foreground uppercase tracking-wider block mb-1.5">{tr('Hành động')}</label>
                 <div className="space-y-1">
                   {([
                     { action: 'message' as MixedAction,         icon: <ChatIcon className="w-4 h-4" />, label: tr('Tin nhắn') },
@@ -969,30 +1019,30 @@ export default function CampaignCreateModal({
                       <label key={action}
                         className={`flex items-center gap-2 px-2 py-1.5 rounded-lg cursor-pointer transition-colors ${checked ? 'bg-blue-500/10' : 'hover:bg-muted/40'}`}>
                         <div onClick={() => toggleMixedAction(action)}
-                          className={`w-4 h-4 rounded border-2 flex items-center justify-center flex-shrink-0 transition-all ${
+                          className={`w-4 h-4 rounded border-2 flex items-center justify-center flex-shrink-0 transition-colors ${
                             checked ? 'bg-blue-500 border-blue-500' : 'border-border-strong hover:border-blue-400'
                           }`}>
-                          {checked && <svg width="8" height="6" viewBox="0 0 8 6" fill="none"><path d="M1 3L3 5L7 1" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>}
+                          {checked && <svg width="0.5rem" height="0.375rem" viewBox="0 0 8 6" fill="none"><path d="M1 3L3 5L7 1" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>}
                         </div>
                         <span className="text-base leading-none">{icon}</span>
                         <span className="text-xs text-foreground/80">{label}</span>
                       </label>
                     );
                   })}
-                  {!mixedActions.length && <p className="text-[10px] text-red-400 px-1">{tr('Chọn ít nhất 1 hành động')}</p>}
+                  {liveErrors.actions && <p role="alert" className="text-13 text-destructive px-1">{liveErrors.actions}</p>}
                 </div>
               </div>
             )}
 
             {/* ⏱ Delay between contacts */}
             <div>
-              <label className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider block mb-1.5">{tr('⏱ Delay giữa các liên hệ')}</label>
+              <label className="text-10 font-semibold text-muted-foreground uppercase tracking-wider block mb-1.5">{tr('⏱ Delay giữa các liên hệ')}</label>
               <div className="grid grid-cols-2 gap-1">
                 {DELAY_PRESETS.map(p => {
                   const active = !customDelayMode && delayMin === p.min && delayMax === p.max;
                   return (
                     <button key={p.label} type="button" onClick={() => { setDelayMin(p.min); setDelayMax(p.max); setCustomDelayMode(false); }}
-                      className={`py-1.5 rounded-lg border text-[11px] font-medium transition-colors ${
+                      className={`py-1.5 rounded-lg border text-11 font-medium transition-colors ${
                         active ? 'border-blue-500 bg-blue-500/15 text-blue-300'
                           : 'border-input text-muted-foreground hover:border-border-strong hover:text-foreground/80'
                       }`}>
@@ -1002,33 +1052,33 @@ export default function CampaignCreateModal({
                 })}
               </div>
               <button type="button" onClick={() => setCustomDelayMode(!customDelayMode)}
-                className={`flex items-center gap-1 mt-1.5 text-[11px] px-2 py-1 rounded-lg border transition-colors w-full ${
+                className={`flex items-center gap-1 mt-1.5 text-11 px-2 py-1 rounded-lg border transition-colors w-full ${
                   customDelayMode ? 'border-blue-500 bg-blue-500/10 text-blue-300'
                     : 'border-input text-muted-foreground hover:text-foreground/80 hover:border-border-strong'
-                }`}>
+                } press`}>
                 {trx('<0>{{v1}}</0> Tùy chỉnh khoảng', { 0: <span />, v1: customDelayMode ? '▾' : '▸' })}
               </button>
               {customDelayMode && (
                 <div className="flex items-center gap-1.5 mt-1.5">
                   {/* Clamped when leaving the field (clamping each key would turn "45" into "305"); the queue never sends faster than 30 seconds / contact */}
-                  <input type="number" min={CAMPAIGN_MIN_CONTACT_DELAY_SECONDS} value={delayMin || ''}
-                    onChange={e => setDelayMin(parseInt(e.target.value) || 0)}
+                  <NumberInput controlSize="sm" group={false} value={delayMin ? String(delayMin) : ''}
+                    onChange={v => setDelayMin(parseInt(v) || 0)}
                     onBlur={() => {
                       const [min, max] = effectiveContactDelayRange(delayMin, delayMax);
                       setDelayMin(min); setDelayMax(max);
                     }}
-                    className="w-full bg-card border border-input rounded-lg px-2 py-1.5 text-[11px] text-foreground focus:outline-none focus:border-blue-500"
+                    className="w-full"
                     placeholder={tr('Tối thiểu (≥ {{CAMPAIGN_MIN_CONTACT_DELAY_SECONDS}}s)', { CAMPAIGN_MIN_CONTACT_DELAY_SECONDS })} />
                   <span className="text-muted-foreground text-xs">→</span>
-                  <input type="number" min={Math.max(CAMPAIGN_MIN_CONTACT_DELAY_SECONDS, delayMin)} value={delayMax || ''}
-                    onChange={e => setDelayMax(parseInt(e.target.value) || 0)}
+                  <NumberInput controlSize="sm" group={false} value={delayMax ? String(delayMax) : ''}
+                    onChange={v => setDelayMax(parseInt(v) || 0)}
                     onBlur={() => setDelayMax(effectiveContactDelayRange(delayMin, delayMax)[1])}
-                    className="w-full bg-card border border-input rounded-lg px-2 py-1.5 text-[11px] text-foreground focus:outline-none focus:border-blue-500"
+                    className="w-full"
                     placeholder={tr('Tối đa (s)')} />
-                  <span className="text-muted-foreground text-[10px] flex-shrink-0">{tr('giây')}</span>
+                  <span className="text-muted-foreground text-10 flex-shrink-0">{tr('giây')}</span>
                 </div>
               )}
-              <p className="text-[10px] text-muted-foreground mt-1">
+              <p className="text-10 text-muted-foreground mt-1">
                 {trx('⏱ Ngẫu nhiên <0>{{v1}}</0> giữa các liên hệ', { 0: <span className="text-muted-foreground font-medium" />, v1: fmtDelayRange(...effectiveContactDelayRange(delayMin, delayMax)) })}
                 {customDelayMode && <> {trx('· tối thiểu {{CAMPAIGN_MIN_CONTACT_DELAY_SECONDS}} giây', { CAMPAIGN_MIN_CONTACT_DELAY_SECONDS })}</>}
               </p>
@@ -1037,13 +1087,13 @@ export default function CampaignCreateModal({
             {/* ⏱ Delay between messages (only when sending several messages / contact) */}
             {hasMultiSend && (
               <div>
-                <label className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider block mb-1.5">{tr('⏱ Delay giữa các tin nhắn')}</label>
+                <label className="text-10 font-semibold text-muted-foreground uppercase tracking-wider block mb-1.5">{tr('⏱ Delay giữa các tin nhắn')}</label>
                 <div className="grid grid-cols-2 gap-1">
                   {PC_DELAY_PRESETS.map(p => {
                     const active = !customPcDelayMode && pcDelayMin === p.min && pcDelayMax === p.max;
                     return (
                       <button key={p.label} type="button" onClick={() => { setPcDelayMin(p.min); setPcDelayMax(p.max); setCustomPcDelayMode(false); }}
-                        className={`py-1.5 rounded-lg border text-[11px] font-medium transition-colors ${
+                        className={`py-1.5 rounded-lg border text-11 font-medium transition-colors ${
                           active ? 'border-blue-500 bg-blue-500/15 text-blue-300'
                             : 'border-input text-muted-foreground hover:border-border-strong hover:text-foreground/80'
                         }`}>
@@ -1053,27 +1103,27 @@ export default function CampaignCreateModal({
                   })}
                 </div>
                 <button type="button" onClick={() => setCustomPcDelayMode(!customPcDelayMode)}
-                  className={`flex items-center gap-1 mt-1.5 text-[11px] px-2 py-1 rounded-lg border transition-colors w-full ${
+                  className={`flex items-center gap-1 mt-1.5 text-11 px-2 py-1 rounded-lg border transition-colors w-full ${
                     customPcDelayMode ? 'border-blue-500 bg-blue-500/10 text-blue-300'
                       : 'border-input text-muted-foreground hover:text-foreground/80 hover:border-border-strong'
-                  }`}>
+                  } press`}>
                   {trx('<0>{{v1}}</0> Tùy chỉnh', { 0: <span />, v1: customPcDelayMode ? '▾' : '▸' })}
                 </button>
                 {customPcDelayMode && (
                   <div className="flex items-center gap-1.5 mt-1.5">
-                    <input type="number" min={0} value={pcDelayMin ?? ''}
-                      onChange={e => setPcDelayMin(Math.max(0, parseInt(e.target.value) || 0))}
-                      className="w-full bg-card border border-input rounded-lg px-2 py-1.5 text-[11px] text-foreground focus:outline-none focus:border-blue-500"
+                    <NumberInput controlSize="sm" group={false} value={pcDelayMin != null ? String(pcDelayMin) : ''}
+                      onChange={v => setPcDelayMin(parseInt(v) || 0)}
+                      className="w-full"
                       placeholder={tr('Min (s)')} />
                     <span className="text-muted-foreground text-xs">→</span>
-                    <input type="number" min={pcDelayMin} value={pcDelayMax ?? ''}
-                      onChange={e => setPcDelayMax(Math.max(pcDelayMin || 0, parseInt(e.target.value) || 0))}
-                      className="w-full bg-card border border-input rounded-lg px-2 py-1.5 text-[11px] text-foreground focus:outline-none focus:border-blue-500"
+                    <NumberInput controlSize="sm" group={false} value={pcDelayMax != null ? String(pcDelayMax) : ''}
+                      onChange={v => setPcDelayMax(Math.max(pcDelayMin || 0, parseInt(v) || 0))}
+                      className="w-full"
                       placeholder={tr('Max (s)')} />
-                    <span className="text-muted-foreground text-[10px] flex-shrink-0">{tr('giây')}</span>
+                    <span className="text-muted-foreground text-10 flex-shrink-0">{tr('giây')}</span>
                   </div>
                 )}
-                <p className="text-[10px] text-muted-foreground mt-1">
+                <p className="text-10 text-muted-foreground mt-1">
                   {pcDelayMin > 0 || pcDelayMax > 0
                     ? tr('⏱ Ngẫu nhiên {{v1}} giữa các tin nhắn', { v1: fmtDelayRange(pcDelayMin, pcDelayMax) })
                     : tr('⏱ Gửi liên tiếp (mặc định ~1s)')}
@@ -1083,32 +1133,24 @@ export default function CampaignCreateModal({
 
             {/* Daily Send Limit */}
             <div>
-              <label className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider block mb-1.5">{trx('<0/> Giới hạn/ngày', { 0: <ChartIcon className="w-4 h-4 inline" /> })}</label>
+              <label className="text-10 font-semibold text-muted-foreground uppercase tracking-wider block mb-1.5">{trx('<0/> Giới hạn/ngày', { 0: <ChartIcon className="w-4 h-4 inline" /> })}</label>
               <div className="space-y-2">
                 <div className="flex items-center gap-2">
-                  <input
-                    type="number"
-                    min={0}
-                    step={10}
-                    value={dailyLimit || ''}
-                    onChange={e => setDailyLimit(Math.max(0, parseInt(e.target.value) || 0))}
+                  <NumberInput controlSize="sm" value={dailyLimit ? String(dailyLimit) : ''}
+                    onChange={v => setDailyLimit(parseInt(v) || 0)}
                     placeholder={tr('Không giới hạn')}
-                    className="w-full bg-card border border-input rounded-lg px-2.5 py-2 text-xs text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500 transition-colors"
-                  />
-                  <span className="text-[10px] text-muted-foreground flex-shrink-0">{tr('liên hệ')}</span>
+                    className="w-full" />
+                  <span className="text-10 text-muted-foreground flex-shrink-0">{tr('liên hệ')}</span>
                 </div>
                 <div>
-                  <label className="text-[10px] text-muted-foreground block mb-1">{tr('Giờ bắt đầu chạy')}</label>
-                  <input
-                    type="time"
-                    value={dailyStartTime}
+                  <label className="text-10 text-muted-foreground block mb-1">{tr('Giờ bắt đầu chạy')}</label>
+                  <DateInput type="time" controlSize="sm" value={dailyStartTime}
                     onChange={e => setDailyStartTime(e.target.value || '08:00')}
-                    className="w-full bg-card border border-input rounded-lg px-2.5 py-2 text-xs text-foreground focus:outline-none focus:border-blue-500 transition-colors"
-                  />
-                  <p className="text-[10px] text-muted-foreground mt-0.5">{tr('Nếu giờ này đã qua hôm nay, chiến dịch chạy ngay')}</p>
+                    className="w-full" />
+                  <p className="text-10 text-muted-foreground mt-0.5">{tr('Nếu giờ này đã qua hôm nay, chiến dịch chạy ngay')}</p>
                 </div>
               </div>
-              <p className="text-[10px] text-muted-foreground mt-1">
+              <p className="text-10 text-muted-foreground mt-1">
                 {dailyLimit > 0
                   ? tr('Gửi tối đa {{dailyLimit}}/ngày từ {{dailyStartTime}}', { dailyLimit, dailyStartTime })
                   : tr('Không giới hạn/ngày · chạy từ {{dailyStartTime}}, hạn mức 60 lượt/giờ mỗi tài khoản', { dailyStartTime })}
@@ -1117,12 +1159,12 @@ export default function CampaignCreateModal({
 
             {/* Auto-stops after consecutive errors: a blocked / limited account does not keep sending forever (shared/crm/campaignAutoStop) */}
             <div>
-              <label className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider block mb-1.5">{trx('<0/> Tự dừng khi lỗi', { 0: <PauseIcon className="w-4 h-4 inline" /> })}</label>
+              <label className="text-10 font-semibold text-muted-foreground uppercase tracking-wider block mb-1.5">{trx('<0/> Tự dừng khi lỗi', { 0: <PauseIcon className="w-4 h-4 inline" /> })}</label>
               <div className="grid grid-cols-5 gap-1">
                 {stopChoices.map(n => (
                   <button key={n} type="button" onClick={() => setStopAfterFailures(n)}
                     title={n > 0 ? tr('Dừng khi {{n}} liên hệ lỗi liên tiếp', { n }) : tr('Không tự dừng')}
-                    className={`py-1.5 rounded-lg border text-[11px] font-medium tabular-nums transition-colors ${
+                    className={`py-1.5 rounded-lg border text-11 font-medium tabular-nums transition-colors ${
                       stopAfterFailures === n ? 'border-blue-500 bg-blue-500/15 text-blue-300'
                         : 'border-input text-muted-foreground hover:border-border-strong hover:text-foreground/80'
                     }`}>
@@ -1133,22 +1175,16 @@ export default function CampaignCreateModal({
               {stopAfterFailures > 0 && (
                 <div className="mt-1.5 space-y-1">
                   {strangersOption && (
-                    <label className="flex items-center gap-2 cursor-pointer text-[11px] text-muted-foreground select-none"
-                      title={tr('Zalo chặn spam theo tin nhắn cho người lạ: bạn bè, nhóm gửi được hay lỗi đều không tính')}>
-                      <input type="checkbox" checked={stopStrangersOnly} onChange={e => setStopStrangersOnly(e.target.checked)}
-                        className="accent-blue-500 w-3.5 h-3.5" />
-                      {tr('Chỉ tính người lạ')}
-                    </label>
+                    <Checkbox checked={stopStrangersOnly} onCheckedChange={setStopStrangersOnly}
+                      title={tr('Zalo chặn spam theo tin nhắn cho người lạ: bạn bè, nhóm gửi được hay lỗi đều không tính')}
+                      label={tr('Chỉ tính người lạ')} />
                   )}
-                  <label className="flex items-center gap-2 cursor-pointer text-[11px] text-muted-foreground select-none"
-                    title={tr('Dừng tới {{dailyStartTime}} hôm sau rồi tự gửi tiếp (bị chặn spam thường mở lại sau một ngày)', { dailyStartTime })}>
-                    <input type="checkbox" checked={stopResumeNextDay} onChange={e => setStopResumeNextDay(e.target.checked)}
-                      className="accent-blue-500 w-3.5 h-3.5" />
-                    {tr('Mai gửi tiếp')}
-                  </label>
+                  <Checkbox checked={stopResumeNextDay} onCheckedChange={setStopResumeNextDay}
+                    title={tr('Dừng tới {{dailyStartTime}} hôm sau rồi tự gửi tiếp (bị chặn spam thường mở lại sau một ngày)', { dailyStartTime })}
+                    label={tr('Mai gửi tiếp')} />
                 </div>
               )}
-              <p className="text-[10px] text-muted-foreground mt-1">
+              <p className="text-10 text-muted-foreground mt-1">
                 {stopAfterFailures > 0
                   ? tr('Dừng khi {{stopAfterFailures}} {{v1}} lỗi liên tiếp{{v2}}', { stopAfterFailures, v1: countStrangersOnly ? tr('người lạ') : tr('liên hệ'), v2: stopResumeNextDay ? tr(', {{dailyStartTime}} hôm sau gửi tiếp', { dailyStartTime }) : '' })
                   : tr('Gửi hết danh sách dù lỗi')}
@@ -1157,8 +1193,8 @@ export default function CampaignCreateModal({
 
             {/* Warning */}
             <div className="border border-yellow-500/20 rounded-lg p-2.5 mt-auto">
-              <p className="text-[10px] text-yellow-400 font-semibold mb-1">{trx('<0/> Cảnh báo', { 0: <AlertIcon className="w-3.5 h-3.5 inline" /> })}</p>
-              <p className="text-[9px] text-yellow-300/60 leading-relaxed">
+              <p className="text-10 text-yellow-400 font-semibold mb-1">{trx('<0/> Cảnh báo', { 0: <AlertIcon className="w-3.5 h-3.5 inline" /> })}</p>
+              <p className="text-9 text-yellow-300/60 leading-relaxed">
                 {tr('Hành động càng nhiều, nội dung càng dài, và delay càng ngắn sẽ làm tăng nguy cơ bị đánh spam. Hãy cân nhắc kỹ lưỡng khi cấu hình chiến dịch, và luôn tuân thủ nguyên tắc cộng đồng của nền tảng.')}
               </p>
             </div>
@@ -1167,8 +1203,8 @@ export default function CampaignCreateModal({
           {/* ── CENTER: Editor ── */}
           <div className="flex-1 min-w-0 flex flex-col overflow-hidden border-r border-border">
             {/* Center topbar */}
-            <div className="flex items-center justify-between px-4 py-2.5 border-b border-border flex-shrink-0 min-h-[44px]">
-              {hasMsg && !hasInvite ? (
+            <div className="flex items-center justify-between px-4 py-2.5 border-b border-border flex-shrink-0 min-h-11">
+              {hasMsg ? (
                 <>
                   {/* Block tabs */}
                   <div className="flex items-center gap-1 overflow-x-auto">
@@ -1179,8 +1215,8 @@ export default function CampaignCreateModal({
                           i === activeBlock
                             ? 'bg-blue-600 border-blue-500 text-white'
                             : 'border-input text-muted-foreground hover:text-foreground hover:border-border-strong'
-                        }`}>
-                        {trx('<0>{{v1}}</0>Nội dung {{v1}}', { 0: <span className="w-4 h-4 rounded-full bg-current/20 flex items-center justify-center text-[9px] font-bold leading-none" />, v1: i + 1 })}
+                        } press`}>
+                        {trx('<0>{{v1}}</0>Nội dung {{v1}}', { 0: <span className="w-4 h-4 rounded-full bg-current/20 flex items-center justify-center text-9 font-bold leading-none" />, v1: i + 1 })}
                         {contentConfig.blocks.length > 1 && (
                           <span
                             onClick={e => { e.stopPropagation(); removeBlock(b.id); }}
@@ -1190,7 +1226,7 @@ export default function CampaignCreateModal({
                     ))}
                     <button type="button" onClick={addBlock}
                       title={tr('Thêm biến thể nội dung')}
-                      className="flex-shrink-0 w-7 h-7 rounded-lg border border-dashed border-input text-muted-foreground hover:text-blue-400 hover:border-blue-500/50 flex items-center justify-center transition-colors text-lg leading-none">
+                      className="flex-shrink-0 w-7 h-7 rounded-lg border border-dashed border-input text-muted-foreground hover:text-blue-400 hover:border-blue-500/50 flex items-center justify-center transition-colors text-lg leading-none press-sm">
                       +
                     </button>
                   </div>
@@ -1203,11 +1239,11 @@ export default function CampaignCreateModal({
                       ]).map(opt => (
                         <button key={opt.value} type="button"
                           onClick={() => setContentConfig(prev => ({ ...prev, mode: opt.value }))}
-                          className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium transition-colors border ${
+                          className={`flex items-center gap-1 px-2 py-1 rounded-lg text-11 font-medium transition-colors border ${
                             contentConfig.mode === opt.value
                               ? 'bg-blue-600 border-blue-500 text-white'
                               : 'border-input text-muted-foreground hover:text-foreground'
-                          }`}>
+                          } press`}>
                           <span>{opt.icon}</span> {opt.label}
                         </button>
                       ))}
@@ -1220,7 +1256,7 @@ export default function CampaignCreateModal({
                   <div className="flex items-center gap-1">
                     {TEMPLATE_VARS.map(v => (
                       <button key={v} type="button" onClick={() => insertFRVar(v)}
-                        className="text-[11px] px-2 py-0.5 rounded-full border border-blue-500/30 text-blue-400 hover:bg-blue-500/15 font-mono transition-colors">
+                        className="text-11 px-2 py-0.5 rounded-full border border-blue-500/30 text-blue-400 hover:bg-blue-500/15 font-mono transition-colors press">
                         {v}
                       </button>
                     ))}
@@ -1229,22 +1265,23 @@ export default function CampaignCreateModal({
                 </>
               ) : hasInvite && !hasMsg ? (
                 <span className="text-xs font-medium text-foreground/80">{trx('<0/> Chọn nhóm để mời', { 0: <UsersIcon className="w-4 h-4 inline" /> })}</span>
-              ) : (
-                <span className="text-xs text-muted-foreground">{tr('Editor')}</span>
-              )}
+              ) : null}
             </div>
 
             {/* Center content area */}
             <div className="flex-1 min-h-0 p-4 overflow-y-auto flex flex-col gap-3">
               {/* Message block editor */}
               {hasMsg && currentBlock && (
-                <div className="flex-1 min-h-0 flex flex-col">
+                <div className={hasFR || hasInvite ? 'flex-shrink-0 flex flex-col' : 'flex-1 flex flex-col'}>
                   <BlockEditor
                     block={currentBlock}
                     onUpdate={u => updateBlock(currentBlock.id, u)}
                     channel={channel}
                     supportsTagAll={zaloCampaign}
                     supportsFormatting={zaloCampaign}
+                    editorRef={contentEditorRef}
+                    error={shownError('content')}
+                    onEditorBlur={() => checkOnLeave('content', contentConfig.blocks.some(blockHasContent))}
                   />
                 </div>
               )}
@@ -1252,7 +1289,7 @@ export default function CampaignCreateModal({
               {/* Photo with text: order + merged into 1 message (applies to any content with both text and photos) */}
               {hasMsg && contentConfig.blocks.some(b => b.images.length > 0) && (
                 <div className="flex-shrink-0 rounded-xl border border-border bg-muted/30 px-3 py-2.5">
-                  <p className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{tr('Ảnh kèm chữ')}</p>
+                  <p className="mb-2 text-10 font-semibold uppercase tracking-wider text-muted-foreground">{tr('Ảnh kèm chữ')}</p>
                   <CampaignSendOptionsControl
                     value={{ order: contentConfig.order ?? 'text_first', combine: !!contentConfig.combine }}
                     channel={channel}
@@ -1265,45 +1302,54 @@ export default function CampaignCreateModal({
               {hasFR && hasMsg && (
                 <div className="flex-shrink-0 border-t border-border pt-3">
                   <div className="flex items-center justify-between mb-1.5">
-                    <span className="text-[11px] font-medium text-muted-foreground">{trx('<0/> Lời nhắn kết bạn', { 0: <UserCheckIcon className="w-4 h-4 inline" /> })}</span>
+                    <span className="text-11 font-medium text-muted-foreground">{trx('<0/> Lời nhắn kết bạn', { 0: <UserCheckIcon className="w-4 h-4 inline" /> })}</span>
                     <div className="flex items-center gap-1">
                       {TEMPLATE_VARS.map(v => (
                         <button key={v} type="button" onClick={() => insertFRVar(v)}
-                          className="text-[10px] px-1.5 py-0.5 rounded-full border border-blue-500/30 text-blue-400 hover:bg-blue-500/15 font-mono transition-colors">
+                          className="text-10 px-1.5 py-0.5 rounded-full border border-blue-500/30 text-blue-400 hover:bg-blue-500/15 font-mono transition-colors press">
                           {v}
                         </button>
                       ))}
                       <TemplateVarHelp channel={channel} />
                     </div>
                   </div>
-                  <textarea ref={friendReqRef} value={friendReqMsg} onChange={e => setFriendReqMsg(e.target.value)}
-                    rows={2} placeholder={tr('Xin chào {name}, tôi muốn kết nối với bạn!')}
-                    className="w-full bg-card border border-input rounded-lg px-3 py-2 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500 resize-none transition-colors" />
+                  <FormField label={null} error={shownError('friendReq')} data-field="friendReq">
+                    <Textarea ref={friendReqRef} value={friendReqMsg} onChange={e => setFriendReqMsg(e.target.value)}
+                      onBlur={() => checkOnLeave('friendReq', !!friendReqMsg.trim())}
+                      rows={2} placeholder={tr('Xin chào {name}, tôi muốn kết nối với bạn!')}
+                      className="w-full resize-none" />
+                  </FormField>
                 </div>
               )}
 
               {/* Standalone friend request */}
               {hasFR && !hasMsg && (
-                <div className="flex-1 min-h-0 flex flex-col gap-2">
-                  <textarea ref={friendReqRef} value={friendReqMsg} onChange={e => setFriendReqMsg(e.target.value)}
-                    placeholder={tr('Xin chào {name}, tôi muốn kết nối với bạn!')}
-                    className="flex-1 min-h-0 w-full bg-card border border-input rounded-xl px-3 py-2.5 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500 resize-none transition-colors" />
-                  <p className="text-[10px] text-muted-foreground text-right flex-shrink-0">{trx('{{count}}/200 ký tự', { count: friendReqMsg.length })}</p>
+                <div className={hasInvite ? 'flex-shrink-0 flex flex-col gap-2' : 'flex-1 min-h-0 flex flex-col gap-2'}>
+                  <FormField label={null} error={shownError('friendReq')} data-field="friendReq"
+                    className={hasInvite ? undefined : 'flex-1 min-h-0'}>
+                    <Textarea ref={friendReqRef} value={friendReqMsg} onChange={e => setFriendReqMsg(e.target.value)}
+                      onBlur={() => checkOnLeave('friendReq', !!friendReqMsg.trim())}
+                      placeholder={tr('Xin chào {name}, tôi muốn kết nối với bạn!')}
+                      className={hasInvite ? 'h-24 w-full resize-none' : 'flex-1 min-h-0 w-full resize-none'} />
+                  </FormField>
+                  <p className="text-10 text-muted-foreground text-right flex-shrink-0">{trx('{{count}}/200 ký tự', { count: friendReqMsg.length })}</p>
                 </div>
               )}
 
               {/* Invite to groups */}
               {hasInvite && !hasMsg && (
-                <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
-                  <GroupPicker zaloId={zaloId} inviteGroupIds={inviteGroupIds} onToggle={toggleGroupId} />
+                <div data-field="groups" tabIndex={-1}
+                  className={`outline-none ${hasFR ? 'flex-1 flex flex-col' : 'flex-1 min-h-40 overflow-hidden flex flex-col'}`}>
+                  <GroupPicker zaloId={zaloId} inviteGroupIds={inviteGroupIds} onToggle={toggleGroupId} minListHeight={hasFR}
+                    error={shownError('groups')} />
                 </div>
               )}
 
               {/* Mixed: invite groups at bottom */}
               {hasInvite && hasMsg && (
-                <div className="flex-shrink-0 border-t border-border pt-3">
-                  <p className="text-[11px] font-medium text-muted-foreground mb-2">{trx('<0/> Nhóm mời', { 0: <UsersIcon className="w-4 h-4 inline" /> })}</p>
-                  <GroupPicker zaloId={zaloId} inviteGroupIds={inviteGroupIds} onToggle={toggleGroupId} />
+                <div data-field="groups" tabIndex={-1} className="outline-none flex-shrink-0 border-t border-border pt-3 flex flex-col max-h-80 min-h-0">
+                  <p className="text-11 font-medium text-muted-foreground mb-2 flex-shrink-0">{trx('<0/> Nhóm mời', { 0: <UsersIcon className="w-4 h-4 inline" /> })}</p>
+                  <GroupPicker zaloId={zaloId} inviteGroupIds={inviteGroupIds} onToggle={toggleGroupId} error={shownError('groups')} />
                 </div>
               )}
 
@@ -1311,7 +1357,7 @@ export default function CampaignCreateModal({
                   Chỉ nhãn đã chọn mới hiện ra (dạng pill) để tiết kiệm diện tích.
                   Zalo: chọn được nhãn Local và/hoặc 1 nhãn Zalo — nhãn Zalo sẽ đè nhãn cũ theo chính sách Zalo. */}
               <div className="flex-shrink-0 rounded-xl border border-border bg-muted/30 px-3 py-2">
-                <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
+                <p className="mb-1 text-10 font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
                   <TagIcon className="w-3.5 h-3.5" /> {tr('Gắn nhãn khi gửi xong')}
                 </p>
                 <SuccessLabelPicker
@@ -1342,25 +1388,23 @@ export default function CampaignCreateModal({
             />
           </div>
         </div>
+      </DialogBody>
 
-        {/* ── Footer ── */}
-        <div className="flex items-center gap-3 px-5 py-3 border-t border-border flex-shrink-0">
-          <div className="flex-1 text-[11px] text-muted-foreground">
+      {/* ── Footer ── */}
+      <DialogFooter className="gap-3 px-5 py-3">
+          <div className="flex-1 text-11 text-muted-foreground">
             {hasMsg && contentConfig.blocks.length > 1 && (
               <span>{trx('{{count}} biến thể · {{v1}}', { count: contentConfig.blocks.length, v1: contentConfig.mode === 'random' ? '🎲 random' : tr('📨 gửi tất cả') })}</span>
             )}
           </div>
-          <button onClick={onClose}
-            className="px-4 py-2 rounded-xl bg-muted text-foreground/80 text-sm hover:bg-accent transition-colors font-medium">
+          <Button variant="secondary" onClick={onClose}>
             {tr('Hủy')}
-          </button>
-          <button onClick={handleSave} disabled={saving || !isValid()}
-            className="px-6 py-2 rounded-xl bg-blue-600 text-white text-sm hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors font-semibold flex items-center gap-2">
-            {saving && <Spinner size={3} />}
-            {saving ? (editMode ? tr('Đang lưu...') : tr('Đang tạo...')) : (editMode ? tr('Lưu thay đổi') : tr('Tạo chiến dịch'))}
-          </button>
-        </div>
-      </div>
-    </div>
+          </Button>
+          {/* Never locked (form kit): a wrong field gets its error and the cursor. Saving keeps the label + spinner */}
+          <Button onClick={handleSave} loading={saving}>
+            {editMode ? tr('Lưu thay đổi') : tr('Tạo chiến dịch')}
+          </Button>
+      </DialogFooter>
+    </Dialog>
   );
 }

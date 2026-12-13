@@ -114,6 +114,11 @@ export interface ChatWindowChannel {
    */
   fetchOlderFromServer?: (args: OlderFromServerArgs) => Promise<OlderFromServerResult>;
   /**
+   * How long fetchOlderFromServer may take (ms) when longer than the usual load-more guard (LOAD_MORE_TIMEOUT_MS): WhatsApp waits
+   * for the phone to send the page. The chat window keeps the request alive this long before giving up on it.
+   */
+  olderFromServerTimeoutMs?: number;
+  /**
    * The DB lacks messages below the window (lib/chat/messages/serverGaps: Telegram unread messages a catch-up did not bring) → the
    * server page after the newest loaded message, saved to the DB before the chat window reads it. null = the DB page needs nothing.
    * Throwing = a temporary failure: the DB page is used and the next page asks again.

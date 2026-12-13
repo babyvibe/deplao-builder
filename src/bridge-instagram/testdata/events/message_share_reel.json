@@ -1,0 +1,105 @@
+{
+  "name": "message_share_reel",
+  "description": "Shared reel (preview decorated REEL)",
+  "input": {
+    "kind": "delta",
+    "delta": {
+      "__typename": "SlideUQPPNewMessage",
+      "uq_seq_id": "100123",
+      "thread_fbid": "113546890001",
+      "thread_read_state_effect": "KEEP_UNREAD",
+      "message": {
+        "id": "mid.$cAAAshr001",
+        "message_id": "mid.$cAAAshr001",
+        "thread_fbid": "113546890001",
+        "sender_fbid": "100000000000002",
+        "timestamp_ms": "1796999995000",
+        "offline_threading_id": "74000000000shr001",
+        "content": {
+          "__typename": "SlideMessageXMAContent",
+          "xma": {
+            "__typename": "SlideMessageXMA",
+            "header_title_text": "lan.nguyen",
+            "title_text": "Cách phối áo dài",
+            "target_id": "3456789012345670000",
+            "target_url": "https://www.instagram.com/reel/C9xYzReel01/",
+            "preview_image": {
+              "url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/reel.jpg?stp=dst-jpg&_nc_ht=x&oe=6960A1B2&oh=00_AbC",
+              "fallback_url": "",
+              "width": 640,
+              "height": 1136,
+              "preview_image_decoration_type": "REEL"
+            }
+          },
+          "xma_text_body": ""
+        },
+        "content_type": "",
+        "text_body": "",
+        "sender": {
+          "name": "Hoa Shop",
+          "id": "100000000000002",
+          "igid": "5550002",
+          "user_dict": {
+            "interop_messaging_user_fbid": "100000000000002",
+            "username": "hoa.shop",
+            "full_name": "Hoa Shop",
+            "id": "5550002",
+            "profile_pic_url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550002.jpg?stp=dst-jpg&_nc_ht=x&oe=6960A1B2&oh=00_AbC",
+            "is_verified": false,
+            "pk": "5550002"
+          }
+        }
+      }
+    }
+  },
+  "events": [
+    {
+      "type": "message",
+      "data": {
+        "message": {
+          "id": "mid.$cAAAshr001",
+          "threadId": "100000000000002",
+          "senderId": "100000000000002",
+          "senderIgid": "5550002",
+          "senderName": "Hoa Shop",
+          "isSelf": false,
+          "timestamp": 1796999995000,
+          "otid": "74000000000shr001",
+          "kind": "share",
+          "share": {
+            "type": "reel",
+            "title": "Cách phối áo dài",
+            "headerTitle": "lan.nguyen",
+            "targetUrl": "https://www.instagram.com/reel/C9xYzReel01/",
+            "targetId": "3456789012345670000",
+            "preview": {
+              "kind": "image",
+              "ref": {
+                "threadId": "100000000000002",
+                "messageId": "mid.$cAAAshr001",
+                "index": 0,
+                "mediaId": "3456789012345670000",
+                "shortcode": "C9xYzReel01",
+                "source": "share",
+                "timestamp": 1796999995000
+              },
+              "url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/reel.jpg?stp=dst-jpg\u0026_nc_ht=x\u0026oe=6960A1B2\u0026oh=00_AbC",
+              "mime": "image/jpeg",
+              "width": 640,
+              "height": 1136,
+              "urlExpiresAt": 1767940530000
+            }
+          },
+          "sender": {
+            "id": "100000000000002",
+            "igid": "5550002",
+            "username": "hoa.shop",
+            "fullName": "Hoa Shop",
+            "avatarUrl": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550002.jpg?stp=dst-jpg\u0026_nc_ht=x\u0026oe=6960A1B2\u0026oh=00_AbC"
+          }
+        },
+        "source": "live"
+      }
+    }
+  ]
+}

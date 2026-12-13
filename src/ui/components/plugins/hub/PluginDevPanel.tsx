@@ -52,11 +52,11 @@ function Command({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="flex items-center gap-2 bg-card border border-border rounded-lg pl-3 pr-1 py-1">
-      <code className="flex-1 text-[11px] text-foreground font-mono break-all">{text}</code>
+      <code className="flex-1 text-11 text-foreground font-mono break-all">{text}</code>
       <button
         type="button"
         onClick={() => { navigator.clipboard?.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }); }}
-        className="px-2 py-1 rounded-md text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground flex-shrink-0"
+        className="px-2 py-1 rounded-md text-11 text-muted-foreground hover:bg-muted hover:text-foreground flex-shrink-0 press"
       >
         {copied ? tr('Đã chép') : tr('Chép')}
       </button>
@@ -77,7 +77,7 @@ export default function PluginDevPanel({ plugins, busy, onAddDevFolder, onOpenDe
   return (
     <div className="space-y-5">
       <div className="rounded-2xl border border-border bg-card p-5 flex flex-wrap items-center gap-4">
-        <div className="flex-1 min-w-[260px]">
+        <div className="flex-1 min-w-[16.25rem]">
           <p className="text-base font-semibold text-foreground">{tr('Tự làm ứng dụng — làm gì, công nghệ gì cũng được')}</p>
           <p className="text-sm text-muted-foreground mt-1 leading-relaxed">
             {trx('Ứng dụng là một web app chạy ngay trong Deplao (HTML/CSS/JS thuần, React, Vue, Svelte…), giao diện hoàn toàn của bạn, gọi Deplao qua <0>deplao.*</0>. Cần xử lý nền thì thêm backend Node chạy trên máy, hoặc để server riêng của bạn xử lý.', { 0: <code className="text-foreground" /> })}
@@ -87,10 +87,10 @@ export default function PluginDevPanel({ plugins, busy, onAddDevFolder, onOpenDe
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" disabled={busy} onClick={onAddDevFolder} className="px-3 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-medium disabled:opacity-50">
+          <button type="button" disabled={busy} onClick={onAddDevFolder} className="px-3 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-medium disabled:opacity-50 press">
             {trx('<0/>Thêm thư mục đang phát triển', { 0: <FolderIcon className="w-4 h-4 inline mr-1.5" /> })}
           </button>
-          <button type="button" onClick={() => docs('#guide/plugins')} className="px-3 py-2 rounded-lg bg-muted hover:bg-accent text-foreground text-sm">
+          <button type="button" onClick={() => docs('#guide/plugins')} className="px-3 py-2 rounded-lg bg-muted hover:bg-accent text-foreground text-sm press">
             {tr('Mở hướng dẫn')}
           </button>
         </div>
@@ -116,7 +116,7 @@ export default function PluginDevPanel({ plugins, busy, onAddDevFolder, onOpenDe
               <Command text={`${CLI} pack my-plugin`} />
             </li>
           </ol>
-          <p className="text-[11px] text-subtle-foreground leading-relaxed">
+          <p className="text-11 text-subtle-foreground leading-relaxed">
             {trx('Ứng dụng mẫu trong mã nguồn (<0>examples/plugins</0>): <1>hello-world</1> (chỉ giao diện), <2>spa-booking</2> (backend, panel chat, workflow, lịch chạy), <3>order-sync-remote</3> (server ngoài).', { 0: <code />, 1: <b />, 2: <b />, 3: <b /> })}
           </p>
         </section>
@@ -129,17 +129,17 @@ export default function PluginDevPanel({ plugins, busy, onAddDevFolder, onOpenDe
                 key={d.hash}
                 type="button"
                 onClick={() => docs(d.hash)}
-                className="text-left rounded-xl border border-border bg-card hover:border-primary/60 px-3 py-2.5 transition-colors"
+                className="text-left rounded-xl border border-border bg-card hover:border-primary/60 px-3 py-2.5 transition-colors press"
               >
                 <p className="text-sm font-medium text-primary">{d.title} ↗</p>
-                <p className="text-[11px] text-muted-foreground mt-0.5 leading-snug">{d.desc}</p>
+                <p className="text-11 text-muted-foreground mt-0.5 leading-snug">{d.desc}</p>
               </button>
             ))}
           </div>
-          <p className="text-[11px] text-subtle-foreground">{tr('Tài liệu mở trong trình duyệt từ API server trên máy (tự bật nếu đang tắt).')}</p>
+          <p className="text-11 text-subtle-foreground">{tr('Tài liệu mở trong trình duyệt từ API server trên máy (tự bật nếu đang tắt).')}</p>
           <div className="space-y-1 pt-1">
             <p className="text-xs font-semibold text-foreground/80">{tr('Giao diện: tự do')}</p>
-            <p className="text-[11px] text-subtle-foreground leading-relaxed">
+            <p className="text-11 text-subtle-foreground leading-relaxed">
               {trx('CSS và framework là của ứng dụng: CSS thuần, Tailwind, React, Vue, Svelte… Chỉ cần build ra file tĩnh và đóng gói kèm (script, CSS, font từ CDN bị chặn để bảo mật). Muốn hợp theme sáng/tối của Deplao thì đọc <0>deplao.ui.theme()</0> hoặc dùng biến CSS <1>--dp-bg</1>, <2>--dp-text</2>, <3>--dp-accent</3>… — tuỳ bạn.', { 0: <code />, 1: <code />, 2: <code />, 3: <code /> })}
             </p>
           </div>
@@ -149,7 +149,7 @@ export default function PluginDevPanel({ plugins, busy, onAddDevFolder, onOpenDe
       <section className="rounded-2xl border border-border bg-card p-5 space-y-3">
         <div className="flex items-center justify-between gap-3">
           <p className="text-sm font-semibold text-foreground">{tr('Ứng dụng đang phát triển')}</p>
-          <span className="text-[11px] text-subtle-foreground">{trx('{{count}} thư mục', { count: devPlugins.length })}</span>
+          <span className="text-11 text-subtle-foreground">{trx('{{count}} thư mục', { count: devPlugins.length })}</span>
         </div>
         {devPlugins.length === 0 ? (
           <p className="text-xs text-subtle-foreground">{tr('Chưa có. Bấm "Thêm thư mục đang phát triển" để chạy ứng dụng ngay từ thư mục code của bạn.')}</p>
@@ -161,8 +161,8 @@ export default function PluginDevPanel({ plugins, busy, onAddDevFolder, onOpenDe
                 <button key={p.id} type="button" onClick={() => onOpenDetail(p)} className="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-muted/50">
                   <PluginAvatar id={p.id} name={p.name} icon={p.icon} size={32} rounded={9} />
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm text-foreground truncate">{p.name} <span className="text-[11px] text-subtle-foreground">v{p.version}</span></p>
-                    <p className="text-[11px] text-subtle-foreground font-mono truncate">{p.install_path}</p>
+                    <p className="text-sm text-foreground truncate">{p.name} <span className="text-11 text-subtle-foreground">v{p.version}</span></p>
+                    <p className="text-11 text-subtle-foreground font-mono truncate">{p.install_path}</p>
                   </div>
                   <Badge tone={st.tone}>{st.label}</Badge>
                 </button>
@@ -177,8 +177,8 @@ export default function PluginDevPanel({ plugins, busy, onAddDevFolder, onOpenDe
         <div className="rounded-xl border border-border overflow-hidden">
           {SDK_CHEATSHEET.map(([code, desc]) => (
             <div key={code} className="grid grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] gap-3 px-3 py-2 border-t border-border first:border-t-0">
-              <code className="text-[11px] text-primary font-mono break-all">{code}</code>
-              <span className="text-[11px] text-muted-foreground">{desc}</span>
+              <code className="text-11 text-primary font-mono break-all">{code}</code>
+              <span className="text-11 text-muted-foreground">{desc}</span>
             </div>
           ))}
         </div>

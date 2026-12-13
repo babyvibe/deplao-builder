@@ -116,7 +116,7 @@ export function ErpPanel() {
         ]} />
       </Card>
 
-      <div className="flex items-center gap-2 text-[11px] text-muted-foreground px-1">
+      <div className="flex items-center gap-2 text-11 text-muted-foreground px-1">
         <BarChartIcon className="w-4 h-4 flex-shrink-0" />
         <span>{tr('Báo cáo hiệu suất chat của nhân viên (tin gửi, phản hồi, giờ online) nằm ở trang Báo cáo → Nhân viên.')}</span>
       </div>

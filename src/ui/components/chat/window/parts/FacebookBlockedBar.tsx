@@ -38,7 +38,7 @@ export default function FacebookBlockedBar({ accountId, threadId, reason }: {
   return (
     <div className="flex items-center gap-3 px-4 py-2.5 bg-card/80 border-b border-border/60 flex-shrink-0" data-fb-blocked="1">
       <div className="w-7 h-7 rounded-full bg-red-500/15 flex items-center justify-center flex-shrink-0">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-red-400">
+        <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-red-400">
           <circle cx="12" cy="12" r="9" /><path d="M5.6 5.6l12.8 12.8" />
         </svg>
       </div>
@@ -54,7 +54,7 @@ export default function FacebookBlockedBar({ accountId, threadId, reason }: {
         <button
           onClick={unblock}
           disabled={busy}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-lg transition-colors disabled:opacity-50 flex-shrink-0"
+          className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-lg transition-colors disabled:opacity-50 flex-shrink-0 press"
         >
           {busy ? <Spinner size={3} /> : tr('Bỏ chặn')}
         </button>

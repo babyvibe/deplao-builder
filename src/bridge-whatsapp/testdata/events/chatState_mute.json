@@ -1,0 +1,11 @@
+[
+  {
+    "type": "chatState",
+    "data": {
+      "chat": "120363012345678901@g.us",
+      "action": "mute",
+      "timestamp": 1765500000000,
+      "mutedUntil": 1765528800000
+    }
+  }
+]

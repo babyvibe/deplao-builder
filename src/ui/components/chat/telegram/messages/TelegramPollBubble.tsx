@@ -143,8 +143,8 @@ export default function TelegramPollBubble({ msg, isSent, accountId, readOnly = 
   const mutedText = isSent ? 'text-white/70' : 'text-muted-foreground';
 
   return (
-    <div className="min-w-[260px] max-w-sm px-2 pb-0.5 pt-1 text-foreground">
-      <p className="break-words text-[15px] font-semibold leading-snug">{poll.question}</p>
+    <div className="min-w-[16.25rem] max-w-sm px-2 pb-0.5 pt-1 text-foreground">
+      <p className="break-words text-15 font-semibold leading-snug">{poll.question}</p>
       <p className={`mt-0.5 text-xs ${mutedText}`}>{pollKindLabel(poll)}</p>
 
       <div className="mt-3 space-y-2.5">
@@ -155,7 +155,7 @@ export default function TelegramPollBubble({ msg, isSent, accountId, readOnly = 
           if (showResults) {
             return (
               <div key={`${option.option || option.text}-${index}`} className="flex items-start gap-2">
-                <span className="w-10 flex-none pt-px text-right text-[13px] font-semibold tabular-nums">
+                <span className="w-10 flex-none pt-px text-right text-13 font-semibold tabular-nums">
                   {hasCounts || poll.closed ? `${percentage}%` : ''}
                 </span>
                 <div className="min-w-0 flex-1">
@@ -198,7 +198,7 @@ export default function TelegramPollBubble({ msg, isSent, accountId, readOnly = 
               onClick={() => onPick(option)}
               className="group flex w-full items-center gap-2.5 rounded-lg py-1 text-left transition-colors disabled:opacity-60"
             >
-              <span className={`flex h-[18px] w-[18px] flex-none items-center justify-center border-2 transition-colors ${
+              <span className={`flex h-[1.125rem] w-[1.125rem] flex-none items-center justify-center border-2 transition-colors ${
                 poll.multipleChoice ? 'rounded-md' : 'rounded-full'
               } ${isPicked ? `${accentBg} border-transparent` : `${isSent ? 'border-white/60' : 'border-muted-foreground/60'} group-hover:border-primary`}`}>
                 {isPicked && <CheckIcon className={`h-3 w-3 ${isSent ? 'text-bubble-out' : 'text-white'}`} />}
@@ -209,14 +209,14 @@ export default function TelegramPollBubble({ msg, isSent, accountId, readOnly = 
         })}
       </div>
 
-      <div className={`mt-3 flex min-h-[20px] flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs ${mutedText}`}>
+      <div className={`mt-3 flex min-h-5 flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs ${mutedText}`}>
         {pending && <span className="h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden="true" />}
         {canVote && !showResults && poll.multipleChoice ? (
           <button
             type="button"
             disabled={pending || picked.length === 0}
             onClick={() => vote(picked)}
-            className={`rounded-md px-3 py-1 text-[13px] font-semibold transition-colors disabled:opacity-40 ${accentText} hover:bg-foreground/10`}
+            className={`rounded-md px-3 py-1 text-13 font-semibold transition-colors disabled:opacity-40 ${accentText} hover:bg-foreground/10 press`}
           >
             {tr('Bình chọn')}
           </button>

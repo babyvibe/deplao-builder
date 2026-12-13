@@ -13,6 +13,8 @@ import PageLoading from '@/components/common/PageLoading';
 import { AlertIcon, CheckIcon, ClipboardListIcon, CloudIcon, CloseIcon, EditIcon, HardDriveIcon, InboxIcon, PluginIcon, RefreshIcon, TagIcon } from '@/components/common/icons';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { Button, Dialog, DialogBody, DialogClose, DialogFooter, DialogHeader, DialogSize, DialogTitle, Input, NumberInput } from '@/components/ui';
+import { Popover } from '@/components/ui/popover';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 type LabelSource = 'local' | 'zalo';
@@ -40,11 +42,16 @@ function EmptyState({ icon, title, subtitle }: { icon: React.ReactNode; title: s
   );
 }
 
-function ModalWrapper({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
+function ModalWrapper({ onClose, children, size = 'md', dirty = false }: {
+  onClose: () => void;
+  children: React.ReactNode;
+  size?: DialogSize;
+  dirty?: boolean;
+}) {
   return (
-    <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4" onClick={onClose}>
+    <Dialog open onOpenChange={open => { if (!open) onClose(); }} size={size} dirty={dirty}>
       {children}
-    </div>
+    </Dialog>
   );
 }
 
@@ -67,47 +74,47 @@ function LabelRow({
       <div className="flex items-center gap-3">
         {/* Drag handle */}
         <div className="cursor-grab text-muted-foreground hover:text-muted-foreground select-none shrink-0" title={tr('Kéo để sắp xếp')}>
-          <svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor">
+          <svg width="0.625rem" height="0.875rem" viewBox="0 0 10 14" fill="currentColor">
             <circle cx="3" cy="2.5" r="1.2"/><circle cx="7" cy="2.5" r="1.2"/>
             <circle cx="3" cy="7" r="1.2"/><circle cx="7" cy="7" r="1.2"/>
             <circle cx="3" cy="11.5" r="1.2"/><circle cx="7" cy="11.5" r="1.2"/>
           </svg>
         </div>
         {/* Label preview */}
-        <div className="px-2.5 py-1.5 rounded-xl flex items-center gap-1.5 shadow shrink-0 min-w-0 max-w-[180px] text-foreground"
+        <div className="px-2.5 py-1.5 rounded-xl flex items-center gap-1.5 shadow shrink-0 min-w-0 max-w-[11.25rem] text-foreground"
           style={{ backgroundColor: item.color }}>
           <span className="text-sm leading-none shrink-0">{item.emoji || ''}</span>
           <span className="font-semibold text-xs truncate" style={{ color: item.text_color || '#fff' }}>{item.name}</span>
         </div>
         {/* Shortcut badge */}
         {item.shortcut && (
-          <span className="px-1.5 py-0.5 bg-card border border-border rounded text-[10px] text-muted-foreground font-mono shrink-0" title={tr('Phím tắt')}>
+          <span className="px-1.5 py-0.5 bg-card border border-border rounded text-10 text-muted-foreground font-mono shrink-0" title={tr('Phím tắt')}>
             ⌨ {item.shortcut}
           </span>
         )}
         {(item.sort_order ?? 0) > 0 && (
-          <span className="text-[9px] text-muted-foreground font-mono bg-muted px-1 rounded shrink-0">#{item.sort_order}</span>
+          <span className="text-9 text-muted-foreground font-mono bg-muted px-1 rounded shrink-0">#{item.sort_order}</span>
         )}
         <div className="flex-1 min-w-0" />
         {/* Actions */}
         <div className="flex items-center gap-0.5 shrink-0">
           <button onClick={onToggleActive} title={isActive ? tr('Tắt') : tr('Bật')}
-            className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${isActive ? 'text-green-400 hover:bg-green-500/10' : 'text-muted-foreground hover:bg-muted hover:text-muted-foreground'}`}>
+            className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${isActive ? 'text-green-400 hover:bg-green-500/10' : 'text-muted-foreground hover:bg-muted hover:text-muted-foreground'} press-sm`}>
             {isActive
-              ? <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="12" cy="12" r="10"/><polyline points="9 12 11 14 15 10"/></svg>
-              : <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/></svg>
+              ? <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="12" cy="12" r="10"/><polyline points="9 12 11 14 15 10"/></svg>
+              : <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/></svg>
             }
           </button>
           <button onClick={onEdit} title={tr('Sửa')}
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-blue-400 hover:bg-blue-500/10 transition-colors">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-blue-400 hover:bg-blue-500/10 transition-colors press-sm">
+            <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/>
               <path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/>
             </svg>
           </button>
           <button onClick={onDelete} title={tr('Xóa')}
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-red-400 hover:bg-red-500/10 transition-colors">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-red-400 hover:bg-red-500/10 transition-colors press-sm">
+            <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/>
               <path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2"/>
             </svg>
@@ -125,15 +132,15 @@ function LabelRow({
               {avatar ? (
                 <img src={avatar} alt="" className="w-3.5 h-3.5 rounded-full object-cover shrink-0" />
               ) : (
-                <div className="w-3 h-3 bg-blue-600 rounded-full flex items-center justify-center text-[7px] text-white font-bold uppercase shrink-0">
+                <div className="w-3 h-3 bg-blue-600 rounded-full flex items-center justify-center text-7 text-white font-bold uppercase shrink-0">
                   {(name || '?').charAt(0)}
                 </div>
               )}
-              <span className="text-[11px] text-muted-foreground truncate max-w-[140px]">{name}</span>
-              {phone && <span className="text-[11px] text-muted-foreground">· {phone}</span>}
+              <span className="text-11 text-muted-foreground truncate max-w-[8.75rem]">{name}</span>
+              {phone && <span className="text-11 text-muted-foreground">· {phone}</span>}
             </div>
           );
-        }) : <span className="text-[11px] text-muted-foreground italic">{tr('Chưa gắn tài khoản nào')}</span>}
+        }) : <span className="text-11 text-muted-foreground italic">{tr('Chưa gắn tài khoản nào')}</span>}
       </div>
     </div>
   );
@@ -180,8 +187,8 @@ function ZaloLabelsSection({
         <div className="flex-1"/>
         {onSyncToLocal && (
           <button onClick={onSyncToLocal}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-card hover:bg-muted border border-border rounded-lg text-xs text-foreground/80 hover:text-foreground transition-colors">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-card hover:bg-muted border border-border rounded-lg text-xs text-foreground/80 hover:text-foreground transition-colors press">
+            <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <polyline points="8 17 12 21 16 17"/><line x1="12" y1="12" x2="12" y2="21"/>
               <path d="M20.88 18.09A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.29"/>
             </svg>
@@ -190,8 +197,8 @@ function ZaloLabelsSection({
         )}
         {onEdit && (
           <button onClick={onEdit}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 rounded-lg text-xs text-white transition-colors">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 rounded-lg text-xs text-white transition-colors press">
+            <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/>
               <path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/>
             </svg>
@@ -204,16 +211,16 @@ function ZaloLabelsSection({
           {editingIdx === idx ? (
             <div className="space-y-2.5">
               <div className="flex items-center gap-2">
-                <input type="text" value={editForm.text} onChange={e => setEditForm(f => ({ ...f, text: e.target.value }))}
+                <Input type="text" value={editForm.text} onChange={e => setEditForm(f => ({ ...f, text: e.target.value }))}
                   placeholder={tr('Tên nhãn...')} autoFocus
-                  className="flex-1 bg-muted text-foreground text-sm rounded-lg px-3 py-1.5 border border-input focus:border-blue-500 outline-none" />
-                <input type="text" value={editForm.emoji} onChange={e => setEditForm(f => ({ ...f, emoji: e.target.value }))}
-                  className="w-12 bg-muted text-foreground text-sm rounded-lg px-2 py-1.5 border border-input focus:border-blue-500 outline-none text-center text-base" maxLength={2} title={tr('Emoji')} />
+                  className="flex-1" />
+                <Input controlSize="lg" type="text" value={editForm.emoji} onChange={e => setEditForm(f => ({ ...f, emoji: e.target.value }))}
+                  className="w-12 text-center" title={tr('Emoji')} />
                 <input type="color" value={editForm.color} onChange={e => setEditForm(f => ({ ...f, color: e.target.value }))}
                   className="h-8 w-10 rounded cursor-pointer bg-transparent border border-input" title={tr('Màu nhãn')} />
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-[11px] text-muted-foreground">{tr('Xem trước:')}</span>
+                <span className="text-11 text-muted-foreground">{tr('Xem trước:')}</span>
                 <div className="px-2 py-1 rounded-lg flex items-center gap-1 text-xs" style={{ backgroundColor: editForm.color }}>
                   <span>{editForm.emoji || '🏷️'}</span>
                   <span className="font-semibold text-foreground">{editForm.text || tr('Nhãn')}</span>
@@ -222,7 +229,7 @@ function ZaloLabelsSection({
               <div className="flex justify-end gap-2">
                 <button onClick={() => setEditingIdx(null)} className="px-3 py-1 text-xs text-muted-foreground hover:text-foreground">{tr('Hủy')}</button>
                 <button onClick={() => handleSaveEdit(label)} disabled={!editForm.text.trim()}
-                  className="px-3 py-1 text-xs bg-blue-600 hover:bg-blue-500 text-white rounded-lg disabled:opacity-40">{tr('Lưu')}</button>
+                  className="px-3 py-1 text-xs bg-blue-600 hover:bg-blue-500 text-white rounded-lg disabled:opacity-40 press">{tr('Lưu')}</button>
               </div>
             </div>
           ) : (
@@ -230,7 +237,7 @@ function ZaloLabelsSection({
               <div className="px-2.5 py-1.5 rounded-xl flex items-center gap-1.5 shadow shrink-0 text-foreground"
                 style={{ backgroundColor: label.color || '#3b82f6' }}>
                 <span className="text-sm leading-none">{label.emoji || label.icon || '🏷️'}</span>
-                <span className="font-semibold text-xs text-foreground max-w-[120px] truncate">
+                <span className="font-semibold text-xs text-foreground max-w-[7.5rem] truncate">
                   {label.text || label.name || label.title || tr('Nhãn #{{id}}', { id: label.id })}
                 </span>
               </div>
@@ -238,8 +245,8 @@ function ZaloLabelsSection({
               <div className="flex items-center gap-0.5 shrink-0">
                 {onSaveItem && (
                   <button onClick={() => startEdit(idx, label)} title={tr('Sửa')}
-                    className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-blue-400 hover:bg-blue-500/10 transition-colors">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-blue-400 hover:bg-blue-500/10 transition-colors press-sm">
+                    <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                       <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/>
                       <path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/>
                     </svg>
@@ -247,8 +254,8 @@ function ZaloLabelsSection({
                 )}
                 {onDeleteItem && (
                   <button onClick={() => onDeleteItem(label)} title={tr('Xóa')}
-                    className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-red-400 hover:bg-red-500/10 transition-colors">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-red-400 hover:bg-red-500/10 transition-colors press-sm">
+                    <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                       <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/>
                       <path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2"/>
                     </svg>
@@ -296,20 +303,19 @@ function LabelModal({ initialData, accounts, filterAccounts, onClose, onSave }: 
   const valid = form.name && form.color && selectedPages.size > 0;
 
   return (
-    <ModalWrapper onClose={onClose}>
-      <div className="bg-card rounded-xl w-full max-w-md border border-border shadow-2xl flex flex-col max-h-[90vh]" onClick={e => e.stopPropagation()}>
-        <div className="px-5 py-3 border-b border-border flex justify-between items-center shrink-0">
-          <h3 className="text-foreground font-medium">{initialData ? tr('Sửa nhãn') : tr('Thêm nhãn mới')}</h3>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground">✕</button>
-        </div>
-        <div className="p-5 space-y-4 overflow-y-auto">
+    <ModalWrapper onClose={onClose} dirty={!initialData && (form.name ?? '') !== ''}>
+      <DialogHeader>
+        <DialogTitle>{initialData ? tr('Sửa nhãn') : tr('Thêm nhãn mới')}</DialogTitle>
+        <DialogClose />
+      </DialogHeader>
+      <DialogBody className="space-y-4">
           {/* Preview */}
           <div className="flex justify-center py-2">
             <div className="px-4 py-2 rounded-xl flex items-center gap-2 shadow-lg" style={{ backgroundColor: form.color }}>
               <span className="text-lg">{form.emoji}</span>
               <span className="font-semibold text-sm" style={{ color: form.text_color }}>{form.name || tr('Tên nhãn Demo')}</span>
               {form.shortcut && (
-                <span className="ml-1 px-1.5 py-0.5 bg-black/20 rounded text-[10px] text-foreground/70 font-mono">
+                <span className="ml-1 px-1.5 py-0.5 bg-black/20 rounded text-10 text-foreground/70 font-mono">
                   {form.shortcut}
                 </span>
               )}
@@ -320,10 +326,10 @@ function LabelModal({ initialData, accounts, filterAccounts, onClose, onSave }: 
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs text-muted-foreground mb-1.5">{tr('Tên nhãn')}</label>
-              <input type="text" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} maxLength={20}
-                className="w-full bg-muted text-foreground text-sm rounded-lg px-3 py-2 border border-input focus:border-blue-500 outline-none" />
+              <Input type="text" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} limit={20}
+                className="w-full" />
             </div>
-            <div className="relative">
+            <div>
               <label className="block text-xs text-muted-foreground mb-1.5">{tr('Emoji')}</label>
               <button
                 ref={emojiButtonRef}
@@ -331,23 +337,22 @@ function LabelModal({ initialData, accounts, filterAccounts, onClose, onSave }: 
                 onClick={() => setShowEmojiPicker(!showEmojiPicker)}
                 className={`w-full bg-muted text-foreground text-lg rounded-lg px-3 py-1.5 border transition-colors flex items-center justify-center gap-2 ${
                   showEmojiPicker ? 'border-blue-500' : 'border-input hover:border-border-strong'
-                }`}
+                } press`}
               >
                 <span>{form.emoji || ''}</span>
                 <span className="text-xs text-muted-foreground">▼</span>
               </button>
-              {showEmojiPicker && (
-                <div className="absolute top-full right-0 mt-1 z-50">
-                  <LabelEmojiPicker
-                    value={form.emoji || ''}
-                    onChange={(emoji) => {
-                      setForm({ ...form, emoji });
-                      setShowEmojiPicker(false);
-                    }}
-                    onClose={() => setShowEmojiPicker(false)}
-                  />
-                </div>
-              )}
+              <Popover open={showEmojiPicker} onOpenChange={setShowEmojiPicker} anchorRef={emojiButtonRef}
+                placement="bottom-end" className="flex flex-col border-0 bg-transparent p-0 shadow-none">
+                {/* Closing on outside press and Escape is done by the Popover; the trigger toggles. */}
+                <LabelEmojiPicker
+                  value={form.emoji || ''}
+                  onChange={(emoji) => {
+                    setForm({ ...form, emoji });
+                    setShowEmojiPicker(false);
+                  }}
+                />
+              </Popover>
             </div>
           </div>
 
@@ -357,14 +362,14 @@ function LabelModal({ initialData, accounts, filterAccounts, onClose, onSave }: 
               <label className="block text-xs text-muted-foreground mb-1.5">{tr('Màu nền')}</label>
               <div className="flex gap-2">
                 <input type="color" value={form.color} onChange={e => setForm({ ...form, color: e.target.value })} className="h-9 w-12 rounded cursor-pointer bg-transparent border border-input"/>
-                <input type="text" value={form.color} onChange={e => setForm({ ...form, color: e.target.value })} className="flex-1 bg-muted text-foreground/80 text-xs rounded-lg px-2 py-2 border border-input font-mono"/>
+                <Input controlSize="sm" type="text" value={form.color} onChange={e => setForm({ ...form, color: e.target.value })} className="flex-1 font-mono"/>
               </div>
             </div>
             <div>
               <label className="block text-xs text-muted-foreground mb-1.5">{tr('Màu chữ')}</label>
               <div className="flex gap-2">
                 <input type="color" value={form.text_color ?? '#ffffff'} onChange={e => setForm({ ...form, text_color: e.target.value })} className="h-9 w-12 rounded cursor-pointer bg-transparent border border-input"/>
-                <input type="text" value={form.text_color} onChange={e => setForm({ ...form, text_color: e.target.value })} className="flex-1 bg-muted text-foreground/80 text-xs rounded-lg px-2 py-2 border border-input font-mono"/>
+                <Input controlSize="sm" type="text" value={form.text_color} onChange={e => setForm({ ...form, text_color: e.target.value })} className="flex-1 font-mono"/>
               </div>
             </div>
           </div>
@@ -402,16 +407,15 @@ function LabelModal({ initialData, accounts, filterAccounts, onClose, onSave }: 
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs text-muted-foreground mb-1.5">{tr('Thứ tự hiển thị')}</label>
-              <input type="number" min={0} max={9999} value={form.sort_order ?? 0}
-                onChange={e => setForm({ ...form, sort_order: parseInt(e.target.value) || 0 })}
-                className="w-full bg-muted text-foreground text-sm rounded-lg px-3 py-2 border border-input focus:border-blue-500 outline-none" />
+              <NumberInput maxDigits={4} group={false} value={String(form.sort_order ?? 0)}
+                onChange={digits => setForm({ ...form, sort_order: parseInt(digits, 10) || 0 })} />
             </div>
             <div>
               <label className="block text-xs text-muted-foreground mb-1.5">{tr('Trạng thái')}</label>
               <button
                 onClick={() => setForm({ ...form, is_active: (form.is_active ?? 1) === 1 ? 0 : 1 })}
                 className={`w-full py-2 rounded-lg border text-sm font-medium transition-colors
-                  ${(form.is_active ?? 1) === 1 ? 'border-green-600 bg-green-900/30 text-green-400 hover:bg-green-900/50' : 'border-input bg-muted text-muted-foreground hover:bg-accent'}`}
+                  ${(form.is_active ?? 1) === 1 ? 'border-green-600 bg-green-900/30 text-green-400 hover:bg-green-900/50' : 'border-input bg-muted text-muted-foreground hover:bg-accent'} press-sm`}
               >{(form.is_active ?? 1) === 1 ? <>{trx('<0/> Hoạt động', { 0: <CheckIcon className="w-4 h-4 inline" /> })}</> : <>{trx('<0/> Tắt', { 0: <CloseIcon className="w-4 h-4 inline" /> })}</>}</button>
             </div>
           </div>
@@ -426,7 +430,7 @@ function LabelModal({ initialData, accounts, filterAccounts, onClose, onSave }: 
               onChange={(shortcut) => setForm({ ...form, shortcut })}
               placeholder={tr('VD: Ctrl + M, Shift + 1, Alt + L...')}
             />
-            <p className="text-[11px] text-muted-foreground mt-1.5 italic">
+            <p className="text-11 text-muted-foreground mt-1.5 italic">
               {tr('* Khi đang xem hội thoại, nhấn phím tắt để gắn/gỡ nhãn này nhanh chóng.')}
             </p>
           </div>
@@ -443,19 +447,15 @@ function LabelModal({ initialData, accounts, filterAccounts, onClose, onSave }: 
               placeholder={tr('Chọn tài khoản áp dụng...')}
             />
             {selectedPages.size === 0 && (
-              <p className="text-[11px] text-red-400/80 mt-1.5">{trx('<0/> Chọn ít nhất 1 tài khoản.', { 0: <AlertIcon className="w-4 h-4 inline" /> })}</p>
+              <p className="text-11 text-red-400/80 mt-1.5">{trx('<0/> Chọn ít nhất 1 tài khoản.', { 0: <AlertIcon className="w-4 h-4 inline" /> })}</p>
             )}
-            <p className="text-[11px] text-muted-foreground mt-1.5 italic">{tr('* Nhãn sẽ hiện trong menu phân loại của các tài khoản được chọn.')}</p>
+            <p className="text-11 text-muted-foreground mt-1.5 italic">{tr('* Nhãn sẽ hiện trong menu phân loại của các tài khoản được chọn.')}</p>
           </div>
-        </div>
-        <div className="px-5 py-3 border-t border-border flex justify-end gap-2 shrink-0">
-          <button onClick={onClose} className="px-4 py-2 text-muted-foreground hover:text-foreground text-sm">{tr('Hủy')}</button>
-          <button onClick={() => onSave(form)} disabled={!valid}
-            className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium rounded-lg disabled:opacity-40 disabled:cursor-not-allowed">
-            {tr('Lưu nhãn')}
-          </button>
-        </div>
-      </div>
+      </DialogBody>
+      <DialogFooter>
+        <Button variant="secondary" onClick={onClose}>{tr('Hủy')}</Button>
+        <Button disabled={!valid || (form.name ?? '').length > 20} onClick={() => onSave(form)}>{tr('Lưu nhãn')}</Button>
+      </DialogFooter>
     </ModalWrapper>
   );
 }
@@ -466,13 +466,12 @@ function ZaloLabelsSyncModal({ zaloCount, accountName, onClose, onSave }: {
   onClose: () => void; onSave: (mode: 'replace' | 'merge') => void;
 }) {
   return (
-    <ModalWrapper onClose={onClose}>
-      <div className="bg-card rounded-xl w-full max-w-sm border border-border shadow-2xl" onClick={e => e.stopPropagation()}>
-        <div className="px-5 py-3 border-b border-border flex justify-between items-center">
-          <h3 className="text-foreground font-medium">{tr('Đồng bộ nhãn Zalo → Local')}</h3>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground">✕</button>
-        </div>
-        <div className="p-5 space-y-3">
+    <ModalWrapper onClose={onClose} size="sm">
+      <DialogHeader>
+        <DialogTitle>{tr('Đồng bộ nhãn Zalo → Local')}</DialogTitle>
+        <DialogClose />
+      </DialogHeader>
+      <DialogBody className="space-y-3">
           <div className="bg-blue-900/20 rounded-lg px-3 py-2.5 border border-blue-800/30 space-y-0.5">
             <p className="text-xs text-blue-300">{trx('<0/> Tài khoản: <1>{{accountName}}</1>', { 0: <CloudIcon className="w-4 h-4 inline" />, 1: <strong />, accountName })}</p>
             <p className="text-xs text-blue-300">{trx('<0/> Số nhãn sẽ đồng bộ: <1>{{zaloCount}}</1>', { 0: <TagIcon className="w-4 h-4 inline" />, 1: <strong />, zaloCount })}</p>
@@ -488,11 +487,10 @@ function ZaloLabelsSyncModal({ zaloCount, accountName, onClose, onSave }: {
             <p className="text-sm font-semibold text-red-300">{trx('<0/> Thay thế hoàn toàn (Replace)', { 0: <RefreshIcon className="w-4 h-4 inline" /> })}</p>
             <p className="text-xs text-muted-foreground mt-0.5">{tr('Xóa toàn bộ Nhãn Local của tài khoản và thay bằng nhãn từ Zalo.')}</p>
           </button>
-        </div>
-        <div className="px-5 py-3 border-t border-border flex justify-end">
-          <button onClick={onClose} className="px-4 py-2 text-muted-foreground hover:text-foreground text-sm">{tr('Hủy')}</button>
-        </div>
-      </div>
+      </DialogBody>
+      <DialogFooter>
+        <Button variant="secondary" onClick={onClose}>{tr('Hủy')}</Button>
+      </DialogFooter>
     </ModalWrapper>
   );
 }
@@ -554,18 +552,17 @@ function ZaloLabelsEditModal({ zaloId, accountName, initialLabels, buildAuth, on
   };
 
   return (
-    <ModalWrapper onClose={onClose}>
-      <div className="bg-card rounded-xl w-full max-w-lg border border-border shadow-2xl flex flex-col max-h-[85vh]" onClick={e => e.stopPropagation()}>
-        <div className="px-5 py-3 border-b border-border flex justify-between items-center shrink-0">
-          <h3 className="text-foreground font-medium">{trx('<0/> Chỉnh sửa nhãn Zalo', { 0: <EditIcon className="w-4 h-4 inline" /> })}</h3>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground">✕</button>
-        </div>
+    <ModalWrapper onClose={onClose} size="lg">
+      <DialogHeader>
+        <DialogTitle>{trx('<0/> Chỉnh sửa nhãn Zalo', { 0: <EditIcon className="w-4 h-4 inline" /> })}</DialogTitle>
+        <DialogClose />
+      </DialogHeader>
         <div className="px-5 py-2.5 border-b border-border/50 bg-blue-900/10 shrink-0">
           <p className="text-xs text-blue-300 flex items-center gap-1.5">
-            {trx('<0><1/></0> Tài khoản: <2>{{accountName}}</2><3>ver {{version}}</3>', { 0: <span />, 1: <CloudIcon className="w-4 h-4 inline" />, 2: <strong />, accountName, 3: <span className="ml-auto text-[11px] text-muted-foreground font-mono" />, version })}
+            {trx('<0><1/></0> Tài khoản: <2>{{accountName}}</2><3>ver {{version}}</3>', { 0: <span />, 1: <CloudIcon className="w-4 h-4 inline" />, 2: <strong />, accountName, 3: <span className="ml-auto text-11 text-muted-foreground font-mono" />, version })}
           </p>
         </div>
-        <div className="flex-1 overflow-y-auto p-4 space-y-2 min-h-0">
+        <DialogBody className="space-y-2">
           {labels.length === 0 && !addingNew && (
             <div className="text-center py-8 text-muted-foreground text-sm">{tr('Chưa có nhãn nào. Nhấn "Thêm nhãn mới" để tạo.')}</div>
           )}
@@ -574,19 +571,19 @@ function ZaloLabelsEditModal({ zaloId, accountName, initialLabels, buildAuth, on
               {editIdx === idx ? (
                 <div className="space-y-2.5">
                   <div className="flex items-center gap-2">
-                    <input type="text" value={label.text || label.name || ''}
+                    <Input type="text" value={label.text || label.name || ''}
                       onChange={e => { handleFieldChange(idx, 'text', e.target.value); handleFieldChange(idx, 'name', e.target.value); }}
                       placeholder={tr('Tên nhãn...')} autoFocus
-                      className="flex-1 bg-muted text-foreground text-sm rounded-lg px-3 py-1.5 border border-input focus:border-blue-500 outline-none" />
-                    <input type="text" value={label.emoji || label.icon || '🏷️'}
+                      className="flex-1" />
+                    <Input controlSize="lg" type="text" value={label.emoji || label.icon || '🏷️'}
                       onChange={e => { handleFieldChange(idx, 'emoji', e.target.value); handleFieldChange(idx, 'icon', e.target.value); }}
-                      className="w-12 bg-muted text-foreground text-sm rounded-lg px-2 py-1.5 border border-input focus:border-blue-500 outline-none text-center text-base" maxLength={2} title={tr('Emoji')} />
+                      className="w-12 text-center" title={tr('Emoji')} />
                     <input type="color" value={label.color || '#3b82f6'}
                       onChange={e => handleFieldChange(idx, 'color', e.target.value)}
                       className="h-8 w-10 rounded cursor-pointer bg-transparent border border-input" title={tr('Màu nhãn')} />
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="text-[11px] text-muted-foreground">{tr('Xem trước:')}</span>
+                    <span className="text-11 text-muted-foreground">{tr('Xem trước:')}</span>
                     <div className="px-2 py-1 rounded-lg flex items-center gap-1 text-xs" style={{ backgroundColor: label.color || '#3b82f6' }}>
                       <span>{label.emoji || label.icon || '🏷️'}</span>
                       <span className="font-semibold text-foreground">{label.text || label.name || tr('Nhãn')}</span>
@@ -600,21 +597,21 @@ function ZaloLabelsEditModal({ zaloId, accountName, initialLabels, buildAuth, on
                 <div className="flex items-center gap-3">
                   <div className="px-2.5 py-1.5 rounded-xl flex items-center gap-1.5 shadow shrink-0 text-foreground" style={{ backgroundColor: label.color || '#3b82f6' }}>
                     <span className="text-sm leading-none">{label.emoji || label.icon || '🏷️'}</span>
-                    <span className="font-semibold text-xs text-foreground max-w-[120px] truncate">
+                    <span className="font-semibold text-xs text-foreground max-w-[7.5rem] truncate">
                       {label.text || label.name || label.title || tr('Nhãn #{{id}}', { id: label.id })}
                     </span>
                   </div>
                   <div className="flex-1 min-w-0" />
                   <button onClick={() => setEditIdx(idx)} title={tr('Sửa')}
-                    className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-blue-400 hover:bg-blue-500/10 transition-colors">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-blue-400 hover:bg-blue-500/10 transition-colors press-sm">
+                    <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                       <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/>
                       <path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/>
                     </svg>
                   </button>
                   <button onClick={() => handleDeleteLabel(idx)} title={tr('Xóa')}
-                    className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-red-400 hover:bg-red-500/10 transition-colors">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-red-400 hover:bg-red-500/10 transition-colors press-sm">
+                    <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                       <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/>
                       <path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2"/>
                     </svg>
@@ -626,25 +623,25 @@ function ZaloLabelsEditModal({ zaloId, accountName, initialLabels, buildAuth, on
           {addingNew ? (
             <div className="bg-card border border-blue-600/40 rounded-xl p-3 space-y-2.5">
               <p className="text-xs text-blue-400 font-medium flex items-center gap-1">
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                <svg width="0.625rem" height="0.625rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                 {tr('Nhãn mới')}
               </p>
               <div className="flex items-center gap-2">
-                <input type="text" value={newLabel.name}
+                <Input type="text" value={newLabel.name}
                   onChange={e => setNewLabel(p => ({ ...p, name: e.target.value }))}
                   placeholder={tr('Tên nhãn...')} autoFocus
                   onKeyDown={e => e.key === 'Enter' && handleAddNew()}
-                  className="flex-1 bg-muted text-foreground text-sm rounded-lg px-3 py-1.5 border border-input focus:border-blue-500 outline-none" />
-                <input type="text" value={newLabel.icon}
+                  className="flex-1" />
+                <Input controlSize="lg" type="text" value={newLabel.icon}
                   onChange={e => setNewLabel(p => ({ ...p, icon: e.target.value }))}
-                  className="w-12 bg-muted text-foreground text-sm rounded-lg px-2 py-1.5 border border-input focus:border-blue-500 outline-none text-center text-base" maxLength={2} title={tr('Emoji')} />
+                  className="w-12 text-center" title={tr('Emoji')} />
                 <input type="color" value={newLabel.color}
                   onChange={e => setNewLabel(p => ({ ...p, color: e.target.value }))}
                   className="h-8 w-10 rounded cursor-pointer bg-transparent border border-input" title={tr('Màu nhãn')} />
               </div>
               {newLabel.name && (
                 <div className="flex items-center gap-2">
-                  <span className="text-[11px] text-muted-foreground">{tr('Xem trước:')}</span>
+                  <span className="text-11 text-muted-foreground">{tr('Xem trước:')}</span>
                   <div className="px-2 py-1 rounded-lg flex items-center gap-1 text-xs" style={{ backgroundColor: newLabel.color }}>
                     <span>{newLabel.icon}</span>
                     <span className="font-semibold text-foreground">{newLabel.name}</span>
@@ -655,32 +652,27 @@ function ZaloLabelsEditModal({ zaloId, accountName, initialLabels, buildAuth, on
                 <button onClick={() => { setAddingNew(false); setNewLabel({ name: '', color: '#3b82f6', icon: '🏷️' }); }}
                   className="px-3 py-1 text-xs text-muted-foreground hover:text-foreground">{tr('Hủy')}</button>
                 <button onClick={handleAddNew} disabled={!newLabel.name.trim()}
-                  className="px-3 py-1 text-xs bg-blue-600 hover:bg-blue-500 text-white rounded-lg disabled:opacity-40">{tr('Thêm')}</button>
+                  className="px-3 py-1 text-xs bg-blue-600 hover:bg-blue-500 text-white rounded-lg disabled:opacity-40 press">{tr('Thêm')}</button>
               </div>
             </div>
           ) : (
             <button onClick={() => setAddingNew(true)}
               className="w-full py-2.5 border-2 border-dashed border-border hover:border-blue-600/50 text-muted-foreground hover:text-blue-400 rounded-xl text-xs transition-colors flex items-center justify-center gap-1.5">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
               {tr('Thêm nhãn mới')}
             </button>
           )}
-        </div>
+        </DialogBody>
         {saveError && (
           <div className="mx-5 mb-2 px-3 py-2 bg-red-950 border border-red-800 rounded-lg text-xs text-red-300 shrink-0"><CloseIcon className="w-4 h-4 inline" /> {saveError}</div>
         )}
-        <div className="px-5 py-3 border-t border-border flex justify-between items-center shrink-0">
-          <span className="text-[11px] text-muted-foreground">{trx('{{count}} nhãn', { count: labels.length })}</span>
-          <div className="flex gap-2">
-            <button onClick={onClose} className="px-4 py-2 text-muted-foreground hover:text-foreground text-sm">{tr('Hủy')}</button>
-            <button onClick={handleSave} disabled={saving}
-              className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium rounded-lg disabled:opacity-40 flex items-center gap-2">
-              {saving && <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />}
-              {saving ? tr('Đang lưu...') : tr('Lưu lên Zalo')}
-            </button>
-          </div>
+      <DialogFooter className="justify-between">
+        <span className="text-11 text-muted-foreground">{trx('{{count}} nhãn', { count: labels.length })}</span>
+        <div className="flex gap-2">
+          <Button variant="secondary" onClick={onClose}>{tr('Hủy')}</Button>
+          <Button loading={saving} onClick={handleSave}>{saving ? tr('Đang lưu...') : tr('Lưu lên Zalo')}</Button>
         </div>
-      </div>
+      </DialogFooter>
     </ModalWrapper>
   );
 }
@@ -705,13 +697,12 @@ function CloneLabelsModal({ accounts, onClose, onSave }: {
   const valid = source && target && source !== target;
 
   return (
-    <ModalWrapper onClose={onClose}>
-      <div className="bg-card rounded-xl w-full max-w-sm border border-border shadow-2xl" onClick={e => e.stopPropagation()}>
-        <div className="px-5 py-3 border-b border-border flex justify-between items-center">
-          <h3 className="text-foreground font-medium">{tr('Sao chép nhãn')}</h3>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground">✕</button>
-        </div>
-        <div className="p-5 space-y-4">
+    <ModalWrapper onClose={onClose} size="sm">
+      <DialogHeader>
+        <DialogTitle>{tr('Sao chép nhãn')}</DialogTitle>
+        <DialogClose />
+      </DialogHeader>
+      <DialogBody className="space-y-4">
           <p className="text-xs text-muted-foreground bg-muted rounded-lg px-3 py-2 border border-input">{trx('<0/> Sao chép toàn bộ Nhãn Local từ tài khoản nguồn sang tài khoản đích.', { 0: <ClipboardListIcon className="w-4 h-4 inline" /> })}
           </p>
           <div>
@@ -729,14 +720,11 @@ function CloneLabelsModal({ accounts, onClose, onSave }: {
           <div className="bg-yellow-900/20 border border-yellow-800/30 rounded-lg px-3 py-2">
             <p className="text-xs text-yellow-400/90">{trx('<0/> Nhãn hiện có ở tài khoản đích sẽ bị <1>ghi đè hoàn toàn</1>.', { 0: <AlertIcon className="w-4 h-4 inline" />, 1: <strong /> })}</p>
           </div>
-        </div>
-        <div className="px-5 py-3 border-t border-border flex justify-end gap-2">
-          <button onClick={onClose} className="px-4 py-2 text-muted-foreground hover:text-foreground text-sm">{tr('Hủy')}</button>
-          <button onClick={() => onSave(source, target)} disabled={!valid}
-            className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium rounded-lg disabled:opacity-40 disabled:cursor-not-allowed">{trx('<0/> Sao chép nhãn', { 0: <ClipboardListIcon className="w-4 h-4 inline" /> })}
-          </button>
-        </div>
-      </div>
+      </DialogBody>
+      <DialogFooter>
+        <Button variant="secondary" onClick={onClose}>{tr('Hủy')}</Button>
+        <Button disabled={!valid} onClick={() => onSave(source, target)}>{trx('<0/> Sao chép nhãn', { 0: <ClipboardListIcon className="w-4 h-4 inline" /> })}</Button>
+      </DialogFooter>
     </ModalWrapper>
   );
 }
@@ -744,16 +732,18 @@ function CloneLabelsModal({ accounts, onClose, onSave }: {
 // ─── Help Modal ───────────────────────────────────────────────────────────────
 function LabelHelpModal({ onClose }: { onClose: () => void }) {
   return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[60]" onClick={onClose}>
-      <div className="bg-card rounded-xl border border-border p-6 max-w-lg w-full mx-4 shadow-2xl relative" onClick={e => e.stopPropagation()}>
-        <button onClick={onClose} className="absolute top-4 right-4 text-muted-foreground hover:text-foreground">✕</button>
-        <h3 className="text-lg font-bold text-foreground mb-4">{trx('<0/> Hướng dẫn - Quản lý nhãn', { 0: <TagIcon className="w-4 h-4 inline" /> })}</h3>
+    <Dialog open onOpenChange={open => { if (!open) onClose(); }} size="lg">
+      <DialogHeader>
+        <DialogTitle>{trx('<0/> Hướng dẫn - Quản lý nhãn', { 0: <TagIcon className="w-4 h-4 inline" /> })}</DialogTitle>
+        <DialogClose />
+      </DialogHeader>
+      <DialogBody>
 
         {/* Comparison table */}
         <div className="grid grid-cols-2 gap-3 mb-5 text-xs">
           {/* Local */}
           <div className="bg-blue-950/40 border border-blue-800/40 rounded-xl p-3.5">
-            <p className="font-bold text-blue-400 mb-2.5 flex items-center gap-1.5">{trx('<0/> Local <1>Khuyến nghị</1>', { 0: <HardDriveIcon className="w-4 h-4 inline" />, 1: <span className="text-[11px] font-normal text-blue-500/70 bg-blue-900/30 px-1.5 py-0.5 rounded" /> })}</p>
+            <p className="font-bold text-blue-400 mb-2.5 flex items-center gap-1.5">{trx('<0/> Local <1>Khuyến nghị</1>', { 0: <HardDriveIcon className="w-4 h-4 inline" />, 1: <span className="text-11 font-normal text-blue-500/70 bg-blue-900/30 px-1.5 py-0.5 rounded" /> })}</p>
             <ul className="space-y-1.5 text-foreground/80">
               <li className="flex items-start gap-1.5"><span className="text-green-400 mt-0.5 shrink-0">✓</span><span>{trx('<0>Không giới hạn</0> số lượng nhãn tạo ra', { 0: <strong className="text-foreground" /> })}</span></li>
               <li className="flex items-start gap-1.5"><span className="text-green-400 mt-0.5 shrink-0">✓</span><span>{trx('<0>Không giới hạn</0> số nhãn gắn vào 1 hội thoại', { 0: <strong className="text-foreground" /> })}</span></li>
@@ -781,8 +771,8 @@ function LabelHelpModal({ onClose }: { onClose: () => void }) {
           <p>{trx('<0/> <1>Sao chép:</1> Copy toàn bộ Nhãn Local từ tài khoản A sang B.', { 0: <ClipboardListIcon className="w-4 h-4 inline" />, 1: <strong className="text-foreground/80" /> })}</p>
           <p>{trx('↕️ <0>Kéo thả:</0> Kéo icon ⠿ để sắp xếp thứ tự hiển thị.', { 0: <strong className="text-foreground/80" /> })}</p>
         </div>
-      </div>
-    </div>
+      </DialogBody>
+    </Dialog>
   );
 }
 
@@ -1009,13 +999,13 @@ export default function LabelSettings({ accounts, filterAccounts, searchText }: 
           ] as const).map(src => (
             <button key={src.id} onClick={() => setLabelSource(src.id)}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap
-                ${effectiveLabelSource === src.id ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+                ${effectiveLabelSource === src.id ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'} press`}
             >{src.label}</button>
           ))}
         </div>
         {/* Help button - right next to tabs */}
         <button onClick={() => setShowHelp(true)} title={tr('Hướng dẫn sử dụng')}
-          className="p-1.5 hover:bg-muted rounded-full text-muted-foreground hover:text-primary transition-colors">
+          className="p-1.5 hover:bg-muted rounded-full text-muted-foreground hover:text-primary transition-colors press-sm">
           <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>
           </svg>
@@ -1024,17 +1014,17 @@ export default function LabelSettings({ accounts, filterAccounts, searchText }: 
         <div className="ml-auto flex items-center gap-2">
           {effectiveLabelSource === 'local' && (<>
             <button onClick={() => setCloneLabelModal(true)}
-              className="bg-card hover:bg-muted text-foreground/80 text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 border border-input">{trx('<0/> Sao chép', { 0: <ClipboardListIcon className="w-4 h-4 inline" /> })}
+              className="bg-card hover:bg-muted text-foreground/80 text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 border border-input press">{trx('<0/> Sao chép', { 0: <ClipboardListIcon className="w-4 h-4 inline" /> })}
             </button>
             <button onClick={() => setLabelModal({ open: true, data: null })}
-              className="bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              className="bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 press">
+              <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
               {tr('Thêm nhãn')}
             </button>
           </>)}
           {effectiveLabelSource === CHANNEL.ZALO && activeZaloId && isConnected && (
             <button onClick={() => fetchZaloLabels(activeZaloId)}
-              className="bg-card hover:bg-muted text-foreground/80 text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 border border-input">{trx('<0/> Tải lại', { 0: <RefreshIcon className="w-4 h-4 inline" /> })}
+              className="bg-card hover:bg-muted text-foreground/80 text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 border border-input press">{trx('<0/> Tải lại', { 0: <RefreshIcon className="w-4 h-4 inline" /> })}
             </button>
           )}
         </div>

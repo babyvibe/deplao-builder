@@ -26,6 +26,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DateInput,
   FormField,
   Input,
 } from '@/components/ui';
@@ -154,7 +155,7 @@ export function RestoreStepper({ step, skipped = [], provider }: { step: number;
           <li key={label} aria-current={current ? 'step' : undefined} className="flex items-center gap-2.5 py-1.5">
             <span
               className={cn(
-                'flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full border text-[11px] font-semibold',
+                'flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full border text-11 font-semibold',
                 done ? 'border-success/60 bg-success/15 text-success'
                   : current ? 'border-primary bg-primary/10 text-primary'
                     : 'border-border text-subtle-foreground',
@@ -216,7 +217,7 @@ export function RemoteCopyDetails({ copy, appVersion = APP_VERSION }: { copy: Re
         {trx('Máy {{machine}} · đồng bộ {{v1}} · {{v2}}', { machine: copy.machine, v1: fmtWhen(copy.lastSyncAt), v2: fmtBytes(copy.bytes) })}
       </span>
       <span className="block text-xs text-muted-foreground">{trx('Gồm: {{v1}}', { v1: describeCopyScope(copy) })}</span>
-      <span className={cn('block text-[11px]', newer ? 'text-warning' : 'text-subtle-foreground')}>
+      <span className={cn('block text-11', newer ? 'text-warning' : 'text-subtle-foreground')}>
         {newer
           ? tr('Tạo bởi Deplao {{appVersion}}, mới hơn bản đang dùng ({{appVersion1}}). Cập nhật app trước khi khôi phục.', { appVersion: copy.appVersion, appVersion1: appVersion })
           : `Deplao ${copy.appVersion}`}
@@ -687,7 +688,7 @@ export function RestoreWizard({
                 {trx('Chọn thời điểm trong khoảng từ bản gốc ({{v1}}) tới lần đồng bộ cuối ({{v2}}). Để trống là bản mới nhất.', { v1: fmtWhen(selected.baseAt), v2: fmtWhen(selected.lastSyncAt) })}
               </p>
               <div className="flex flex-wrap items-center gap-2">
-                <Input
+                <DateInput
                   type="datetime-local"
                   className="w-60"
                   aria-label={tr('Khôi phục tới thời điểm')}

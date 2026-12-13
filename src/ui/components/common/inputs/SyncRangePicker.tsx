@@ -1,11 +1,13 @@
 /**
  * Chooses the time range to sync (last 1 week / pick dates / all): shared by "Đồng bộ tin nhắn từ điện thoại" (Sync messages from phone, Zalo) and
- * "Đồng bộ tin nhắn Facebook" (Sync Facebook messages).
+ * "Tải tin nhắn cũ" of Facebook / Telegram / Instagram / WhatsApp (top bar). Zalo also offers "Lúc offline" when the account missed messages while offline
+ * (`offline` range, services/zalo/zaloOfflineGaps).
  */
 import React from 'react';
 import { tr, appLocale } from '../../../../shared/i18n';
+import { DateInput } from '@/components/ui';
 
-export type RangePreset = 'week' | 'custom' | 'all';
+export type RangePreset = 'offline' | 'week' | 'custom' | 'all';
 
 /** ms; null = no limit on that side. */
 export interface SyncRange {
@@ -48,9 +50,16 @@ export function startOfDaysAgo(days: number): Date {
 
 const fmtDay = (ts: number) => new Date(ts).toLocaleDateString(appLocale(), { day: '2-digit', month: '2-digit', year: 'numeric' });
 
+/** A start that is not midnight (the stretch the account was offline) also shows its time. */
+function fmtStart(ts: number): string {
+  const date = new Date(ts);
+  if (!date.getHours() && !date.getMinutes()) return fmtDay(ts);
+  return `${date.toLocaleTimeString(appLocale(), { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })} ${fmtDay(ts)}`;
+}
+
 export function describeRange(range?: SyncRange | null): string {
   if (!range || (!range.fromTs && !range.toTs)) return tr('Toàn bộ lịch sử');
-  if (range.fromTs && !range.toTs) return tr('Từ {{v1}} đến nay', { v1: fmtDay(range.fromTs) });
+  if (range.fromTs && !range.toTs) return tr('Từ {{v1}} đến nay', { v1: fmtStart(range.fromTs) });
   if (!range.fromTs && range.toTs) return tr('Đến hết {{v1}}', { v1: fmtDay(range.toTs) });
   const from = fmtDay(range.fromTs as number);
   const to = fmtDay(range.toTs as number);
@@ -58,7 +67,8 @@ export function describeRange(range?: SyncRange | null): string {
 }
 
 /** Time range for the selection, calculated when clicked (1 week is always counted from today). */
-export function resolveRange(preset: RangePreset, from: string, to: string): { range: SyncRange | null; error?: string } {
+export function resolveRange(preset: RangePreset, from: string, to: string, offline?: SyncRange | null): { range: SyncRange | null; error?: string } {
+  if (preset === 'offline') return offline ? { range: { ...offline } } : { range: null, error: tr('Không còn khoảng offline cần đồng bộ') };
   if (preset === 'all') return { range: { fromTs: null, toTs: null } };
   if (preset === 'week') return { range: { fromTs: startOfDaysAgo(WEEK_DAYS).getTime(), toTs: null } };
   const fromTs = fromDateInput(from);
@@ -68,7 +78,7 @@ export function resolveRange(preset: RangePreset, from: string, to: string): { r
   return { range: { fromTs, toTs } };
 }
 
-export function SyncRangePicker({ preset, from, to, onPreset, onFrom, onTo, allHint }: {
+export function SyncRangePicker({ preset, from, to, onPreset, onFrom, onTo, allHint, offline }: {
   preset: RangePreset;
   from: string;
   to: string;
@@ -77,17 +87,19 @@ export function SyncRangePicker({ preset, from, to, onPreset, onFrom, onTo, allH
   onTo: (value: string) => void;
   /** Hint shown when "Toàn bộ" (All) is picked. */
   allHint: string;
+  /** The stretch the account was offline: adds "Lúc offline" first. */
+  offline?: SyncRange | null;
 }) {
   const today = toDateInput(new Date());
-  const { range, error } = resolveRange(preset, from, to);
+  const { range, error } = resolveRange(preset, from, to, offline);
+  const presets = offline ? [{ id: 'offline' as const, label: tr('Lúc offline') }, ...RANGE_PRESETS] : RANGE_PRESETS;
   const hint = error || (preset === 'all' ? allHint : `${describeRange(range)}.`);
-  const inputClass = 'flex-1 min-w-0 bg-muted/60 border border-input rounded-lg text-xs text-foreground px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-blue-500';
 
   return (
     <div className="space-y-2">
       <p className="text-xs font-medium text-foreground/80">{tr('Khoảng thời gian cần đồng bộ')}</p>
       <div className="flex gap-1.5">
-        {RANGE_PRESETS.map(option => (
+        {presets.map(option => (
           <button
             key={option.id}
             type="button"
@@ -102,14 +114,14 @@ export function SyncRangePicker({ preset, from, to, onPreset, onFrom, onTo, allH
       </div>
       {preset === 'custom' && (
         <div className="flex items-center gap-2">
-          <input type="date" value={from} max={to || today} onChange={e => onFrom(e.target.value)}
-                 className={inputClass} aria-label={tr('Từ ngày')} />
+          <DateInput controlSize="sm" className="min-w-0 flex-1"value={from} max={to || today} onChange={e => onFrom(e.target.value)}
+                 aria-label={tr('Từ ngày')} />
           <span className="text-subtle-foreground text-xs">→</span>
-          <input type="date" value={to} min={from || undefined} max={today} onChange={e => onTo(e.target.value)}
-                 className={inputClass} aria-label={tr('Đến ngày')} />
+          <DateInput controlSize="sm" className="min-w-0 flex-1"value={to} min={from || undefined} max={today} onChange={e => onTo(e.target.value)}
+                 aria-label={tr('Đến ngày')} />
         </div>
       )}
-      <p className={`text-[11px] leading-relaxed ${error ? 'text-red-400' : 'text-subtle-foreground'}`}>{hint}</p>
+      <p className={`text-11 leading-relaxed ${error ? 'text-red-400' : 'text-subtle-foreground'}`}>{hint}</p>
     </div>
   );
 }

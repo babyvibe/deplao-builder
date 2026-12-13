@@ -1,16 +1,44 @@
 /**
- * AccountMultiDropdown - dropdown to pick several accounts with checkboxes.
- * Shared by: the header filter (ConversationSettings, Reports) + the modal (LabelModal, LocalMsgModal).
+ * AccountMultiDropdown: picks several accounts. The trigger is always one line: one account shows picture + name, two or more show up to 3 small overlapping
+ * pictures and "Đã chọn N tài khoản" (`summary` overrides the text); all chosen shows `allLabel`; the tooltip lists the names. The list is drawn in the kit Popover with the rules of the kit MultiSelect: a checkbox before each row,
+ * "Chỉ chọn" (Only select) on hover, a sticky footer with "Chọn tất cả" / "Bỏ chọn hết", the count and "Xong", and a notice when
+ * the minimum would be broken. Rows are grouped by channel; above 7 accounts a search box finds by name, phone or UID.
+ * Disconnected accounts stay selectable and show "Chưa kết nối" under the name; `lockDisconnected` locks them instead.
+ * Shared by: the analytics account filter, campaign clone, conversation settings, label and quick-message settings.
  */
-import React, { useState, useEffect, useRef } from 'react';
-import { AccountInfo } from '@/store/accounts/accountStore';
+import React, { useId, useRef, useState } from 'react';
+import type { AccountInfo } from '@/store/accounts/accountStore';
 import { matchAccountSearch } from '@/lib/accounts/accountSearch';
 import { cn } from '@/lib/cn';
-import { AccountAvatar } from './AccountAvatar';
+import { rem } from '@/lib/app/uiScale';
+import { CheckIcon, ChevronDownIcon } from '@/components/common/icons';
+import { Button } from '@/components/ui/button';
+import { Popover, type PopoverPlacement } from '@/components/ui/popover';
+import {
+  LIST_CLASS,
+  ROW_CLASS,
+  TRIGGER_BASE,
+  TRIGGER_CHEVRON,
+  ListEmpty,
+  ListGroupTitle,
+  ListSearchBox,
+  firstEnabledIndex,
+  listOptionId,
+  useFocusWhenOpen,
+  useKeepActiveVisible,
+  useListKeys,
+} from '@/components/ui/select';
 import { tr } from '../../../../shared/i18n';
-
-/** A search box shows above the list from this many accounts (searchable). */
-const SEARCH_MIN_ACCOUNTS = 6;
+import { AccountAvatar } from './AccountAvatar';
+import {
+  ACCOUNT_LIST_WIDTH,
+  ACCOUNT_SEARCH_MIN,
+  AccountStatusLine,
+  accountLockReason,
+  accountSecondaryLine,
+  groupAccountsByChannel,
+  isAccountDisconnected,
+} from './AccountSelect';
 
 interface Props {
   accounts: AccountInfo[];
@@ -22,21 +50,31 @@ interface Props {
   fullWidth?: boolean;
   /** placeholder text when nothing is selected yet */
   placeholder?: string;
-  /** Label of the select-all row (default "Chọn tất cả" (Select all)) */
+  /** Trigger label when every account is chosen (default "Tất cả tài khoản") */
+  allLabel?: string;
+  /** Footer label while not everything shown is chosen (default "Chọn tất cả") */
   selectAllLabel?: string;
-  /** Minimum number of accounts that must stay selected (default 0 = can clear all); unselecting below this level is ignored */
+  /** Fewest accounts that must stay selected (default 0). Removing below it is refused and the list says why. */
   minSelected?: number;
-  /** "Chỉ chọn" (Only select) button when hovering a row: selects only that account */
+  /** "Chỉ chọn" (Only select) on hover; hidden when minSelected is above 1 */
   showOnlyAction?: boolean;
-  /** Search box (name, @username, UID, phone) when there are many accounts; "Chọn tất cả" then acts on the matches */
+  /** Search box (name, @username, UID, phone) from 7 accounts; false turns it off */
   searchable?: boolean;
   /** Extra classes for the trigger button (e.g. the taller field of a form) */
   triggerClassName?: string;
+  /** Lock the accounts that are known to be disconnected (they show the reason and cannot be picked). Default: they stay selectable. */
+  lockDisconnected?: boolean;
+  /** Trigger text when two or more are chosen. Default: "Đã chọn {{count}} tài khoản". */
+  summary?: (count: number) => string;
 }
 
-/** Shared account avatar (AccountAvatar): sm = 20px stacked on the button, md = 32px with the channel badge in the list. */
-function AvatarThumb({ acc, size = 'sm' }: { acc: AccountInfo; size?: 'sm' | 'md' }) {
-  return <AccountAvatar account={acc} size={size === 'sm' ? 20 : 32} className={size === 'sm' ? 'ring-2 ring-card' : undefined} />;
+interface Row {
+  key: string;
+  account: AccountInfo;
+  /** Channel title shown above the row, or null */
+  group: string | null;
+  disabled: boolean;
+  text: string;
 }
 
 export default function AccountMultiDropdown({
@@ -46,191 +84,305 @@ export default function AccountMultiDropdown({
   dropPosition = 'down',
   fullWidth = false,
   placeholder = tr('Chọn tài khoản...'),
+  allLabel = tr('Tất cả tài khoản'),
   selectAllLabel = tr('Chọn tất cả'),
   minSelected = 0,
-  showOnlyAction = false,
-  searchable = false,
+  showOnlyAction = true,
+  searchable,
   triggerClassName,
+  lockDisconnected = false,
+  summary = (count: number) => tr('Đã chọn {{count}} tài khoản', { count }),
 }: Props) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const ref = useRef<HTMLDivElement>(null);
+  const [active, setActive] = useState(-1);
+  const [notice, setNotice] = useState(false);
+  const baseId = useId();
+  const listId = `${baseId}-list`;
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const searchRef = useRef<HTMLInputElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, []);
+  const groups = groupAccountsByChannel(accounts);
+  const showGroupLabels = groups.length > 1;
+  const searchOn = searchable ?? accounts.length > ACCOUNT_SEARCH_MIN;
+  const chosenSet = new Set(selectedIds);
+  const chosenAccounts = accounts.filter((account) => chosenSet.has(account.zalo_id));
+  const allChosen = accounts.length > 0 && chosenAccounts.length === accounts.length;
 
-  // A closed list opens again on the full list
-  useEffect(() => { if (!open) setQuery(''); }, [open]);
+  // Rows in list order (grouped by channel), filtered by the search.
+  const buildRows = (text: string): Row[] => {
+    const q = text.trim();
+    const out: Row[] = [];
+    for (const group of groups) {
+      for (const account of group.accounts) {
+        if (q && !matchAccountSearch(account, text)) continue;
+        out.push({
+          key: account.zalo_id,
+          account,
+          group: showGroupLabels ? group.label : null,
+          disabled: accountLockReason(account, lockDisconnected) !== null,
+          text: account.full_name || account.zalo_id,
+        });
+      }
+    }
+    return out;
+  };
 
-  const showSearch = searchable && accounts.length >= SEARCH_MIN_ACCOUNTS;
-  const visible = showSearch && query.trim() ? accounts.filter(a => matchAccountSearch(a, query)) : accounts;
+  const rows = buildRows(query);
+  // Select all / clear all act on the rows shown: the search matches, or every enabled account.
+  const scope = rows.filter((row) => !row.disabled);
+  const scopeChosen = scope.length > 0 && scope.every((row) => chosenSet.has(row.key));
 
+  useFocusWhenOpen(open, searchOn ? searchRef : listRef);
+  useKeepActiveVisible(baseId, active, open);
+
+  const openList = () => {
+    setQuery('');
+    setNotice(false);
+    setActive(firstEnabledIndex(buildRows('')));
+    setOpen(true);
+  };
+
+  const closeList = (refocus: boolean) => {
+    setOpen(false);
+    setQuery('');
+    setNotice(false);
+    if (refocus) triggerRef.current?.focus({ preventScroll: true });
+  };
+
+  // Adds or removes one account. Removing below `minSelected` is refused and the list says why.
   const toggleOne = (id: string) => {
-    const s = new Set(selectedIds);
-    if (s.has(id)) {
-      if (s.size <= minSelected) return; // keep at least minSelected accounts
-      s.delete(id);
+    if (chosenSet.has(id)) {
+      if (selectedIds.length <= minSelected) {
+        setNotice(true);
+        return;
+      }
+      setNotice(false);
+      onChange(selectedIds.filter((value) => value !== id));
     } else {
-      s.add(id);
-    }
-    onChange(Array.from(s));
-  };
-
-  // Select all / clear all acts on the rows shown (the search matches, or every account)
-  const allChecked = visible.length > 0 && visible.every(a => selectedIds.includes(a.zalo_id));
-  const someChecked = !allChecked && visible.some(a => selectedIds.includes(a.zalo_id));
-
-  const toggleAll = () => {
-    // While searching, the accounts picked outside the matches stay picked
-    const filtering = visible !== accounts;
-    if (allChecked) {
-      const shown = new Set(visible.map(a => a.zalo_id));
-      const rest = filtering ? selectedIds.filter(id => !shown.has(id)) : [];
-      if (rest.length < minSelected) return; // cannot clear everything: narrow it down row by row or with "Chỉ chọn" (Only select)
-      onChange(rest);
-    } else {
-      onChange(filtering ? [...new Set([...selectedIds, ...visible.map(a => a.zalo_id)])] : accounts.map(a => a.zalo_id));
+      setNotice(false);
+      onChange([...selectedIds, id]);
     }
   };
 
-  // Trigger label
-  const labelText =
-    selectedIds.length === 0
-      ? placeholder
-      : selectedIds.length === accounts.length
-        ? tr('Tất cả tài khoản')
-        : selectedIds.length === 1
-          ? (accounts.find(a => a.zalo_id === selectedIds[0])?.full_name || selectedIds[0])
-          : tr('{{count}} tài khoản', { count: selectedIds.length });
+  const pickRow = (row: Row) => {
+    if (!row.disabled) toggleOne(row.key);
+  };
+
+  const chooseOnly = (id: string) => {
+    setNotice(false);
+    onChange([id]);
+  };
+
+  // Clears the rows shown; the locked accounts and the ones outside the search stay as they are.
+  const clearScope = () => {
+    const shown = new Set(scope.map((row) => row.key));
+    const rest = selectedIds.filter((id) => !shown.has(id));
+    if (rest.length < minSelected) {
+      setNotice(true);
+      return;
+    }
+    setNotice(false);
+    onChange(rest);
+  };
+
+  const fillScope = () => {
+    setNotice(false);
+    const next = new Set(selectedIds);
+    scope.forEach((row) => next.add(row.key));
+    onChange(Array.from(next));
+  };
+
+  const changeQuery = (next: string) => {
+    setQuery(next);
+    setActive(firstEnabledIndex(buildRows(next)));
+  };
+
+  const listKeys = useListKeys({
+    items: rows,
+    active,
+    setActive,
+    onPick: (index) => pickRow(rows[index]),
+    onTab: () => closeList(true),
+    typeahead: !searchOn,
+  });
 
   if (accounts.length === 0) return null;
 
-  const panelClass = dropPosition === 'up'
-    ? 'absolute bottom-full left-0 mb-1.5'
-    : 'absolute top-full left-0 mt-1.5';
+  const placement: PopoverPlacement = dropPosition === 'up' ? 'top-start' : 'bottom-start';
 
   return (
-    <div ref={ref} className={`relative ${fullWidth ? 'w-full' : ''}`}>
-      {/* Trigger button */}
+    <div className={cn('relative min-w-0', fullWidth && 'w-full')}>
       <button
+        ref={triggerRef}
         type="button"
-        onClick={() => setOpen(v => !v)}
-        className={cn('flex items-center gap-2 px-3 py-1.5 rounded-lg border border-input hover:border-border-strong bg-card text-xs text-foreground transition-colors', fullWidth ? 'w-full' : 'min-w-[160px]', triggerClassName)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        onClick={() => (open ? closeList(false) : openList())}
+        onKeyDown={(event) => {
+          // Enter and Space open through the native click on the button.
+          if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !open) {
+            event.preventDefault();
+            openList();
+          }
+        }}
+        title={chosenAccounts.length > 0 ? chosenAccounts.slice(0, 15).map((a) => a.full_name || a.zalo_id).join(', ') + (chosenAccounts.length > 15 ? '…' : '') : undefined}
+        className={cn(
+          TRIGGER_BASE,
+          'h-10 px-3 flex-nowrap overflow-hidden whitespace-nowrap',
+          fullWidth ? 'w-full' : 'w-auto min-w-40 max-w-full',
+          triggerClassName,
+        )}
       >
-        {/* Avatar stack */}
-        <div className="flex -space-x-1 shrink-0">
-          {selectedIds.slice(0, 3).map(id => {
-            const acc = accounts.find(a => a.zalo_id === id);
-            if (!acc) return null;
-            return <AvatarThumb key={id} acc={acc} size="sm" />;
-          })}
-          {selectedIds.length === 0 && (
-            <div className="w-5 h-5 rounded-full border border-dashed border-border-strong bg-muted flex items-center justify-center shrink-0">
-              <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-muted-foreground">
-                <circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/>
-              </svg>
-            </div>
+        <span className="flex min-w-0 flex-1 flex-nowrap items-center gap-2 overflow-hidden">
+          {chosenAccounts.length === 0 ? (
+            <span className="min-w-0 truncate text-subtle-foreground">{placeholder}</span>
+          ) : allChosen ? (
+            <span className="min-w-0 truncate">{allLabel}</span>
+          ) : chosenAccounts.length === 1 ? (
+            <>
+              <AccountAvatar account={chosenAccounts[0]} size={24} />
+              <span className="min-w-0 truncate">{chosenAccounts[0].full_name || chosenAccounts[0].zalo_id}</span>
+            </>
+          ) : (
+            <>
+              <span className="flex shrink-0 items-center">
+                {chosenAccounts.slice(0, 3).map((account, index) => (
+                  <AccountAvatar key={account.zalo_id} account={account} size={20} className={cn('ring-2 ring-field', index > 0 && '-ml-1.5')} />
+                ))}
+              </span>
+              <span className="min-w-0 truncate">{summary(chosenAccounts.length)}</span>
+            </>
           )}
-        </div>
-        <span className={`truncate ${fullWidth ? 'flex-1 text-left' : 'max-w-[130px]'} ${selectedIds.length === 0 ? 'text-muted-foreground' : 'text-foreground'}`}>
-          {labelText}
         </span>
-        <span className="flex-1"></span>
-        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
-          className={`text-muted-foreground flex-shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}>
-          <polyline points="6 9 12 15 18 9"/>
-        </svg>
+        <ChevronDownIcon className={TRIGGER_CHEVRON} />
       </button>
 
-      {/* Dropdown panel */}
-      {open && (
-        <div className={`${panelClass} bg-card border border-border rounded-xl shadow-2xl z-[60] overflow-hidden ${fullWidth ? 'w-full' : 'w-[260px]'}`}>
-          {showSearch && (
-            <div className="px-2 pt-2 pb-1.5 border-b border-border/60">
-              <input
-                autoFocus
-                value={query}
-                onChange={e => setQuery(e.target.value)}
-                onKeyDown={e => { if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery(''); } }}
-                placeholder={tr('Tìm tên, SĐT, UID...')}
-                className="w-full bg-muted border border-input rounded-lg px-2.5 py-1.5 text-xs text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500 transition-colors"
-              />
-            </div>
-          )}
-          {/* Select All row */}
-          <button
-            type="button"
-            onClick={toggleAll}
-            className={`w-full flex items-center gap-2.5 px-3 py-2.5 border-b border-border/60 hover:bg-muted transition-colors text-left ${allChecked ? 'bg-blue-500/10' : ''}`}
-          >
-            {/* Custom checkbox */}
-            <span className={`w-4 h-4 rounded border-2 flex items-center justify-center shrink-0 transition-colors ${
-              allChecked
-                ? 'bg-blue-600 border-blue-600'
-                : someChecked
-                  ? 'bg-blue-600/40 border-blue-500'
-                  : 'border-border-strong bg-muted'
-            }`}>
-              {allChecked && (
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3"><polyline points="20 6 9 17 4 12"/></svg>
-              )}
-              {someChecked && (
-                <span className="w-2 h-0.5 bg-white rounded-full block"/>
-              )}
-            </span>
-            <span className="text-xs font-semibold text-foreground">{selectAllLabel}</span>
-            <span className="ml-auto text-[11px] text-muted-foreground">{selectedIds.length}/{accounts.length}</span>
-          </button>
-
-          {/* Account rows */}
-          <div className="max-h-[220px] overflow-y-auto">
-            {visible.length === 0 && (
-              <p className="px-3 py-3 text-xs text-muted-foreground">{tr('Không có tài khoản nào khớp')}</p>
-            )}
-            {visible.map(acc => {
-              const checked = selectedIds.includes(acc.zalo_id);
-              const locked = checked && selectedIds.length <= minSelected;
-              return (
-                <div key={acc.zalo_id} className="relative group">
-                  <button
-                    type="button"
-                    onClick={() => toggleOne(acc.zalo_id)}
-                    title={locked ? tr('Cần chọn ít nhất {{minSelected}} tài khoản', { minSelected }) : undefined}
-                    className={`w-full flex items-center gap-2.5 px-3 py-2 hover:bg-muted transition-colors text-left ${checked ? 'bg-blue-500/10' : ''}`}
-                  >
-                    {/* Custom checkbox */}
-                    <span className={`w-4 h-4 rounded border-2 flex items-center justify-center shrink-0 transition-colors ${checked ? 'bg-blue-600 border-blue-600' : 'border-border-strong bg-muted'}`}>
-                      {checked && (
-                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3"><polyline points="20 6 9 17 4 12"/></svg>
-                      )}
-                    </span>
-                    <AvatarThumb acc={acc} size="md" />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs font-semibold text-foreground truncate leading-tight">{acc.full_name || acc.zalo_id}</p>
-                      {acc.phone && <p className="text-[11px] text-muted-foreground truncate">{acc.phone}</p>}
-                    </div>
-                  </button>
-                  {showOnlyAction && !(checked && selectedIds.length === 1) && (
-                    <button
-                      type="button"
-                      onClick={() => onChange([acc.zalo_id])}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md border border-border bg-card px-2 py-0.5 text-[11px] font-medium text-primary opacity-0 transition-opacity hover:bg-accent focus-visible:opacity-100 group-hover:opacity-100"
-                    >
-                      {tr('Chỉ chọn')}
-                    </button>
-                  )}
-                </div>
-              );
-            })}
+      <Popover
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) closeList(false);
+        }}
+        anchorRef={triggerRef}
+        placement={placement}
+        matchWidth
+        className="flex flex-col"
+        style={{ width: rem(ACCOUNT_LIST_WIDTH) }}
+        onKeyDown={listKeys}
+      >
+        {searchOn ? (
+          <div className="shrink-0">
+            <ListSearchBox
+              inputRef={searchRef}
+              value={query}
+              onChange={changeQuery}
+              onClear={() => {
+                changeQuery('');
+                searchRef.current?.focus({ preventScroll: true });
+              }}
+              placeholder={tr('Tìm tên, SĐT, UID...')}
+              activeDescendant={active >= 0 ? listOptionId(baseId, active) : undefined}
+            />
           </div>
+        ) : null}
+
+        <div
+          ref={listRef}
+          id={listId}
+          role="listbox"
+          aria-multiselectable="true"
+          tabIndex={-1}
+          aria-activedescendant={searchOn ? undefined : active >= 0 ? listOptionId(baseId, active) : undefined}
+          className={cn(LIST_CLASS, 'max-h-[14rem]')}
+        >
+          {rows.length === 0 ? (
+            <ListEmpty query={query} onClear={() => changeQuery('')} />
+          ) : (
+            rows.map((row, index) => {
+              const on = chosenSet.has(row.key);
+              const showGroup = !!row.group && row.group !== rows[index - 1]?.group;
+              const offline = isAccountDisconnected(row.account);
+              const showOnly = showOnlyAction && !row.disabled && minSelected <= 1;
+              return (
+                <React.Fragment key={row.key}>
+                  {showGroup ? <ListGroupTitle>{row.group}</ListGroupTitle> : null}
+                  <div
+                    id={listOptionId(baseId, index)}
+                    role="option"
+                    aria-selected={on}
+                    aria-disabled={row.disabled || undefined}
+                    data-index={index}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onPointerMove={() => {
+                      if (!row.disabled && active !== index) setActive(index);
+                    }}
+                    onClick={() => pickRow(row)}
+                    className={cn(
+                      'group',
+                      ROW_CLASS,
+                      index === active && 'bg-muted',
+                      row.disabled && 'cursor-not-allowed opacity-50',
+                    )}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        'flex size-[1.125rem] shrink-0 items-center justify-center rounded border-[1.5px] transition-[background-color,border-color] duration-150',
+                        on ? 'border-primary bg-primary text-white' : 'border-border-strong bg-field',
+                      )}
+                    >
+                      {on ? <CheckIcon className="size-[0.8125rem] [stroke-width:3]" /> : null}
+                    </span>
+                    <AccountAvatar account={row.account} size={32} ringed />
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="truncate text-sm">{row.text}</span>
+                      {offline ? <AccountStatusLine /> : <span className="truncate text-xs text-muted-foreground">{accountSecondaryLine(row.account)}</span>}
+                    </span>
+                    {showOnly ? (
+                      <span
+                        role="presentation"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          chooseOnly(row.key);
+                        }}
+                        className="invisible shrink-0 text-xs text-primary group-hover:visible"
+                      >
+                        {tr('Chỉ chọn')}
+                      </span>
+                    ) : null}
+                  </div>
+                </React.Fragment>
+              );
+            })
+          )}
         </div>
-      )}
+
+        <div className="sticky bottom-0 shrink-0 mt-1.5 flex flex-wrap items-center justify-between gap-2 border-t border-border bg-popover px-1.5 pb-1 pt-2.5">
+          {notice ? (
+            <p role="alert" className="w-full text-13 text-destructive">
+              {tr('Cần chọn ít nhất {{count}} tài khoản', { count: minSelected })}
+            </p>
+          ) : null}
+          <Button
+            type="button"
+            variant="link"
+            size="sm"
+            disabled={scope.length === 0}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={scopeChosen ? clearScope : fillScope}
+          >
+            {scopeChosen ? tr('Bỏ chọn hết') : selectAllLabel}
+          </Button>
+          <span className="flex flex-nowrap items-center gap-2">
+            <span className="text-xs tabular-nums text-muted-foreground">{tr('{{count}} đã chọn', { count: selectedIds.length })}</span>
+            <Button type="button" size="sm" onClick={() => closeList(true)}>
+              {tr('Xong')}
+            </Button>
+          </span>
+        </div>
+      </Popover>
     </div>
   );
 }
-

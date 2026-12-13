@@ -6,6 +6,26 @@ import type { CloudflareIpc, CLOUD_CHANGED_EVENT, CLOUD_CLEANUP_PROGRESS_EVENT, 
 // ─── Cloudflare (Internet & Cloud): 'cloudflare:*' channels, see electron/ipc/cloud/cloudflareIpc.ts ───────────
 // Token / backup passwords only flow one way, renderer → main (connect, setPassphrase, restore…), and never come back.
 const CLOUD_EVENT_CHANNELS: [typeof CLOUD_CHANGED_EVENT, typeof CLOUD_RESTORE_PROGRESS_EVENT, typeof CLOUD_CLEANUP_PROGRESS_EVENT] = ['cloudflare:changed', 'cloudflare:restoreProgress', 'cloudflare:cleanupProgress'];
+// WhatsApp / Instagram: one generic bridge per channel ('wa:*' / 'ig:*' handlers, events on 'wa:event' / 'ig:event').
+/** Method names a channel bridge may invoke: a letter, then letters / digits (no ':' or tricks reaching other channels). */
+const CHANNEL_BRIDGE_METHOD = /^[A-Za-z][A-Za-z0-9]*$/;
+function channelBridge(prefix: 'wa' | 'ig') {
+  return {
+    invoke: (name: string, payload?: unknown): Promise<any> => {
+      if (typeof name !== 'string' || !CHANNEL_BRIDGE_METHOD.test(name)) {
+        return Promise.reject(new Error(`Invalid ${prefix} IPC method: ${String(name)}`));
+      }
+      return ipcRenderer.invoke(`${prefix}:${name}`, payload);
+    },
+    onEvent: (callback: (event: { type: string; accountId: string; data: any }) => void): (() => void) => {
+      const channel = `${prefix}:event`;
+      const subscription = (_event: any, payload: { type: string; accountId: string; data: any }) => callback(payload);
+      ipcRenderer.on(channel, subscription);
+      return () => { ipcRenderer.removeListener(channel, subscription); };
+    },
+  };
+}
+
 const cloudflareBridge: CloudflareIpc = {
   status:           () => ipcRenderer.invoke('cloudflare:status'),
   connect:          (input) => ipcRenderer.invoke('cloudflare:connect', input),
@@ -117,10 +137,10 @@ function prepareBootScreen(): void {
   const boot = pageDocument?.querySelector('#boot[data-deplao-boot]');
   if (!boot) return; // not the app page: never touch another document's theme
   try {
-    // Same rule as appStore (loadThemeMode / systemTheme): light unless dark was chosen, or "Hệ thống" with a dark OS
+    // Same rule as appStore (loadThemeMode / systemTheme): dark unless light was chosen, or "Hệ thống" with a light OS
     const saved = (globalThis as any).localStorage?.getItem('app_theme');
-    const osDark = saved === 'system' && !!(globalThis as any).matchMedia?.('(prefers-color-scheme: dark)')?.matches;
-    pageDocument.documentElement.dataset.theme = saved === 'dark' || osDark ? 'dark' : 'light';
+    const osLight = saved === 'system' && !(globalThis as any).matchMedia?.('(prefers-color-scheme: dark)')?.matches;
+    pageDocument.documentElement.dataset.theme = saved === 'light' || osLight ? 'light' : 'dark';
   } catch { /* storage unavailable: keep the dark pre-paint */ }
   boot.querySelectorAll('[data-boot]').forEach((el: any) => {
     const text = BOOT_TEXT[el.dataset?.boot || ''];
@@ -204,6 +224,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('zalo:mobileSync:start', { zaloId, fromTs: range?.fromTs ?? null, toTs: range?.toTs ?? null, method: range?.method ?? 'v2' }),
     cancel: (zaloId: string) => ipcRenderer.invoke('zalo:mobileSync:cancel', { zaloId }),
     getStatus: (zaloId: string) => ipcRenderer.invoke('zalo:mobileSync:status', { zaloId }),
+    getOfflineGaps: () => ipcRenderer.invoke('zalo:mobileSync:offlineGaps'),
+    dismissOfflineGap: (zaloId: string) => ipcRenderer.invoke('zalo:mobileSync:dismissOfflineGap', { zaloId }),
   },
 
   // ─── Zalo API ────────────────────────────────────────────────────
@@ -445,6 +467,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getNotes: (params: any) => ipcRenderer.invoke('crm:getNotes', params),
     saveNote: (params: any) => ipcRenderer.invoke('crm:saveNote', params),
     deleteNote: (params: any) => ipcRenderer.invoke('crm:deleteNote', params),
+    saveNoteImage: (params: any) => ipcRenderer.invoke('crm:saveNoteImage', params),
     getContacts: (params: any) => ipcRenderer.invoke('crm:getContacts', params),
     getContactStats: (params: any) => ipcRenderer.invoke('crm:getContactStats', params),
     getCampaigns: (params: any) => ipcRenderer.invoke('crm:getCampaigns', params),
@@ -595,6 +618,22 @@ contextBridge.exposeInMainWorld('electronAPI', {
     removeWebhook:   (id: string, webhookId: string) => ipcRenderer.invoke('integration:removeWebhook', { id, webhookId }),
   },
 
+  // ─── Ship Nhanh connection ───────────────────────────────────────────────
+  nhanhship: {
+    getState:      () => ipcRenderer.invoke('nhanhship:getState'),
+    connectStart:  () => ipcRenderer.invoke('nhanhship:connectStart'),
+    connectReopen: () => ipcRenderer.invoke('nhanhship:connectReopen'),
+    connectCancel: () => ipcRenderer.invoke('nhanhship:connectCancel'),
+    disconnect:    () => ipcRenderer.invoke('nhanhship:disconnect'),
+    refresh:       () => ipcRenderer.invoke('nhanhship:refresh'),
+  },
+
+  // ─── Maps (in-app Google Maps picker, map link resolution) ──────────
+  maps: {
+    pickLocation: (opts: any) => ipcRenderer.invoke('maps:pickLocation', opts),
+    resolveLink:  (url: string) => ipcRenderer.invoke('maps:resolveLink', { url }),
+  },
+
   // ─── AI Assistants ────────────────────────────────────────────────
   ai: {
     listAssistants:  () => ipcRenderer.invoke('ai:listAssistants'),
@@ -740,6 +779,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     pickZip:           () => ipcRenderer.invoke('plugins:pickZip'),
     inspectZip:        (path: string) => ipcRenderer.invoke('plugins:inspectZip', { path }),
     pickDevFolder:     () => ipcRenderer.invoke('plugins:pickDevFolder'),
+    storeList:         (refresh?: boolean) => ipcRenderer.invoke('plugins:storeList', { refresh }),
+    storeInstall:      (id: string) => ipcRenderer.invoke('plugins:storeInstall', { id }),
+    storeInstallRepo:  (repo: string) => ipcRenderer.invoke('plugins:storeInstallRepo', { repo }),
     confirmInstall:    (token: string, accountIds?: string[] | null) => ipcRenderer.invoke('plugins:confirmInstall', { token, accountIds }),
     cancelInstall:     (token: string) => ipcRenderer.invoke('plugins:cancelInstall', { token }),
     enable:            (id: string) => ipcRenderer.invoke('plugins:enable', { id }),
@@ -761,8 +803,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // ─── Facebook ─────────────────────────────────────────────────────
   fb: {
-    addAccount:          (params: { cookie: string; proxyId?: number | null }) => ipcRenderer.invoke('fb:addAccount', params),
-    addAccountWithCredentials: (params: { username: string; password: string; twoFASecret?: string; proxyId?: number | null }) => ipcRenderer.invoke('fb:addAccountWithCredentials', params),
     startMessengerLiteLogin: (params: { proxyId?: number | null }) => ipcRenderer.invoke('fb:startMessengerLiteLogin', params),
     submitMessengerLiteLogin: (params: { sessionId: string; input: Record<string, string>; proxyId?: number | null }) => ipcRenderer.invoke('fb:submitMessengerLiteLogin', params),
     waitMessengerLiteLogin: (params: { sessionId: string }) => ipcRenderer.invoke('fb:waitMessengerLiteLogin', params),
@@ -770,7 +810,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     runMessengerLiteWebStep: (params: { sessionId: string }) => ipcRenderer.invoke('fb:runMessengerLiteWebStep', params),
     cancelMessengerLiteLogin: (params: { sessionId: string }) => ipcRenderer.invoke('fb:cancelMessengerLiteLogin', params),
     removeAccount:       (params: { accountId: string }) => ipcRenderer.invoke('fb:removeAccount', params),
-    updateCookie:        (params: { accountId: string; cookie: string }) => ipcRenderer.invoke('fb:updateCookie', params),
     refreshProfile:      (params: { accountId: string }) => ipcRenderer.invoke('fb:refreshProfile', params),
     getAccounts:         () => ipcRenderer.invoke('fb:getAccounts'),
     connect:             (params: { accountId: string }) => ipcRenderer.invoke('fb:connect', params),
@@ -787,12 +826,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
     changeThreadName:    (params: any) => ipcRenderer.invoke('fb:changeThreadName', params),
     changeThreadEmoji:   (params: any) => ipcRenderer.invoke('fb:changeThreadEmoji', params),
     changeNickname:      (params: any) => ipcRenderer.invoke('fb:changeNickname', params),
-    loginWithCredentials:(params: any) => ipcRenderer.invoke('fb:loginWithCredentials', params),    fetchThreadMessages:   (params: any) => ipcRenderer.invoke('fb:fetchThreadMessages', params),
+    fetchThreadMessages:   (params: any) => ipcRenderer.invoke('fb:fetchThreadMessages', params),
     fetchOlderMessages:    (params: any) => ipcRenderer.invoke('fb:fetchOlderMessages', params),
     startHistorySync:      (params: any) => ipcRenderer.invoke('fb:startHistorySync', params),
     cancelHistorySync:     (params: any) => ipcRenderer.invoke('fb:cancelHistorySync', params),
     getHistorySyncStatus:  (params: any) => ipcRenderer.invoke('fb:getHistorySyncStatus', params),
     refreshContactAvatar:  (params: any) => ipcRenderer.invoke('fb:refreshContactAvatar', params),
+    refreshAccountAvatar:  (params: { accountId: string; force?: boolean }) => ipcRenderer.invoke('fb:refreshAccountAvatar', params),
     sendTyping:            (params: any) => ipcRenderer.invoke('fb:sendTyping', params),
     setViewingChat:        (params: any) => ipcRenderer.invoke('fb:setViewingChat', params),
     blockUser:             (params: any) => ipcRenderer.invoke('fb:blockUser', params),
@@ -837,32 +877,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getUserInfoFacebook: (params: { accountId: string; userId: string }) => ipcRenderer.invoke('fb:getUserInfoFacebook', params),
     // Backward-compatible preload API for renderer bundles that have not yet reloaded.
     getUserInfoFacebookHtml: (params: { accountId: string; userId: string }) => ipcRenderer.invoke('fb:getUserInfoFacebook', params),
-    // ─── Scan Data ────────────────────────────────────────────────
-    scanGroupMembers:     (params: { accountId: string; groupId: string; cursor?: string | null }) => ipcRenderer.invoke('fb:scanGroupMembers', params),
-    scanGroupKeyword:     (params: { accountId: string; keyword: string; cursor?: string | null; filters?: string[]; bsid?: string; tsid?: string }) => ipcRenderer.invoke('fb:scanGroupKeyword', params),
-    scanFanpageKeyword:   (params: { accountId: string; keyword: string; cursor?: string | null; filters?: string[]; bsid?: string; tsid?: string }) => ipcRenderer.invoke('fb:scanFanpageKeyword', params),
-    scanPostTimeline:     (params: { accountId: string; sourceId: string; sourceType: 'profile' | 'fanpage' | 'group'; cursor?: string | null }) => ipcRenderer.invoke('fb:scanPostTimeline', params),
-    scanPostComments:     (params: { accountId: string; postId: string; cursor?: string | null }) => ipcRenderer.invoke('fb:scanPostComments', params),
-    scanPostKeyword:      (params: { accountId: string; keyword: string; cursor?: string | null; filters?: string[]; bsid?: string; tsid?: string }) => ipcRenderer.invoke('fb:scanPostKeyword', params),
-    // Batch
-    scanGroupMembersBatch: (params: { accountId: string; groupIds: string[]; threadCount?: number }) => ipcRenderer.invoke('fb:scanGroupMembersBatch', params),
-    scanPostCommentsBatch: (params: { accountId: string; postIds: string[]; threadCount?: number }) => ipcRenderer.invoke('fb:scanPostCommentsBatch', params),
-    // Scan history
-    saveScanLog:   (params: any) => ipcRenderer.invoke('fb:saveScanLog', params),
-    getScanLogs:   (params: { accountId: string; tabId?: string; limit?: number; offset?: number }) => ipcRenderer.invoke('fb:getScanLogs', params),
-    // Tab management
-    scanSaveTab:       (params: any) => ipcRenderer.invoke('fb:scanSaveTab', params),
-    scanGetTabs:       (params: { accountId: string; status?: string; limit?: number; offset?: number }) => ipcRenderer.invoke('fb:scanGetTabs', params),
-    scanGetTab:        (params: { id: string }) => ipcRenderer.invoke('fb:scanGetTab', params),
-    scanUpdateTabStatus: (params: { id: string; status: string }) => ipcRenderer.invoke('fb:scanUpdateTabStatus', params),
-    scanTouchTab:       (params: { id: string }) => ipcRenderer.invoke('fb:scanTouchTab', params),
-    scanDeleteTab:     (params: { id: string }) => ipcRenderer.invoke('fb:scanDeleteTab', params),
-    scanSaveTabData:   (params: { tabId: string; items: any[]; pageInfo: any }) => ipcRenderer.invoke('fb:scanSaveTabData', params),
-    scanGetTabData:    (params: { tabId: string }) => ipcRenderer.invoke('fb:scanGetTabData', params),
-    scanSaveRequestLog:(params: any) => ipcRenderer.invoke('fb:scanSaveRequestLog', params),
-    scanGetRequestLogs:(params: { tabId: string; limit?: number; offset?: number }) => ipcRenderer.invoke('fb:scanGetRequestLogs', params),
-    scanGetStats:      (params: { accountId: string }) => ipcRenderer.invoke('fb:scanGetStats', params),
-    scanResetCache:() => ipcRenderer.invoke('fb:scanResetCache'),
   },
 
   // ─── Telegram Bot ───────────────────────────────────────────────────────
@@ -916,9 +930,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
     isConnected:    (accountId: string) => ipcRenderer.invoke('telegramUser:isConnected', accountId),
     getActive:      () => ipcRenderer.invoke('telegramUser:getActive'),
     refreshMessages:(params: { accountId: string }) => ipcRenderer.invoke('telegramUser:refreshMessages', params),
+    startHistorySync:     (params: any) => ipcRenderer.invoke('telegramUser:startHistorySync', params),
+    cancelHistorySync:    (params: any) => ipcRenderer.invoke('telegramUser:cancelHistorySync', params),
+    getHistorySyncStatus: (params: any) => ipcRenderer.invoke('telegramUser:getHistorySyncStatus', params),
     fetchSelfAvatar:(accountId: string) => ipcRenderer.invoke('telegramUser:fetchSelfAvatar', accountId),
     refreshContactAvatar:(params: { accountId: string; chatId: string }) => ipcRenderer.invoke('telegramUser:refreshContactAvatar', params),
     hydrateAvatars:     (params: { accountId: string; chatIds: string[] }) => ipcRenderer.invoke('telegramUser:hydrateAvatars', params),
+    getContactCardPeer:(params: { accountId: string; userId: string }) => ipcRenderer.invoke('telegramUser:getContactCardPeer', params),
     getBotCommands:(params: { accountId: string; botId: string }) => ipcRenderer.invoke('telegramUser:getBotCommands', params),
     requestWebView:(params: { accountId: string; botId: string; url: string; fromBotMenu?: boolean; peerId?: string; themeParams?: Record<string, string> }) => ipcRenderer.invoke('telegramUser:requestWebView', params),
     requestMainWebView:(params: { accountId: string; botId: string; startParam?: string; peerId?: string; themeParams?: Record<string, string> }) => ipcRenderer.invoke('telegramUser:requestMainWebView', params),
@@ -1021,6 +1039,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
     saveGif:              (params: any) => ipcRenderer.invoke('telegramUser:saveGif', params),
     searchStickerSets:    (params: any) => ipcRenderer.invoke('telegramUser:searchStickerSets', params),
   },
+
+  // WhatsApp / Instagram: generic bridges (channelBridge above)
+  whatsapp: channelBridge('wa'),
+  instagram: channelBridge('ig'),
 
   // ─── ERP ─────────────────────────────────────────────────────────
   erp: {
@@ -1146,7 +1168,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
       'event:telegramCall',
       'event:telegramSync',
       'event:mobileSync',
+      'event:zaloOfflineGap',
       'event:fbHistorySync',
+      'event:historySync',
       'event:messageEdited',
       'event:messagesRepaired',
       'event:contactPreview',
@@ -1189,6 +1213,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
       'db:copyProgress',
       'integration:webhook',
       'integration:payment',
+      'nhanhship:state',
+      'nhanhship:changed',
+      'nhanhship:cardAdded',
+      'nhanhship:resync',
       'tunnel:changed',
       'tunnel:onChange',
       'workflow:webhookRegistered',
@@ -1271,7 +1299,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
       'library:itemDeleted',
       // ─── Plugin ──────────────────────────────────────────────────
       'plugins:changed',
+      'plugins:storeProgress',
       'plugins:event',
+      // ─── WhatsApp / Instagram (also via whatsapp.onEvent / instagram.onEvent) ───
+      'wa:event',
+      'ig:event',
       'plugins:notify',
       // ─── Cloudflare ──────────────────────────────────────────────
       ...CLOUD_EVENT_CHANNELS,

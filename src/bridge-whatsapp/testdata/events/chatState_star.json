@@ -1,0 +1,13 @@
+[
+  {
+    "type": "chatState",
+    "data": {
+      "chat": "120363012345678901@g.us",
+      "action": "star",
+      "timestamp": 1765500000000,
+      "starred": true,
+      "messageId": "3EB0IMAGE0000001",
+      "sender": "333333333333333@lid"
+    }
+  }
+]

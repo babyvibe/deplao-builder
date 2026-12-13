@@ -25,11 +25,16 @@ import { zaloAutoDeleteLabel } from '../../../../shared/zalo/zaloAutoDelete';
 import { disappearingLabel } from '../../../../shared/facebook/facebookDisappearing';
 import { isMyDocumentsThread, isSavedMessagesAccount, myDocumentsTitle, showsMyDocumentsIcon } from '@/lib/chat/zalo/myDocuments';
 import { PluginPanelToggle } from '@/components/plugins/contributions/PluginChatPanel';
+import { useFeatureSeen } from '@/lib/app/settingsSeenTabs';
 import { CHANNEL, isZalo, isFacebook, isTelegram, isTelegramUser, resolveChannel } from '@/lib/channels/channelHelper';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
 import { ZaloHeaderPresence } from '../zalo/presence/ZaloOnlinePresence';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { scalePx } from '@/lib/app/uiScale';
+import {
+  Button, Dialog, DialogBody, DialogClose, DialogFooter, DialogHeader, DialogTitle, Input, NumberInput,
+} from '@/components/ui';
 
 interface HeaderLocalLabel {
   id: number;
@@ -58,6 +63,8 @@ export default function ChatHeader() {
     toggleIntegrationQuickPanel: s.toggleIntegrationQuickPanel, showAIQuickPanel: s.showAIQuickPanel,
     toggleAIQuickPanel: s.toggleAIQuickPanel, mergedInboxMode: s.mergedInboxMode, setMobileShowChat: s.setMobileShowChat,
   })));
+  // Red dot on the integration button until Ship Nhanh is opened in the quick panel (IntegrationQuickPanel clears it)
+  const shipNhanhSeen = useFeatureSeen('shipNhanh');
   const isMobile = useIsMobile();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -315,8 +322,8 @@ export default function ChatHeader() {
 
     const scrollAndHighlight = (el: HTMLElement) => {
       el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      el.classList.add('ring-2', 'ring-yellow-400', 'ring-opacity-75', 'transition-all');
-      setTimeout(() => el.classList.remove('ring-2', 'ring-yellow-400', 'ring-opacity-75', 'transition-all'), 2000);
+      el.classList.add('ring-2', 'ring-yellow-400', 'ring-opacity-75', 'transition-shadow');
+      setTimeout(() => el.classList.remove('ring-2', 'ring-yellow-400', 'ring-opacity-75', 'transition-shadow'), 2000);
     };
 
     // 1. Check if already in DOM
@@ -579,8 +586,8 @@ export default function ChatHeader() {
             }
           }
         }
-      } else {
-        // Facebook: refresh the name + avatar from the profile HTML
+      } else if (isFacebook(acc.channel)) {
+        // Facebook only: refresh the name + avatar from the profile HTML
         const fbRes = await ipc.fb?.getUserInfoFacebook({ accountId: activeAccountId, userId: activeThreadId });
         if (fbRes?.success && (fbRes.name || fbRes.avatarUrl)) {
           const patch: any = { contact_id: activeThreadId };
@@ -700,7 +707,7 @@ export default function ChatHeader() {
       );
     }
     if (avatarUrl && !avatarFailed) {
-      return <img src={avatarUrl} alt={displayName} className={`w-9 h-9 rounded-full object-cover ${!isGroup ? 'hover:ring-2 hover:ring-blue-400 transition-all' : ''}`}
+      return <img src={avatarUrl} alt={displayName} className={`w-9 h-9 rounded-full object-cover ${!isGroup ? 'hover:ring-2 hover:ring-blue-400 transition-shadow' : ''}`}
         onError={() => {
           setAvatarFailed(true);
           // Retry the avatar for both Zalo and Facebook
@@ -769,7 +776,7 @@ export default function ChatHeader() {
       );
     }
     return (
-      <PeerInitials id={activeThreadId} name={displayName} fallback="U" className="w-9 h-9 text-xs hover:ring-2 hover:ring-blue-400 transition-all" />
+      <PeerInitials id={activeThreadId} name={displayName} fallback="U" className="w-9 h-9 text-xs hover:ring-2 hover:ring-blue-400 transition-shadow" />
     );
   };
 
@@ -781,10 +788,10 @@ export default function ChatHeader() {
         {isMobile && (
           <button
             onClick={() => setMobileShowChat(false)}
-            className="flex-shrink-0 w-8 h-8 flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+            className="flex-shrink-0 w-8 h-8 flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors press-sm"
             title={tr('Quay lại')}
           >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <svg width="1.25rem" height="1.25rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <polyline points="15 18 9 12 15 6"/>
             </svg>
           </button>
@@ -815,7 +822,7 @@ export default function ChatHeader() {
               <p className="pv-name text-md font-semibold text-foreground truncate group-hover:text-blue-300 transition-colors">{displayName}</p>
               {copied
                 ? <span className="text-xs text-green-400 flex-shrink-0">✓</span>
-                : <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="opacity-50 flex-shrink-0 transition-opacity">
+                : <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="opacity-50 flex-shrink-0 transition-opacity">
                     <rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/>
                   </svg>
               }
@@ -841,7 +848,7 @@ export default function ChatHeader() {
                 onClick={(e) => handleOpenGroupNameEdit(e)}
                 className="flex-shrink-0 text-muted-foreground hover:text-foreground transition-colors ml-1.5"
               >
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
                   <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
                 </svg>
@@ -855,7 +862,7 @@ export default function ChatHeader() {
                 disabled={aliasRefreshing}
                 className="flex-shrink-0 text-muted-foreground hover:text-foreground transition-colors ml-1.5"
               >
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+                <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
                   className={aliasRefreshing ? 'animate-spin' : ''}>
                   <path d="M23 4v6h-6"/><path d="M1 20v-6h6"/>
                   <path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/>
@@ -870,7 +877,7 @@ export default function ChatHeader() {
                     disabled={refreshingFBInfo}
                     className="flex-shrink-0 text-muted-foreground hover:text-foreground transition-colors ml-1.5"
                 >
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+                  <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
                        className={refreshingFBInfo ? 'animate-spin' : ''}>
                     <path d="M23 4v6h-6"/><path d="M1 20v-6h6"/>
                     <path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/>
@@ -884,7 +891,7 @@ export default function ChatHeader() {
                 onClick={handleOpenAliasEdit}
                 className="flex-shrink-0 text-muted-foreground hover:text-foreground transition-colors ml-1.5"
               >
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
                   <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
                 </svg>
@@ -893,7 +900,7 @@ export default function ChatHeader() {
           </div>
           {/* Merged inbox: which account's My Documents */}
           {isMyDocs && mergedInboxMode && (
-            <p className="mt-0.5 text-[11px] text-muted-foreground truncate">{activeAccount?.full_name || activeAccountId}</p>
+            <p className="mt-0.5 text-11 text-muted-foreground truncate">{activeAccount?.full_name || activeAccountId}</p>
           )}
           {/* Zalo 1:1: "Trực tuyến" (Online) / "Truy cập 14:05" (Last seen 14:05) from data already present, no extra Zalo request (ZL-01 phase 2) */}
           {!isGroup && !isMyDocs && isZalo(activeAccount?.channel) && (
@@ -903,7 +910,7 @@ export default function ChatHeader() {
             <button
               type="button"
               onClick={openTelegramMembers}
-              className="mt-0.5 text-[11px] text-muted-foreground hover:text-blue-300 transition-colors text-left"
+              className="mt-0.5 text-11 text-muted-foreground hover:text-blue-300 transition-colors text-left"
               title={tr('Xem danh sách thành viên')}
             >
               {telegramMemberCount > 0 && `${telegramMemberCount.toLocaleString()} ${telegramAudienceLabel}`}
@@ -932,7 +939,7 @@ export default function ChatHeader() {
                   <button
                     type="button"
                     onClick={() => { void loadHeaderLocalLabels(); }}
-                    className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground transition-colors"
+                    className="inline-flex items-center gap-1 text-11 text-muted-foreground hover:text-foreground transition-colors"
                     title={tr('Không tải được Nhãn Local — bấm để thử lại')}
                   >
                     <RefreshIcon className="w-3 h-3" />
@@ -950,7 +957,7 @@ export default function ChatHeader() {
                   {activeLocalLabels.slice(0, 4).map(label => (
                     <button
                       key={`local-${label.id}`}
-                      className="inline-flex items-center gap-0.5 text-[11px] px-1.5 py-1 rounded-full leading-none hover:opacity-80 transition-opacity cursor-pointer"
+                      className="inline-flex items-center gap-0.5 text-11 px-1.5 py-1 rounded-full leading-none hover:opacity-80 transition-opacity cursor-pointer"
                       style={{ backgroundColor: label.color || '#3b82f6', color: label.text_color || '#ffffff' }}
                       title={tr('{{name}} - Nhãn Local', { name: label.name })}
                     >
@@ -959,7 +966,7 @@ export default function ChatHeader() {
                     </button>
                   ))}
                   {activeLocalLabels.length > 4 && (
-                    <button className="text-[11px] text-muted-foreground hover:text-foreground/80 transition-colors">
+                    <button className="text-11 text-muted-foreground hover:text-foreground/80 transition-colors">
                       +{activeLocalLabels.length - 4}
                     </button>
                   )}
@@ -973,9 +980,9 @@ export default function ChatHeader() {
           <button
             title={tr('Tìm kiếm tin nhắn')}
             onClick={toggleSearch}
-            className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${searchOpen ? 'bg-blue-600 text-white' : 'hover:bg-muted text-muted-foreground hover:text-foreground'}`}
+            className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${searchOpen ? 'bg-blue-600 text-white' : 'hover:bg-muted text-muted-foreground hover:text-foreground'} press-sm`}
           >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <svg width="1.25rem" height="1.25rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
             </svg>
           </button>
@@ -985,9 +992,9 @@ export default function ChatHeader() {
               <button
                 title={tr('Tải tin nhắn từ Telegram')}
                 onClick={() => setTgDownloadOpen(true)}
-                className="w-8 h-8 rounded-lg flex items-center justify-center transition-colors hover:bg-muted text-muted-foreground hover:text-foreground"
+                className="w-8 h-8 rounded-lg flex items-center justify-center transition-colors hover:bg-muted text-muted-foreground hover:text-foreground press-sm"
               >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <svg width="1.25rem" height="1.25rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
                 </svg>
               </button>
@@ -998,9 +1005,9 @@ export default function ChatHeader() {
             <button
               title={tr('Bảng tin nhóm')}
               onClick={() => setShowGroupBoard(!showGroupBoard)}
-              className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${showGroupBoard ? 'bg-blue-600 text-white' : 'hover:bg-muted text-muted-foreground hover:text-foreground'}`}
+              className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${showGroupBoard ? 'bg-blue-600 text-white' : 'hover:bg-muted text-muted-foreground hover:text-foreground'} press-sm`}
             >
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <svg width="1.25rem" height="1.25rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <rect x="3" y="3" width="18" height="18" rx="2"/>
                 <line x1="3" y1="9" x2="21" y2="9"/>
                 <line x1="9" y1="21" x2="9" y2="9"/>
@@ -1010,26 +1017,27 @@ export default function ChatHeader() {
           <button
             title={showAIQuickPanel ? tr('Đóng trợ lý AI') : tr('Trợ lý AI')}
             onClick={toggleAIQuickPanel}
-            className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${showAIQuickPanel ? 'bg-purple-600 text-white' : 'hover:bg-muted text-muted-foreground hover:text-foreground'}`}
+            className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${showAIQuickPanel ? 'bg-purple-600 text-white' : 'hover:bg-muted text-muted-foreground hover:text-foreground'} press-sm`}
           ><BotIcon className="w-5 h-5 inline" /> </button>
           <button
             title={showIntegrationQuickPanel ? tr('Đóng tích hợp') : tr('Tích hợp nhanh')}
             onClick={toggleIntegrationQuickPanel}
-            className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${showIntegrationQuickPanel ? 'bg-blue-600 text-white' : 'hover:bg-muted text-muted-foreground hover:text-foreground'}`}
+            className={`relative w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${showIntegrationQuickPanel ? 'bg-blue-600 text-white' : 'hover:bg-muted text-muted-foreground hover:text-foreground'} press-sm`}
           >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <svg width="1.25rem" height="1.25rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
               <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
               <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
             </svg>
+            {!shipNhanhSeen && <span aria-hidden className="absolute top-1 right-1 size-2 rounded-full bg-destructive pointer-events-none" />}
           </button>
           <PluginPanelToggle />
           <button
             title={showConversationInfo ? tr('Ẩn thông tin') : tr('Thông tin hội thoại')}
             onClick={toggleConversationInfo}
-            className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${showConversationInfo ? 'bg-blue-600 text-white' : 'hover:bg-muted text-muted-foreground hover:text-foreground'}`}
+            className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${showConversationInfo ? 'bg-blue-600 text-white' : 'hover:bg-muted text-muted-foreground hover:text-foreground'} press-sm`}
           >
             {/* Panel/sidebar toggle icon - square with right divider, like Zalo */}
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <svg width="1.25rem" height="1.25rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <rect x="3" y="3" width="18" height="18" rx="2"/>
               <line x1="15" y1="3" x2="15" y2="21"/>
             </svg>
@@ -1043,10 +1051,11 @@ export default function ChatHeader() {
         <div className="px-3 pb-2.5 pt-1 flex items-center gap-2 border-t border-border/50">
           {/* Input */}
           <div className="flex items-center gap-2 flex-1 bg-muted border border-blue-500/60 rounded-full px-3 py-1.5 min-w-0">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground flex-shrink-0">
+            <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground flex-shrink-0">
               <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
             </svg>
-            <input
+            {/* Borderless kit Input: the pill above is the visible control */}
+            <Input
               ref={searchInputRef}
               value={searchQuery}
               onChange={e => handleSearchChange(e.target.value)}
@@ -1056,7 +1065,7 @@ export default function ChatHeader() {
                 else if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); navigateResult('prev'); }
               }}
               placeholder={tr('Tìm trong hội thoại...')}
-              className="flex-1 bg-transparent text-sm text-foreground placeholder-subtle-foreground focus:outline-none min-w-0"
+              className="h-auto flex-1 min-w-0 border-0 bg-transparent px-0 py-0 shadow-none hover:border-0 focus-visible:border-0 focus-visible:ring-0"
             />
             {searching && (
               <Spinner size={3} className="text-muted-foreground flex-shrink-0" />
@@ -1064,9 +1073,9 @@ export default function ChatHeader() {
             {searchQuery && !searching && (
               <button
                 onClick={() => { setSearchQuery(''); setSearchResults([]); setCurrentResultIdx(0); searchInputRef.current?.focus(); }}
-                className="w-4 h-4 rounded-full bg-accent hover:bg-gray-400 flex items-center justify-center flex-shrink-0 transition-colors"
+                className="w-4 h-4 rounded-full bg-accent hover:bg-gray-400 flex items-center justify-center flex-shrink-0 transition-colors press-sm"
               >
-                <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="#111" strokeWidth="3">
+                <svg width="0.5rem" height="0.5rem" viewBox="0 0 24 24" fill="none" stroke="#111" strokeWidth="3">
                   <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
                 </svg>
               </button>
@@ -1082,18 +1091,18 @@ export default function ChatHeader() {
               <button
                 onClick={() => navigateResult('prev')}
                 title={tr('Kết quả trước (Shift+Enter)')}
-                className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors press-sm"
               >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                   <polyline points="18 15 12 9 6 15"/>
                 </svg>
               </button>
               <button
                 onClick={() => navigateResult('next')}
                 title={tr('Kết quả tiếp theo (Enter)')}
-                className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors press-sm"
               >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                   <polyline points="6 9 12 15 18 9"/>
                 </svg>
               </button>
@@ -1193,37 +1202,32 @@ export default function ChatHeader() {
       )}
 
       {/* Telegram message download dialog */}
-      {tgDownloadOpen && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50"
-          onClick={() => { if (!tgDownloading) setTgDownloadOpen(false); }}>
-          <div className="bg-card border border-input rounded-2xl w-80 p-5 shadow-2xl"
-            onClick={e => e.stopPropagation()}>
-            <h3 className="font-semibold text-foreground mb-1">{tr('Tải tin nhắn từ Telegram')}</h3>
-            <p className="text-xs text-muted-foreground mb-3">{tr('Nhập số lượng tin nhắn muốn tải từ Telegram API (tối đa 5.000).')}</p>
-            <input
-              type="number"
-              value={tgDownloadCount}
-              onChange={e => setTgDownloadCount(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter' && !tgDownloading) handleTgDownload(); }}
-              placeholder="200"
-              min="1"
-              max="5000"
-              disabled={tgDownloading}
-              className="w-full bg-muted border border-input rounded-lg px-3 py-2 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500 disabled:opacity-50 mb-3"
-            />
-            <div className="flex gap-2">
-              <button onClick={() => setTgDownloadOpen(false)} disabled={tgDownloading}
-                className="flex-1 py-2 rounded-xl bg-muted text-foreground/80 text-sm hover:bg-accent disabled:opacity-40">
-                {tr('Hủy')}
-              </button>
-              <button onClick={handleTgDownload} disabled={tgDownloading || !tgDownloadCount}
-                className="flex-1 py-2 rounded-xl bg-blue-600 text-white text-sm hover:bg-blue-700 disabled:opacity-40 flex items-center justify-center gap-1.5">
-                {tgDownloading ? <>{trx('<0/> Đang tải...', { 0: <Spinner size={3} /> })}</> : tr('Tải')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <Dialog
+        open={tgDownloadOpen}
+        onOpenChange={open => { if (!open && !tgDownloading) setTgDownloadOpen(false); }}
+        size="sm"
+        className="w-80 max-w-[96vw]"
+      >
+        <DialogHeader>
+          <DialogTitle className="text-base">{tr('Tải tin nhắn từ Telegram')}</DialogTitle>
+          <DialogClose disabled={tgDownloading} />
+        </DialogHeader>
+        <DialogBody className="gap-3">
+          <p className="text-xs text-muted-foreground">{tr('Nhập số lượng tin nhắn muốn tải từ Telegram API (tối đa 5.000).')}</p>
+          <NumberInput
+            value={tgDownloadCount}
+            onChange={setTgDownloadCount}
+            onKeyDown={e => { if (e.key === 'Enter' && !tgDownloading) handleTgDownload(); }}
+            placeholder="200"
+            group={false}
+            disabled={tgDownloading}
+          />
+        </DialogBody>
+        <DialogFooter className="gap-2">
+          <Button variant="secondary" onClick={() => setTgDownloadOpen(false)} disabled={tgDownloading} className="flex-1">{tr('Hủy')}</Button>
+          <Button onClick={handleTgDownload} disabled={tgDownloading || !tgDownloadCount} loading={tgDownloading} className="flex-1">{tr('Tải')}</Button>
+        </DialogFooter>
+      </Dialog>
     </div>
   );
 }
@@ -1262,14 +1266,14 @@ function HeaderLabelPickerPopup({ contactId, isGroup, x, y, labels, onAssign, on
     };
   }, [onClose]);
 
-  const top = Math.min(y + 6, window.innerHeight - (labels.length * 34 + 120));
-  const left = Math.min(x, window.innerWidth - 210);
+  const top = Math.min(y + scalePx(6), window.innerHeight - (labels.length * scalePx(34) + scalePx(120)));
+  const left = Math.min(x, window.innerWidth - scalePx(210));
 
   return (
     <div
       ref={ref}
-      className="fixed z-[300] bg-card border border-border rounded-xl shadow-2xl min-w-[190px]"
-      style={{ top: Math.max(8, top), left: Math.max(8, left) }}
+      className="fixed z-[300] bg-card border border-border rounded-xl shadow-2xl min-w-[11.875rem]"
+      style={{ top: Math.max(scalePx(8), top), left: Math.max(scalePx(8), left) }}
     >
       <LabelPicker
         labels={labels}
@@ -1331,22 +1335,22 @@ function AliasEditPopup({ value, onChange, saving, onSave, onClose, anchorX, anc
     };
   }, [onClose]);
 
-  const top = Math.min(anchorY + 6, window.innerHeight - 140);
-  const left = Math.min(anchorX, window.innerWidth - 240);
+  const top = Math.min(anchorY + scalePx(6), window.innerHeight - scalePx(140));
+  const left = Math.min(anchorX, window.innerWidth - scalePx(240));
 
   return (
     <div
       ref={ref}
-      className="fixed z-[300] bg-card border border-border rounded-xl shadow-2xl min-w-[220px] p-3"
-      style={{ top: Math.max(8, top), left: Math.max(8, left) }}
+      className="fixed z-[300] bg-card border border-border rounded-xl shadow-2xl min-w-[13.75rem] p-3"
+      style={{ top: Math.max(scalePx(8), top), left: Math.max(scalePx(8), left) }}
       onMouseDown={(e) => e.stopPropagation()}
     >
       <div className="text-xs text-muted-foreground font-medium mb-2">{title || tr('Sửa tên gợi nhớ')}</div>
-      <input
+      <Input
         ref={inputRef}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full bg-muted border border-input rounded-lg px-3 py-2 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500 mb-2"
+        className="w-full mb-2"
         placeholder={placeholder || tr('Nhập tên gợi nhớ...')}
         onKeyDown={(e) => {
           if (e.key === 'Enter') onSave();
@@ -1356,14 +1360,14 @@ function AliasEditPopup({ value, onChange, saving, onSave, onClose, anchorX, anc
       <div className="flex items-center gap-2 justify-end">
         <button
           onClick={onClose}
-          className="px-3 py-1.5 text-xs text-foreground/80 hover:text-foreground bg-muted hover:bg-accent rounded-lg transition-colors"
+          className="px-3 py-1.5 text-xs text-foreground/80 hover:text-foreground bg-muted hover:bg-accent rounded-lg transition-colors press"
         >
           {tr('Huỷ')}
         </button>
         <button
           onClick={onSave}
           disabled={saving}
-          className="px-3 py-1.5 text-xs text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors disabled:opacity-50 flex items-center gap-1"
+          className="px-3 py-1.5 text-xs text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors disabled:opacity-50 flex items-center gap-1 press"
         >
           {saving && (
             <Spinner size={3} />

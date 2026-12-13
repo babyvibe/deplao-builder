@@ -1,7 +1,8 @@
 /**
  * Data sync → "Kho lưu" (Storage): choose where images/files and the data copies go - Cloudflare R2 or Google Drive (Google One).
- *  - Two choose-one cards (role="radio"): price table / summary limits (numbers taken from R2_PRICING, GDRIVE_LIMITS) and the status
- *    of each storage.
+ *  - Two choose-one cards (role="radio": radio circle, logo tile, name, "Đang dùng" badge, bullet list of prices / limits taken from
+ *    R2_PRICING, GDRIVE_LIMITS). Full (tab "Kho lưu"): each card has its status footer (R2 status, Google account block);
+ *    compact (tab "Kết nối & Đồng bộ"): only the selected storage's status / Google account block, under the two cards.
  *  - Google (GoogleAccountBlock, reused in the restore wizard): sign in through the browser (google.connect waits until the
  *    user agrees; Cancel = cancelConnect), account quota, Re-read / Switch account / Disconnect;
  *    "Nâng cao: dùng client OAuth riêng" (Advanced: use own OAuth client) (Client ID + secret + guide for creating one on Google Cloud).
@@ -53,23 +54,24 @@ import {
 } from '../cloudUi';
 import { tr } from '../../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { BrandLogo } from '@/components/common/brand/BrandLogo';
 
 // ─── Price table / summary limits ──────────────────────────────────────────────────────────
 
 /** One line in the storage card: bullet (or warning icon) + text, with a small explanation line (i). */
 function PriceLine({ children, hint, warning = false }: { children: React.ReactNode; hint?: string; warning?: boolean }) {
   return (
-    <span className={cn('block text-xs leading-relaxed', warning ? 'text-warning' : 'text-foreground/90')}>
+    <span className={cn('block text-sm leading-relaxed', warning ? 'text-warning' : 'text-foreground/90')}>
       <span className="flex items-start gap-1.5">
         {warning ? (
           <AlertIcon className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" />
         ) : (
-          <span aria-hidden="true" className="mt-[7px] h-1 w-1 flex-shrink-0 rounded-full bg-muted-foreground" />
+          <span aria-hidden="true" className="mt-2 size-1.5 flex-shrink-0 rounded-full bg-muted-foreground" />
         )}
         <span className="min-w-0">{children}</span>
       </span>
       {hint && (
-        <span className="mt-0.5 flex items-start gap-1 pl-2.5 text-[11px] leading-relaxed text-muted-foreground">
+        <span className="mt-0.5 flex items-start gap-1 pl-3 text-13 leading-relaxed text-muted-foreground">
           <InfoIcon className="mt-0.5 h-3 w-3 flex-shrink-0" />
           <span className="min-w-0">{hint}</span>
         </span>
@@ -85,11 +87,11 @@ function R2Lines() {
       <PriceLine>{tr('{{freeStorageGbMonth}} GB miễn phí mỗi tháng, sau đó {{v1}} USD/GB-tháng', { freeStorageGbMonth: P.freeStorageGbMonth, v1: fmtUsdPrice(P.storageUsdPerGbMonth) })}</PriceLine>
       <PriceLine hint={tr('mỗi lần đẩy file / phần file, tạo bản sao, liệt kê')}>
         <strong className="font-medium text-foreground">{tr('Ghi (Class A)')}</strong>
-        {tr(' — {{v1}} lượt/tháng miễn phí, sau đó {{v2}} USD/triệu', { v1: fmtMillions(P.freeClassA), v2: fmtUsdPrice(P.classAUsdPerMillion) })}
+        {tr(': {{v1}} lượt/tháng miễn phí, sau đó {{v2}} USD/triệu', { v1: fmtMillions(P.freeClassA), v2: fmtUsdPrice(P.classAUsdPerMillion) })}
       </PriceLine>
       <PriceLine hint={tr('mỗi lần tải file về hoặc kiểm tra file')}>
         <strong className="font-medium text-foreground">{tr('Đọc (Class B)')}</strong>
-        {tr(' — {{v1}} lượt/tháng miễn phí, sau đó {{v2}} USD/triệu', { v1: fmtMillions(P.freeClassB), v2: fmtUsdPrice(P.classBUsdPerMillion) })}
+        {tr(': {{v1}} lượt/tháng miễn phí, sau đó {{v2}} USD/triệu', { v1: fmtMillions(P.freeClassB), v2: fmtUsdPrice(P.classBUsdPerMillion) })}
       </PriceLine>
       <PriceLine>{tr('Xoá file: miễn phí · Tải xuống: miễn phí, không giới hạn')}</PriceLine>
     </>
@@ -105,13 +107,13 @@ function GoogleLines() {
       </PriceLine>
       <PriceLine hint={tr('đọc thông tin {{unitsRead}}, liệt kê {{unitsList}}, tải xuống {{unitsDownload}}, ghi/sửa {{unitsEdit}} đơn vị', { unitsRead: G.unitsRead, unitsList: G.unitsList, unitsDownload: G.unitsDownload, unitsEdit: G.unitsEdit })}>
         <strong className="font-medium text-foreground">{tr('Không tính phí theo lượt đọc / ghi')}</strong>
-        {tr(' — hạn mức {{v1}} đơn vị/ngày cho cả client OAuth', { v1: fmtMillions(G.unitsPerDayPerProject) })}
+        {tr(': hạn mức {{v1}} đơn vị/ngày cho cả client OAuth', { v1: fmtMillions(G.unitsPerDayPerProject) })}
       </PriceLine>
       <PriceLine>
         {tr('Tải xuống: miễn phí dưới {{v1}}/ngày · Tải lên: tối đa {{v2}}/ngày mỗi tài khoản', { v1: fmtBytes(G.egressBytesPerDayPerProject), v2: fmtBytes(G.uploadBytesPerDayPerUser) })}
       </PriceLine>
       <PriceLine warning>
-        {tr('Dung lượng đầy thì không tải lên được và Gmail có thể không nhận thư — nên dùng một tài khoản Google riêng cho sao lưu.')}
+        {tr('Dung lượng đầy thì không tải lên được và Gmail có thể không nhận thư, nên dùng một tài khoản Google riêng cho sao lưu.')}
       </PriceLine>
     </>
   );
@@ -130,14 +132,15 @@ function StoreOption({ value, title, active, busy = false, onSelect, lines, foot
   busy?: boolean;
   onSelect: () => void;
   lines: React.ReactNode;
-  footer: React.ReactNode;
+  /** Status part under the card (full picker only). */
+  footer?: React.ReactNode;
 }) {
   const descId = useId();
   return (
     <div
       className={cn(
-        'flex min-w-0 flex-col rounded-xl border-2 transition-colors',
-        active ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/40',
+        'flex min-w-0 flex-col rounded-xl border transition-colors',
+        active ? 'border-primary bg-primary/5' : 'border-border bg-card hover:border-primary/40',
       )}
     >
       <button
@@ -150,29 +153,30 @@ function StoreOption({ value, title, active, busy = false, onSelect, lines, foot
         data-value={value}
         onClick={onSelect}
         className={cn(
-          'flex w-full items-start gap-3 rounded-t-[10px] p-4 text-left',
+          'press-lg flex w-full items-start gap-3 rounded-xl p-5 text-left',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
         )}
       >
         <span
           aria-hidden="true"
           className={cn(
-            'mt-0.5 flex h-4 w-4 flex-shrink-0 items-center justify-center rounded-full border transition-colors',
-            active ? 'border-primary' : 'border-input bg-muted',
+            'mt-3 flex size-[1.125rem] flex-shrink-0 items-center justify-center rounded-full border transition-colors',
+            active ? 'border-primary' : 'border-input bg-card',
           )}
         >
-          {active && <span className="h-2 w-2 rounded-full bg-primary" />}
+          {active && <span className="size-2.5 rounded-full bg-primary" />}
         </span>
         <span className="min-w-0 flex-1">
-          <span className={cn('flex flex-wrap items-center gap-2 text-sm font-semibold', active ? 'text-primary' : 'text-foreground')}>
-            {title}
+          <span className="flex flex-wrap items-center gap-3">
+            <BrandLogo brand={value === 'gdrive' ? 'google-drive' : 'cloudflare'} size={40} />
+            <span className="text-15 font-semibold text-foreground">{title}</span>
             {active && <Badge size="sm" variant="primary">{tr('Đang dùng')}</Badge>}
             {busy && <CloudSpinner className="h-3.5 w-3.5" />}
           </span>
-          <span id={descId} className="mt-2 block space-y-1.5">{lines}</span>
+          <span id={descId} className="mt-3 block space-y-1.5">{lines}</span>
         </span>
       </button>
-      <div className="mt-auto border-t border-border px-4 py-3">{footer}</div>
+      {footer != null && <div className="mt-auto border-t border-border px-5 py-4">{footer}</div>}
     </div>
   );
 }
@@ -205,7 +209,7 @@ function GoogleQuota({ quota }: { quota: GoogleDriveQuota }) {
         {pct != null && <span className={cn('font-medium tabular-nums', METER_TEXT[tone])}>{fmtPercent(pct)}</span>}
       </p>
       {pct != null && <ProgressBar value={pct} tone={tone} label={tr('Dung lượng tài khoản Google')} />}
-      <p className="text-[11px] text-subtle-foreground">
+      <p className="text-11 text-subtle-foreground">
         {tr('Trong đó Drive {{v1}}{{trash}} · dùng chung Gmail, Google Photos', { v1: fmtBytes(quota.usageInDrive), trash })}
       </p>
     </div>
@@ -261,7 +265,7 @@ function CustomClientSection({ google, disabled, onConnect, initialOpen }: {
           <li>{tr('Mở Google Cloud Console, tạo một project.')}</li>
           <li>{tr('APIs & Services → Library: bật Google Drive API.')}</li>
           <li>
-            {tr('OAuth consent screen: chọn External, thêm quyền (scope) drive.file; Publishing status chọn In production — để Testing thì sau 7 ngày phải đăng nhập lại.')}
+            {tr('OAuth consent screen: chọn External, thêm quyền (scope) drive.file; Publishing status chọn In production (để Testing thì sau 7 ngày phải đăng nhập lại).')}
           </li>
           <li>{tr('Credentials → Create credentials → OAuth client ID → Application type: Desktop app, rồi dán Client ID và Client secret vào đây.')}</li>
         </ol>
@@ -448,7 +452,7 @@ export function GoogleAccountBlock({ google, onStorage, inUse = false, initialCl
       )}
       {google.lastError && !connecting && <p className="text-xs text-destructive">{google.lastError}</p>}
       {google.customClient && (
-        <p className="text-[11px] text-subtle-foreground">{trx('Đang dùng client riêng ({{v1}})', { v1: shortClientId(google.clientId) })}</p>
+        <p className="text-11 text-subtle-foreground">{trx('Đang dùng client riêng ({{v1}})', { v1: shortClientId(google.clientId) })}</p>
       )}
       <CustomClientSection
         google={google}
@@ -479,6 +483,8 @@ export interface StoragePickerProps {
   highlight?: boolean;
   /** Open "Nâng cao: dùng client OAuth riêng" (Advanced: use own OAuth client) by default (test). */
   initialClientOpen?: boolean;
+  /** Compact (tab "Kết nối & Đồng bộ"): no footer per card; only the selected storage's status / Google account under the cards. */
+  compact?: boolean;
   className?: string;
 }
 
@@ -492,6 +498,7 @@ export function StoragePicker({
   onConnect,
   highlight = false,
   initialClientOpen,
+  compact = false,
   className,
 }: StoragePickerProps) {
   const { busy, run } = useCloudAction();
@@ -507,7 +514,7 @@ export function StoragePicker({
     }
     const ok = await showConfirm({
       title: tr('Đổi kho lưu sang {{v1}}?', { v1: storageLabel(next) }),
-      message: tr('Ảnh, file sẽ được tải lên lại từ đầu lên kho mới; dữ liệu tạo bản gốc mới. Bản trên {{v1}} vẫn giữ — chọn lại kho cũ để khôi phục từ đó.', { v1: storageLabel(provider) }),
+      message: tr('Ảnh, file sẽ được tải lên lại từ đầu lên kho mới; dữ liệu tạo bản gốc mới. Bản trên {{v1}} vẫn giữ; chọn lại kho cũ để khôi phục từ đó.', { v1: storageLabel(provider) }),
       confirmText: tr('Đổi kho lưu'),
       variant: 'warning',
     });
@@ -533,24 +540,48 @@ export function StoragePicker({
   else if (permissionOf(connection, 'r2')?.r2NotEnabled) r2Status = tr('Tài khoản Cloudflare chưa bật R2');
   else r2Status = tr('Token Cloudflare thiếu quyền R2');
 
+  const r2Footer = (
+    <div className="space-y-1.5">
+      <p className={cn('flex items-start gap-2 text-13', !r2Ready && r2Active ? 'text-warning' : 'text-muted-foreground')}>
+        <span
+          aria-hidden="true"
+          className={cn('mt-1 h-2 w-2 flex-shrink-0 rounded-full', r2Ready ? 'bg-success' : r2Active ? 'bg-warning' : 'bg-accent')}
+        />
+        <span className="min-w-0">{r2Status}</span>
+      </p>
+      {!r2Ready && !connection?.connected && onConnect && (
+        <Button variant="link" size="sm" className="px-0" onClick={onConnect}>{tr('Kết nối Cloudflare')}</Button>
+      )}
+    </div>
+  );
+  const googleFooter = (
+    <GoogleAccountBlock
+      google={storage.google ?? EMPTY_GOOGLE_STATUS}
+      onStorage={onStorage}
+      inUse={inUse && provider === 'gdrive'}
+      initialClientOpen={initialClientOpen}
+    />
+  );
+
   return (
     <Card
       className={cn(
-        'space-y-3 p-4 transition-shadow',
+        'space-y-5 p-6 transition-shadow',
         highlight && 'ring-2 ring-primary ring-offset-2 ring-offset-background',
         className,
       )}
     >
-      <div>
-        <p className="flex items-center gap-2 text-sm font-semibold text-foreground">
-          {trx('<0/>Kho lưu', { 0: <HardDriveIcon className="h-4 w-4 text-muted-foreground" /> })}
-        </p>
-        <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-          {tr('Nơi đặt ảnh, file và bản sao dữ liệu. Mỗi lúc dùng một kho; Địa chỉ Internet vẫn chạy trên Cloudflare.')}
-        </p>
+      <div className="flex items-start gap-3">
+        <HardDriveIcon className="mt-0.5 size-5 flex-shrink-0 text-muted-foreground" />
+        <div className="min-w-0">
+          <p className="text-15 font-semibold text-foreground">{tr('Kho lưu')}</p>
+          <p className="mt-1 text-13 leading-relaxed text-muted-foreground">
+            {tr('Nơi lưu ảnh, file và bản sao dữ liệu. Mỗi lúc dùng một kho; Địa chỉ Internet vẫn chạy trên Cloudflare.')}
+          </p>
+        </div>
       </div>
 
-      <div role="radiogroup" aria-label={tr('Kho lưu')} className="grid gap-3 md:grid-cols-2">
+      <div role="radiogroup" aria-label={tr('Kho lưu')} className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))] gap-4">
         <StoreOption
           value="r2"
           title="Cloudflare R2"
@@ -558,20 +589,7 @@ export function StoragePicker({
           busy={target === 'r2'}
           onSelect={() => void choose('r2')}
           lines={<R2Lines />}
-          footer={(
-            <div className="space-y-1.5">
-              <p className={cn('flex items-start gap-2 text-xs', !r2Ready && r2Active ? 'text-warning' : 'text-muted-foreground')}>
-                <span
-                  aria-hidden="true"
-                  className={cn('mt-1 h-2 w-2 flex-shrink-0 rounded-full', r2Ready ? 'bg-success' : r2Active ? 'bg-warning' : 'bg-accent')}
-                />
-                <span className="min-w-0">{r2Status}</span>
-              </p>
-              {!r2Ready && !connection?.connected && onConnect && (
-                <Button variant="link" size="sm" className="text-xs" onClick={onConnect}>{tr('Kết nối Cloudflare')}</Button>
-              )}
-            </div>
-          )}
+          footer={compact ? undefined : r2Footer}
         />
         <StoreOption
           value="gdrive"
@@ -580,19 +598,14 @@ export function StoragePicker({
           busy={target === 'gdrive'}
           onSelect={() => void choose('gdrive')}
           lines={<GoogleLines />}
-          footer={(
-            <GoogleAccountBlock
-              google={storage.google ?? EMPTY_GOOGLE_STATUS}
-              onStorage={onStorage}
-              inUse={inUse && provider === 'gdrive'}
-              initialClientOpen={initialClientOpen}
-            />
-          )}
+          footer={compact ? undefined : googleFooter}
         />
       </div>
 
+      {compact && (provider === 'gdrive' ? googleFooter : !r2Ready ? r2Footer : null)}
+
       {lockReason && (
-        <p className={cn('flex items-center gap-1.5 text-xs', nudge ? 'font-medium text-warning' : 'text-muted-foreground')}>
+        <p className={cn('flex items-center gap-1.5 text-13', nudge ? 'font-medium text-warning' : 'text-muted-foreground')}>
           <LockIcon className="h-3.5 w-3.5 flex-shrink-0" />
           {lockReason}
         </p>

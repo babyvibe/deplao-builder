@@ -102,11 +102,11 @@ export default function CampaignList({ campaigns, loading, activeId, onSelect, o
         <div className="relative min-w-0 flex-1">
           <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-subtle-foreground" />
           <Input value={search} onChange={e => { setSearch(e.target.value); resetPage(); }}
-            placeholder={tr('Tìm chiến dịch...')} className="h-8 pl-8 text-[13px]" />
+            placeholder={tr('Tìm chiến dịch...')} className="h-8 pl-8 text-13" />
         </div>
         <Select value={filterStatus} aria-label={tr('Lọc theo trạng thái')}
           onChange={e => { setFilterStatus(e.target.value as StatusFilter); resetPage(); }}
-          wrapperClassName="w-32 shrink-0" className={cn('h-8 pl-2.5 pr-8 text-[13px]', filterStatus !== 'all' && 'border-primary/60 text-primary')}>
+          wrapperClassName="w-32 shrink-0" className={cn('h-8 pl-2.5 pr-8 text-13', filterStatus !== 'all' && 'border-primary/60 text-primary')}>
           {STATUS_FILTERS.map(s => (
             <option key={s} value={s}>{s === 'all' ? tr('Tất cả') : CAMPAIGN_STATUS_META[s].label} ({counts[s]})</option>
           ))}
@@ -114,7 +114,7 @@ export default function CampaignList({ campaigns, loading, activeId, onSelect, o
       </div>
 
       {/* List */}
-      <div className="flex-1 space-y-2 overflow-y-auto p-3">
+      <div className="flex-1 space-y-2 overflow-y-auto bg-background p-3">
         {loading && <PageLoading variant="skeleton" skeletonVariant="cards" />}
 
         {!loading && filtered.length === 0 && (
@@ -139,12 +139,12 @@ export default function CampaignList({ campaigns, loading, activeId, onSelect, o
               onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(c.id); } }}
               className={cn(
                 'group flex cursor-pointer gap-3 rounded-xl border p-3 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
-                active ? 'border-primary/40 bg-selected' : 'border-border hover:border-border-strong hover:bg-muted',
+                active ? 'border-primary/40 bg-selected shadow-card' : 'border-border bg-card shadow-card hover:border-border-strong',
               )}>
               <CampaignTypeTile type={type} status={status} className="mt-0.5 h-9 w-9 rounded-lg" />
               <div className="min-w-0 flex-1">
                 <div className="flex items-start gap-1">
-                  <p className="min-w-0 flex-1 truncate pt-0.5 text-[13px] font-medium text-foreground"
+                  <p className="min-w-0 flex-1 truncate pt-0.5 text-13 font-medium text-foreground"
                     title={c.created_at ? tr('{{name}} · tạo {{v1}}', { name: c.name, v1: formatDay(c.created_at) }) : c.name}>
                     {c.name}
                   </p>
@@ -152,7 +152,7 @@ export default function CampaignList({ campaigns, loading, activeId, onSelect, o
                   <div className="-mr-1 shrink-0" onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
                     <DropdownMenu align="end" trigger={
                       <button type="button" aria-label={tr('Thao tác chiến dịch')}
-                        className={cn(
+                        className={cn('press-sm', 
                           'flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition hover:bg-accent hover:text-foreground focus-visible:opacity-100',
                           active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
                         )}>
@@ -176,7 +176,7 @@ export default function CampaignList({ campaigns, loading, activeId, onSelect, o
                     </DropdownMenu>
                   </div>
                 </div>
-                <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+                <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-11 text-muted-foreground">
                   <span className={cn('inline-flex shrink-0 items-center gap-1 font-medium', autoStopped ? 'text-destructive' : STATUS_TEXT[status])}
                     title={autoStopped ? tr('Tự dừng: {{auto_stop_reason}}{{v1}}', { auto_stop_reason: c.auto_stop_reason, v1: resumeAt ? tr('. Gửi tiếp lúc {{v1}}', { v1: formatSentAt(resumeAt) }) : '' }) : undefined}>
                     <span className={cn('h-1.5 w-1.5 rounded-full bg-current', status === 'active' && 'animate-pulse')} />
@@ -190,7 +190,7 @@ export default function CampaignList({ campaigns, loading, activeId, onSelect, o
                 {c.total_contacts > 0 && (
                   <div className="mt-2 flex items-center gap-2">
                     <CampaignProgressBar total={c.total_contacts} sent={c.sent_count} failed={c.failed_count} className="h-1 flex-1" />
-                    <span className="shrink-0 text-[10px] tabular-nums text-subtle-foreground">
+                    <span className="shrink-0 text-10 tabular-nums text-subtle-foreground">
                       {c.sent_count}/{c.total_contacts}
                       {c.failed_count > 0 && <span className="text-destructive"> {trx('· {{failed_count}} lỗi', { failed_count: c.failed_count })}</span>}
                     </span>

@@ -4,6 +4,7 @@
  * Reusable: can be used in ChatWindow, ConversationInfo, ...
  */
 import React from 'react';
+import { useOverlayMotion } from '@/components/ui/dialog';
 import { useChatStore } from '@/store/chat/chatStore';
 import { useAppStore } from '@/store/app/appStore';
 import ipc from '@/lib/ipc';
@@ -11,6 +12,8 @@ import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import PeerInitials from '../avatars/PeerInitials';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { rem, scalePx } from '@/lib/app/uiScale';
+import { Button, Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui';
 
 export function FBUserProfilePopup({ userId, anchorX, anchorY, contacts, activeAccountId, activeThreadId, onClose }: {
   userId: string; anchorX: number; anchorY: number;
@@ -19,6 +22,7 @@ export function FBUserProfilePopup({ userId, anchorX, anchorY, contacts, activeA
 }) {
   const showNotification = useAppStore((state) => state.showNotification);
   const overlayRef = React.useRef<HTMLDivElement>(null);
+  const motionRef = useOverlayMotion('popover', overlayRef);
 
   const [userInfo, setUserInfo] = React.useState<any>(() => {
     const contact = contacts.find(c => c.contact_id === userId);
@@ -68,8 +72,9 @@ export function FBUserProfilePopup({ userId, anchorX, anchorY, contacts, activeA
   const isMe = userId === activeAccountId;
 
   const modalW = 300;
-  const left = Math.max(8, Math.min(anchorX + 12, window.innerWidth - modalW - 8));
-  const topPos = Math.max(8, Math.min(anchorY - 60, window.innerHeight - 520));
+  // Popup sizes are px at the 16 px root; the clamp math uses the current root size (scalePx).
+  const left = Math.max(scalePx(8), Math.min(anchorX + scalePx(12), window.innerWidth - scalePx(modalW) - scalePx(8)));
+  const topPos = Math.max(scalePx(8), Math.min(anchorY - scalePx(60), window.innerHeight - scalePx(520)));
 
   // Message right away in the quick message popup (without leaving the current screen); the popup has a button to open the full conversation
   const handleOpenChat = () => {
@@ -110,17 +115,17 @@ export function FBUserProfilePopup({ userId, anchorX, anchorY, contacts, activeA
   };
 
   return (
-    <div ref={overlayRef} className="fixed inset-0 z-[200]"
+    <div ref={motionRef} className="fixed inset-0 z-[200]"
       onClick={(e) => { if (e.target === overlayRef.current) onClose(); }}>
-      <div style={{ position: 'absolute', left, top: topPos, width: modalW }}
+      <div data-overlay-panel style={{ position: 'absolute', left, top: topPos, width: rem(modalW) }}
         className="bg-white rounded-2xl shadow-2xl overflow-hidden flex flex-col"
         onClick={e => e.stopPropagation()}>
 
         {/* Facebook-style header gradient */}
         <div className="relative h-24 bg-gradient-to-r from-[#1877F2] via-[#2565d3] to-[#42b72a] flex-shrink-0">
           <button onClick={onClose}
-            className="absolute top-2.5 right-2.5 w-7 h-7 bg-white/20 hover:bg-white/40 rounded-full flex items-center justify-center text-white transition-colors z-10">
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            className="absolute top-2.5 right-2.5 w-7 h-7 bg-white/20 hover:bg-white/40 rounded-full flex items-center justify-center text-white transition-colors z-10 press-sm">
+            <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
             </svg>
           </button>
@@ -161,15 +166,15 @@ export function FBUserProfilePopup({ userId, anchorX, anchorY, contacts, activeA
               <button onClick={() => { navigator.clipboard.writeText(userId); showNotification(tr('Đã sao chép ID'), 'success'); }}
                 className="text-muted-foreground hover:text-[#1877F2] transition-colors"
                 title={tr('Sao chép ID')}>
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/>
                 </svg>
               </button>
             </div>
             {/* Friend status badge */}
             {userInfo?.is_friend === 1 && (
-              <div className="inline-flex items-center gap-1 mt-1.5 bg-blue-50 text-[#1877F2] text-[11px] font-medium px-2.5 py-0.5 rounded-full">
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
+              <div className="inline-flex items-center gap-1 mt-1.5 bg-blue-50 text-[#1877F2] text-11 font-medium px-2.5 py-0.5 rounded-full">
+                <svg width="0.625rem" height="0.625rem" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
                 {tr('Bạn bè')}
               </div>
             )}
@@ -180,17 +185,17 @@ export function FBUserProfilePopup({ userId, anchorX, anchorY, contacts, activeA
 
         {/* Quick actions */}
         <div className="px-5 py-4 space-y-2">
-          <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">{tr('Hành động')}</p>
+          <p className="text-11 font-semibold text-muted-foreground uppercase tracking-wider">{tr('Hành động')}</p>
           <button onClick={handleOpenChat}
-            className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl bg-[#1877F2] hover:bg-[#166fe5] text-white text-sm font-medium transition-colors">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl bg-[#1877F2] hover:bg-[#166fe5] text-white text-sm font-medium transition-colors press">
+            <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/>
             </svg>
             {tr('Nhắn tin')}
           </button>
           <button onClick={handleOpenFBProfile}
-            className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-700 text-sm font-medium transition-colors">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="#1877F2">
+            className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-700 text-sm font-medium transition-colors press">
+            <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="#1877F2">
               <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/>
             </svg>
             {tr('Mở trang Facebook')}
@@ -199,8 +204,8 @@ export function FBUserProfilePopup({ userId, anchorX, anchorY, contacts, activeA
             <>
               <div className="h-px bg-gray-100" />
               <button onClick={() => setConfirmBlock(true)}
-                className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl hover:bg-red-50 text-red-500 text-sm font-medium transition-colors">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl hover:bg-red-50 text-red-500 text-sm font-medium transition-colors press">
+                <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/>
                 </svg>
                 {isBlocked ? tr('Bỏ chặn người dùng') : tr('Chặn người dùng')}
@@ -211,32 +216,24 @@ export function FBUserProfilePopup({ userId, anchorX, anchorY, contacts, activeA
       </div>
 
       {/* Confirm block dialog */}
-      {confirmBlock && (
-        <div className="fixed inset-0 z-[300] flex items-center justify-center bg-black/50"
-          onClick={() => setConfirmBlock(null)}>
-          <div className="bg-white rounded-2xl p-5 w-72 border shadow-xl"
-            onClick={e => e.stopPropagation()}>
-            <h3 className="text-gray-900 font-semibold text-base mb-2">
-              {isBlocked ? tr('Bỏ chặn người dùng?') : tr('Chặn người dùng?')}
-            </h3>
-            <p className="text-muted-foreground text-sm mb-4">
-              {isBlocked
-                ? tr('Bạn có chắc muốn bỏ chặn {{name}}?', { name })
-                : tr('{{name}} sẽ không thể nhắn tin hoặc gọi cho bạn.', { name })}
-            </p>
-            <div className="flex gap-2">
-              <button onClick={() => setConfirmBlock(null)} disabled={blocking}
-                className="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm py-2 rounded-xl font-medium transition-colors">{tr('Huỷ')}</button>
-              <button onClick={handleToggleBlock} disabled={blocking}
-                className="flex-1 bg-red-600 hover:bg-red-700 text-white text-sm py-2 rounded-xl font-medium transition-colors flex items-center justify-center gap-1">
-                {blocking ? (
-                  <><svg className="animate-spin" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg> {tr('Đang xử lý...')}</>
-                ) : (isBlocked ? tr('Bỏ chặn') : tr('Chặn'))}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <Dialog open={confirmBlock} onOpenChange={(next) => { if (!next && !blocking) setConfirmBlock(false); }} size="sm">
+        <DialogHeader>
+          <DialogTitle>{isBlocked ? tr('Bỏ chặn người dùng?') : tr('Chặn người dùng?')}</DialogTitle>
+        </DialogHeader>
+        <DialogBody>
+          <p className="text-sm text-muted-foreground">
+            {isBlocked
+              ? tr('Bạn có chắc muốn bỏ chặn {{name}}?', { name })
+              : tr('{{name}} sẽ không thể nhắn tin hoặc gọi cho bạn.', { name })}
+          </p>
+        </DialogBody>
+        <DialogFooter>
+          <Button variant="secondary" onClick={() => setConfirmBlock(false)} disabled={blocking}>{tr('Huỷ')}</Button>
+          <Button variant="destructive" loading={blocking} onClick={handleToggleBlock}>
+            {isBlocked ? tr('Bỏ chặn') : tr('Chặn')}
+          </Button>
+        </DialogFooter>
+      </Dialog>
     </div>
   );
 }

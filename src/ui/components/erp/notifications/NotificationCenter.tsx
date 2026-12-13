@@ -12,6 +12,7 @@ import { useQuickErpAccess } from '@/hooks/erp/useQuickErpAccess';
 import UpcomingEventsTab, { useUpcomingTodayCount } from './UpcomingEventsTab';
 import { tr, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { Button, EmptyState, Tooltip } from '@/components/ui';
 
 type NotificationTab = 'inbox' | 'upcoming';
 
@@ -33,14 +34,18 @@ export default function NotificationCenter({ onClose, initialTab = 'inbox' }: Pr
   const [tab, setTab] = useState<NotificationTab>(initialTab);
   if (view === 'settings') {
     return (
-      <div className="w-80 max-h-[520px] bg-card border border-input rounded-xl shadow-2xl overflow-hidden flex flex-col">
+      <div className="w-80 max-w-[calc(100vw-1rem)] max-h-[min(32.5rem,calc(100vh-4rem))] bg-card border border-input rounded-xl shadow-2xl overflow-hidden flex flex-col">
         <div className="flex items-center gap-2 px-3 py-2 border-b border-border">
-          <button onClick={() => setView('list')} className="text-muted-foreground hover:text-foreground" title={tr('Quay lại')} aria-label={tr('Quay lại')}>
-            <ArrowLeftIcon className="w-4 h-4" />
-          </button>
+          <Tooltip content={tr('Quay lại')}>
+            <Button variant="ghost" size="icon-sm" onClick={() => setView('list')} aria-label={tr('Quay lại')}>
+              <ArrowLeftIcon className="size-4" />
+            </Button>
+          </Tooltip>
           <span className="flex-1 text-sm font-semibold text-foreground">{tr('Thông báo tin nhắn trong app')}</span>
           {onClose && (
-            <button onClick={onClose} className="text-muted-foreground hover:text-foreground text-xs" title={tr('Đóng')}>✕</button>
+            <Tooltip content={tr('Đóng')}>
+              <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label={tr('Đóng')}>✕</Button>
+            </Tooltip>
           )}
         </div>
         <div className="flex-1 overflow-y-auto p-1.5">
@@ -119,16 +124,12 @@ function NotificationList({ onClose, onOpenSettings, tab, onTabChange }: Pick<Pr
   const upcomingToday = useUpcomingTodayCount();
   const inboxActions = hasErpNotifs && (
     <>
-      <button
-        onClick={() => { useErpReminderAttention.getState().dismiss(); void markAllRead(eid); }}
-        className="text-[11px] text-muted-foreground hover:text-foreground"
-        title={tr('Đánh dấu tất cả đã đọc')}
-      >{tr('Đọc hết')}</button>
-      <button
-        onClick={() => { useErpReminderAttention.getState().dismiss(); void deleteAllNotifications(eid); }}
-        className="text-[11px] text-muted-foreground hover:text-red-400"
-        title={tr('Xoá tất cả thông báo')}
-      >{tr('Xoá hết')}</button>
+      <Tooltip content={tr('Đánh dấu tất cả đã đọc')}>
+        <Button variant="ghost" size="sm" onClick={() => { useErpReminderAttention.getState().dismiss(); void markAllRead(eid); }}>{tr('Đọc hết')}</Button>
+      </Tooltip>
+      <Tooltip content={tr('Xoá tất cả thông báo')}>
+        <Button variant="ghost" size="sm" className="hover:text-red-500" onClick={() => { useErpReminderAttention.getState().dismiss(); void deleteAllNotifications(eid); }}>{tr('Xoá hết')}</Button>
+      </Tooltip>
     </>
   );
 
@@ -146,7 +147,7 @@ function NotificationList({ onClose, onOpenSettings, tab, onTabChange }: Pick<Pr
   };
 
   return (
-    <div className="w-80 max-h-[520px] bg-card border border-input rounded-xl shadow-2xl overflow-hidden flex flex-col">
+    <div className="w-80 max-w-[calc(100vw-1rem)] max-h-[min(32.5rem,calc(100vh-4rem))] bg-card border border-input rounded-xl shadow-2xl overflow-hidden flex flex-col">
       {/* Header: Notifications / Upcoming tabs (when allowed to view the calendar), ⚙, close */}
       <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-border">
         {onTabChange ? (
@@ -164,45 +165,41 @@ function NotificationList({ onClose, onOpenSettings, tab, onTabChange }: Pick<Pr
         )}
         <div className="flex items-center gap-2">
           {!onTabChange && inboxActions}
-          <button
-            onClick={onOpenSettings}
-            className="text-muted-foreground hover:text-foreground"
-            title={tr('Cài đặt thông báo tin nhắn trong app')}
-            aria-label={tr('Cài đặt thông báo')}
-          >
-            <SettingsIcon className="w-3.5 h-3.5" />
-          </button>
+          <Tooltip content={tr('Cài đặt thông báo tin nhắn trong app')}>
+            <Button variant="ghost" size="icon-sm" onClick={onOpenSettings} aria-label={tr('Cài đặt thông báo')}>
+              <SettingsIcon className="size-4" />
+            </Button>
+          </Tooltip>
           {onClose && (
-            <button onClick={onClose} className="text-muted-foreground hover:text-foreground text-xs" title={tr('Đóng')}>✕</button>
+            <Tooltip content={tr('Đóng')}>
+              <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label={tr('Đóng')}>✕</Button>
+            </Tooltip>
           )}
         </div>
       </div>
 
       {onTabChange && tab === 'inbox' && hasErpNotifs && (
-        <div className="flex items-center justify-end gap-3 px-3 py-1 border-b border-border/60">{inboxActions}</div>
+        <div className="flex items-center justify-end gap-1 px-3 py-1 border-b border-border/60">{inboxActions}</div>
       )}
 
       {tab === 'upcoming' ? <UpcomingEventsTab onClose={onClose} /> : (
       <div className="flex-1 overflow-y-auto">
         {/* ── App update item ── */}
         {hasUpdate && updateInfo && (
-          <div className="border-b border-border bg-blue-950/40 p-3">
+          <div className="border-b border-border p-3">
             <div className="flex items-start gap-2.5">
-              <div className="mt-0.5 w-8 h-8 flex-shrink-0 rounded-full bg-orange-500/20 flex items-center justify-center text-base"><SparklesIcon className="w-4 h-4" /></div>
+              <div className="mt-0.5 w-8 h-8 flex-shrink-0 rounded-full bg-muted text-orange-500 flex items-center justify-center text-base"><SparklesIcon className="size-4" /></div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-xs font-semibold text-foreground">{trx('Phiên bản {{version}}', { version: updateInfo.version })}</span>
                 </div>
-                <div className={`text-[11px] mt-0.5 ${updateStatusLabel().color}`}>
+                <div className={`text-11 mt-0.5 ${updateStatusLabel().color}`}>
                   {updateStatusLabel().text}
                 </div>
                 <div className="mt-2">
-                  <button
-                    onClick={handleUpdateAction}
-                    className="w-full py-1 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-[11px] font-semibold transition-colors"
-                  >
-                    {trx('<0/> Xem cập nhật', { 0: <DownloadIcon className="w-4 h-4 inline" /> })}
-                  </button>
+                  <Button size="sm" className="w-full" onClick={handleUpdateAction} leftIcon={<DownloadIcon className="size-4" />}>
+                    {tr('Xem cập nhật')}
+                  </Button>
                 </div>
               </div>
             </div>
@@ -213,14 +210,14 @@ function NotificationList({ onClose, onOpenSettings, tab, onTabChange }: Pick<Pr
         {erpPerms.can('erp.access') && (
           <>
             {groups.length === 0 && !hasUpdate && (
-              <div className="p-6 text-center text-muted-foreground text-xs">{tr('Chưa có thông báo')}</div>
+              <EmptyState compact title={tr('Chưa có thông báo')} />
             )}
             {groups.length === 0 && hasUpdate && (
-              <div className="p-3 text-center text-muted-foreground text-[11px]">{tr('Không có thông báo ERP')}</div>
+              <div className="p-3 text-center text-muted-foreground text-11">{tr('Không có thông báo ERP')}</div>
             )}
             {groups.map(g => (
               <div key={g.label}>
-                <div className="sticky top-0 px-3 py-1 text-[10px] uppercase tracking-wide text-muted-foreground bg-card/95">
+                <div className="sticky top-0 px-3 py-1 text-10 uppercase tracking-wide text-muted-foreground bg-card/95">
                   {g.label}
                 </div>
                 {g.items.map(n => (
@@ -235,30 +232,40 @@ function NotificationList({ onClose, onOpenSettings, tab, onTabChange }: Pick<Pr
                       <div className={`text-xs font-medium truncate ${n.type === 'event_reminder' && !n.read ? 'text-amber-500' : 'text-foreground'}`}>
                         {n.type === 'event_reminder' ? `⏰ ${n.title}` : n.title}
                       </div>
-                      {n.body && <div className="text-[11px] text-muted-foreground truncate">{n.body}</div>}
-                      <div className="text-[10px] text-muted-foreground mt-0.5">{formatTime(n.created_at)}</div>
+                      {n.body && <div className="text-11 text-muted-foreground truncate">{n.body}</div>}
+                      <div className="text-10 text-muted-foreground mt-0.5">{formatTime(n.created_at)}</div>
                     </div>
                     <div className="flex items-center gap-0.5 flex-shrink-0">
                       {!n.read && (
-                        <button
+                        <Tooltip content={tr('Đánh dấu đã đọc')}>
+                        <span
+                          role="button"
+                          tabIndex={0}
                           onClick={(e) => { e.stopPropagation(); readOne(n); }}
-                          className="w-5 h-5 rounded flex items-center justify-center opacity-0 group-hover:opacity-100 hover:bg-blue-500/20 text-muted-foreground hover:text-blue-400 transition-all"
-                          title={tr('Đánh dấu đã đọc')}
+                          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); readOne(n); } }}
+                          className="size-5 rounded flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-muted text-muted-foreground hover:text-foreground transition-[color,background-color,border-color,opacity] press-sm"
+                          aria-label={tr('Đánh dấu đã đọc')}
                         >
-                          <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                          <svg width="0.5rem" height="0.5rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
                             <polyline points="20 6 9 17 4 12"/>
                           </svg>
-                        </button>
+                        </span>
+                        </Tooltip>
                       )}
-                      <button
+                      <Tooltip content={tr('Xoá thông báo này')}>
+                      <span
+                        role="button"
+                        tabIndex={0}
                         onClick={(e) => { e.stopPropagation(); dismissReminders([n]); void deleteNotifications([n.id]); }}
-                        className="w-5 h-5 rounded flex items-center justify-center opacity-0 group-hover:opacity-100 hover:bg-red-500/20 text-muted-foreground hover:text-red-400 transition-all"
-                        title={tr('Xoá thông báo này')}
+                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); dismissReminders([n]); void deleteNotifications([n.id]); } }}
+                        className="size-5 rounded flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-muted text-muted-foreground hover:text-red-500 transition-[color,background-color,border-color,opacity] press-sm"
+                        aria-label={tr('Xoá thông báo này')}
                       >
-                        <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
+                        <svg width="0.5rem" height="0.5rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
                           <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
                         </svg>
-                      </button>
+                      </span>
+                      </Tooltip>
                     </div>
                   </button>
                 ))}
@@ -268,7 +275,7 @@ function NotificationList({ onClose, onOpenSettings, tab, onTabChange }: Pick<Pr
         )}
 
         {!erpPerms.can('erp.access') && isEmpty && (
-          <div className="p-6 text-center text-muted-foreground text-xs">{tr('Chưa có thông báo')}</div>
+          <EmptyState compact title={tr('Chưa có thông báo')} />
         )}
       </div>
       )}

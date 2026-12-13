@@ -13,6 +13,7 @@ import LoadFailedNotice from '../LoadFailedNotice';
 import { CloseIcon} from '@/components/common/icons';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { Input } from '@/components/ui';
 
 /**
  * CRM Search Tab - searches users by phone number + friend suggestions.
@@ -175,12 +176,12 @@ export default function CRMSearchTab() {
   return (
     <div className="flex-1 overflow-y-auto p-4">
       <div className="flex gap-2 mb-4">
-        <input type="text" value={searchPhone} onChange={e => setSearchPhone(e.target.value)}
+        <Input type="text" value={searchPhone} onChange={e => setSearchPhone(e.target.value)}
           onKeyDown={e => e.key === 'Enter' && handleSearch()}
           placeholder={tr('Nhập số điện thoại...')}
           autoFocus
-          className="input-field text-sm flex-1" />
-        <button onClick={handleSearch} disabled={searching} className="btn-primary px-3 py-2 text-sm">
+          className="flex-1" />
+        <button onClick={handleSearch} disabled={searching} className="press btn-primary px-3 py-2 text-sm">
           {searching ? '...' : tr('Tìm')}
         </button>
       </div>
@@ -193,8 +194,8 @@ export default function CRMSearchTab() {
               title={tr('Xem thông tin')}
             >
               {searchResult.avatar
-                ? <img src={searchResult.avatar} alt="" className="w-12 h-12 rounded-full object-cover hover:ring-2 hover:ring-blue-400 transition-all" />
-                : <div className="w-12 h-12 rounded-full bg-blue-600 flex items-center justify-center text-white font-bold hover:ring-2 hover:ring-blue-400 transition-all">
+                ? <img src={searchResult.avatar} alt="" className="w-12 h-12 rounded-full object-cover hover:ring-2 hover:ring-blue-400 transition-shadow" />
+                : <div className="w-12 h-12 rounded-full bg-blue-600 flex items-center justify-center text-white font-bold hover:ring-2 hover:ring-blue-400 transition-shadow">
                     {(searchResult.display_name || searchResult.zalo_name || 'U').charAt(0).toUpperCase()}
                   </div>}
             </button>
@@ -220,10 +221,10 @@ export default function CRMSearchTab() {
               ? <span className="flex-1 text-center text-sm text-red-400 py-2 border border-red-700 rounded-lg">{trx('<0/> Đã chặn', { 0: <CloseIcon className="w-4 h-4 inline" /> })}</span>
               : isAlreadyFriend
                 ? <span className="flex-1 text-center text-sm text-green-400 py-2 border border-green-700 rounded-lg">{tr('✓ Đã là bạn bè')}</span>
-                : <button onClick={() => openAddFriendModal(searchResult.uid, searchResult.display_name || searchResult.zalo_name, searchResult.avatar)} className="btn-primary flex-1 text-sm">{tr('Kết bạn')}</button>}
+                : <button onClick={() => openAddFriendModal(searchResult.uid, searchResult.display_name || searchResult.zalo_name, searchResult.avatar)} className="press btn-primary flex-1 text-sm">{tr('Kết bạn')}</button>}
             <button onClick={() => handleMessage(searchResult.uid, { displayName: searchResult.display_name || searchResult.zalo_name, avatar: searchResult.avatar })}
-              className="btn-primary flex-1 text-sm flex items-center justify-center gap-1">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              className="press btn-primary flex-1 text-sm flex items-center justify-center gap-1">
+              <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
               </svg>
               {tr('Nhắn tin')}
@@ -249,8 +250,8 @@ export default function CRMSearchTab() {
         <div className="flex items-center justify-between mb-2.5">
           <span className="text-xs font-semibold text-foreground/80 uppercase tracking-wide">{tr('Gợi ý kết bạn')}</span>
           <button onClick={loadRecommendations} disabled={recsLoading}
-            className="flex items-center gap-1 text-[11px] text-blue-400 hover:text-blue-300 disabled:opacity-40 transition-colors">
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
+            className="flex items-center gap-1 text-11 text-blue-400 hover:text-blue-300 disabled:opacity-40 transition-colors">
+            <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
               className={recsLoading ? 'animate-spin' : ''}>
               <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
             </svg>
@@ -288,25 +289,25 @@ export default function CRMSearchTab() {
                       title={tr('Xem thông tin')}
                     >
                       {rec.avatar
-                        ? <img src={rec.avatar} alt="" className="w-14 h-14 rounded-full object-cover hover:ring-2 hover:ring-blue-400 transition-all" />
-                        : <div className="w-14 h-14 rounded-full bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center text-white text-xl font-bold hover:ring-2 hover:ring-blue-400 transition-all">
+                        ? <img src={rec.avatar} alt="" className="w-14 h-14 rounded-full object-cover hover:ring-2 hover:ring-blue-400 transition-shadow" />
+                        : <div className="w-14 h-14 rounded-full bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center text-white text-xl font-bold hover:ring-2 hover:ring-blue-400 transition-shadow">
                             {(name || 'U').charAt(0).toUpperCase()}
                           </div>}
                     </button>
                     <div className="text-center w-full min-w-0">
                       <p className="text-xs font-semibold text-foreground truncate leading-tight">{name}</p>
-                      {phone && <p className="text-[11px] text-muted-foreground truncate mt-0.5">{phone}</p>}
-                      <p className="text-[11px] text-muted-foreground truncate mt-0.5 italic" title={reason}>{reason}</p>
+                      {phone && <p className="text-11 text-muted-foreground truncate mt-0.5">{phone}</p>}
+                      <p className="text-11 text-muted-foreground truncate mt-0.5 italic" title={reason}>{reason}</p>
                     </div>
                     <div className="flex gap-1.5 w-full mt-auto">
                       <button onClick={() => openAddFriendModal(rec.userId, name, rec.avatar || '')}
-                        className="flex-1 bg-blue-600 hover:bg-blue-700 text-white text-[11px] py-1.5 rounded-lg transition-colors font-medium">
+                        className="press flex-1 bg-blue-600 hover:bg-blue-700 text-white text-11 py-1.5 rounded-lg transition-colors font-medium">
                         {tr('Kết bạn')}
                       </button>
                       <button
                         onClick={() => setDismissedRecs(prev => new Set([...prev, rec.userId]))}
                         title={tr('Bỏ qua')}
-                        className="w-7 flex-shrink-0 flex items-center justify-center bg-muted hover:bg-accent rounded-lg text-muted-foreground hover:text-foreground transition-colors text-xs">
+                        className="press-sm w-7 flex-shrink-0 flex items-center justify-center bg-muted hover:bg-accent rounded-lg text-muted-foreground hover:text-foreground transition-colors text-xs">
                         ✕
                       </button>
                     </div>

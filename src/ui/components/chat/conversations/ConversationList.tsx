@@ -14,7 +14,9 @@ import DataAccessor, {
 } from '@/lib/data/DataAccessor';
 import { useEmployeeStore } from '@/store/employee/employeeStore';
 import { useEmployeeResync } from '@/hooks/accounts/useEmployeeResync';
-import { Button, EmptyState } from '@/components/ui';
+import {
+  Button, DateInput, Dialog, DialogBody, DialogClose, DialogHeader, DialogTitle, EmptyState, Input,
+} from '@/components/ui';
 import { clearRestoredThread, markThreadRestored } from '@/lib/chat/read/restoredThread';
 import { getFilteredUnreadCount } from '@/lib/notifications/badgeUtils';
 import { InviteToGroupModal } from '../groups/GroupModals';
@@ -28,18 +30,21 @@ import { setZaloConversationHidden, tryUnlockHiddenFromSearch, useHiddenAutoRelo
 import type { OpenQuickConversation } from '../quick/quickActions';
 import { showConfirm, showConfirmChoice } from '../../common/ConfirmDialog';
 import LabelPicker, { EditLabelsModal } from './LabelPicker';
+import LabelFilterMenu from './LabelFilterMenu';
 import AddFriendModal from '../../common/profile/AddFriendModal';
 import ConversationGroupAvatar from './ConversationGroupAvatar';
 import TelegramAvatarSlot from './TelegramAvatarSlot';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
 import { requestGroupAvatar } from '@/lib/chat/conversations/groupAvatarLoader';
 import { requestTelegramUserAvatar } from '@/lib/chat/telegram/telegramAvatarLoader';
-import { BellIcon, BellOffIcon, BookmarkIcon, BoxIcon, EyeIcon, EyeOffIcon, CalendarIcon, ChatIcon, CheckCircleIcon, CheckIcon, CircleIcon, ClipboardListIcon, CloseIcon, CloudIcon, FolderIcon, GlobeIcon, HardDriveIcon, ImageIcon, InboxIcon, LinkIcon, MapPinIcon, MessageCircleIcon, PaperclipIcon, PinIcon, PluginIcon, StarIcon, TargetIcon, TrashIcon, UsersIcon } from '@/components/common/icons';
+import { BellIcon, BellOffIcon, BookmarkIcon, BoxIcon, EyeIcon, EyeOffIcon, CalendarIcon, ChatIcon, CheckCircleIcon, CheckIcon, CircleIcon, ClipboardListIcon, CloseIcon, CloudIcon, FolderIcon, GlobeIcon, ImageIcon, InboxIcon, LinkIcon, MapPinIcon, MessageCircleIcon, PaperclipIcon, PinIcon, PluginIcon, StarIcon, TargetIcon, TrashIcon, UsersIcon } from '@/components/common/icons';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import GlobalSearchPanel from './GlobalSearchPanel';
 import StarredMessagesPanel from './StarredMessagesPanel';
 import AutoMarkReadModal from './AutoMarkReadModal';
 import { useAutoReadStore } from '@/store/chat/autoReadStore';
+import { Popover } from '@/components/ui/popover';
+import { useOverlayMotion } from '@/components/ui/dialog';
 import { markConversationRead } from '@/lib/chat/read/markConversationRead';
 import { useStarredStore } from '@/store/chat/starredStore';
 import type { StarredItem } from '@/lib/chat/messages/starredMessages';
@@ -66,17 +71,21 @@ import {
 } from '@/lib/chat/conversations/conversationDateRange';
 import useIsMobile from '@/hooks/layout/useIsMobile';
 import ChannelBadge, { ChannelBadgeOverlay } from '../../common/avatars/ChannelBadge';
-import { getCapability, channelSupports, getChannelLabel, type Channel } from '@/../configs/channels/channelConfig';
+import { getCapability, channelSupports, getChannelLabel, getAvailableChannels, type Channel } from '@/../configs/channels/channelConfig';
 import { extractUserProfile } from '../../../../utils/zalo/profileUtils';
 import { refreshContactAlias } from '../../../hooks/chat/useZaloEvents';
 import PageLoading from '@/components/common/PageLoading';
-import { CHANNEL, isFacebook, isZalo, isNonZalo, isTelegram, isTelegramUser } from '@/lib/channels/channelHelper';
+import { CHANNEL, isFacebook, isInstagram, isZalo, isNonZalo, isTelegram, isTelegramUser, isWhatsApp } from '@/lib/channels/channelHelper';
+import { syncIgPin, syncIgMute, syncIgUnmute, acceptIgRequest, deleteIgChat } from '../instagram/igChatState';
+import { syncWaArchive, syncWaMarkUnread, syncWaMute, syncWaPin, syncWaUnmute } from '../whatsapp/waChatState';
 import { deleteFacebookThread, syncFacebookMute } from '@/lib/chat/facebook/facebookThreadSync';
 import { getTelegramMembershipNotice, isTelegramNonMember } from '@/lib/telegram/telegramMembership';
 import { getAdapter } from '@/lib/channels/adapters/registry';
 import ForumTopicsPanel from '../telegram/forum/ForumTopicsPanel';
+import { shouldCloseForumPanel } from '@/lib/chat/telegram/forumPanelState';
 import { tr, appLocale, dateTimeFormat } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { scalePx } from '@/lib/app/uiScale';
 
 interface LabelData { id: number; text: string; color: string; emoji: string; conversations: string[]; textKey?: string; offset?: number; createTime?: number; }
 interface LocalLabelData {
@@ -256,6 +265,8 @@ export default function ConversationList() {
   const [filterLabelMode, setFilterLabelMode] = useState<'all' | 'any'>('all'); // 'all' = AND, 'any' = OR
   const [filterDropdownOpen, setFilterDropdownOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  // Motion for the ⋮ menu (ref set below); the hook must run on every render
+  const moreMenuMotionRef = useOverlayMotion('popover');
   // Zalo pins / in-app pins per ACCOUNT: a failed load keeps the old pin set of that exact account (previously
   // was replaced with an empty set, and switching accounts also carried the previous account's pin set over).
   const [zaloPinsByAccount, setZaloPinsByAccount] = useState<Record<string, Set<string>>>({});
@@ -292,6 +303,37 @@ export default function ConversationList() {
   const [forumChatId, setForumChatId] = useState<string | null>(null);
   const [forumChatName, setForumChatName] = useState('');
   const [forumAccountId, setForumAccountId] = useState<string | null>(null);
+
+  // Topics can be turned off on Telegram at any time (event:forumTopicsChanged
+  // or a background recheck). The open panel then closes by itself and the
+  // group stays on screen as a normal chat: activeTopicId is null, so every
+  // message of the group is shown.
+  const forumContactIsForum = useChatStore((s) => {
+    if (!forumAccountId || !forumChatId) return undefined;
+    return (s.contacts[forumAccountId] || []).find((c) => String(c.contact_id) === String(forumChatId))?.is_forum;
+  });
+  // Close the panel and drop any open topic: with activeTopicId null the chat
+  // window loads and shows every message of the group.
+  const closeForumPanel = useCallback((chatId: string) => {
+    setForumChatId(null);
+    setForumAccountId(null);
+    if (useChatStore.getState().activeThreadId === chatId) {
+      useChatStore.setState({ activeTopicId: null, activeForumTopicId: null, activeTopicTitle: null });
+    }
+  }, []);
+
+  useEffect(() => {
+    if (forumChatId && forumAccountId && shouldCloseForumPanel(forumContactIsForum)) {
+      closeForumPanel(forumChatId);
+    }
+  }, [forumChatId, forumAccountId, forumContactIsForum, closeForumPanel]);
+
+  const handleForumNotForum = useCallback(() => {
+    if (!forumAccountId || !forumChatId) return;
+    useChatStore.getState().updateContact(forumAccountId, { contact_id: forumChatId, is_forum: 0 } as any);
+    closeForumPanel(forumChatId);
+    showNotification(tr('Nhóm này đã tắt chủ đề'), 'info');
+  }, [forumAccountId, forumChatId, closeForumPanel, showNotification]);
   // Merged inbox (no account filter): My Documents lists of the accounts, opened from the shared "My Documents" row
   const [myDocsPanelOpen, setMyDocsPanelOpen] = useState(false);
   const ctxRef = useRef<HTMLDivElement>(null);
@@ -307,8 +349,8 @@ export default function ConversationList() {
     if (!muteSubmenuId || !row || !submenu) return;
     const rect = row.getBoundingClientRect();
     const next = {
-      left: rect.right + submenu.offsetWidth + 8 > window.innerWidth,
-      up: rect.top + submenu.offsetHeight + 8 > window.innerHeight,
+      left: rect.right + submenu.offsetWidth + scalePx(8) > window.innerWidth,
+      up: rect.top + submenu.offsetHeight + scalePx(8) > window.innerHeight,
     };
     setMuteSubmenuSide(prev => (prev.left === next.left && prev.up === next.up ? prev : next));
   }, [muteSubmenuId]);
@@ -1000,13 +1042,10 @@ export default function ConversationList() {
 
   // Close context menu and dropdowns on outside click
   useEffect(() => {
-    if (!ctxMenu && !filterDropdownOpen && !moreMenuOpen) return;
+    if (!ctxMenu && !moreMenuOpen) return;
     const handler = (e: MouseEvent) => {
       if (ctxMenu && ctxRef.current && !ctxRef.current.contains(e.target as Node)) {
         setCtxMenu(null); setLabelPickerId(null); setMuteSubmenuId(null);
-      }
-      if (filterDropdownOpen && filterRef.current && !filterRef.current.contains(e.target as Node)) {
-        setFilterDropdownOpen(false);
       }
       if (moreMenuOpen && moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
         setMoreMenuOpen(false);
@@ -1014,7 +1053,7 @@ export default function ConversationList() {
     };
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
-  }, [ctxMenu, filterDropdownOpen, moreMenuOpen]);
+  }, [ctxMenu, moreMenuOpen]);
 
   const accountContacts = activeAccountId ? (contacts[activeAccountId] || []) : [];
   // Do not count unread of conversations in the "Khác" folder
@@ -1632,31 +1671,38 @@ export default function ConversationList() {
         setForumChatId(contactId);
         setForumChatName(contact?.display_name || contactId);
         setForumAccountId(zaloId);
-      } else {
-        // Revalidate groups that are not already known forums. A forum can be
-        // enabled after the first sync, so a cached `0` must not hide topics.
-        (async () => {
-          try {
-            const adapter = (await import('@/lib/channels/adapters/registry')).getAdapter('telegram_user');
-            // The main process checks its authoritative Telegram peer registry
-            // first and heals a stale contacts.is_forum flag when necessary.
-            const forumRes = await (adapter as any).isForum({ accountId: zaloId, threadId: contactId, forceApi: false });
-            const current = useChatStore.getState();
-            const stillSelected = current.activeThreadId === contactId
-              && useAccountStore.getState().activeAccountId === zaloId;
-            if (!stillSelected) return;
-            if (forumRes?.success && forumRes.isForum) {
-              // Update contact in store
-              useChatStore.getState().updateContact(zaloId, { contact_id: contactId, is_forum: 1 } as any);
+      }
+      // Revalidate every group in the background, cached forums included: the
+      // group may have turned topics off on Telegram since the last sync. A
+      // forum can also be enabled after the first sync, so a cached `0` must
+      // not hide topics.
+      (async () => {
+        try {
+          const adapter = (await import('@/lib/channels/adapters/registry')).getAdapter('telegram_user');
+          // The main process checks its authoritative Telegram peer registry
+          // first and heals a stale contacts.is_forum flag when necessary.
+          const forumRes = await (adapter as any).isForum({ accountId: zaloId, threadId: contactId, forceApi: false });
+          const current = useChatStore.getState();
+          const stillSelected = current.activeThreadId === contactId
+            && useAccountStore.getState().activeAccountId === zaloId;
+          if (!stillSelected) return;
+          if (forumRes?.success && forumRes.isForum) {
+            // Update contact in store
+            useChatStore.getState().updateContact(zaloId, { contact_id: contactId, is_forum: 1 } as any);
+            // A cached forum already had its panel opened above: do not reopen
+            // it after the user pressed back.
+            if (Number(cachedIsForum) !== 1) {
               setForumChatId(contactId);
               setForumChatName(contact?.display_name || contactId);
               setForumAccountId(zaloId);
-            } else if (forumRes?.success) {
-              useChatStore.getState().updateContact(zaloId, { contact_id: contactId, is_forum: 0 } as any);
             }
-          } catch {}
-        })();
-      }
+          } else if (forumRes?.success) {
+            useChatStore.getState().updateContact(zaloId, { contact_id: contactId, is_forum: 0 } as any);
+            // Topics are off: back to the normal chat, showing every message.
+            closeForumPanel(contactId);
+          }
+        } catch {}
+      })();
     }
 
     // Load messages (skip if forum detected later)
@@ -2005,6 +2051,33 @@ export default function ConversationList() {
       await handleToggleLocalPin(contactId);
       return;
     }
+    // WhatsApp: the pin goes to the phone (app state), never through the Zalo API
+    if (isWhatsApp(acc.channel)) {
+      // WhatsApp keeps the pin in the local pin table (the service writes it from the chatState event)
+      const waWasPinned = localPinnedThreads.has(contactId);
+      const err = await syncWaPin(acc.zalo_id, contactId, !waWasPinned);
+      if (err) {
+        showNotification(tr('Lỗi ghim: {{v1}}', { v1: err }), 'error');
+      } else {
+        setLocalPinsByAccount(prev => withThreadPinned(prev, acc.zalo_id, contactId, !waWasPinned));
+        showNotification(waWasPinned ? tr('Đã bỏ ghim hội thoại') : tr('Đã ghim hội thoại'), 'success');
+      }
+      setCtxMenu(null);
+      return;
+    }
+    // Instagram: the pin is kept in the local pin table (the service writes it), never through the Zalo API
+    if (isInstagram(acc.channel)) {
+      const igWasPinned = localPinnedThreads.has(contactId);
+      const err = await syncIgPin(acc.zalo_id, contactId, !igWasPinned);
+      if (err) {
+        showNotification(tr('Lỗi ghim: {{v1}}', { v1: err }), 'error');
+      } else {
+        setLocalPinsByAccount(prev => withThreadPinned(prev, acc.zalo_id, contactId, !igWasPinned));
+        showNotification(igWasPinned ? tr('Đã bỏ ghim hội thoại') : tr('Đã ghim hội thoại'), 'success');
+      }
+      setCtxMenu(null);
+      return;
+    }
     // Telegram: sync the pin to the Telegram server
     if (isTelegramUser(acc.channel)) {
       const result = await ipc.telegramUser?.setDialogPin({ accountId: acc.zalo_id, chatId: contactId, pinned: !wasPinned });
@@ -2107,6 +2180,14 @@ export default function ConversationList() {
       syncFacebookMute(zId, contactId, true, until).then(err => { if (err) showNotification(err, 'error'); });
       return;
     }
+    if (accObj && isInstagram(accObj.channel)) {
+      syncIgMute(zId, contactId, until).then(err => { if (err) showNotification(tr('Không thể đồng bộ tắt thông báo với Instagram: {{v1}}', { v1: err }), 'error'); });
+      return;
+    }
+    if (accObj && isWhatsApp(accObj.channel)) {
+      syncWaMute(zId, contactId, until).then(err => { if (err) showNotification(tr('Không thể đồng bộ tắt thông báo với WhatsApp: {{v1}}', { v1: err }), 'error'); });
+      return;
+    }
     if (!accObj || !channelSupports(accObj.channel || CHANNEL.ZALO, 'supportsMuteSync')) return;
     const auth = buildZaloAuth(accObj);
     const contact = (useChatStore.getState().contacts[zId] || []).find(c => c.contact_id === contactId);
@@ -2131,6 +2212,14 @@ export default function ConversationList() {
     }
     if (accObj2 && isFacebook(accObj2.channel)) {
       syncFacebookMute(zId, contactId, false).then(err => { if (err) showNotification(err, 'error'); });
+      return;
+    }
+    if (accObj2 && isInstagram(accObj2.channel)) {
+      syncIgUnmute(zId, contactId).then(err => { if (err) showNotification(tr('Không thể đồng bộ bật thông báo với Instagram: {{v1}}', { v1: err }), 'error'); });
+      return;
+    }
+    if (accObj2 && isWhatsApp(accObj2.channel)) {
+      syncWaUnmute(zId, contactId).then(err => { if (err) showNotification(tr('Không thể đồng bộ bật thông báo với WhatsApp: {{v1}}', { v1: err }), 'error'); });
       return;
     }
     if (!accObj2 || !channelSupports((accObj2.channel || CHANNEL.ZALO) as Channel, 'supportsMuteSync')) return;
@@ -2177,7 +2266,14 @@ export default function ConversationList() {
       syncFacebookMute(zId, contactId, true, 0).catch(() => {});
       return;
     }
-    if (!channelSupports(ch, 'supportsMuteSync')) return;
+    // WhatsApp: "Khác" is its archive (the archive flag is kept in contacts.telegram_archived)
+    if (isWhatsApp(ch)) {
+      useChatStore.getState().updateContact(zId, { contact_id: contactId, telegram_archived: 1 });
+      syncWaArchive(zId, contactId, true).then(err => { if (err) showNotification(tr('Không thể đồng bộ lưu trữ với WhatsApp: {{v1}}', { v1: err }), 'error'); });
+      return;
+    }
+    // Only Zalo has a server-side mute wired here (WhatsApp / Instagram add theirs later; never use the Zalo API for them)
+    if (!isZalo(ch) || !channelSupports(ch, 'supportsMuteSync')) return;
     const auth = buildZaloAuth(accObj);
     const contact = (useChatStore.getState().contacts[zId] || []).find(c => c.contact_id === contactId);
     const threadType = contact?.contact_type === 'group' ? 1 : 0;
@@ -2207,7 +2303,24 @@ export default function ConversationList() {
       syncFacebookMute(zId, contactId, false).catch(() => {});
       return;
     }
-    if (!channelSupports(ch2, 'supportsMuteSync')) return;
+    if (isInstagram(ch2)) {
+      // A message request moves to the main inbox on Instagram too; other conversations only change folder in Deplao
+      const igContact = (useChatStore.getState().contacts[zId] || []).find(c => c.contact_id === contactId);
+      if (Number((igContact as any)?.fb_request) === 1) {
+        void acceptIgRequest(zId, contactId).then(err => {
+          if (err) showNotification(tr('Không chấp nhận được tin nhắn chờ: {{v1}}', { v1: err }), 'error');
+          else useChatStore.getState().updateContact(zId, { contact_id: contactId, fb_request: 0, is_in_others: 0 } as any);
+        });
+      }
+      return;
+    }
+    if (isWhatsApp(ch2)) {
+      useChatStore.getState().updateContact(zId, { contact_id: contactId, telegram_archived: 0 });
+      void syncWaArchive(zId, contactId, false).then(err => { if (err) showNotification(tr('Không thể đồng bộ lưu trữ với WhatsApp: {{v1}}', { v1: err }), 'error'); });
+      void syncWaUnmute(zId, contactId);
+      return;
+    }
+    if (!isZalo(ch2) || !channelSupports(ch2, 'supportsMuteSync')) return;
     const auth2 = { cookies: accObj2.cookies, imei: accObj2.imei, userAgent: accObj2.user_agent };
     const contact = (useChatStore.getState().contacts[zId] || []).find(c => c.contact_id === contactId);
     const threadType = contact?.contact_type === 'group' ? 1 : 0;
@@ -2244,6 +2357,7 @@ export default function ConversationList() {
       // Kept in the DB on every channel (stays after a restart, a read on the phone or my own message); Zalo also marks it on Zalo
       useChatStore.getState().updateContact(zId, { contact_id: contactId, unread_count: Math.max(1, contact?.unread_count || 0), marked_unread: 1 });
       DataAccessor.setMarkedUnread({ zaloId: zId, contactId }).catch(() => {});
+      if (accObj && isWhatsApp(accObj.channel)) void syncWaMarkUnread(zId, contactId, true);
       if (auth) zaloApi('addUnreadMark', { auth, threadId: contactId, type: threadType }).catch(() => {});
     }
     setCtxMenu(null);
@@ -2334,7 +2448,7 @@ export default function ConversationList() {
     if (!zId) return;
     const accObj = useAccountStore.getState().accounts.find(a => a.zalo_id === zId);
     // Deplao deletes its own copy; the conversation is deleted on Zalo / Messenger too only when the box is ticked
-    const platformName = accObj && isZalo(accObj.channel) ? 'Zalo' : accObj && isFacebook(accObj.channel) ? 'Messenger' : '';
+    const platformName = accObj && isZalo(accObj.channel) ? 'Zalo' : accObj && isFacebook(accObj.channel) ? 'Messenger' : accObj && isInstagram(accObj.channel) ? 'Instagram' : '';
     const dialog = {
       title: tr('Xóa hội thoại này?'),
       message: tr('Toàn bộ tin nhắn sẽ bị xóa khỏi ứng dụng và không thể khôi phục.'),
@@ -2380,6 +2494,12 @@ export default function ConversationList() {
       if (err) showNotification(err, 'warning');
     }
 
+    // Instagram: delete it from the Instagram inbox too (the other people keep it); Deplao deletes its copy either way
+    if (alsoOnPlatform && accObj && isInstagram(accObj.channel)) {
+      const err = await deleteIgChat(zId, contactId);
+      if (err) showNotification(err, 'warning');
+    }
+
     await DataAccessor.deleteConversation({ zaloId: zId, contactId });
     removeContact(zId, contactId);
     if (activeThreadId === contactId) setActiveThread(null);
@@ -2403,7 +2523,7 @@ export default function ConversationList() {
     // My Documents: Zalo always pinned at the top, cannot be unpinned / moved into "Khác" (Other) / invited into a group
     const ctxIsMyDocs = isMyDocumentsContact(contact, accountOf(ctxZaloId));
     return (
-      <div ref={ctxRef} className="fixed z-50 bg-card border border-border rounded-xl shadow-2xl py-1 min-w-[190px]"
+      <div ref={ctxRef} className="fixed z-50 bg-card border border-border rounded-xl shadow-2xl py-1 min-w-[11.875rem]"
         style={ctxMenuStyle}>
         <CtxItem icon={hasUnread ? <CheckIcon className="w-4 h-4" /> : <CircleIcon className="w-4 h-4" />} label={hasUnread ? tr('Đánh dấu đã đọc') : tr('Đánh dấu chưa đọc')} onClick={() => handleMarkRead(contact.contact_id, hasUnread, ctxZaloId)} />
         {/* Replied / not replied (1:1, does not send a message): if the customer writes again, it becomes not replied again */}
@@ -2424,7 +2544,7 @@ export default function ConversationList() {
             <CtxItem icon={<BellOffIcon className="w-4 h-4" />} label={tr('Tắt thông báo')} hasArrow onClick={() => {}} />
           )}
           {!isMuted && muteSubmenuId === contact.contact_id && (
-            <div ref={muteSubmenuRef} className={`absolute ${muteSubmenuSide.left ? 'right-full' : 'left-full'} ${muteSubmenuSide.up ? 'bottom-0' : 'top-0'} bg-card border border-border rounded-xl shadow-xl min-w-[200px] py-1 z-50`}>
+            <div ref={muteSubmenuRef} className={`absolute ${muteSubmenuSide.left ? 'right-full' : 'left-full'} ${muteSubmenuSide.up ? 'bottom-0' : 'top-0'} bg-card border border-border rounded-xl shadow-xl min-w-[12.5rem] py-1 z-50`}>
               {MUTE_OPTIONS.map(opt => (
                 <button key={opt.label} onClick={() => handleMute(contact.contact_id, opt.until(), ctxZaloId)}
                   className="w-full flex items-center px-4 py-2 text-sm text-foreground/80 hover:bg-muted hover:text-foreground text-left transition-colors">
@@ -2436,9 +2556,9 @@ export default function ConversationList() {
         </div>
 
         {ctxChannelCap.supportsPinConversation && !ctxIsMyDocs && (
-          <CtxItem icon={isPinned ? <MapPinIcon className="w-4 h-4" /> : <PinIcon className="w-4 h-4" />} label={isPinned ? tr('Bỏ ghim ({{v1}})', { v1: isTelegramUser(contact.channel) ? 'Telegram' : 'Zalo' }) : tr('Ghim (đồng bộ {{v1}})', { v1: isTelegramUser(contact.channel) ? 'Telegram' : 'Zalo' })} onClick={() => handleTogglePin(contact.contact_id, threadType)} />
+          <CtxItem icon={((isWhatsApp(contact.channel) || isInstagram(contact.channel)) ? isLocalPinned : isPinned) ? <MapPinIcon className="w-4 h-4" /> : <PinIcon className="w-4 h-4" />} label={((isWhatsApp(contact.channel) || isInstagram(contact.channel)) ? isLocalPinned : isPinned) ? tr('Bỏ ghim ({{v1}})', { v1: isWhatsApp(contact.channel) ? 'WhatsApp' : isInstagram(contact.channel) ? 'Instagram' : isTelegramUser(contact.channel) ? 'Telegram' : 'Zalo' }) : tr('Ghim (đồng bộ {{v1}})', { v1: isWhatsApp(contact.channel) ? 'WhatsApp' : isInstagram(contact.channel) ? 'Instagram' : isTelegramUser(contact.channel) ? 'Telegram' : 'Zalo' })} onClick={() => handleTogglePin(contact.contact_id, threadType)} />
         )}
-        {!ctxIsMyDocs && (
+        {!ctxIsMyDocs && !isWhatsApp(contact.channel) && !isInstagram(contact.channel) && (
           <CtxItem icon={isLocalPinned ? <BookmarkIcon className="w-4 h-4" /> : <PaperclipIcon className="w-4 h-4" />} label={isLocalPinned ? tr('Bỏ ghim trong app') : tr('Ghim trong app')} onClick={() => handleToggleLocalPin(contact.contact_id)} />
         )}
         {!ctxIsMyDocs && isZalo(contact.channel) && (ctxHidden ? (
@@ -2501,6 +2621,7 @@ export default function ConversationList() {
           chatName={forumChatName}
           activeTopicId={activeTopicId}
           compact={false}
+          onNotForum={handleForumNotForum}
           onSelectTopic={(topicId, topicTitle, forumTopicId, topMessageId) => {
             useChatStore.getState().setMessages(forumAccountId, forumChatId, [], topicId);
             useChatStore.setState({
@@ -2560,7 +2681,7 @@ export default function ConversationList() {
       onClick={clearPhoneSearch}
       title={tr('Ẩn kết quả tìm kiếm')}
       aria-label={tr('Ẩn kết quả tìm kiếm')}
-      className="p-1 rounded-lg flex items-center justify-center flex-shrink-0 text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+      className="p-1 rounded-lg flex items-center justify-center flex-shrink-0 text-muted-foreground hover:text-foreground hover:bg-accent transition-colors press-sm"
     >
       <CloseIcon className="w-4 h-4" />
     </button>
@@ -2571,24 +2692,25 @@ export default function ConversationList() {
       {/* Search row - Zalo style */}
       <div className="px-2 pt-2 pb-1 border-b border-border flex items-center gap-1.5">
         {/* Search input wrapper */}
-        <div className={`flex items-center gap-2 bg-muted/60 border rounded-full px-3 py-1.5 transition-all flex-1 min-w-0 ${searchPanelOpen ? 'border-blue-500 bg-muted' : 'border-input hover:border-border-strong'}`}>
+        <div className={`flex items-center gap-2 bg-muted/60 border rounded-full px-3 py-1.5 transition-colors flex-1 min-w-0 ${searchPanelOpen ? 'border-blue-500 bg-muted' : 'border-input hover:border-border-strong'}`}>
           {/* Magnifier that is also the Zalo hidden conversation mark (ZL-03): red = there are hidden conversations (click = read them again from Zalo); viewing → click to hide again */}
           <ZaloHiddenMark accountIds={mergedInboxMode ? mergedInboxAccounts : [activeAccountId]} onFocusSearch={() => searchInputRef.current?.focus()} />
-          <input
+          {/* Borderless kit Input: the pill above is the visible control */}
+          <Input
             ref={searchInputRef}
             type="text"
             value={search}
             onChange={e => handleSearchChange(e.target.value)}
             onKeyDown={e => { if (e.key === 'Escape') { setSearchPanelOpen(false); setSearch(''); searchInputRef.current?.blur(); } }}
             placeholder={tr('Tìm kiếm...')}
-            className="flex-1 bg-transparent text-sm text-foreground placeholder-subtle-foreground focus:outline-none min-w-0"
+            className="h-auto flex-1 min-w-0 border-0 bg-transparent px-0 py-0 shadow-none hover:border-0 focus-visible:border-0 focus-visible:ring-0"
           />
           {search && (
             <button
               onClick={() => { setSearch(''); clearPhoneSearch(); setSearchPanelOpen(false); searchInputRef.current?.blur(); }}
-              className="w-4 h-4 rounded-full bg-accent hover:bg-gray-400 flex items-center justify-center text-gray-900 flex-shrink-0 transition-colors"
+              className="w-4 h-4 rounded-full bg-accent hover:bg-gray-400 flex items-center justify-center text-gray-900 flex-shrink-0 transition-colors press-sm"
             >
-              <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
+              <svg width="0.5rem" height="0.5rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
                 <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
               </svg>
             </button>
@@ -2730,163 +2852,64 @@ export default function ConversationList() {
             }}
             fullWidth
           />
-          {filter === 'label' && filterDropdownOpen && (
-            <div className="absolute top-full left-0 z-50 bg-card border border-border rounded-xl shadow-xl min-w-[220px] py-1">
-              {/* Local / Zalo sub-tabs */}
-              <div className="px-2 pt-1.5 pb-1 border-b border-border/60">
-                <div className="flex bg-muted/60 rounded-md p-0.5 gap-0.5">
-                  <button onClick={() => { setFilterLabelSource('local'); setFilterLabelIds([]); }}
-                    className={`flex-1 px-2 py-1 rounded text-[11px] font-medium transition-colors ${
-                      effectiveFilterLabelSource === 'local' ? 'bg-blue-600 text-white' : 'text-muted-foreground hover:text-foreground'
-                    }`}>{trx('<0/> Local', { 0: <HardDriveIcon className="w-4 h-4 inline" /> })}</button>
-                  {canUseZaloLabelFilter && (
-                    <button onClick={() => { setFilterLabelSource('zalo'); setFilterLabelIds([]); }}
-                      className={`flex-1 px-2 py-1 rounded text-[11px] font-medium transition-colors ${
-                        effectiveFilterLabelSource === CHANNEL.ZALO ? 'bg-blue-600 text-white' : 'text-muted-foreground hover:text-foreground'
-                      }`}><CloudIcon className="w-4 h-4 inline" /> Zalo</button>
-                  )}
-                </div>
-              </div>
-
-              {/* AND/OR filter mode radio */}
-              <div className="px-2 py-1.5 border-b border-border/60">
-                <div className="flex flex-col gap-1">
-                  <label className="flex items-center gap-2 px-1 py-0.5 rounded hover:bg-muted/50 cursor-pointer text-xs"
-                    onClick={() => setFilterLabelMode('all')}>
-                    <div className={`w-3.5 h-3.5 rounded-full border-2 flex items-center justify-center flex-shrink-0 ${filterLabelMode === 'all' ? 'border-blue-500' : 'border-border-strong'}`}>
-                      {filterLabelMode === 'all' && <div className="w-2 h-2 rounded-full bg-blue-500" />}
-                    </div>
-                    <span className="text-foreground/80">{tr('Tất cả nhãn đã chọn')}</span>
-                  </label>
-                  <label className="flex items-center gap-2 px-1 py-0.5 rounded hover:bg-muted/50 cursor-pointer text-xs"
-                    onClick={() => setFilterLabelMode('any')}>
-                    <div className={`w-3.5 h-3.5 rounded-full border-2 flex items-center justify-center flex-shrink-0 ${filterLabelMode === 'any' ? 'border-blue-500' : 'border-border-strong'}`}>
-                      {filterLabelMode === 'any' && <div className="w-2 h-2 rounded-full bg-blue-500" />}
-                    </div>
-                    <span className="text-foreground/80">{tr('Có chứa 1 trong số nhãn')}</span>
-                  </label>
-                </div>
-              </div>
-
-              {effectiveFilterLabelSource === 'local' ? (
-                /* ── Local labels list (multi-select) ── */
-                <>
-                  <button onClick={() => { setFilterLabelIds([]); setFilterDropdownOpen(false); }}
-                    className={`w-full flex items-center gap-2 px-3 py-1.5 text-xs hover:bg-muted text-left ${filterLabelIds.length === 0 ? 'text-foreground' : 'text-muted-foreground'}`}>
-                    <span className="w-3 h-3 rounded-full bg-accent flex-shrink-0" />
-                    <span className="text-blue-700">{tr('Tất cả Nhãn Local')}</span>
-                    {filterLabelIds.length === 0 && <span className="ml-auto text-blue-600">✓</span>}
-                  </button>
-                  {localLabels.length === 0 && localLabelsLoadFailed ? (
-                    <LoadFailedNotice text={tr('Không tải được Nhãn Local')} onRetry={reloadVisibleLocalLabels} />
-                  ) : localLabels.length === 0 ? (
-                    <p className="text-xs text-muted-foreground px-3 py-2 italic">{tr('Chưa có Nhãn Local')}</p>
-                  ) : localLabels.map(l => {
-                    const isActive = filterLabelIds.includes(l.id);
-                    return (
-                      <button key={l.id} onClick={() => {
-                        setFilterLabelIds(prev => isActive ? prev.filter(x => x !== l.id) : [...prev, l.id]);
-                      }}
-                        className={`w-full flex items-center gap-2 px-3 py-1.5 text-xs hover:bg-muted text-left ${isActive ? 'text-foreground' : 'text-foreground/80'}`}>
-                        <span className={`w-3.5 h-3.5 rounded border flex-shrink-0 flex items-center justify-center text-[10px] ${isActive ? 'bg-blue-600 border-blue-600 text-white' : 'border-border-strong'}`}>
-                          {isActive && '✓'}
-                        </span>
-                        <span className="w-3 h-3 rounded-full flex-shrink-0" style={{ backgroundColor: l.color || '#3b82f6' }} />
-                        {l.emoji && <span>{l.emoji}</span>}
-                        <span className="truncate">{l.name}</span>
-                      </button>
-                    );
-                  })}
-                </>
-              ) : (
-                /* ── Zalo labels list ── */
-                <>
-                  {/* Update */}
-                  <div className="px-3 py-1.5 border-b border-border/60 flex items-center justify-between">
-                    <span className="text-[11px] text-muted-foreground uppercase tracking-wide font-medium">{tr('Nhãn Zalo')}</span>
-                    <button
-                      onClick={async () => {
-                        if (syncingLabels) return;
-                        setSyncingLabels(true);
-                        try {
-                          if (mergedInboxMode) {
-                            for (const zaloId of mergedInboxAccounts) {
-                              const accObj = useAccountStore.getState().accounts.find(a => a.zalo_id === zaloId);
-                              if (!accObj || !channelSupports((accObj.channel || CHANNEL.ZALO) as Channel, 'supportsLabel')) continue;
-                              const auth = buildZaloAuth(accObj);
-                              const res = await zaloApi('getLabels', { auth });
-                              if (res?.response?.labelData) setLabels(zaloId, res.response.labelData);
-                            }
-                            showNotification(tr('Đã cập nhật nhãn cho tất cả tài khoản'), 'success');
-                          } else {
-                            const acc = useAccountStore.getState().getActiveAccount();
-                            if (!acc || !activeAccountId) return;
-                            const auth = buildZaloAuth(acc, activeAccountId);
-                            const res = await zaloApi('getLabels', { auth });
-                            if (res?.response?.labelData) {
-                              setLabels(activeAccountId, res.response.labelData);
-                              setLabelsVersion(res.response.version || 0);
-                              showNotification(tr('Đã cập nhật danh sách nhãn'), 'success');
-                            }
-                          }
-                        } catch { showNotification(tr('Lỗi cập nhật nhãn'), 'error'); }
-                        finally { setSyncingLabels(false); }
-                      }}
-                      disabled={syncingLabels}
-                      className="flex items-center gap-1 text-xs text-blue-400 hover:text-blue-300 transition-colors disabled:opacity-50"
-                    >
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={syncingLabels ? 'animate-spin' : ''}>
-                        <polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/>
-                        <path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/>
-                      </svg>
-                      <span>{tr('Cập nhật')}</span>
-                    </button>
-                  </div>
-                  <button onClick={() => { setFilterLabelIds([]); setFilterDropdownOpen(false); }}
-                    className={`w-full flex items-center gap-2 px-3 py-1.5 text-xs hover:bg-muted text-left ${filterLabelIds.length === 0 ? 'text-foreground' : 'text-muted-foreground'}`}>
-                    <span className="w-3 h-3 rounded-full bg-accent flex-shrink-0" />
-                    <span>{tr('Tất cả nhãn Zalo')}</span>
-                    {filterLabelIds.length === 0 && <span className="ml-auto text-blue-400">✓</span>}
-                  </button>
-                  {(mergedInboxMode ? mergedLabels! : labels).length === 0 ? (
-                    <p className="text-xs text-muted-foreground px-3 py-2 italic">{tr('Chưa có nhãn Zalo')}</p>
-                  ) : (mergedInboxMode ? mergedLabels! : labels).map(l => {
-                    const isActive = filterLabelIds.includes(l.id);
-                    return (
-                      <button key={l.id} onClick={() => {
-                        setFilterLabelIds(prev => isActive ? prev.filter(x => x !== l.id) : [...prev, l.id]);
-                      }}
-                        className={`w-full flex items-center gap-2 px-3 py-1.5 text-xs hover:bg-muted text-left ${isActive ? 'text-foreground' : 'text-foreground/80'}`}>
-                        <span className={`w-3.5 h-3.5 rounded border flex-shrink-0 flex items-center justify-center text-[10px] ${isActive ? 'bg-blue-600 border-blue-600 text-white' : 'border-border-strong'}`}>
-                          {isActive && '✓'}
-                        </span>
-                        <span className="w-3 h-3 rounded-full flex-shrink-0" style={{ backgroundColor: l.color || '#3b82f6' }} />
-                        {l.emoji && <span>{l.emoji}</span>}
-                        <span className="truncate">{l.text}</span>
-                      </button>
-                    );
-                  })}
-                  {/* Edit Zalo label */}
-                  <div className="px-3 py-2 border-t border-border mt-1">
-                    <button
-                      onClick={() => {
-                        setFilterDropdownOpen(false);
-                        if (mergedInboxMode) setEditLabelsPickerOpen(true);
-                        else setEditLabelsZaloId(activeAccountId);
-                      }}
-                      className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
-                    >
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                        <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/>
-                        <path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/>
-                      </svg>
-                      <span>{trx('Chỉnh sửa nhãn{{v1}}', { v1: mergedInboxMode ? tr(' (chọn trang)') : '' })}</span>
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
-          )}
+          <Popover
+            open={filter === 'label' && filterDropdownOpen}
+            onOpenChange={setFilterDropdownOpen}
+            anchorRef={filterRef}
+            placement="bottom-start"
+            maxHeight={576}
+            className="flex flex-col"
+          >
+              <LabelFilterMenu
+                source={effectiveFilterLabelSource}
+                canUseZalo={canUseZaloLabelFilter}
+                onSourceChange={(next) => { setFilterLabelSource(next); setFilterLabelIds([]); }}
+                mode={filterLabelMode}
+                onModeChange={setFilterLabelMode}
+                labels={effectiveFilterLabelSource === 'local'
+                  ? localLabels.map(l => ({ id: l.id, name: l.name, color: l.color, emoji: l.emoji }))
+                  : (mergedInboxMode ? mergedLabels! : labels).map(l => ({ id: l.id, name: l.text, color: l.color, emoji: l.emoji }))}
+                selectedIds={filterLabelIds}
+                onToggle={(id) => setFilterLabelIds(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]))}
+                onShowAll={() => { setFilterLabelIds([]); setFilterDropdownOpen(false); }}
+                onDone={() => setFilterDropdownOpen(false)}
+                localLoadFailed={localLabels.length === 0 && localLabelsLoadFailed}
+                onRetryLocal={reloadVisibleLocalLabels}
+                zaloSyncing={syncingLabels}
+                onSyncZalo={async () => {
+                  if (syncingLabels) return;
+                  setSyncingLabels(true);
+                  try {
+                    if (mergedInboxMode) {
+                      for (const zaloId of mergedInboxAccounts) {
+                        const accObj = useAccountStore.getState().accounts.find(a => a.zalo_id === zaloId);
+                        if (!accObj || !channelSupports((accObj.channel || CHANNEL.ZALO) as Channel, 'supportsLabel')) continue;
+                        const auth = buildZaloAuth(accObj);
+                        const res = await zaloApi('getLabels', { auth });
+                        if (res?.response?.labelData) setLabels(zaloId, res.response.labelData);
+                      }
+                      showNotification(tr('Đã cập nhật nhãn cho tất cả tài khoản'), 'success');
+                    } else {
+                      const acc = useAccountStore.getState().getActiveAccount();
+                      if (!acc || !activeAccountId) return;
+                      const auth = buildZaloAuth(acc, activeAccountId);
+                      const res = await zaloApi('getLabels', { auth });
+                      if (res?.response?.labelData) {
+                        setLabels(activeAccountId, res.response.labelData);
+                        setLabelsVersion(res.response.version || 0);
+                        showNotification(tr('Đã cập nhật danh sách nhãn'), 'success');
+                      }
+                    }
+                  } catch { showNotification(tr('Lỗi cập nhật nhãn'), 'error'); }
+                  finally { setSyncingLabels(false); }
+                }}
+                onEditZalo={() => {
+                  setFilterDropdownOpen(false);
+                  if (mergedInboxMode) setEditLabelsPickerOpen(true);
+                  else setEditLabelsZaloId(activeAccountId);
+                }}
+              />
+          </Popover>
         </div>
 
         {/* Three-dot menu: Other (archived), Unreplied, date range, Marked messages, Auto, Channel */}
@@ -2900,7 +2923,7 @@ export default function ConversationList() {
             title={tr('Bộ lọc khác')}
           >
             <div className="relative">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+              <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="currentColor">
                 <circle cx="12" cy="5" r="2"/>
                 <circle cx="12" cy="12" r="2"/>
                 <circle cx="12" cy="19" r="2"/>
@@ -2913,7 +2936,7 @@ export default function ConversationList() {
 
           {/* z-50: the menu floats above the chat frame on the right, including the channel post comments (z-30 overlay) */}
           {moreMenuOpen && (
-            <div className="absolute top-full left-0 z-50 bg-card border border-border rounded-xl shadow-xl min-w-[210px] py-1 mt-1">
+            <div ref={moreMenuMotionRef} className="absolute top-full left-0 z-50 origin-top-left bg-card border border-border rounded-xl shadow-xl min-w-[13.125rem] py-1 mt-1">
               {/* Other (archived) at the top: click again while viewing = back to the main list */}
               <button
                 onClick={() => {
@@ -2926,7 +2949,7 @@ export default function ConversationList() {
               >
                 <span><BoxIcon className="w-4 h-4" /></span>
                 <span>{tr('Khác (lưu trữ)')}</span>
-                {othersCount > 0 && <span className="ml-auto bg-accent text-foreground text-xs rounded-full px-1.5 min-w-[18px] text-center">{othersCount}</span>}
+                {othersCount > 0 && <span className="ml-auto bg-accent text-foreground text-xs rounded-full px-1.5 min-w-[1.125rem] text-center">{othersCount}</span>}
                 {filter === 'others' && <span className="ml-auto text-blue-400">✓</span>}
                 <div className="relative group pr-2">
                   <span className="w-4 h-4 rounded-full border border-border-strong text-muted-foreground hover:border-gray-300 hover:text-foreground/80 flex items-center justify-center text-xs cursor-default select-none transition-colors">
@@ -2984,15 +3007,15 @@ export default function ConversationList() {
               </div>
               {customRangeOpen && (
                 <div className="px-3 pb-2 pt-1 space-y-1.5">
-                  <label className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                  <label className="flex items-center gap-2 text-11 text-muted-foreground">
                     <span className="w-7 flex-shrink-0">{tr('Từ')}</span>
-                    <input type="date" value={customFrom} max={customTo || undefined} onChange={(e) => setCustomFrom(e.target.value)}
-                      className="flex-1 min-w-0 rounded-md border border-input bg-background px-1.5 py-1 text-xs text-foreground" />
+                    <DateInput controlSize="sm" value={customFrom} max={customTo || undefined} onChange={(e) => setCustomFrom(e.target.value)}
+                      className="flex-1 min-w-0 px-2 text-xs" />
                   </label>
-                  <label className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                  <label className="flex items-center gap-2 text-11 text-muted-foreground">
                     <span className="w-7 flex-shrink-0">{tr('Đến')}</span>
-                    <input type="date" value={customTo} min={customFrom || undefined} onChange={(e) => setCustomTo(e.target.value)}
-                      className="flex-1 min-w-0 rounded-md border border-input bg-background px-1.5 py-1 text-xs text-foreground" />
+                    <DateInput controlSize="sm" value={customTo} min={customFrom || undefined} onChange={(e) => setCustomTo(e.target.value)}
+                      className="flex-1 min-w-0 px-2 text-xs" />
                   </label>
                   <div className="flex justify-end">
                     <button
@@ -3020,19 +3043,19 @@ export default function ConversationList() {
               >
                 <span className="text-yellow-500"><StarIcon className="w-4 h-4" /></span>
                 <span>{tr('Tin đánh dấu')}</span>
-                {starredCount > 0 && <span className="ml-auto bg-accent text-foreground text-xs rounded-full px-1.5 min-w-[18px] text-center">{starredCount}</span>}
+                {starredCount > 0 && <span className="ml-auto bg-accent text-foreground text-xs rounded-full px-1.5 min-w-[1.125rem] text-center">{starredCount}</span>}
               </button>
 
               {/* Auto */}
               <div className="border-t border-border mt-1 pt-1">
-                <div className="px-3 py-1 text-[10px] text-muted-foreground uppercase tracking-wider">{tr('Tự động')}</div>
+                <div className="px-3 py-1 text-10 text-muted-foreground uppercase tracking-wider">{tr('Tự động')}</div>
                 <button
                   onClick={() => { setAutoReadOpen(true); setMoreMenuOpen(false); }}
                   className="w-full flex items-center gap-2 px-3 py-1.5 text-xs hover:bg-muted text-left text-foreground/80"
                 >
                   <span><CheckCircleIcon className="w-4 h-4" /></span>
                   <span>{tr('Tự động đánh dấu đã đọc')}</span>
-                  {autoReadProgress && <span className="ml-auto text-[10px] text-blue-400 tabular-nums" title={tr('Đang chạy')}>{autoReadProgress}</span>}
+                  {autoReadProgress && <span className="ml-auto text-10 text-blue-400 tabular-nums" title={tr('Đang chạy')}>{autoReadProgress}</span>}
                 </button>
                 <button
                   onClick={() => { setBulkRepliedOpen(true); setMoreMenuOpen(false); }}
@@ -3045,8 +3068,8 @@ export default function ConversationList() {
 
               {/* Channel filter submenu */}
               <div className="border-t border-border mt-1 pt-1">
-                <div className="px-3 py-1 text-[10px] text-muted-foreground uppercase tracking-wider">{tr('Kênh')}</div>
-                {(['all', 'zalo', 'facebook', 'telegram_user', 'telegram_bot'] as const).map(ch => (
+                <div className="px-3 py-1 text-10 text-muted-foreground uppercase tracking-wider">{tr('Kênh')}</div>
+                {(['all', ...getAvailableChannels()] as Array<Channel | 'all'>).map(ch => (
                   <button
                     key={ch}
                     onClick={() => { setChannelFilter(ch as any); setMoreMenuOpen(false); }}
@@ -3065,7 +3088,7 @@ export default function ConversationList() {
 
       {/* Viewing hidden conversations (exact PIN typed): only hidden conversations, click ✕ to hide them again */}
       {hiddenViewContacts && (
-        <div className="flex items-center gap-1.5 px-3 py-1.5 border-b border-border text-[11px]">
+        <div className="flex items-center gap-1.5 px-3 py-1.5 border-b border-border text-11">
           <span className="inline-flex items-center gap-1 rounded-full bg-red-500/10 text-red-500 px-2 py-0.5" title={tr('Chỉ hiện hội thoại ẩn (đã nhập đúng mã PIN)')}>
             {trx('<0/>Hội thoại ẩn', { 0: <EyeOffIcon className="w-3 h-3" /> })}
             <button type="button" onClick={relockHiddenView} title={tr('Ẩn lại')} aria-label={tr('Ẩn lại hội thoại ẩn')} className="hover:opacity-70">
@@ -3078,7 +3101,7 @@ export default function ConversationList() {
 
       {/* Filters on from the ⋮ menu: Other / Unreplied / date range / channel; click ✕ to remove each one, "Tất cả" (All) removes all */}
       {!hiddenViewContacts && menuFilters.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 px-3 py-1.5 border-b border-border text-[11px]">
+        <div className="flex flex-wrap items-center gap-1.5 px-3 py-1.5 border-b border-border text-11">
           {filter === 'others' && (
             <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 text-primary px-2 py-0.5" title={tr('Đang xem hội thoại đã lưu trữ')}>
               {trx('<0/>Khác (lưu trữ)', { 0: <BoxIcon className="w-3 h-3" /> })}
@@ -3124,7 +3147,7 @@ export default function ConversationList() {
         <div className="border-b border-border bg-card px-3 py-2">
           <div className="flex items-start gap-2 mb-2">
             <p className="flex-1 min-w-0 text-xs text-yellow-400 flex items-center gap-1">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+              <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
               {trx('Chọn tài khoản để tìm <0>{{phoneSearchPendingPhone}}</0>:', { 0: <span className="text-foreground font-medium" />, phoneSearchPendingPhone })}
             </p>
             {phoneSearchDismiss}
@@ -3140,13 +3163,13 @@ export default function ConversationList() {
                     setPhoneSearchPendingPhone(null);
                     await doPhoneSearch(acc, phoneSearchPendingPhone!);
                   }}
-                  className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-muted hover:bg-accent text-xs text-foreground transition-colors"
+                  className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-muted hover:bg-accent text-xs text-foreground transition-colors press"
                 >
                   {acc.avatar_url
                     ? <img src={acc.avatar_url} alt="" className="w-5 h-5 rounded-full object-cover flex-shrink-0" />
-                    : <div className="w-5 h-5 rounded-full bg-blue-600 flex items-center justify-center text-white text-[9px] font-bold flex-shrink-0">{(acc.full_name || zaloId).charAt(0).toUpperCase()}</div>
+                    : <div className="w-5 h-5 rounded-full bg-blue-600 flex items-center justify-center text-white text-9 font-bold flex-shrink-0">{(acc.full_name || zaloId).charAt(0).toUpperCase()}</div>
                   }
-                  <span className="truncate max-w-[80px]">{acc.full_name || acc.phone || zaloId}</span>
+                  <span className="truncate max-w-20">{acc.full_name || acc.phone || zaloId}</span>
                 </button>
               );
             })}
@@ -3183,11 +3206,11 @@ export default function ConversationList() {
                 {phoneResult.isBlocked !== 1 && phoneResult.isFr !== 1 && !phoneResult._sentRequest && (
                   <button
                     onClick={() => setAddFriendModal({ userId: phoneResult.uid, displayName: phoneResult.display_name || phoneResult.zalo_name || phoneResult.uid, avatar: phoneResult.avatar || '' })}
-                    className="bg-blue-600 hover:bg-blue-700 text-white text-xs px-2 py-1 rounded-lg">
+                    className="bg-blue-600 hover:bg-blue-700 text-white text-xs px-2 py-1 rounded-lg press">
                     {tr('+ Kết bạn')}
                   </button>
                 )}
-                <button onClick={() => handleOpenPhoneResult(phoneResult)} className="bg-muted hover:bg-accent text-foreground text-xs px-2 py-1 rounded-lg"><ChatIcon className="w-4 h-4" /></button>
+                <button onClick={() => handleOpenPhoneResult(phoneResult)} className="bg-muted hover:bg-accent text-foreground text-xs px-2 py-1 rounded-lg press-sm"><ChatIcon className="w-4 h-4" /></button>
                 {phoneSearchDismiss}
               </div>
             </div>
@@ -3204,7 +3227,7 @@ export default function ConversationList() {
           const latestTime = Number(myDocsSummary.latest?.last_message_time) || 0;
           return (
             <div
-              className={`group/conv relative w-full flex items-center gap-3 px-3 py-2.5 hover:bg-muted transition-colors cursor-pointer max-h-[80px] min-h-[80px] ${myDocsActiveEntry ? 'bg-selected hover:bg-selected' : ''}`}
+              className={`group/conv relative w-full flex items-center gap-3 px-3 py-2.5 hover:bg-muted transition-colors cursor-pointer max-h-20 min-h-20 ${myDocsActiveEntry ? 'bg-selected hover:bg-selected' : ''}`}
               onClick={() => { setMyDocsPanelOpen(true); setFilterDropdownOpen(false); }}>
               <div className="relative flex-shrink-0"><MyDocumentsIcon /></div>
               <div className="flex-1 min-w-0">
@@ -3222,7 +3245,7 @@ export default function ConversationList() {
                       : tr('{{count}} tài khoản', { count: myDocsEntries.length })}
                   </span>
                   {myDocsSummary.unread > 0 && (
-                    <span className="flex-shrink-0 bg-primary text-primary-foreground text-[10px] font-medium leading-none tabular-nums rounded-full h-[18px] min-w-[18px] px-1.5 inline-flex items-center justify-center">
+                    <span className="flex-shrink-0 bg-primary text-primary-foreground text-10 font-medium leading-none tabular-nums rounded-full h-[1.125rem] min-w-[1.125rem] px-1.5 inline-flex items-center justify-center">
                       {myDocsSummary.unread > 99 ? '99+' : myDocsSummary.unread}
                     </span>
                   )}
@@ -3283,7 +3306,7 @@ export default function ConversationList() {
             <React.Fragment key={`${contact.owner_zalo_id}_${contact.contact_id}`}>
             {startsNonMemberSection && (
               <div
-                className="px-3 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wide text-subtle-foreground"
+                className="px-3 pt-3 pb-1 text-11 font-semibold uppercase tracking-wide text-subtle-foreground"
                 title={tr('Telegram không gửi tin nhắn của nhóm/kênh bạn không còn tham gia')}
               >
                 {tr('Không còn là thành viên · không đồng bộ realtime')}
@@ -3292,7 +3315,7 @@ export default function ConversationList() {
             {/* content-visibility: rows scrolled out of view skip style / layout / paint (80 px placeholder = the row height;
                 `auto` keeps a row's last real height). Safe here because the row menu and label picker render outside the rows. */}
             <div
-              className={`group/conv pv-reveal relative w-full flex items-center gap-3 px-3 py-2.5 hover:bg-muted transition-colors cursor-pointer [content-visibility:auto] [contain-intrinsic-size:auto_80px] ${threadLocalLabelsArr.length > 0 ? 'min-h-[72px]' : 'max-h-[80px] min-h-[80px]'} ${activeThreadId === contact.contact_id && activeAccountId === contact.owner_zalo_id ? 'bg-selected hover:bg-selected' : ''}`}
+              className={`group/conv pv-reveal relative w-full flex items-center gap-3 px-3 py-2.5 hover:bg-muted transition-colors cursor-pointer [content-visibility:auto] [contain-intrinsic-size:auto_5rem] ${threadLocalLabelsArr.length > 0 ? 'min-h-[4.5rem]' : 'max-h-20 min-h-20'} ${activeThreadId === contact.contact_id && activeAccountId === contact.owner_zalo_id ? 'bg-selected hover:bg-selected' : ''}`}
               onClick={() => { if (mergedInboxMode) { handleMergedClick(contact); } else { handleSelect(contact.contact_id, threadType, contact.owner_zalo_id || activeAccountId); setFilterDropdownOpen(false); } }}>
               <div className="pv-avatar relative flex-shrink-0">
                 {isMyDocs && showsMyDocumentsIcon(contactAccount, contact.avatar_url, failedAvatars.has(contact.contact_id)) ? (
@@ -3341,7 +3364,7 @@ export default function ConversationList() {
                   <div className="absolute -bottom-1.5 -right-1.5 w-5 h-5 rounded-full border border-border overflow-hidden z-10 flex-shrink-0" title={ownerAcc.full_name || ownerAcc.zalo_id}>
                     {ownerAcc.avatar_url
                       ? <img src={ownerAcc.avatar_url} alt="" className="w-full h-full object-cover" />
-                      : <div className="w-full h-full bg-purple-600 flex items-center justify-center text-white text-[6px] font-bold">{(ownerAcc.full_name || ownerAcc.zalo_id).charAt(0).toUpperCase()}</div>
+                      : <div className="w-full h-full bg-purple-600 flex items-center justify-center text-white text-6 font-bold">{(ownerAcc.full_name || ownerAcc.zalo_id).charAt(0).toUpperCase()}</div>
                     }
                   </div>
                 )}
@@ -3361,7 +3384,7 @@ export default function ConversationList() {
                     <span className="pv-name truncate">{isMyDocs ? myDocumentsTitle(contact, contactAccount) : (contact.alias || contact.display_name || contact.contact_id)}</span>
                     {membershipNotice && (
                       <span
-                        className="flex-shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium leading-none bg-amber-500/15 text-amber-400"
+                        className="flex-shrink-0 rounded px-1.5 py-0.5 text-10 font-medium leading-none bg-amber-500/15 text-amber-400"
                         title={membershipNotice.description}
                       >
                         {membershipNotice.label}
@@ -3372,9 +3395,9 @@ export default function ConversationList() {
                   <div className="flex-shrink-0 w-14 flex items-center justify-end gap-1">
                     {/* On hover: the ⋯ button replaces the time (CSS group-hover: a hover state would re-render the whole list on every mouse move) */}
                     <button onClick={(e) => { e.stopPropagation(); setCtxMenu({ contactId: contact.contact_id, zaloId: contactZaloId, x: e.clientX, y: e.clientY }); setLabelPickerId(null); }}
-                      className="hidden group-hover/conv:flex w-6 h-4 items-center justify-center rounded-md hover:bg-accent text-muted-foreground hover:text-foreground">
+                      className="hidden group-hover/conv:flex w-6 h-4 items-center justify-center rounded-md hover:bg-accent text-muted-foreground hover:text-foreground press-sm">
                       {/* Horizontal 3-dot (⋯) */}
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                      <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="currentColor">
                         <circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>
                       </svg>
                     </button>
@@ -3393,8 +3416,8 @@ export default function ConversationList() {
                         title={contactLabels[0].text}
                       >
                         {contactLabels[0].emoji
-                          ? <span className="text-[7px] leading-none">{contactLabels[0].emoji}</span>
-                          : <svg width="12" height="12" viewBox="0 0 24 24" fill="white" stroke="none"><path d="M20.59 13.41l-7.17 7.17a2 2 0 01-2.83 0L2 12V2h10l8.59 8.59a2 2 0 010 2.82z"/><circle cx="7" cy="7" r="1.5"/></svg>
+                          ? <span className="text-7 leading-none">{contactLabels[0].emoji}</span>
+                          : <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="white" stroke="none"><path d="M20.59 13.41l-7.17 7.17a2 2 0 01-2.83 0L2 12V2h10l8.59 8.59a2 2 0 010 2.82z"/><circle cx="7" cy="7" r="1.5"/></svg>
                         }
                       </span>
                     )}
@@ -3410,7 +3433,7 @@ export default function ConversationList() {
                     </span>
                   </span>
                   <div className="flex items-center gap-1 flex-shrink-0">
-                    {isMuted && <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground"><path d="M11 5L6 9H2v6h4l5 4V5z"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>}
+                    {isMuted && <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground"><path d="M11 5L6 9H2v6h4l5 4V5z"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>}
                     {contact.has_main_app === 1 && isTelegramUser(contact.channel) && (
                       <button
                         onClick={(e) => {
@@ -3428,15 +3451,15 @@ export default function ConversationList() {
                       </button>
                     )}
                     {!membershipNotice && contact.has_mention === 1 && contact.unread_count > 0 && (
-                      <span className="bg-cyan-600 text-white-important text-[10px] rounded-full w-4 h-4 flex items-center justify-center font-bold">@</span>
+                      <span className="bg-cyan-600 text-white-important text-10 rounded-full w-4 h-4 flex items-center justify-center font-bold">@</span>
                     )}
                     {/* A left group's unread count is frozen from when the account was in it. */}
                     {!membershipNotice && contact.unread_count > 0
-                      ? <span className="bg-primary text-primary-foreground text-[10px] font-medium leading-none tabular-nums rounded-full h-[18px] min-w-[18px] px-1.5 inline-flex items-center justify-center">{contact.unread_count > 99 ? '99+' : contact.unread_count}</span>
+                      ? <span className="bg-primary text-primary-foreground text-10 font-medium leading-none tabular-nums rounded-full h-[1.125rem] min-w-[1.125rem] px-1.5 inline-flex items-center justify-center">{contact.unread_count > 99 ? '99+' : contact.unread_count}</span>
                       : contact.is_replied === 1
                         ? (
                           /* Double-checkmark icon for "đã trả lời" (replied) */
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-blue-400"><polyline points="9 17 4 12 9 7"></polyline><path d="M20 18v-2a4 4 0 0 0-4-4H4"></path></svg>
+                          <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-blue-400"><polyline points="9 17 4 12 9 7"></polyline><path d="M20 18v-2a4 4 0 0 0-4-4H4"></path></svg>
                         )
                         : null
                     }
@@ -3447,11 +3470,11 @@ export default function ConversationList() {
                   <div className="flex flex-wrap items-center gap-1 mt-1.5">
                     {threadLocalLabelsArr.map(label => (
                       <span key={label.id}
-                        className="inline-flex items-center gap-0.5 px-2 py-1 rounded-full text-[11px] flex-shrink-0 max-w-[160px] leading-none"
+                        className="inline-flex items-center gap-0.5 px-2 py-1 rounded-full text-11 flex-shrink-0 max-w-40 leading-none"
                         style={{ backgroundColor: label.color || '#3b82f6', color: label.text_color || '#ffffff' }}
                         title={label.name}
                       >
-                        {label.emoji && <span className="text-[8px] leading-none">{label.emoji}</span>}
+                        {label.emoji && <span className="text-8 leading-none">{label.emoji}</span>}
                         <span className="truncate">{label.name}</span>
                       </span>
                     ))}
@@ -3556,16 +3579,12 @@ export default function ConversationList() {
         />
       )}
       {/* Account picker for editing labels in merged mode */}
-      {editLabelsPickerOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={() => setEditLabelsPickerOpen(false)}>
-          <div className="bg-card rounded-xl shadow-2xl w-72 flex flex-col" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-              <h3 className="text-sm font-semibold text-foreground">{tr('Chọn trang để chỉnh sửa nhãn')}</h3>
-              <button onClick={() => setEditLabelsPickerOpen(false)} className="text-muted-foreground hover:text-foreground">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
-              </button>
-            </div>
-            <div className="py-2">
+      <Dialog open={editLabelsPickerOpen} onOpenChange={setEditLabelsPickerOpen} size="sm" className="w-72 max-w-[96vw]">
+        <DialogHeader>
+          <DialogTitle className="text-sm font-semibold">{tr('Chọn trang để chỉnh sửa nhãn')}</DialogTitle>
+          <DialogClose />
+        </DialogHeader>
+        <DialogBody className="px-0 py-2">
               {mergedInboxAccounts.map(zaloId => {
                 const acc = allAccountsList.find(a => a.zalo_id === zaloId);
                 const accLabels = allLabels[zaloId] || [];
@@ -3580,19 +3599,17 @@ export default function ConversationList() {
                     }
                     <div className="flex-1 min-w-0">
                       <p className="text-sm text-foreground truncate">{acc?.full_name || zaloId}</p>
-                      <p className="text-muted-foreground text-[12px]">{acc?.phone || zaloId}</p>
+                      <p className="text-muted-foreground text-12">{acc?.phone || zaloId}</p>
                       <p className="text-xs text-muted-foreground">{trx('{{count}} nhãn', { count: accLabels.length })}</p>
                     </div>
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground flex-shrink-0">
+                    <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground flex-shrink-0">
                       <polyline points="9 18 15 12 9 6"/>
                     </svg>
                   </button>
                 );
               })}
-            </div>
-          </div>
-        </div>
-      )}
+        </DialogBody>
+      </Dialog>
 
       {/* Add-friend compose modal */}
       {addFriendModal && (
@@ -3605,7 +3622,7 @@ export default function ConversationList() {
             if (!acc) return;
             // Only supported for Zalo
             if (isNonZalo(acc.channel)) {
-              alert(tr('Tính năng chưa hỗ trợ cho kênh này'));
+              showNotification(tr('Tính năng chưa hỗ trợ cho kênh này'), 'warning');
               setAddFriendModal(null);
               return;
             }
@@ -3619,7 +3636,7 @@ export default function ConversationList() {
               setPhoneResult((p: any) => p?.uid === addFriendModal.userId ? { ...p, _sentRequest: true } : p);
               setAddFriendModal(null);
             } catch (err: any) {
-              alert(tr('Gửi lời mời thất bại: {{v1}}', { v1: (err?.message || err) }));
+              showNotification(tr('Gửi lời mời thất bại: {{v1}}', { v1: (err?.message || err) }), 'error');
             } finally {
               setSendingFriendReq(false);
             }
@@ -3633,9 +3650,9 @@ export default function ConversationList() {
 
 function TabBtn({ label, active, onClick, badge, fullWidth }: { label: string; active: boolean; onClick: () => void; badge?: number; fullWidth?: boolean }) {
   return (
-    <button onClick={onClick} className={`${fullWidth ? 'w-full' : 'flex-1'} h-10 flex items-center justify-center text-xs font-medium transition-colors whitespace-nowrap px-3 ${active ? 'text-blue-400 border-b-2 border-blue-400' : 'text-muted-foreground hover:text-foreground/80'}`}>
+    <button onClick={onClick} className={`${fullWidth ? 'w-full' : 'flex-1'} h-10 flex items-center justify-center text-sm font-medium transition-colors whitespace-nowrap px-3 ${active ? 'text-blue-400 border-b-2 border-blue-400' : 'text-muted-foreground hover:text-foreground/80'}`}>
       {label}
-      {badge !== undefined && badge > 0 && <span className="ml-1 bg-blue-600 text-white text-[9px] rounded-full px-1.5 min-w-[16px] text-center">{badge > 99 ? '99+' : badge}</span>}
+      {badge !== undefined && badge > 0 && <span className="ml-1 bg-blue-600 text-white text-9 rounded-full px-1.5 min-w-4 text-center">{badge > 99 ? '99+' : badge}</span>}
     </button>
   );
 }
@@ -3645,7 +3662,7 @@ function CtxItem({ icon, label, onClick, hasArrow, danger }: { icon: React.React
     <button onClick={onClick} className={`w-full flex items-center gap-2 px-3 py-2 text-sm text-left transition-colors ${danger ? 'text-red-400 hover:bg-red-900/30 hover:text-red-300' : 'text-foreground/80 hover:bg-muted hover:text-foreground'}`}>
       <span className="w-4 text-center flex-shrink-0 text-base">{icon}</span>
       <span className="flex-1">{label}</span>
-      {hasArrow && <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="9 18 15 12 9 6"/></svg>}
+      {hasArrow && <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="9 18 15 12 9 6"/></svg>}
     </button>
   );
 }
@@ -3839,16 +3856,16 @@ function InlineLabelPickerPopup({ contactId, x, y, labels, onAssign, onClose, on
     l.conversations.includes(`g${contactId}`) && !l.conversations.includes(contactId)
   ) || labels.some(l => l.conversations.includes(`g${contactId}`));
 
-  const top = Math.min(y + 4, window.innerHeight - (labels.length * 36 + 80));
-  const left = Math.min(x, window.innerWidth - 200);
+  const top = Math.min(y + scalePx(4), window.innerHeight - (labels.length * scalePx(36) + scalePx(80)));
+  const left = Math.min(x, window.innerWidth - scalePx(200));
 
   return (
     <div
       ref={ref}
-      className="fixed z-[200] bg-card border border-border rounded-xl shadow-2xl min-w-[185px]"
+      className="fixed z-[200] bg-card border border-border rounded-xl shadow-2xl min-w-[11.5625rem]"
       style={{ top: Math.max(8, top), left: Math.max(8, left) }}
     >
-      <p className="text-[11px] text-muted-foreground px-3 pt-1.5 pb-1 font-medium uppercase tracking-wide">{tr('Nhãn')}</p>
+      <p className="text-11 text-muted-foreground px-3 pt-1.5 pb-1 font-medium uppercase tracking-wide">{tr('Nhãn')}</p>
       <LabelPicker
         labels={labels}
         activeThreadId={contactId}

@@ -88,22 +88,22 @@ export default function TelegramInviteResult({ accountId, chatId, chatTitle, isC
             <li key={person.userId} className="flex items-center gap-3 px-3 py-2">
               <TelegramAvatar id={person.userId} name={name} src={known?.avatar} size={32} />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13px] text-foreground">{name}</span>
-                <span className={cn('block truncate text-[11px]', person.error ? 'text-destructive' : 'text-muted-foreground')}>{reasonOf(person)}</span>
+                <span className="block truncate text-13 text-foreground">{name}</span>
+                <span className={cn('block truncate text-11', person.error ? 'text-destructive' : 'text-muted-foreground')}>{reasonOf(person)}</span>
               </span>
               {state === 'sent' && <Badge size="sm" variant="success" dot>{tr('Đã gửi link')}</Badge>}
               {state === 'failed' && <Badge size="sm" variant="destructive">{tr('Gửi lỗi')}</Badge>}
-              {state === 'sending' && <span className="text-[11px] text-muted-foreground">{tr('Đang gửi…')}</span>}
+              {state === 'sending' && <span className="text-11 text-muted-foreground">{tr('Đang gửi…')}</span>}
             </li>
           );
         })}
       </ul>
       {eligible.length > 0 && !error && (
-        <p className="text-[11px] leading-4 text-subtle-foreground">
+        <p className="text-11 leading-4 text-subtle-foreground">
           {tr('Telegram không cho thêm thẳng những người này. Gửi link mời bằng tin nhắn riêng để họ tự bấm tham gia.')}
         </p>
       )}
-      {error && <p role="alert" className="text-[11px] text-destructive">{error}</p>}
+      {error && <p role="alert" className="text-11 text-destructive">{error}</p>}
     </div>
   );
 }

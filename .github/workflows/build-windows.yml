@@ -37,7 +37,7 @@ on:
 jobs:
   build-windows:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
 
     steps:
       - name: 📥 Checkout code
@@ -51,8 +51,22 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
+      # Go bridges (Messenger + protocol v3 WhatsApp / Instagram) are built from source on every OS. The Go version
+      # comes from go.mod; the module cache is keyed on every bridge go.sum. meta/ is the pinned submodule checked
+      # out above (submodules: recursive) and the build script refuses any other revision.
+      - name: 🟢 Setup Go (go.mod)
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: src/bridge-e2ee/go.mod
+          cache-dependency-path: |
+            src/bridge-e2ee/go.sum
+            src/bridge-e2ee/login/go.sum
+            src/bridge-*/go.sum
       - name: 📦 Install dependencies
         run: npm ci --legacy-peer-deps
+
+      - name: 🏗️ Build Go bridges (go test + vet + build)
+        run: npm run build:bridge-e2ee
 
       - name: 🏗️ Compile TypeScript (electron)
         run: npx tsc -p tsconfig.electron.prod.json

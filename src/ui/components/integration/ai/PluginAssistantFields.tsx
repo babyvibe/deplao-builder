@@ -9,6 +9,7 @@ import { Spinner } from '@/components/common/PageLoading';
 import { InfoIcon } from '@/components/common/icons';
 import { parsePluginAiRef, type PluginAiModelOption, type PluginAiStatus } from '../../../../shared/ai/pluginAiProvider';
 import { tr } from '../../../../shared/i18n';
+import { Select } from '@/components/ui';
 
 /**
  * Model select of an assistant on an app provider: the app's default (empty value) plus the models the app lists
@@ -50,16 +51,16 @@ export function PluginModelSelect({ providerRef, running, value, onChange }: {
   return (
     <div>
       <label className="block text-xs text-muted-foreground mb-1">{tr('Trợ lý của ứng dụng')}</label>
-      <select value={value} onChange={e => onChange(e.target.value)}
-        className="w-full bg-muted border border-input rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:border-blue-500">
+      <Select value={value} onChange={e => onChange(e.target.value)}
+ wrapperClassName="w-full">
         <option value="">{tr('Mặc định của ứng dụng')}</option>
         {unlisted && <option value={value}>{value}</option>}
         {models.map(m => (
           <option key={m.value} value={m.value}>{m.label}</option>
         ))}
-      </select>
-      {loading && <p className="text-[10px] text-muted-foreground mt-1">{tr('Đang tải danh sách...')}</p>}
-      {!loading && error && <p className="text-[10px] text-amber-400 mt-1">{tr('Không tải được danh sách: {{message}}', { message: error })}</p>}
+      </Select>
+      {loading && <p className="text-10 text-muted-foreground mt-1">{tr('Đang tải danh sách...')}</p>}
+      {!loading && error && <p className="text-10 text-amber-400 mt-1">{tr('Không tải được danh sách: {{message}}', { message: error })}</p>}
     </div>
   );
 }
@@ -122,7 +123,7 @@ export function PluginConnectionBox({ providerRef, onOpenApp }: { providerRef: s
     <div className="space-y-3">
       <div className="flex items-center gap-3">
         <button type="button" onClick={run} disabled={check.state === 'checking' || !parsePluginAiRef(providerRef)}
-          className="px-3 py-1.5 text-xs rounded-lg bg-muted hover:bg-accent text-foreground transition-colors disabled:opacity-50 flex items-center gap-1.5 flex-shrink-0">
+          className="px-3 py-1.5 text-xs rounded-lg bg-muted hover:bg-accent text-foreground transition-colors disabled:opacity-50 flex items-center gap-1.5 flex-shrink-0 press">
           {check.state === 'checking' && <Spinner size={3} />}
           {tr('Kiểm tra kết nối')}
         </button>

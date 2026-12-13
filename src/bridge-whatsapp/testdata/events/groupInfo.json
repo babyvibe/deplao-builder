@@ -1,0 +1,53 @@
+[
+  {
+    "type": "lidMapping",
+    "data": {
+      "lid": "333333333333333@lid",
+      "phoneJid": "14155550123@s.whatsapp.net",
+      "phone": "14155550123"
+    }
+  },
+  {
+    "type": "lidMapping",
+    "data": {
+      "lid": "222222222222222@lid",
+      "phoneJid": "84912345678@s.whatsapp.net",
+      "phone": "84912345678"
+    }
+  },
+  {
+    "type": "groupInfo",
+    "data": {
+      "jid": "120363012345678901@g.us",
+      "sender": {
+        "jid": "333333333333333@lid",
+        "lid": "333333333333333@lid",
+        "phone": "14155550123"
+      },
+      "timestamp": 1765500000000,
+      "name": "Nhóm khách sỉ",
+      "announce": true,
+      "ephemeralSec": 604800,
+      "join": [
+        {
+          "jid": "222222222222222@lid",
+          "lid": "222222222222222@lid",
+          "phone": "84912345678"
+        }
+      ],
+      "leave": [
+        {
+          "jid": "444444444444444@lid",
+          "lid": "444444444444444@lid"
+        }
+      ],
+      "promote": [
+        {
+          "jid": "333333333333333@lid",
+          "lid": "333333333333333@lid",
+          "phone": "14155550123"
+        }
+      ]
+    }
+  }
+]

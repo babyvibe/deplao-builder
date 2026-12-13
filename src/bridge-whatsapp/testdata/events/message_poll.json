@@ -1,0 +1,35 @@
+[
+  {
+    "type": "lidMapping",
+    "data": {
+      "lid": "333333333333333@lid",
+      "phoneJid": "14155550123@s.whatsapp.net",
+      "phone": "14155550123"
+    }
+  },
+  {
+    "type": "message",
+    "data": {
+      "id": "3EB0POLL00000001",
+      "chat": "120363012345678901@g.us",
+      "chatType": "group",
+      "sender": "333333333333333@lid",
+      "senderLid": "333333333333333@lid",
+      "senderPhone": "14155550123",
+      "pushName": "Mike",
+      "fromMe": false,
+      "isGroup": true,
+      "timestamp": 1765500000000,
+      "type": "poll",
+      "text": "Họp nhóm ngày nào?",
+      "poll": {
+        "name": "Họp nhóm ngày nào?",
+        "options": [
+          "Thứ bảy",
+          "Chủ nhật"
+        ],
+        "selectableCount": 1
+      }
+    }
+  }
+]

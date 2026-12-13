@@ -104,7 +104,7 @@ export function TelegramMediaPicker({ accountId, initialTab, emoji, canSendMedia
                 aria-selected={active}
                 onClick={() => selectTab(item.value)}
                 className={cn(
-                  'relative px-3 pb-2 pt-2.5 text-[13px] font-medium transition-colors',
+                  'relative px-3 pb-2 pt-2.5 text-13 font-medium transition-colors',
                   active ? 'text-primary' : 'text-muted-foreground hover:text-foreground',
                 )}
               >

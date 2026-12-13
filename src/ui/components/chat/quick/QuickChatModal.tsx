@@ -28,10 +28,17 @@ import { formatPhone } from '@/lib/contacts/phoneUtils';
 import ChatHistoryList from '../messages/ChatHistoryList';
 import SharedMessageContent from '../messages/SharedMessageContent';
 import { EMOJI_CATEGORIES, QUICK_EMOJIS } from '@/lib/chat/messages/emojiUtils';
-import { CHANNEL, isZalo } from '@/lib/channels/channelHelper';
+import { CHANNEL, isInstagram, isWhatsApp, isZalo } from '@/lib/channels/channelHelper';
+import { isWaFailure, waIpc } from '@/lib/whatsapp/waIpc';
+import { igIpc } from '@/lib/instagram/igIpc';
+import { looksLikeWaPhone, normalizeWaDialInput } from '../../../../services/whatsapp/contacts/waPhoneInput';
+import { waConversationId } from '../../../../shared/whatsapp/jid';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
 import { tr, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { Input } from '@/components/ui';
+import { useOverlayMotion } from '@/components/ui/dialog';
+import AccountSelect from '@/components/common/accounts/AccountSelect';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function fmtTime(ts: number): string {
@@ -56,19 +63,11 @@ function fmtTime(ts: number): string {
 // function MsgBubble() { ... }  → removed 280+ lines of duplicate code
 
 // ── Account Selector ──────────────────────────────────────────────────────────
+// Several accounts: the kit account picker. One account: just its label.
 function AccountSelector({ accounts, selectedId, onSelect }: {
   accounts: any[]; selectedId: string | null; onSelect: (id: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
   const sel = accounts.find(a => a.zalo_id === selectedId);
-
-  useEffect(() => {
-    if (!open) return;
-    const h = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
-    document.addEventListener('mousedown', h);
-    return () => document.removeEventListener('mousedown', h);
-  }, [open]);
 
   const info = (a: any) => ({
     name: a.display_name || a.full_name || a.zalo_id,
@@ -80,63 +79,25 @@ function AccountSelector({ accounts, selectedId, onSelect }: {
   if (accounts.length <= 1 && sel) {
     const { name, sub } = info(sel);
     return (
-      <div className="flex items-center gap-1.5 min-w-0 max-w-[160px] flex-shrink-0">
+      <div className="flex items-center gap-1.5 min-w-0 max-w-40 flex-shrink-0">
         {sel.avatar_url
           ? <img src={sel.avatar_url} alt="" className="w-5 h-5 rounded-full object-cover flex-shrink-0"/>
-          : <div className="w-5 h-5 rounded-full bg-blue-600 flex items-center justify-center text-white text-[9px] font-bold flex-shrink-0">{name.charAt(0)}</div>}
+          : <div className="w-5 h-5 rounded-full bg-blue-600 flex items-center justify-center text-white text-9 font-bold flex-shrink-0">{name.charAt(0)}</div>}
         <span className="text-xs text-muted-foreground truncate">{name}{sub && sub !== name ? ` · ${sub}` : ''}</span>
       </div>
     );
   }
 
   return (
-    <div ref={ref} className="relative flex-shrink-0">
-      <button onClick={() => setOpen(v => !v)}
-        className={`flex items-center gap-1.5 px-2 py-1 rounded-lg border text-xs transition-colors max-w-[175px] ${open ? 'border-blue-500 bg-muted' : 'border-input hover:border-border-strong bg-card'}`}
-        title={tr('Chọn tài khoản gửi')}>
-        {sel ? (
-          <>
-            {sel.avatar_url
-              ? <img src={sel.avatar_url} alt="" className="w-5 h-5 rounded-full object-cover flex-shrink-0"/>
-              : <div className="w-5 h-5 rounded-full bg-blue-600 flex items-center justify-center text-white text-[9px] font-bold flex-shrink-0">{info(sel).name.charAt(0)}</div>}
-            <span className="text-foreground/80 truncate max-w-[100px]">{info(sel).name}</span>
-          </>
-        ) : <span className="text-muted-foreground">{tr('Chọn TK')}</span>}
-        <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"
-          className={`flex-shrink-0 text-muted-foreground transition-transform ${open ? 'rotate-180' : ''}`}>
-          <polyline points="6 9 12 15 18 9"/>
-        </svg>
-      </button>
-
-      {open && (
-        <div className="absolute top-full right-0 mt-1 bg-card border border-input rounded-xl shadow-2xl z-[200] min-w-[220px] py-1 overflow-hidden">
-          <p className="text-[11px] text-muted-foreground px-3 pt-2 pb-1.5 font-semibold uppercase tracking-wide">{tr('Gửi từ tài khoản')}</p>
-          {accounts.map(a => {
-            const { name, sub } = info(a);
-            return (
-              <button key={a.zalo_id} onClick={() => { onSelect(a.zalo_id); setOpen(false); }}
-                className={`w-full flex items-center gap-2.5 px-3 py-2 hover:bg-muted transition-colors text-left ${selectedId === a.zalo_id ? 'bg-muted/50' : ''}`}>
-                <div className="relative flex-shrink-0">
-                  {a.avatar_url
-                    ? <img src={a.avatar_url} alt="" className="w-8 h-8 rounded-full object-cover"/>
-                    : <div className="w-8 h-8 rounded-full bg-blue-600 flex items-center justify-center text-white text-sm font-bold">{name.charAt(0)}</div>}
-                  <span className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-border ${a.isConnected ? 'bg-green-400' : 'bg-accent'}`}/>
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm text-foreground font-medium truncate">{name}</p>
-                  <p className="text-[11px] text-muted-foreground truncate">{sub}</p>
-                </div>
-                {selectedId === a.zalo_id && (
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-blue-400 flex-shrink-0">
-                    <polyline points="20 6 9 17 4 12"/>
-                  </svg>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
+    <AccountSelect
+      accounts={accounts}
+      value={selectedId}
+      onChange={id => { if (id) onSelect(id); }}
+      controlSize="sm"
+      placeholder={tr('Chọn TK')}
+      triggerClassName="flex-shrink-0 max-w-[10.9375rem]"
+      aria-label={tr('Chọn tài khoản gửi')}
+    />
   );
 }
 
@@ -187,13 +148,13 @@ function QuickMsgPicker({ getAuth, accountId, channel, onSelect, onClose }: {
       style={{ maxHeight: '16.25rem' }}
       onClick={e => e.stopPropagation()}>
       <div className="px-3 pt-2.5 pb-2 border-b border-border flex-shrink-0">
-        <p className="text-[11px] text-yellow-400 font-semibold uppercase tracking-wide mb-1.5 flex items-center gap-1">
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+        <p className="text-11 text-yellow-400 font-semibold uppercase tracking-wide mb-1.5 flex items-center gap-1">
+          <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="currentColor"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
           {tr('Tin nhắn nhanh')}
         </p>
-        <input autoFocus value={filter} onChange={e => setFilter(e.target.value)}
+        <Input controlSize="sm" autoFocus value={filter} onChange={e => setFilter(e.target.value)}
           placeholder={tr('Tìm theo từ khoá...')} onKeyDown={e => { if(e.key==='Escape') onClose(); }}
-          className="w-full bg-muted border border-input rounded-lg px-2.5 py-1.5 text-xs text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500"/>
+          className="w-full"/>
       </div>
       <div className="flex-1 overflow-y-auto py-1">
         {loading && <div className="flex justify-center py-5"><div className="w-4 h-4 border-2 border-blue-400 border-t-transparent rounded-full animate-spin"/></div>}
@@ -206,9 +167,9 @@ function QuickMsgPicker({ getAuth, accountId, channel, onSelect, onClose }: {
             <button key={item.id} onClick={() => { onSelect(item); onClose(); }}
               className="w-full flex flex-col px-3 py-2 hover:bg-muted text-left transition-colors gap-0.5">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-[11px] text-blue-400 font-mono bg-blue-500/10 px-1.5 py-0.5 rounded flex-shrink-0">/{item.keyword}</span>
-                {imgCount > 0 && <span className="text-[11px] text-muted-foreground">{trx('🖼 {{imgCount}} ảnh', { imgCount })}</span>}
-                {vidCount > 0 && <span className="text-[11px] text-muted-foreground">{trx('🎬 {{vidCount}} video', { vidCount })}</span>}
+                <span className="text-11 text-blue-400 font-mono bg-blue-500/10 px-1.5 py-0.5 rounded flex-shrink-0">/{item.keyword}</span>
+                {imgCount > 0 && <span className="text-11 text-muted-foreground">{trx('🖼 {{imgCount}} ảnh', { imgCount })}</span>}
+                {vidCount > 0 && <span className="text-11 text-muted-foreground">{trx('🎬 {{vidCount}} video', { vidCount })}</span>}
               </div>
               <p className="text-xs text-foreground/80 line-clamp-2 leading-snug">{item.message.title}</p>
             </button>
@@ -261,10 +222,30 @@ function RecipientRow({ zaloId, channel, contacts, accounts, onSelect }: {
         })));
       }).catch(() => {});
       // Platform search: Zalo by phone number, Telegram by @username
-      const kind = recipientLookupKind(channel, trimmed);
+      // WhatsApp: a typed number is checked on WhatsApp; Instagram: search people by name / username
+      const waLookup = isWhatsApp(channel) && looksLikeWaPhone(trimmed);
+      const igLookup = isInstagram(channel) && trimmed.replace(/^@/, '').length >= 2;
+      const kind = waLookup || igLookup ? 'zalo_phone' : recipientLookupKind(channel, trimmed);
       if (!kind) { setLookupResult(null); setSearching(false); return; }
       setSearching(true);
-      const lookup = kind === 'zalo_phone'
+      const lookup: Promise<any> = waLookup
+        ? (async () => {
+          const digits = normalizeWaDialInput(trimmed);
+          const res = await waIpc.isOnWhatsApp({ accountId: zaloId, phones: [digits] });
+          const hit = isWaFailure(res) ? null : res.results.find(r => r.isIn);
+          const id = hit ? waConversationId(hit.jid || `${digits}@s.whatsapp.net`, hit.lid) : '';
+          return id ? { contact_id: id, display_name: hit?.verifiedName || `+${digits}`, avatar_url: '', phone: `+${digits}`, contact_type: 'user' } : null;
+        })()
+        : igLookup
+          ? (async () => {
+            const res = await igIpc.searchUsers({ accountId: zaloId, query: trimmed });
+            if (!res.success) return null;
+            return (res.users || []).slice(0, 8).map((u: any) => ({
+              contact_id: String(u.id), display_name: u.fullName || u.username || String(u.id), avatar_url: u.avatarUrl || '',
+              phone: u.username ? `@${u.username}` : '', contact_type: 'user',
+            }));
+          })()
+          : kind === 'zalo_phone'
         ? (async () => {
           const acc = accounts.find(a => a.zalo_id === zaloId);
           if (!acc) return null;
@@ -293,7 +274,8 @@ function RecipientRow({ zaloId, channel, contacts, accounts, onSelect }: {
   }, [query, zaloId, channel]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const seen = new Set<string>();
-  const all = [...(lookupResult ? [lookupResult] : []), ...results, ...dbResults]
+  const lookupList = Array.isArray(lookupResult) ? lookupResult : lookupResult ? [lookupResult] : [];
+  const all = [...lookupList, ...results, ...dbResults]
     .filter((c) => {
       const id = String(c?.contact_id || '');
       if (!id || seen.has(id)) return false;
@@ -306,12 +288,12 @@ function RecipientRow({ zaloId, channel, contacts, accounts, onSelect }: {
     <div className="relative border-b border-border bg-card flex-shrink-0">
       <div className="flex items-center gap-2 px-3 py-2.5">
         <span className="text-xs text-muted-foreground font-semibold flex-shrink-0">{tr('Đến:')}</span>
-        <input ref={inputRef} value={query} onChange={e => setQuery(e.target.value)}
-          placeholder={isZalo(channel) ? tr('Nhập tên, số điện thoại, UID…') : channel === CHANNEL.TELEGRAM_USER ? tr('Nhập tên, @username, ID…') : tr('Nhập tên, ID…')}
-          className="flex-1 bg-transparent text-sm text-foreground placeholder-subtle-foreground focus:outline-none min-w-0"/>
+        <Input ref={inputRef} controlSize="sm" value={query} onChange={e => setQuery(e.target.value)}
+          placeholder={isZalo(channel) ? tr('Nhập tên, số điện thoại, UID…') : channel === CHANNEL.TELEGRAM_USER ? tr('Nhập tên, @username, ID…') : isWhatsApp(channel) ? tr('Nhập tên hoặc số điện thoại…') : isInstagram(channel) ? tr('Nhập tên hoặc tên người dùng…') : tr('Nhập tên, ID…')}
+          wrapperClassName="flex-1 min-w-0" />
         {searching && <div className="w-3 h-3 border-2 border-blue-400 border-t-transparent rounded-full animate-spin flex-shrink-0"/>}
         {query && <button onClick={() => setQuery('')} className="text-muted-foreground hover:text-foreground/80 flex-shrink-0">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>}
       </div>
       {all.length > 0 && (
@@ -324,7 +306,7 @@ function RecipientRow({ zaloId, channel, contacts, accounts, onSelect }: {
                 : <PeerInitials id={c.contact_id} name={c.alias || c.display_name} className="w-8 h-8 text-xs" />}
               <div className="flex-1 min-w-0">
                 <p className="text-sm text-foreground truncate">{c.alias||c.display_name||c.contact_id}</p>
-                <p className="text-[11px] text-muted-foreground truncate">{c.contact_type==='group'?tr('Nhóm'):(c.phone||c.contact_id)}</p>
+                <p className="text-11 text-muted-foreground truncate">{c.contact_type==='group'?tr('Nhóm'):(c.phone||c.contact_id)}</p>
               </div>
             </button>
           ))}
@@ -342,6 +324,8 @@ const QUICK_CHAT_PAGE = 40;
 const QUICK_CHAT_SHOWN = 80;
 
 export default function QuickChatModal() {
+  // Enter / exit motion for the overlay (called before the early return below)
+  const overlayMotionRef = useOverlayMotion('dialog');
   // Partial selectors: the popup is always mounted inside App, so it does not re-render on every store change
   const quickChatOpen = useAppStore((s) => s.quickChatOpen);
   const quickChatTarget = useAppStore((s) => s.quickChatTarget);
@@ -646,9 +630,10 @@ export default function QuickChatModal() {
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+    <div ref={overlayMotionRef} className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
       onClick={closeQuickChat}>
       <div
+        data-overlay-panel
         className="bg-popover border border-border rounded-2xl shadow-2xl flex flex-col overflow-visible"
         style={{ width: '38.75rem', height: '42.5rem', maxWidth: '95vw', maxHeight: '92vh' }}
         onClick={e => e.stopPropagation()}
@@ -657,7 +642,7 @@ export default function QuickChatModal() {
         <div className="flex items-center gap-2 px-3 py-2.5 border-b border-border flex-shrink-0 rounded-t-2xl bg-card">
           {/* Chat icon */}
           <div className="w-7 h-7 rounded-lg bg-blue-600 text-white flex items-center justify-center flex-shrink-0">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
             </svg>
           </div>
@@ -668,16 +653,16 @@ export default function QuickChatModal() {
               <>
                 {target.avatarUrl
                   ? <img src={toLocalMediaUrl(target.avatarUrl)} alt="" className="w-7 h-7 rounded-full object-cover flex-shrink-0"/>
-                  : <PeerInitials id={target.userId} name={target.displayName} className="w-7 h-7 text-[10px]" />}
+                  : <PeerInitials id={target.userId} name={target.displayName} className="w-7 h-7 text-10" />}
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold text-foreground truncate leading-tight">{target.displayName}</p>
                   {(() => {
                     const phone = target.phone || allContacts.find(c => c.contact_id === target.userId)?.phone || '';
-                    return phone ? <p className="text-[11px] text-muted-foreground leading-none truncate mt-0.5">{formatPhone(phone)}</p> : null;
+                    return phone ? <p className="text-11 text-muted-foreground leading-none truncate mt-0.5">{formatPhone(phone)}</p> : null;
                   })()}
                 </div>
                 <button onClick={() => setTarget(null)}
-                  className="text-[11px] text-muted-foreground hover:text-foreground/80 px-1.5 py-0.5 rounded hover:bg-muted transition-colors flex-shrink-0 whitespace-nowrap">
+                  className="text-11 text-muted-foreground hover:text-foreground/80 px-1.5 py-0.5 rounded hover:bg-muted transition-colors flex-shrink-0 whitespace-nowrap press">
                   {tr('đổi')}
                 </button>
               </>
@@ -692,8 +677,8 @@ export default function QuickChatModal() {
           {/* Go to full conversation */}
           {target && (
             <button onClick={handleGoToConversation} title={tr('Mở hội thoại đầy đủ')}
-              className="flex-shrink-0 w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-blue-400 hover:bg-muted transition-colors">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              className="flex-shrink-0 w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-blue-400 hover:bg-muted transition-colors press-sm">
+              <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/>
                 <polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>
               </svg>
@@ -702,9 +687,9 @@ export default function QuickChatModal() {
 
           {/* Close */}
           <button onClick={closeQuickChat}
-            className="flex-shrink-0 w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+            className="flex-shrink-0 w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors press-sm"
             title={tr('Đóng (Esc)')}>
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
             </svg>
           </button>
@@ -726,7 +711,7 @@ export default function QuickChatModal() {
 
           {!target && !msgsLoading && (
             <div className="flex flex-col items-center justify-center h-full text-muted-foreground">
-              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1" className="mb-2 opacity-20">
+              <svg width="2rem" height="2rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1" className="mb-2 opacity-20">
                 <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
               </svg>
               <p className="text-sm">{tr('Nhập người nhận ở trên để bắt đầu')}</p>
@@ -750,7 +735,7 @@ export default function QuickChatModal() {
               const showTime = idx === 0 || (msg.timestamp - localMsgs[idx - 1].timestamp > 5 * 60 * 1000);
               return (
                 <div key={msg.msg_id}>
-                  {showTime && <div className="text-center text-[11px] text-muted-foreground py-1">{fmtTime(msg.timestamp)}</div>}
+                  {showTime && <div className="text-center text-11 text-muted-foreground py-1">{fmtTime(msg.timestamp)}</div>}
                   <SharedMessageContent
                     msg={msg}
                     isSelf={isSelf}
@@ -765,8 +750,8 @@ export default function QuickChatModal() {
         {/* ── Pending QM media preview ─────────────────────────────── */}
         {pendingQMMedia && (pendingQMMedia.imagePaths.length > 0 || pendingQMMedia.videoPaths.length > 0) && (
           <div className="flex gap-2 px-3 py-1.5 border-t border-border bg-yellow-500/5 flex-shrink-0 flex-wrap items-center">
-            <span className="text-[11px] text-yellow-400 flex-shrink-0 flex items-center gap-1">
-              <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            <span className="text-11 text-yellow-400 flex-shrink-0 flex items-center gap-1">
+              <svg width="0.625rem" height="0.625rem" viewBox="0 0 24 24" fill="currentColor"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
               {tr('Kèm:')}
             </span>
             {pendingQMMedia.imagePaths.map((fp, i) => (
@@ -780,7 +765,7 @@ export default function QuickChatModal() {
               </div>
             ))}
             <button onClick={() => setPendingQMMedia(null)}
-              className="ml-auto text-[11px] text-muted-foreground hover:text-red-400 transition-colors px-1">✕</button>
+              className="ml-auto text-11 text-muted-foreground hover:text-red-400 transition-colors px-1">✕</button>
           </div>
         )}
 
@@ -791,7 +776,7 @@ export default function QuickChatModal() {
               <div key={img.id} className="relative">
                 <img src={img.dataUrl} alt="" className="w-11 h-11 object-cover rounded-lg border border-input"/>
                 <button onClick={() => setClipImgs(p => p.filter(i => i.id !== img.id))}
-                  className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 rounded-full flex items-center justify-center text-white text-[9px] hover:bg-red-400">✕</button>
+                  className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 rounded-full flex items-center justify-center text-white text-9 hover:bg-red-400 press-sm">✕</button>
               </div>
             ))}
           </div>
@@ -810,8 +795,8 @@ export default function QuickChatModal() {
                   if (r?.canceled||!r?.filePaths?.length) return;
                   enqueueImages(sendTo, r.filePaths as string[]);
                 }} title={tr('Gửi ảnh')}
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors press-sm">
+                  <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/>
                     <polyline points="21 15 16 10 5 21"/>
                   </svg>
@@ -823,8 +808,8 @@ export default function QuickChatModal() {
                   if (r?.canceled||!r?.filePaths?.length) return;
                   enqueueFile(sendTo, String(r.filePaths[0]));
                 }} title={tr('Gửi file')}
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors press-sm">
+                  <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/>
                   </svg>
                 </button>
@@ -832,8 +817,8 @@ export default function QuickChatModal() {
                 <div className="relative">
                   <button onClick={() => setShowQM(v=>!v)}
                     title={tr('Tin nhắn nhanh')}
-                    className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${showQM?'bg-yellow-500/20 text-yellow-400':'text-muted-foreground hover:text-foreground hover:bg-muted'}`}>
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${showQM?'bg-yellow-500/20 text-yellow-400':'text-muted-foreground hover:text-foreground hover:bg-muted'} press-sm`}>
+                    <svg width="0.9375rem" height="0.9375rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                       <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
                     </svg>
                   </button>
@@ -862,17 +847,17 @@ export default function QuickChatModal() {
                 <div className="relative" ref={emojiRef}>
                   <button onMouseDown={e => { e.preventDefault(); setShowEmoji(v=>!v); }}
                     title={tr('Emoji')}
-                    className={`w-8 h-8 rounded-lg flex items-center justify-center text-lg transition-colors ${showEmoji?'bg-blue-600':'hover:bg-muted'}`}>😊</button>
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center text-lg transition-colors ${showEmoji?'bg-blue-600':'hover:bg-muted'} press-sm`}>😊</button>
                   {showEmoji && (
                     <div className="absolute bottom-10 left-0 bg-card border border-input rounded-2xl shadow-2xl z-50 w-72 overflow-hidden">
                       <div className="max-h-64 overflow-y-auto p-2 space-y-2.5">
                         {Object.entries(EMOJI_CATEGORIES).map(([category, emojis]) => (
                           <div key={category}>
-                            <p className="text-[10px] text-muted-foreground font-medium mb-1 px-1">{category}</p>
+                            <p className="text-10 text-muted-foreground font-medium mb-1 px-1">{category}</p>
                             <div className="grid grid-cols-8 gap-0.5">
                               {emojis.map((em, idx) => (
                                 <button key={`${category}-${em}-${idx}`} onMouseDown={e => { e.preventDefault(); insertText(em); setShowEmoji(false); }}
-                                  className="text-lg hover:bg-muted rounded-lg p-0.5 transition-colors aspect-square flex items-center justify-center hover:scale-110">{em}</button>
+                                  className="text-lg hover:bg-muted rounded-lg p-0.5 transition-colors aspect-square flex items-center justify-center hover:scale-110 press-sm">{em}</button>
                               ))}
                             </div>
                           </div>
@@ -903,17 +888,17 @@ export default function QuickChatModal() {
                   }
                 }}
                 data-placeholder={target ? tr('Nhập tin nhắn… (Enter gửi)') : tr('Chọn người nhận trước…')}
-                className={`min-h-[40px] max-h-[120px] overflow-y-auto bg-card border border-border rounded-xl px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-blue-500 transition-colors leading-relaxed empty:before:content-[attr(data-placeholder)] empty:before:text-muted-foreground empty:before:pointer-events-none ${!target?'opacity-40 cursor-not-allowed':''}`}
+                className={`min-h-10 max-h-[7.5rem] overflow-y-auto bg-card border border-border rounded-xl px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-blue-500 transition-colors leading-relaxed empty:before:content-[attr(data-placeholder)] empty:before:text-muted-foreground empty:before:pointer-events-none ${!target?'opacity-40 cursor-not-allowed':''}`}
               />
             </div>
 
             {/* Send / Like */}
             {text.trim() || clipImgs.length > 0 || pendingQMMedia ? (
               <button onClick={handleSend} disabled={sending||!target} title={tr('Gửi (Enter)')}
-                className="w-9 h-9 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 flex items-center justify-center text-white transition-colors flex-shrink-0">
+                className="w-9 h-9 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 flex items-center justify-center text-white transition-colors flex-shrink-0 press-sm">
                 {sending
                   ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"/>
-                  : <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>}
+                  : <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>}
               </button>
             ) : (
               <button disabled={!target} title={tr('Gửi 👍')}
@@ -922,11 +907,11 @@ export default function QuickChatModal() {
                   enqueueSend(sendTo, { content: '👍', msg_type: 'text', media_type: 'text' } as Partial<MessageItem>,
                     () => sendQuickText(sendTo, '👍'));
                 }}
-                className="w-9 h-9 rounded-lg hover:bg-muted flex items-center justify-center text-blue-400 hover:text-blue-300 disabled:opacity-30 transition-colors text-xl flex-shrink-0">👍</button>
+                className="w-9 h-9 rounded-lg hover:bg-muted flex items-center justify-center text-blue-400 hover:text-blue-300 disabled:opacity-30 transition-colors text-xl flex-shrink-0 press-sm">👍</button>
             )}
           </div>
 
-          <div className="text-[11px] text-muted-foreground px-3 py-1">
+          <div className="text-11 text-muted-foreground px-3 py-1">
             {tr('Shift+Enter xuống dòng · Ctrl + Shift + N mở tính năng nhanh')}
           </div>
         </div>

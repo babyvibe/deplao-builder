@@ -1,0 +1,22 @@
+{
+  "name": "mark_read",
+  "description": "I read the chat on my phone",
+  "input": {
+    "kind": "delta",
+    "delta": {
+      "__typename": "SlideUQPPMarkRead",
+      "uq_seq_id": "100123",
+      "thread_fbid": "113546890001",
+      "read_timestamp_ms": "1797000001000"
+    }
+  },
+  "events": [
+    {
+      "type": "markRead",
+      "data": {
+        "threadId": "100000000000002",
+        "timestamp": 1797000001000
+      }
+    }
+  ]
+}

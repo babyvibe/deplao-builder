@@ -1,0 +1,23 @@
+{
+  "name": "thread_folder_pending",
+  "description": "Chat moved to message requests",
+  "input": {
+    "kind": "delta",
+    "delta": {
+      "__typename": "SlideUQPPUpdateThreadFolder",
+      "uq_seq_id": "100123",
+      "thread_fbid": "113546890001",
+      "folder": "OTHER",
+      "ig_inbox_folder": ""
+    }
+  },
+  "events": [
+    {
+      "type": "threadFolder",
+      "data": {
+        "threadId": "100000000000002",
+        "folder": "pending"
+      }
+    }
+  ]
+}

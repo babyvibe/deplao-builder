@@ -1,0 +1,34 @@
+[
+  {
+    "type": "lidMapping",
+    "data": {
+      "lid": "222222222222222@lid",
+      "phoneJid": "84912345678@s.whatsapp.net",
+      "phone": "84912345678"
+    }
+  },
+  {
+    "type": "message",
+    "data": {
+      "id": "3EB0LIVELOC00001",
+      "chat": "222222222222222@lid",
+      "chatType": "lid",
+      "sender": "222222222222222@lid",
+      "senderLid": "222222222222222@lid",
+      "senderPhone": "84912345678",
+      "pushName": "Lan Nguyễn",
+      "fromMe": false,
+      "chatLid": "222222222222222@lid",
+      "chatPhone": "84912345678",
+      "timestamp": 1765500000000,
+      "type": "location",
+      "text": "Đang tới",
+      "location": {
+        "latitude": 10.776889,
+        "longitude": 106.700806,
+        "live": true,
+        "accuracyMeters": 20
+      }
+    }
+  }
+]

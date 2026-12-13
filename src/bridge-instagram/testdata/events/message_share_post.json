@@ -1,0 +1,126 @@
+{
+  "name": "message_share_post",
+  "description": "Shared post (XMA, target id + /p/ shortcode) with a comment",
+  "input": {
+    "kind": "delta",
+    "delta": {
+      "__typename": "SlideUQPPNewMessage",
+      "uq_seq_id": "100123",
+      "thread_fbid": "113546890001",
+      "thread_read_state_effect": "KEEP_UNREAD",
+      "message": {
+        "id": "mid.$cAAAshp001",
+        "message_id": "mid.$cAAAshp001",
+        "thread_fbid": "113546890001",
+        "sender_fbid": "100000000000002",
+        "timestamp_ms": "1796999995000",
+        "offline_threading_id": "74000000000shp001",
+        "content": {
+          "__typename": "SlideMessageXMAContent",
+          "xma": {
+            "__typename": "SlideMessageXMA",
+            "header_title_text": "hoa.shop",
+            "header_icon": {
+              "url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/hdr.jpg?stp=dst-jpg&_nc_ht=x&oe=6960A1B2&oh=00_AbC"
+            },
+            "title_text": "Bộ sưu tập Tết 2027",
+            "caption_body_text": "Áo dài lụa, giao toàn quốc #aodai",
+            "target_id": "3456789012345678901",
+            "target_url": "https://www.instagram.com/p/C0dEabc123X/",
+            "preview_image": {
+              "url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/post.jpg?stp=dst-jpg&_nc_ht=x&oe=6960A1B2&oh=00_AbC",
+              "fallback_url": "",
+              "width": 640,
+              "height": 1136,
+              "preview_image_decoration_type": ""
+            },
+            "cta_buttons": [
+              {
+                "action_url": "https://www.instagram.com/p/C0dEabc123X/",
+                "cta_type": "xma_web_url",
+                "title": "View post"
+              }
+            ]
+          },
+          "xma_text_body": "Mẫu này đẹp nè"
+        },
+        "content_type": "",
+        "text_body": "",
+        "sender": {
+          "name": "Hoa Shop",
+          "id": "100000000000002",
+          "igid": "5550002",
+          "user_dict": {
+            "interop_messaging_user_fbid": "100000000000002",
+            "username": "hoa.shop",
+            "full_name": "Hoa Shop",
+            "id": "5550002",
+            "profile_pic_url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550002.jpg?stp=dst-jpg&_nc_ht=x&oe=6960A1B2&oh=00_AbC",
+            "is_verified": false,
+            "pk": "5550002"
+          }
+        }
+      }
+    }
+  },
+  "events": [
+    {
+      "type": "message",
+      "data": {
+        "message": {
+          "id": "mid.$cAAAshp001",
+          "threadId": "100000000000002",
+          "senderId": "100000000000002",
+          "senderIgid": "5550002",
+          "senderName": "Hoa Shop",
+          "isSelf": false,
+          "timestamp": 1796999995000,
+          "otid": "74000000000shp001",
+          "kind": "share",
+          "text": "Mẫu này đẹp nè",
+          "share": {
+            "type": "post",
+            "title": "Bộ sưu tập Tết 2027",
+            "caption": "Áo dài lụa, giao toàn quốc #aodai",
+            "headerTitle": "hoa.shop",
+            "headerIconUrl": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/hdr.jpg?stp=dst-jpg\u0026_nc_ht=x\u0026oe=6960A1B2\u0026oh=00_AbC",
+            "targetUrl": "https://www.instagram.com/p/C0dEabc123X/",
+            "targetId": "3456789012345678901",
+            "preview": {
+              "kind": "image",
+              "ref": {
+                "threadId": "100000000000002",
+                "messageId": "mid.$cAAAshp001",
+                "index": 0,
+                "mediaId": "3456789012345678901",
+                "shortcode": "C0dEabc123X",
+                "source": "share",
+                "timestamp": 1796999995000
+              },
+              "url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/post.jpg?stp=dst-jpg\u0026_nc_ht=x\u0026oe=6960A1B2\u0026oh=00_AbC",
+              "mime": "image/jpeg",
+              "width": 640,
+              "height": 1136,
+              "urlExpiresAt": 1767940530000
+            },
+            "buttons": [
+              {
+                "title": "View post",
+                "url": "https://www.instagram.com/p/C0dEabc123X/",
+                "type": "xma_web_url"
+              }
+            ]
+          },
+          "sender": {
+            "id": "100000000000002",
+            "igid": "5550002",
+            "username": "hoa.shop",
+            "fullName": "Hoa Shop",
+            "avatarUrl": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550002.jpg?stp=dst-jpg\u0026_nc_ht=x\u0026oe=6960A1B2\u0026oh=00_AbC"
+          }
+        },
+        "source": "live"
+      }
+    }
+  ]
+}

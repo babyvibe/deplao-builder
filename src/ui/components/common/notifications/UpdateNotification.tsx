@@ -5,6 +5,8 @@ import { useUpdateStore, UpdateInfo, ProgressInfo, UpdateError } from '@/store/a
 import { getLanguage, tr } from '../../../../shared/i18n';
 import { releaseNotesForLanguage } from '@/lib/app/releaseNotes';
 import { trx } from '@/lib/i18n/trx';
+import { GITHUB_RELEASES_API_URL, githubLatestDownloadUrl, githubReleaseTagUrl } from '@/lib/app/appLinks';
+import { Button, Dialog, DialogBody, DialogClose, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui';
 
 const DOWNLOAD_STALL_TIMEOUT_MS = 45_000;
 const APP_VERSION: string = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '?';
@@ -12,7 +14,7 @@ const APP_VERSION: string = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSI
 /** Fetch aggregated release notes from GitHub for all versions between current and target */
 async function fetchAggregatedNotes(currentVersion: string, targetVersion: string): Promise<string> {
   try {
-    const res = await fetch(`https://api.github.com/repos/babyvibe/deplao-builder/releases?per_page=30`);
+    const res = await fetch(`${GITHUB_RELEASES_API_URL}?per_page=30`);
     if (!res.ok) return '';
     const releases: any[] = await res.json();
 
@@ -166,8 +168,21 @@ export function UpdateNotification() {
   };
 
   return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center" onClick={() => { if (status !== 'downloading') dismiss(); }}>
-      <style>{`
+    <Dialog
+      open
+      onOpenChange={(next) => { if (!next && status !== 'downloading') dismiss(); }}
+      size="md"
+    >
+      <DialogHeader>
+        <div className="min-w-0">
+          <DialogTitle>{tr('Bản cập nhật mới')}</DialogTitle>
+          <DialogDescription>{trx('Phiên bản {{APP_VERSION}} → <0>{{version}}</0>', { APP_VERSION, 0: <span className="font-semibold text-foreground" />, version: updateInfo.version })}</DialogDescription>
+        </div>
+        {status !== 'downloading' ? <DialogClose /> : null}
+      </DialogHeader>
+
+      <DialogBody>
+        <style>{`
         .release-notes h1, .release-notes h2, .release-notes h3 { font-weight: 700; margin: 0.5em 0 0.25em; }
         .release-notes h1 { font-size: 1.1em; }
         .release-notes h2 { font-size: 1em; }
@@ -179,29 +194,15 @@ export function UpdateNotification() {
         .release-notes p { margin: 0.25em 0; }
         .release-notes code { background: rgba(255,255,255,0.1); padding: 0.1em 0.3em; border-radius: 3px; font-size: 0.95em; }
         .release-notes hr { border: none; border-top: 1px solid rgba(255,255,255,0.15); margin: 0.75em 0; }
-      `}</style>
-      <div className={`w-[420px] rounded-2xl shadow-2xl p-6 ${isLight ? 'bg-white border border-gray-200 text-gray-800' : 'bg-card border border-input text-foreground'}`} onClick={e => e.stopPropagation()}>
-        <div className="flex items-start justify-between mb-4">
-          <div>
-            <h3 className="text-lg font-bold flex items-center gap-2">
-              {tr('Bản cập nhật mới')}
-            </h3>
-            <p className={`text-sm mt-0.5 ${isLight ? 'text-subtle-foreground' : 'text-muted-foreground'}`}>{trx('Phiên bản {{APP_VERSION}} → <0>{{version}}</0>', { APP_VERSION, 0: <span className="font-semibold text-foreground" />, version: updateInfo.version })}</p>
-          </div>
-          {status !== 'downloading' && (
-            <button onClick={dismiss} className={`w-7 h-7 flex items-center justify-center rounded-full transition-colors ${isLight ? 'text-muted-foreground hover:bg-gray-100' : 'text-muted-foreground hover:bg-muted'}`}>
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-            </button>
-          )}
-        </div>
+        `}</style>
 
         {/* Release notes - aggregated across skipped versions */}
         {notesLoading ? (
-          <div className={`mb-4 p-3 rounded-xl text-xs ${isLight ? 'bg-gray-50 text-muted-foreground' : 'bg-card text-muted-foreground'}`}>
+          <div className={`p-3 rounded-xl text-xs ${isLight ? 'bg-gray-50 text-muted-foreground' : 'bg-card text-muted-foreground'}`}>
             <span className="animate-pulse">{tr('Đang tải danh sách thay đổi...')}</span>
           </div>
         ) : aggregatedNotes ? (
-          <div className={`release-notes mb-4 p-3 rounded-xl text-xs leading-relaxed max-h-48 overflow-y-auto ${isLight ? 'bg-gray-50 text-subtle-foreground' : 'bg-card text-foreground/80'}`}
+          <div className={`release-notes p-3 rounded-xl text-xs leading-relaxed max-h-48 overflow-y-auto ${isLight ? 'bg-gray-50 text-subtle-foreground' : 'bg-card text-foreground/80'}`}
             dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(aggregatedNotes) }} />
         ) : null}
 
@@ -213,17 +214,17 @@ export function UpdateNotification() {
                   {tr('macOS không hỗ trợ cập nhật tự động. Vui lòng tải bản mới nhất về cài đặt:')}
                 </p>
                 <div className="flex gap-2">
-                  <a href={`https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-${updateInfo.version}-arm64.dmg`} target="_blank" rel="noopener noreferrer" onClick={dismiss}
+                  <a href={githubLatestDownloadUrl(`Deplao-${updateInfo.version}-arm64.dmg`)} target="_blank" rel="noopener noreferrer" onClick={dismiss}
                     className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium transition-colors no-underline">
                     Apple Silicon (M)
                   </a>
-                  <a href={`https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-${updateInfo.version}.dmg`} target="_blank" rel="noopener noreferrer" onClick={dismiss}
+                  <a href={githubLatestDownloadUrl(`Deplao-${updateInfo.version}.dmg`)} target="_blank" rel="noopener noreferrer" onClick={dismiss}
                     className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl bg-accent hover:bg-accent text-foreground text-sm font-medium transition-colors no-underline">
                     Intel Mac
                   </a>
                 </div>
                 <button onClick={() => { startDownload(); }}
-                  className={`w-full py-2 rounded-xl text-xs transition-colors ${isLight ? 'bg-gray-100 hover:bg-gray-200 text-subtle-foreground' : 'bg-muted hover:bg-accent text-foreground/80'}`}>
+                  className={`press w-full py-2 rounded-xl text-xs transition-colors ${isLight ? 'bg-gray-100 hover:bg-gray-200 text-subtle-foreground' : 'bg-muted hover:bg-accent text-foreground/80'}`}>
                   {tr('Thử cập nhật tự động (có thể không hoạt động)')}
                 </button>
               </div>
@@ -233,14 +234,12 @@ export function UpdateNotification() {
                   {tr('Nhấn "Cập nhật ngay" để tải và cài đặt bản mới. Ứng dụng sẽ khởi động lại sau khi cài xong.')}
                 </p>
                 <div className="flex gap-2">
-                  <button onClick={dismiss}
-                    className={`flex-1 py-2.5 rounded-xl text-sm font-medium transition-colors ${isLight ? 'bg-gray-100 hover:bg-gray-200 text-subtle-foreground' : 'bg-muted hover:bg-accent text-foreground/80'}`}>
+                  <Button variant="secondary" className="flex-1" onClick={dismiss}>
                     {tr('Để sau')}
-                  </button>
-                  <button onClick={handleConfirmDownload}
-                    className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium transition-colors">
+                  </Button>
+                  <Button className="flex-1" onClick={handleConfirmDownload}>
                     {tr('Cập nhật ngay')}
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}
@@ -254,7 +253,7 @@ export function UpdateNotification() {
               <span className="text-blue-400 font-medium">{progress?.percent ?? 0}%</span>
             </div>
             <div className={`h-2 rounded-full overflow-hidden ${isLight ? 'bg-gray-200' : 'bg-muted'}`}>
-              <div className="h-full bg-blue-500 rounded-full transition-all duration-300" style={{ width: `${progress?.percent ?? 0}%` }} />
+              <div className="h-full bg-blue-500 rounded-full transition-[width] duration-300" style={{ width: `${progress?.percent ?? 0}%` }} />
             </div>
             {progress && (
               <div className={`flex justify-between text-xs ${isLight ? 'text-muted-foreground' : 'text-subtle-foreground'}`}>
@@ -271,7 +270,7 @@ export function UpdateNotification() {
               {tr('Đã tải xong! Nhấn "Khởi động lại" để cài đặt.')}
             </p>
             <button onClick={installUpdate}
-              className="w-full py-2.5 rounded-xl bg-green-600 hover:bg-green-700 text-white text-sm font-medium transition-colors">
+              className="press w-full py-2.5 rounded-xl bg-green-600 hover:bg-green-700 text-white text-sm font-medium transition-colors">
               {tr('Khởi động lại & cài đặt')}
             </button>
           </div>
@@ -283,19 +282,18 @@ export function UpdateNotification() {
               {error?.message || tr('Không thể tải bản cập nhật')}
             </p>
             <div className="flex gap-2">
-              <button onClick={() => { setStatus('available'); setError(null); }}
-                className={`flex-1 py-2 rounded-xl text-xs font-medium transition-colors ${isLight ? 'bg-gray-100 hover:bg-gray-200 text-subtle-foreground' : 'bg-muted hover:bg-accent text-foreground/80'}`}>
+              <Button variant="secondary" size="sm" className="flex-1" onClick={() => { setStatus('available'); setError(null); }}>
                 {tr('Thử lại')}
-              </button>
+              </Button>
               {isMac ? (
                 <div className="flex-1 flex gap-1">
-                  <a href={`https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-${updateInfo.version}-arm64.dmg`} target="_blank" rel="noopener noreferrer" onClick={dismiss}
+                  <a href={githubLatestDownloadUrl(`Deplao-${updateInfo.version}-arm64.dmg`)} target="_blank" rel="noopener noreferrer" onClick={dismiss}
                     className="flex-1 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium text-center no-underline">ARM (chip M+)</a>
-                  <a href={`https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-${updateInfo.version}.dmg`} target="_blank" rel="noopener noreferrer" onClick={dismiss}
+                  <a href={githubLatestDownloadUrl(`Deplao-${updateInfo.version}.dmg`)} target="_blank" rel="noopener noreferrer" onClick={dismiss}
                     className="flex-1 py-2 rounded-xl bg-accent hover:bg-accent text-foreground text-xs font-medium text-center no-underline">Intel</a>
                 </div>
               ) : (
-                <a href={`https://github.com/babyvibe/deplao-builder/releases/tag/v${updateInfo.version}`} target="_blank" rel="noopener noreferrer"
+                <a href={githubReleaseTagUrl(updateInfo.version)} target="_blank" rel="noopener noreferrer"
                   className="flex-1 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium text-center no-underline">
                   {tr('Tải thủ công')}
                 </a>
@@ -303,7 +301,7 @@ export function UpdateNotification() {
             </div>
           </div>
         )}
-      </div>
-    </div>
+      </DialogBody>
+    </Dialog>
   );
 }

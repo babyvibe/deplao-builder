@@ -1,14 +1,11 @@
 import { ipcMain } from 'electron';
 import DatabaseService from '../../../src/services/database/DatabaseService';
-import EventBroadcaster from '../../../src/services/event/EventBroadcaster';
-import LoginService from '../../../src/services/login/LoginService';
 import { applyAccountProxy, type AccountProxyDeps } from '../../../src/services/login/accountProxy';
+import { applyChannelProxy } from '../../../src/services/accounts/channelRuntime';
 import { inUiRemoteScope } from '../../../src/services/database/dbScope';
-import { isUndecryptedCredential } from '../../../src/shared/accounts/storedCredential';
 import Logger from '../../../src/utils/Logger';
 import { createProxyAgent } from '../../../src/utils/connection/ProxyHelper';
 import type { ProxyConfig } from '../../../src/models';
-import { reconnectFacebookAccount } from '../facebook/facebookIpc';
 import { tr } from '../../../src/shared/i18n';
 
 /** Test the Internet connection through the proxy (HEAD requests to a few large pages): used by the "Thử kết nối" (Test connection) button and before changing the proxy. */
@@ -51,28 +48,7 @@ async function testProxyConnection(proxy: ProxyConfig): Promise<{ ok: boolean; m
     return { ok: false, error: tr('Proxy không phản hồi ({{lastError}}). Kiểm tra lại host/port/credentials.', { lastError }) };
 }
 
-/** Reconnect a Zalo account using the saved session with the newly chosen proxy (null = connect directly). */
-async function reconnectZaloAccount(loginService: LoginService, zaloId: string, proxyId: number | null): Promise<void> {
-    const db = DatabaseService.getInstance();
-    const acc: any = db.getAccounts().find((a: any) => a.zalo_id === zaloId);
-    if (!acc?.cookies || isUndecryptedCredential(acc.cookies)) {
-        throw new Error(tr('Phiên đăng nhập không dùng được trên máy này, cần đăng nhập lại tài khoản'));
-    }
-    // Disconnect the old session (it still goes through the old proxy), then sign in again with the saved cookies via the new proxy
-    await loginService.disconnectUser(zaloId);
-    const ok = await loginService.connectUser({ imei: acc.imei, cookies: acc.cookies, userAgent: acc.user_agent, proxyId })
-        .catch((err: any) => { throw new Error(err?.message || tr('Không kết nối lại được')); });
-    if (!ok) {
-        db.setListenerActive(zaloId, false);
-        EventBroadcaster.broadcastListenerDead(zaloId, 'connect_failed');
-        throw new Error(proxyId ? tr('Không đăng nhập được Zalo qua proxy này') : tr('Không kết nối lại được Zalo'));
-    }
-    db.setListenerActive(zaloId, true);
-}
-
 export function registerProxyIpc() {
-    const loginService = new LoginService();
-
     const accountProxyDeps = (): AccountProxyDeps => {
         const db = DatabaseService.getInstance();
         return {
@@ -83,9 +59,8 @@ export function registerProxyIpc() {
             getProxy: (proxyId) => db.getProxyById(proxyId),
             saveAccountProxy: (accountId, proxyId) => db.setAccountProxy(accountId, proxyId),
             testProxy: (proxy) => testProxyConnection(proxy),
-            reconnect: (account, proxyId) => account.channel === 'facebook'
-                ? reconnectFacebookAccount(account.zalo_id)
-                : reconnectZaloAccount(loginService, account.zalo_id, proxyId),
+            // The channel's runtime reconnects with the new proxy (Zalo: saved session, Facebook: reconnectFacebookAccount)
+            reconnect: (account, proxyId) => applyChannelProxy(account.channel, account.zalo_id, proxyId),
         };
     };
 

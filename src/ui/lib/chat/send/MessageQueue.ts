@@ -17,7 +17,11 @@
  */
 
 import { getMessageCacheKeysForThread, useChatStore, type MessageItem } from '@/store/chat/chatStore';
-import { CHANNEL, isFacebook } from '@/lib/channels/channelHelper';
+import { CHANNEL, isFacebook, isWhatsApp, isInstagram } from '@/lib/channels/channelHelper';
+import type { Channel } from '../../../../configs/channels/channelConfig';
+
+/** Bridge channels reply with { messageId }, and a lost response may still mean the message went out. */
+export const isBridgeSendChannel = (ch?: string | null): boolean => isFacebook(ch || undefined) || isWhatsApp(ch || undefined) || isInstagram(ch || undefined);
 import { tr } from '../../../../shared/i18n';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -42,7 +46,7 @@ export interface QueueItem {
   zaloId: string;
   threadId: string;
   threadType: number;
-  channel: 'zalo' | 'facebook' | 'telegram_bot' | 'telegram_user';
+  channel: Channel;
 
   /** Function that calls the send-message API (ipc.zalo.sendMessage, ipc.fb.sendMessage, etc.) */
   sendFn: () => Promise<SendResult>;
@@ -403,7 +407,8 @@ class MessageQueue {
       // message (one click previously produced four IPC send requests).
       // Surface the failure and let the user explicitly retry after checking
       // the conversation instead.
-      const canAutoRetry = item.channel !== 'facebook' && !isTimeout;
+      // Bridge channels (Facebook / WhatsApp / Instagram) sends are not idempotent either
+      const canAutoRetry = !isBridgeSendChannel(item.channel) && !isTimeout;
       if (item.retryCount < maxRetries && canAutoRetry) {
         const delay = RETRY_DELAYS[item.retryCount] || RETRY_DELAYS[RETRY_DELAYS.length - 1];
         console.warn(`[MessageQueue] ⚠️ Retry ${item.retryCount + 1}/${maxRetries} for tempId=${tempId} in ${delay}ms: ${errorMsg}`);
@@ -486,7 +491,7 @@ export const messageQueue = new MessageQueue();
 export function extractMsgIdFromResponse(res: any, channel: string = CHANNEL.ZALO): { msgId?: string; msgIds?: string[] } {
   if (!res) return {};
 
-  if (isFacebook(channel)) {
+  if (isBridgeSendChannel(channel)) {
     const id = res.messageId || res.msgId;
     return id ? { msgId: String(id) } : {};
   }

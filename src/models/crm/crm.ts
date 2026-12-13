@@ -11,6 +11,8 @@ export interface CRMNote {
     contact_type?: string;
     content: string;
     topic_id?: string | null;
+    /** Images and quoted messages, JSON (shared/crm/noteAttachments); undefined on save = keep what is stored. */
+    attachments?: string | null;
     created_at?: number;
     updated_at?: number;
 }
@@ -19,7 +21,7 @@ export interface CRMCampaign {
     id?: number;
     owner_zalo_id: string;
     /** Immutable channel snapshot for new records; legacy records resolve from account. */
-    channel?: 'zalo' | 'facebook' | 'telegram_user' | 'telegram_bot';
+    channel?: import('../../configs/channels/channelConfig').Channel;
     name: string;
     template_message: string;
     friend_request_message: string;
@@ -86,7 +88,7 @@ export interface CRMCampaignContact {
 export interface CRMSendLog {
     id?: number;
     owner_zalo_id: string;
-    channel?: 'zalo' | 'facebook' | 'telegram_user' | 'telegram_bot';
+    channel?: import('../../configs/channels/channelConfig').Channel;
     contact_id: string;
     display_name?: string;
     phone?: string;

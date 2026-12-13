@@ -7,6 +7,7 @@ import DataAccessor from '@/lib/data/DataAccessor';
 import { useEmployeeStore } from '@/store/employee/employeeStore';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { Input, Select } from '@/components/ui';
 interface Group {
   id: string;
   name: string;
@@ -173,21 +174,17 @@ const GroupPicker: React.FC<GroupPickerProps> = ({
       {/* Account selector (if multiple accounts) */}
       {accounts.length > 1 && (
         <div className={`px-3 py-2 border-b ${isLight ? 'border-gray-100 bg-gray-50' : 'border-border/50 bg-card/50'}`}>
-          <select
+          <Select
+            controlSize="sm"
             value={selectedAccountId}
             onChange={(e) => setSelectedAccountId(e.target.value)}
-            className={`w-full text-xs px-2 py-1.5 rounded-lg border focus:outline-none ${
-              isLight
-                ? 'bg-white border-gray-200 text-gray-700'
-                : 'bg-background border-input text-foreground/80'
-            }`}
           >
             {accounts.map(acc => (
               <option key={acc.zalo_id} value={acc.zalo_id}>
                 {acc.full_name || acc.display_name || acc.zalo_id}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
       )}
 
@@ -209,7 +206,7 @@ const GroupPicker: React.FC<GroupPickerProps> = ({
                 {selectedGroup.name}
               </div>
               {selectedGroup.memberCount && (
-                <div className={`text-[10px] ${isLight ? 'text-muted-foreground' : 'text-muted-foreground'}`}>
+                <div className={`text-10 ${isLight ? 'text-muted-foreground' : 'text-muted-foreground'}`}>
                   {trx('{{memberCount}} thành viên', { memberCount: selectedGroup.memberCount })}
                 </div>
               )}
@@ -219,9 +216,9 @@ const GroupPicker: React.FC<GroupPickerProps> = ({
                 onClick={handleClear}
                 className={`p-1 rounded-full transition-colors ${
                   isLight ? 'hover:bg-gray-200 text-muted-foreground' : 'hover:bg-muted text-muted-foreground'
-                }`}
+                } press-sm`}
               >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
                 </svg>
               </button>
@@ -229,8 +226,8 @@ const GroupPicker: React.FC<GroupPickerProps> = ({
           </div>
         ) : (
           <>
-            <input
-              type="text"
+            <Input
+              controlSize="sm"
               value={isTemplateValue ? value : searchTerm}
               onChange={e => {
                 if (isTemplateValue) {
@@ -242,23 +239,19 @@ const GroupPicker: React.FC<GroupPickerProps> = ({
               onFocus={() => !disabled && setIsOpen(true)}
               placeholder={placeholder}
               disabled={disabled}
-              className={`flex-1 px-2 py-1.5 text-xs rounded-lg border focus:outline-none focus:ring-2 ${
-                isLight
-                  ? 'bg-gray-50 border-gray-200 text-gray-900 placeholder-subtle-foreground focus:ring-blue-500/30'
-                  : 'bg-background/50 border-input text-foreground placeholder-subtle-foreground focus:ring-blue-500/30'
-              }`}
+              className="min-w-0 flex-1"
             />
             <button
               type="button"
               onClick={() => !disabled && setIsOpen(true)}
               disabled={disabled}
-              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-all flex items-center gap-1.5 ${
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-[color,background-color,border-color,opacity] flex items-center gap-1.5 ${
                 isLight
                   ? 'bg-blue-50 text-blue-600 hover:bg-blue-100 border border-blue-200'
                   : 'bg-blue-500/20 text-blue-400 hover:bg-blue-500/30 border border-blue-500/30'
-              } ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
+              } ${disabled ? 'opacity-50 cursor-not-allowed' : ''} press`}
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
                 <circle cx="9" cy="7" r="4"/>
                 <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
@@ -273,7 +266,7 @@ const GroupPicker: React.FC<GroupPickerProps> = ({
       {/* Template vars */}
       {templateVars && templateVars.length > 0 && (
         <div className={`px-3 py-2 border-t ${isLight ? 'border-gray-100 bg-gray-50' : 'border-border/50 bg-card/50'}`}>
-          <div className={`text-[10px] mb-1.5 ${isLight ? 'text-muted-foreground' : 'text-muted-foreground'}`}>
+          <div className={`text-10 mb-1.5 ${isLight ? 'text-muted-foreground' : 'text-muted-foreground'}`}>
             {tr('Hoặc dùng biến:')}
           </div>
           <div className="flex flex-wrap gap-1">
@@ -285,11 +278,11 @@ const GroupPicker: React.FC<GroupPickerProps> = ({
                   onChange(`{{ ${v} }}`);
                   setSelectedGroup(null);
                 }}
-                className={`px-2 py-1 text-[10px] font-mono rounded transition-colors ${
+                className={`px-2 py-1 text-10 font-mono rounded transition-colors ${
                   value === `{{ ${v} }}`
                     ? isLight ? 'bg-blue-100 text-blue-700' : 'bg-blue-500/30 text-blue-300'
                     : isLight ? 'bg-gray-100 text-muted-foreground hover:bg-gray-200' : 'bg-muted text-muted-foreground hover:bg-accent'
-                }`}
+                } press`}
               >
                 {`{{ ${v} }}`}
               </button>
@@ -338,7 +331,7 @@ const GroupPicker: React.FC<GroupPickerProps> = ({
                     {group.name}
                   </div>
                   {group.memberCount && (
-                    <div className={`text-[10px] ${isLight ? 'text-muted-foreground' : 'text-muted-foreground'}`}>
+                    <div className={`text-10 ${isLight ? 'text-muted-foreground' : 'text-muted-foreground'}`}>
                       {trx('{{memberCount}} thành viên', { memberCount: group.memberCount })}
                     </div>
                   )}

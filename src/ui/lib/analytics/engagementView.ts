@@ -36,5 +36,6 @@ export function engagementNotes(channels: ReadonlyArray<string | null | undefine
   if (set.has('zalo')) notes.push(tr('Zalo chỉ báo "đã xem" khi người nhận bật trạng thái Đã xem.'));
   if (set.has('telegram_user')) notes.push(tr('Telegram không báo "đã nhận".'));
   if (set.has('telegram_bot')) notes.push(tr('Telegram Bot không báo đã nhận / đã xem: chỉ tính khách trả lời.'));
+  if (set.has('instagram')) notes.push(tr('Instagram không báo "đã nhận".'));
   return notes;
 }

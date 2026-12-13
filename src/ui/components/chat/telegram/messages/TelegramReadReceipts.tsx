@@ -7,6 +7,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import ipc from '@/lib/ipc';
 import { formatReadTime } from '@/lib/chat/read/readReceipts';
+import { rem, scalePx } from '@/lib/app/uiScale';
 import { tr } from '../../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 
@@ -35,13 +36,13 @@ function DoubleCheckIcon({ className = '' }: { className?: string }) {
 
 function PersonAvatar({ name, avatar, size }: { name: string; avatar?: string; size: number }) {
   const [failed, setFailed] = useState(false);
-  const style = { width: size, height: size };
+  const style = { width: rem(size), height: rem(size) };
   if (avatar && !failed) {
     return <img src={avatar} alt="" style={style} className="rounded-full object-cover shrink-0 ring-2 ring-popover" onError={() => setFailed(true)} />;
   }
   const initial = (name.trim().charAt(0) || '?').toUpperCase();
   return (
-    <span style={{ ...style, fontSize: Math.round(size * 0.42) }}
+    <span style={{ ...style, fontSize: rem(Math.round(size * 0.42)) }}
       className="rounded-full shrink-0 ring-2 ring-popover bg-primary/80 text-primary-foreground font-semibold flex items-center justify-center">
       {initial}
     </span>
@@ -83,8 +84,8 @@ export default function TelegramReadReceipts({ accountId, msg, resolvePerson }: 
     if (!listOpen || !rowRef.current) return;
     const rect = rowRef.current.getBoundingClientRect();
     setPlacement({
-      side: rect.right + 296 > window.innerWidth ? 'left' : 'right',
-      align: rect.top + 360 > window.innerHeight ? 'bottom' : 'top',
+      side: rect.right + scalePx(296) > window.innerWidth ? 'left' : 'right',
+      align: rect.top + scalePx(360) > window.innerHeight ? 'bottom' : 'top',
     });
   }, [listOpen]);
 
@@ -94,7 +95,7 @@ export default function TelegramReadReceipts({ accountId, msg, resolvePerson }: 
     return (
       <div className={`${rowBase} text-muted-foreground`}>
         <DoubleCheckIcon className="w-4 h-4 shrink-0" />
-        <span className="text-[13px]">{tr('Đang tải người đã xem…')}</span>
+        <span className="text-13">{tr('Đang tải người đã xem…')}</span>
       </div>
     );
   }
@@ -105,7 +106,7 @@ export default function TelegramReadReceipts({ accountId, msg, resolvePerson }: 
     return (
       <div className={`${rowBase} text-muted-foreground`} title={result.error || ''}>
         <DoubleCheckIcon className="w-4 h-4 shrink-0" />
-        <span className="text-[13px]">{result.reason === 'not_read' ? tr('Chưa xem') : tr('Đã ẩn thời gian xem')}</span>
+        <span className="text-13">{result.reason === 'not_read' ? tr('Chưa xem') : tr('Đã ẩn thời gian xem')}</span>
       </div>
     );
   }
@@ -114,7 +115,7 @@ export default function TelegramReadReceipts({ accountId, msg, resolvePerson }: 
     return (
       <div className={`${rowBase} text-foreground`}>
         <DoubleCheckIcon className="w-4 h-4 shrink-0 text-primary" />
-        <span className="text-[13px]">{result.readAt ? tr('Đã xem {{v1}}', { v1: formatReadTime(result.readAt) }) : tr('Đã xem')}</span>
+        <span className="text-13">{result.readAt ? tr('Đã xem {{v1}}', { v1: formatReadTime(result.readAt) }) : tr('Đã xem')}</span>
       </div>
     );
   }
@@ -129,7 +130,7 @@ export default function TelegramReadReceipts({ accountId, msg, resolvePerson }: 
     return (
       <div className={`${rowBase} text-muted-foreground`}>
         <DoubleCheckIcon className="w-4 h-4 shrink-0" />
-        <span className="text-[13px]">{tr('Chưa ai xem')}</span>
+        <span className="text-13">{tr('Chưa ai xem')}</span>
       </div>
     );
   }
@@ -139,21 +140,21 @@ export default function TelegramReadReceipts({ accountId, msg, resolvePerson }: 
       <button type="button" onClick={() => setListOpen((v) => !v)}
         className={`${rowBase} hover:bg-muted transition-colors text-foreground`}>
         <DoubleCheckIcon className="w-4 h-4 shrink-0 text-primary" />
-        <span className="flex-1 text-[13px]">{trx('{{count}} đã xem', { count: readers.length })}</span>
+        <span className="flex-1 text-13">{trx('{{count}} đã xem', { count: readers.length })}</span>
         <span className="flex -space-x-1.5">
           {readers.slice(0, 3).map((r) => <PersonAvatar key={r.userId} name={r.name} avatar={r.avatar} size={20} />)}
         </span>
       </button>
       {listOpen && (
         <div
-          className={`absolute w-72 max-h-[360px] overflow-y-auto bg-popover border border-border rounded-xl shadow-2xl py-1 ${
+          className={`absolute w-72 max-h-[22.5rem] overflow-y-auto bg-popover border border-border rounded-xl shadow-2xl py-1 ${
             placement.side === 'right' ? 'left-full ml-1' : 'right-full mr-1'} ${placement.align === 'top' ? 'top-0' : 'bottom-0'}`}>
           {readers.map((r) => (
             <div key={r.userId} className="flex items-center gap-3 px-3 py-2">
               <PersonAvatar name={r.name} avatar={r.avatar} size={32} />
               <div className="min-w-0">
-                <p className="text-[13px] text-foreground truncate">{r.name}</p>
-                <p className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                <p className="text-13 text-foreground truncate">{r.name}</p>
+                <p className="flex items-center gap-1 text-11 text-muted-foreground">
                   <DoubleCheckIcon className="w-3 h-3 shrink-0" />
                   {formatReadTime(r.date) || tr('đã xem')}
                 </p>

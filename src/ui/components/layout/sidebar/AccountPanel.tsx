@@ -5,12 +5,20 @@ import { useAppStore } from '@/store/app/appStore';
 import { useChatStore } from '@/store/chat/chatStore';
 import { useEmployeeStore } from '@/store/employee/employeeStore';
 import { useVisibleAccounts } from '@/hooks/accounts/useVisibleAccounts';
-import ChannelBadge from '../../common/avatars/ChannelBadge';
+import { useAccountUnreadCounts } from '@/hooks/accounts/useAccountUnreadCounts';
+import ChannelBadge, { BADGE_RING_COLOR } from '../../common/avatars/ChannelBadge';
+import { AccountAvatarImage } from '@/components/common/accounts/AccountAvatarImage';
+import { AccountFallbackAvatar } from '@/components/common/accounts/AccountFallbackAvatar';
 import { formatPhone } from '@/lib/contacts/phoneUtils';
 import { FolderIcon } from '@/components/common/icons';
 import { CHANNEL } from '@/lib/channels/channelHelper';
+import { beginAccountDrag, endAccountDrag } from '@/lib/accounts/accountBump';
+import { unreadLabel } from '@/lib/accounts/accountUnread';
+import { cn } from '@/lib/cn';
+import { useFeatureSeen } from '@/lib/app/settingsSeenTabs';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { Input } from '@/components/ui';
 
 interface AccountPanelProps {
   onAddAccount: () => void;
@@ -25,16 +33,20 @@ export default function AccountPanel({ onAddAccount }: AccountPanelProps) {
   const previewEmployeeId = useEmployeeStore(s => s.previewEmployeeId);
   const empMode = useEmployeeStore(s => s.mode);
   const isSimulating = empMode !== 'employee' && !!previewEmployeeId;
+  // Red dot on "Thêm tài khoản" until the channel picker is opened (WhatsApp and Instagram are new)
+  const newChannelsSeen = useFeatureSeen('newChannels');
   const accounts = visibleAccounts;
   const { view, setView, toggleSidebarExpanded, mergedInboxMode, mergedInboxFilterAccount, setMergedInboxFilter } = useAppStore(useShallow(s => ({
     view: s.view, setView: s.setView, toggleSidebarExpanded: s.toggleSidebarExpanded,
     mergedInboxMode: s.mergedInboxMode, mergedInboxFilterAccount: s.mergedInboxFilterAccount,
     setMergedInboxFilter: s.setMergedInboxFilter,
   })));
-  const { contacts, activeThreadId, activeThreadType, saveAccountThread, setActiveThread } = useChatStore(useShallow(s => ({
-    contacts: s.contacts, activeThreadId: s.activeThreadId, activeThreadType: s.activeThreadType,
+  const { activeThreadId, activeThreadType, saveAccountThread, setActiveThread } = useChatStore(useShallow(s => ({
+    activeThreadId: s.activeThreadId, activeThreadType: s.activeThreadType,
     saveAccountThread: s.saveAccountThread, setActiveThread: s.setActiveThread,
   })));
+  // Conversations with unread messages per account (same count as the rail)
+  const unreadCounts = useAccountUnreadCounts();
 
   const [accountSearch, setAccountSearch] = useState('');
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
@@ -50,6 +62,8 @@ export default function AccountPanel({ onAddAccount }: AccountPanelProps) {
   const handleDragStart = (e: React.DragEvent, index: number) => {
     dragIndexRef.current = index;
     e.dataTransfer.effectAllowed = 'move';
+    // The list must not jump under the pointer when a new message moves an account up
+    beginAccountDrag();
   };
   const handleDragOver = (e: React.DragEvent, index: number) => {
     e.preventDefault();
@@ -62,10 +76,12 @@ export default function AccountPanel({ onAddAccount }: AccountPanelProps) {
     if (from !== null && from !== toIndex) reorderAccounts(from, toIndex);
     dragIndexRef.current = null;
     setDragOverIndex(null);
+    endAccountDrag();
   };
   const handleDragEnd = () => {
     dragIndexRef.current = null;
     setDragOverIndex(null);
+    endAccountDrag();
   };
 
   return (
@@ -83,18 +99,18 @@ export default function AccountPanel({ onAddAccount }: AccountPanelProps) {
           <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
           </svg>
-          <input
+          <Input controlSize="sm"
             value={accountSearch}
             onChange={(e) => setAccountSearch(e.target.value)}
             placeholder={tr('Tìm tài khoản...')}
-            className="w-full h-8 pl-8 pr-7 rounded-lg bg-card border border-border/60 text-xs text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500/50 focus:ring-1 focus:ring-blue-500/30 transition-colors"
+            className="w-full pl-8 pr-7"
           />
           {accountSearch && (
             <button
               onClick={() => setAccountSearch('')}
               className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground/80"
             >
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
               </svg>
             </button>
@@ -102,12 +118,13 @@ export default function AccountPanel({ onAddAccount }: AccountPanelProps) {
         </div>
       </div>
 
-      {/* Account list */}
-      <div className="flex-1 overflow-y-auto px-2 pb-2 space-y-0.5">
+      {/* Account list: one raised card per account */}
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 pb-3 pt-1">
         {filteredAccounts.map((account, index) => {
           const listenerDead = account.isConnected && account.listenerActive === false;
           const isDragOver = dragOverIndex === index;
           const isActive = activeAccountId === account.zalo_id;
+          const unread = unreadCounts[account.zalo_id] || 0;
 
           return (
             <div
@@ -117,7 +134,7 @@ export default function AccountPanel({ onAddAccount }: AccountPanelProps) {
               onDragOver={(e) => handleDragOver(e, index)}
               onDrop={(e) => handleDrop(e, index)}
               onDragEnd={handleDragEnd}
-              className={`relative transition-all rounded-lg ${isDragOver ? 'opacity-70 scale-[1.02]' : ''}`}
+              className={cn('relative shrink-0 rounded-xl transition-[opacity,transform]', isDragOver && 'scale-[1.02] opacity-70')}
               style={{ cursor: 'grab' }}
             >
               <button
@@ -136,72 +153,67 @@ export default function AccountPanel({ onAddAccount }: AccountPanelProps) {
                     setView('chat');
                   }
                 }}
-                className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg transition-colors text-left ${
+                aria-current={isActive ? 'true' : undefined}
+                // --badge-ring = the card colour under the avatar badges (the robot ring, the status dot)
+                className={cn(
+                  'press-lg relative flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left shadow-card',
+                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                   isActive
-                    ? 'bg-blue-600/20 ring-1 ring-blue-500/40'
-                    : 'hover:bg-muted/50 active:bg-muted/80'
-                }`}
+                    ? 'border-primary/40 bg-selected [--badge-ring:var(--selected)]'
+                    : 'border-border bg-card [--badge-ring:var(--card)] hover:border-border-strong hover:bg-muted hover:[--badge-ring:var(--muted)]',
+                )}
               >
                 {/* Avatar */}
                 <div className="relative flex-shrink-0">
                   <div className="w-10 h-10 rounded-full overflow-hidden ring-1 ring-foreground/10">
-                    {account.avatar_url ? (
-                      <img src={account.avatar_url} alt={account.full_name}
-                        className="w-full h-full object-cover"
-                        onError={(e) => {
-                          const img = e.target as HTMLImageElement;
-                          img.src = '';
-                          const ownerId = account.zalo_id;
-                          import('@/lib/contacts/avatarRetry').then(({ handleAvatarError }) =>
-                            handleAvatarError({ ownerId, contactId: ownerId, channel: account.channel || CHANNEL.ZALO })
-                          ).then(newUrl => {
-                            if (newUrl) {
-                              useAccountStore.getState().updateAccount(ownerId, { avatar_url: newUrl });
-                              img.src = newUrl;
-                            }
-                          }).catch(() => {});
-                        }} />
-                    ) : (
-                      <div className="w-full h-full bg-blue-600 flex items-center justify-center text-white font-bold text-xs">
-                        {(account.full_name || account.zalo_id).charAt(0).toUpperCase()}
-                      </div>
-                    )}
+                    <AccountAvatarImage account={account} alt={account.full_name} className="w-full h-full object-cover"
+                      fallback={<AccountFallbackAvatar account={account} variant="letter" className="text-base" />} />
                   </div>
                   {/* Status indicator */}
                   {listenerDead ? (
-                    <span className="absolute -top-0.5 -right-0.5 w-3 h-3 bg-red-500 rounded-full border-2 border-border" title={tr('Listener chết')} />
+                    <span className="absolute -top-0.5 -right-0.5 w-3 h-3 bg-red-500 rounded-full border-2" style={{ borderColor: BADGE_RING_COLOR }} title={tr('Listener chết')} />
                   ) : account.isConnected ? (
-                    <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-green-500 rounded-full border-2 border-border" title={tr('Đã kết nối')} />
+                    <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-green-500 rounded-full border-2" style={{ borderColor: BADGE_RING_COLOR }} title={tr('Đã kết nối')} />
                   ) : (
-                    <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-accent rounded-full border-2 border-border" title={tr('Chưa kết nối')} />
+                    <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-accent rounded-full border-2" style={{ borderColor: BADGE_RING_COLOR }} title={tr('Chưa kết nối')} />
                   )}
                   {/* Channel badge */}
-                  <div className="absolute -top-1 -left-1 z-10 pointer-events-none scale-[0.7]">
-                    <ChannelBadge channel={(account.channel as any) || CHANNEL.ZALO} size="md" />
+                  <div className="absolute -top-1 -left-1 z-10 pointer-events-none">
+                    <ChannelBadge channel={(account.channel as any) || CHANNEL.ZALO} size="sm" />
                   </div>
                 </div>
 
                 {/* Name + phone */}
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <span className={`text-xs font-medium truncate ${isActive ? 'text-blue-300' : 'text-foreground'}`}>
+                    <span className="min-w-0 truncate text-13 font-medium text-foreground" title={account.full_name || account.zalo_id}>
                       {account.full_name || account.zalo_id}
                     </span>
                     {account.is_business ? (
-                      <span className="text-[9px] leading-none" title="Zalo Business"><FolderIcon className="w-4 h-4" /></span>
+                      <span className="shrink-0 text-9 leading-none" title="Zalo Business"><FolderIcon className="w-4 h-4" /></span>
                     ) : null}
+                    {/* Conversations with unread messages, like the rail */}
+                    {unread > 0 && (
+                      <span
+                        className="ml-auto flex h-[1.125rem] min-w-[1.125rem] shrink-0 items-center justify-center rounded-full bg-red-500 px-1.5 text-11 font-bold leading-none text-white tabular-nums"
+                        title={tr('{{count}} hội thoại chưa đọc', { count: unread })}
+                        aria-label={tr('{{count}} hội thoại chưa đọc', { count: unread })}
+                      >
+                        {unreadLabel(unread)}
+                      </span>
+                    )}
                   </div>
                   <div className="flex items-center gap-1.5 mt-0.5">
                     {account.phone ? (
-                      <span className="text-[10px] text-muted-foreground truncate">{formatPhone(account.phone)}</span>
+                      <span className="min-w-0 truncate text-11 text-muted-foreground">{formatPhone(account.phone)}</span>
                     ) : account.username ? (
-                      <span className="text-[10px] text-muted-foreground truncate">@{account.username}</span>
+                      <span className="min-w-0 truncate text-11 text-muted-foreground">@{account.username}</span>
                     ) : null}
                     {!account.isConnected && !listenerDead && (
-                      <span className="text-[9px] text-red-400/70 font-medium">{tr('Chưa kết nối')}</span>
+                      <span className="shrink-0 text-10 font-medium text-destructive">{tr('Chưa kết nối')}</span>
                     )}
                     {listenerDead && (
-                      <span className="text-[9px] text-red-400/70 font-medium">{tr('⚠ Listener')}</span>
+                      <span className="shrink-0 text-10 font-medium text-destructive">{tr('⚠ Listener')}</span>
                     )}
                   </div>
                 </div>
@@ -214,14 +226,15 @@ export default function AccountPanel({ onAddAccount }: AccountPanelProps) {
         {empMode !== 'employee' && !isSimulating && (
           <button
             onClick={onAddAccount}
-            className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-muted-foreground hover:text-foreground/80 hover:bg-muted/50 transition-colors text-left"
+            className="press-lg flex w-full shrink-0 items-center gap-3 rounded-xl border border-dashed border-border-strong px-3 py-2.5 text-left text-muted-foreground hover:border-primary/50 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <div className="w-8 h-8 rounded-full border-2 border-dashed border-input flex items-center justify-center flex-shrink-0">
-              <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor">
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-full border-2 border-dashed border-input">
+              <svg width="0.75rem" height="0.75rem" viewBox="0 0 16 16" fill="currentColor">
                 <path d="M8 2a.75.75 0 0 1 .75.75v4.5h4.5a.75.75 0 0 1 0 1.5h-4.5v4.5a.75.75 0 0 1-1.5 0v-4.5h-4.5a.75.75 0 0 1 0-1.5h4.5v-4.5A.75.75 0 0 1 8 2Z" />
               </svg>
             </div>
-            <span className="text-xs font-medium">{tr('Thêm tài khoản')}</span>
+            <span className="text-13 font-medium">{tr('Thêm tài khoản')}</span>
+            {!newChannelsSeen && <span aria-hidden className="ml-auto size-2 shrink-0 rounded-full bg-destructive" />}
           </button>
         )}
       </div>

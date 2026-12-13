@@ -17,6 +17,7 @@ import { CampaignIcon, ChartIcon, ChatIcon, CheckIcon, CloudIcon, EditIcon, Ghos
 import { CHANNEL } from '@/lib/channels/channelHelper';
 import { tr, appLocale } from '../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { rem, scalePx, useUiScale } from '@/lib/app/uiScale';
 
 // ── Mini stat card ─────────────────────────────────────────────────────────────
 function MiniStat({ icon, label, value, sub, color = 'blue', onClick }: {
@@ -35,16 +36,16 @@ function MiniStat({ icon, label, value, sub, color = 'blue', onClick }: {
     <>
       <div className="flex items-center gap-1.5 mb-1">
         <span className="text-sm leading-none">{icon}</span>
-        <span className="text-[11px] text-muted-foreground leading-tight">{label}</span>
+        <span className="text-11 text-muted-foreground leading-tight">{label}</span>
       </div>
       <span className="text-xl font-bold text-foreground leading-tight">{value}</span>
-      {sub && <span className="text-[11px] text-muted-foreground mt-0.5">{sub}</span>}
+      {sub && <span className="text-11 text-muted-foreground mt-0.5">{sub}</span>}
     </>
   );
   if (onClick) {
     return (
       <button onClick={onClick} title={tr('Nhấn để xem chi tiết')}
-        className={`flex flex-col p-3 rounded-xl border ${bg[color]} cursor-pointer hover:brightness-125 transition-all text-left w-full`}>
+        className={`press-lg flex flex-col p-3 rounded-xl border ${bg[color]} cursor-pointer hover:brightness-125 transition-[filter] text-left w-full`}>
         {content}
       </button>
     );
@@ -59,7 +60,7 @@ function MiniStat({ icon, label, value, sub, color = 'blue', onClick }: {
 function ProgressBar({ value, color = '#22c55e' }: { value: number; color?: string }) {
   return (
     <div className="h-1 bg-muted rounded-full overflow-hidden mt-1">
-      <div className="h-full rounded-full transition-all duration-500"
+      <div className="h-full rounded-full transition-[width] duration-300"
         style={{ width: `${Math.min(100, Math.max(0, value))}%`, backgroundColor: color }} />
     </div>
   );
@@ -98,7 +99,7 @@ const CampTooltip = ({ active, payload }: any) => {
   if (!active || !payload?.length) return null;
   const full = payload[0]?.payload?.fullName;
   return (
-    <div className="bg-card border border-input rounded-xl px-3 py-2 text-xs shadow-xl max-w-[220px]">
+    <div className="bg-card border border-input rounded-xl px-3 py-2 text-xs shadow-xl max-w-[13.75rem]">
       {full && <p className="text-foreground font-medium mb-1.5 truncate">{full}</p>}
       {payload.map((p: any) => (
         <div key={p.name} className="flex items-center justify-between gap-4">
@@ -114,6 +115,8 @@ const CampTooltip = ({ active, payload }: any) => {
 };
 
 export default function CRMDashboard() {
+  // Redraw the charts when the root font size changes (chart sizes are scalePx()).
+  useUiScale();
   const campaigns = useCRMStore(s => s.campaigns);
   const groupCount = useCRMStore(s => s.groupCount);
   const setFilter = useCRMStore(s => s.setFilter);
@@ -276,19 +279,19 @@ export default function CRMDashboard() {
       return (
         <div>
           <div className="flex items-center flex-wrap gap-2 mb-3">
-            <label className="text-[11px] text-muted-foreground">{tr('Từ')}</label>
+            <label className="text-11 text-muted-foreground">{tr('Từ')}</label>
             <DateInputVN value={customFrom} max={customTo}
               onChange={e => { setCustomFrom(e.target.value); setCustomError(''); }}
               className="bg-muted border border-input rounded-lg px-2 py-1 text-xs text-foreground focus:outline-none focus:border-blue-500" />
-            <label className="text-[11px] text-muted-foreground">{tr('Đến')}</label>
+            <label className="text-11 text-muted-foreground">{tr('Đến')}</label>
             <DateInputVN value={customTo} min={customFrom} max={todayStr}
               onChange={e => { setCustomTo(e.target.value); setCustomError(''); }}
               className="bg-muted border border-input rounded-lg px-2 py-1 text-xs text-foreground focus:outline-none focus:border-blue-500" />
             <button onClick={handleApplyCustom}
-              className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white text-xs rounded-lg transition-colors">
+              className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white text-xs rounded-lg transition-colors press">
               {tr('Xem')}
             </button>
-            {customError && <span className="text-red-400 text-[11px]">{customError}</span>}
+            {customError && <span className="text-red-400 text-11">{customError}</span>}
           </div>
           {customApplied ? (
             <div className="grid grid-cols-4 gap-2">
@@ -348,7 +351,7 @@ export default function CRMDashboard() {
     return (
       <div>
         {/* Period date range labels */}
-        <div className="flex items-center gap-3 mb-3 text-[11px]">
+        <div className="flex items-center gap-3 mb-3 text-11">
           <span className="flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-sm bg-blue-500 inline-block" />
             <span className="text-blue-300 font-medium">{cfg.curLabel}</span>
@@ -371,24 +374,24 @@ export default function CRMDashboard() {
               <div key={m.key} className="bg-muted/40 border border-input/50 rounded-xl p-3">
                 <div className="flex items-center gap-1 mb-1.5">
                   <span className="text-sm leading-none">{m.icon}</span>
-                  <span className="text-[11px] text-muted-foreground">{m.label}</span>
+                  <span className="text-11 text-muted-foreground">{m.label}</span>
                 </div>
                 <div className="flex items-end gap-1.5">
                   <span className="text-xl font-bold text-foreground leading-tight">{cur}</span>
                   {(prev > 0 || cur > 0) && (
-                    <span className={`text-[11px] font-semibold pb-0.5 ${pctColor(cur, prev)}`}>
+                    <span className={`text-11 font-semibold pb-0.5 ${pctColor(cur, prev)}`}>
                       {pctArrow(cur, prev)} {pct(cur, prev)}
                     </span>
                   )}
                 </div>
                 <div className="flex items-center gap-1 mt-1">
-                  <span className="text-[11px] text-muted-foreground">{tr('vs')}</span>
-                  <span className="text-[11px] text-muted-foreground font-medium">{prev}</span>
-                  <span className="text-[11px] text-muted-foreground">{cfg.prevLabel.toLowerCase()}</span>
+                  <span className="text-11 text-muted-foreground">{tr('vs')}</span>
+                  <span className="text-11 text-muted-foreground font-medium">{prev}</span>
+                  <span className="text-11 text-muted-foreground">{cfg.prevLabel.toLowerCase()}</span>
                 </div>
                 {/* Mini split bar */}
                 <div className="mt-1.5 flex gap-0.5 h-1">
-                  <div className="rounded-full bg-blue-500 transition-all"
+                  <div className="rounded-full bg-blue-500 transition-[width]"
                     style={{ width: `${cur + prev > 0 ? Math.round(cur / (cur + prev) * 100) : 50}%` }} />
                   <div className="rounded-full bg-accent flex-1" />
                 </div>
@@ -400,10 +403,10 @@ export default function CRMDashboard() {
         {/* Grouped bar chart */}
         <div className="h-44">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={chartData} margin={{ top: 4, right: 8, bottom: 0, left: -18 }} barCategoryGap="32%" barGap={3}>
+            <BarChart data={chartData} margin={{ top: scalePx(4), right: scalePx(8), bottom: 0, left: -scalePx(18) }} barCategoryGap="32%" barGap={scalePx(3)}>
               <CartesianGrid strokeDasharray="3 3" stroke="#374151" vertical={false} />
-              <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#9ca3af' }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 9, fill: '#6b7280' }} axisLine={false} tickLine={false} allowDecimals={false} />
+              <XAxis dataKey="name" tick={{ fontSize: rem(10), fill: '#9ca3af' }} axisLine={false} tickLine={false} />
+              <YAxis tick={{ fontSize: rem(9), fill: '#6b7280' }} axisLine={false} tickLine={false} allowDecimals={false} />
               <Tooltip
                 content={({ active, payload, label }: any) => {
                   if (!active || !payload?.length) return null;
@@ -424,9 +427,9 @@ export default function CRMDashboard() {
                 }}
                 cursor={{ fill: 'rgba(255,255,255,0.03)' }}
               />
-              <Legend wrapperStyle={{ fontSize: 10, color: '#9ca3af', paddingTop: 4 }} />
-              <Bar dataKey={cfg.curLabel}  fill="#3b82f6" radius={[3,3,0,0]} maxBarSize={22} />
-              <Bar dataKey={cfg.prevLabel} fill="#6b7280" radius={[3,3,0,0]} maxBarSize={22} />
+              <Legend wrapperStyle={{ fontSize: rem(10), color: '#9ca3af', paddingTop: rem(4) }} />
+              <Bar dataKey={cfg.curLabel}  fill="#3b82f6" radius={[3,3,0,0]} maxBarSize={scalePx(22)} />
+              <Bar dataKey={cfg.prevLabel} fill="#6b7280" radius={[3,3,0,0]} maxBarSize={scalePx(22)} />
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -564,7 +567,7 @@ export default function CRMDashboard() {
       <div className="grid grid-cols-2 gap-4">
         {/* ...existing contacts and campaigns cards... */}
         <div className="bg-card border border-border rounded-2xl p-4">
-          <h3 className="text-[14px] font-semibold text-muted-foreground uppercase tracking-wider mb-3 flex items-center gap-1.5">
+          <h3 className="text-14 font-semibold text-muted-foreground uppercase tracking-wider mb-3 flex items-center gap-1.5">
             {trx('<0><1/></0> Liên hệ', { 0: <span />, 1: <UsersIcon className="w-4 h-4" /> })}
           </h3>
           {(() => {
@@ -591,7 +594,7 @@ export default function CRMDashboard() {
         </div>
 
         <div className="bg-card border border-border rounded-2xl p-4">
-          <h3 className="text-[14px] font-semibold text-muted-foreground uppercase tracking-wider mb-3 flex items-center gap-1.5">
+          <h3 className="text-14 font-semibold text-muted-foreground uppercase tracking-wider mb-3 flex items-center gap-1.5">
             {trx('<0><1/></0> Chiến dịch ({{count}})', { 0: <span />, 1: <CampaignIcon className="w-4 h-4" />, count: campaigns.length })}
           </h3>
           <div className="grid grid-cols-2 gap-2">
@@ -608,7 +611,7 @@ export default function CRMDashboard() {
       {/* ── Row 2: Activity Stats ── */}
       <div className="bg-card border border-border rounded-2xl p-4">
         <div className="flex items-center justify-between mb-3">
-          <h3 className="text-[14px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+          <h3 className="text-14 font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
             {trx('<0><1/></0> Hoạt động hội thoại', { 0: <span />, 1: <ChatIcon className="w-4 h-4" /> })}
           </h3>
           <div className="flex bg-muted/60 rounded-lg p-0.5 gap-0.5">
@@ -619,9 +622,9 @@ export default function CRMDashboard() {
               { key: 'custom', label: tr('Tuỳ chọn')  },
             ] as const).map(({ key, label }) => (
               <button key={key} onClick={() => setActivityPeriod(key)}
-                className={`px-3 py-1 rounded-md text-[11px] font-medium transition-colors ${
+                className={`px-3 py-1 rounded-md text-11 font-medium transition-colors ${
                   activityPeriod === key ? 'bg-blue-600 text-white' : 'text-muted-foreground hover:text-foreground'
-                }`}>
+                } press`}>
                 {label}
               </button>
             ))}
@@ -635,18 +638,18 @@ export default function CRMDashboard() {
       {(localLabels.length > 0 || zaloLabels.length > 0 || localLabelsFailed) && (
         <div className="bg-card border border-border rounded-2xl p-4">
           <div className="flex items-center justify-between mb-4">
-            <h3 className="text-[14px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+            <h3 className="text-14 font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
               {trx('<0><1/></0> Nhãn', { 0: <span />, 1: <TagIcon className="w-4 h-4" /> })}
             </h3>
             <div className="flex bg-muted/60 rounded-lg p-0.5 gap-0.5">
               <button onClick={() => setLabelSubTab('local')}
-                className={`px-3 py-1 rounded-md text-[11px] font-medium transition-colors ${
+                className={`px-3 py-1 rounded-md text-11 font-medium transition-colors ${
                   labelSubTab === 'local' ? 'bg-blue-600 text-white' : 'text-muted-foreground hover:text-foreground'
-                }`}>{trx('<0/> Local', { 0: <HardDriveIcon className="w-4 h-4 inline" /> })}</button>
+                } press`}>{trx('<0/> Local', { 0: <HardDriveIcon className="w-4 h-4 inline" /> })}</button>
               <button onClick={() => setLabelSubTab('zalo')}
-                className={`px-3 py-1 rounded-md text-[11px] font-medium transition-colors ${
+                className={`px-3 py-1 rounded-md text-11 font-medium transition-colors ${
                   labelSubTab === CHANNEL.ZALO ? 'bg-blue-600 text-white' : 'text-muted-foreground hover:text-foreground'
-                }`}><CloudIcon className="w-4 h-4 inline" /> Zalo</button>
+                } press`}><CloudIcon className="w-4 h-4 inline" /> Zalo</button>
             </div>
           </div>
 
@@ -684,7 +687,7 @@ export default function CRMDashboard() {
                     </ResponsiveContainer>
                     <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
                       <span className="text-xl font-bold text-foreground">{totalLocalConvs}</span>
-                      <span className="text-[9px] text-muted-foreground mt-0.5">{tr('hội thoại')}</span>
+                      <span className="text-9 text-muted-foreground mt-0.5">{tr('hội thoại')}</span>
                     </div>
                   </div>
                 ) : null}
@@ -701,7 +704,7 @@ export default function CRMDashboard() {
                         {l.emoji && <span className="text-xs flex-shrink-0">{l.emoji}</span>}
                         <span className="flex-1 text-xs text-foreground/80 truncate">{l.name}</span>
                         <span className="text-xs font-bold text-blue-400 group-hover:text-blue-300 flex-shrink-0 group-hover:underline">{l.value}</span>
-                        {totalLocalConvs > 0 && <span className="text-[11px] text-muted-foreground flex-shrink-0">{pct}%</span>}
+                        {totalLocalConvs > 0 && <span className="text-11 text-muted-foreground flex-shrink-0">{pct}%</span>}
                       </button>
                     );
                   })}
@@ -725,7 +728,7 @@ export default function CRMDashboard() {
                   </ResponsiveContainer>
                   <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
                     <span className="text-xl font-bold text-foreground">{totalLabelConvs}</span>
-                    <span className="text-[9px] text-muted-foreground mt-0.5">{tr('hội thoại')}</span>
+                    <span className="text-9 text-muted-foreground mt-0.5">{tr('hội thoại')}</span>
                   </div>
                 </div>
                 <div className="flex-1 grid grid-cols-2 gap-1.5 content-start max-h-44 overflow-y-auto pr-1">
@@ -741,7 +744,7 @@ export default function CRMDashboard() {
                         <span className="text-xs font-bold text-blue-400 group-hover:text-blue-300 flex-shrink-0 group-hover:underline">
                           {l.value}
                         </span>
-                        <span className="text-[11px] text-muted-foreground flex-shrink-0">{pct}%</span>
+                        <span className="text-11 text-muted-foreground flex-shrink-0">{pct}%</span>
                       </button>
                     );
                   })}
@@ -756,7 +759,7 @@ export default function CRMDashboard() {
 
       {/* ── Row 4: Top 10 campaign stats ── */}
       <div className="bg-card border border-border rounded-2xl p-4">
-        <h3 className="text-[14px] font-semibold text-muted-foreground uppercase tracking-wider mb-4 flex items-center gap-1.5">
+        <h3 className="text-14 font-semibold text-muted-foreground uppercase tracking-wider mb-4 flex items-center gap-1.5">
           {trx('<0><1/></0> Thống kê 10 chiến dịch gần nhất', { 0: <span />, 1: <ChartIcon className="w-4 h-4" /> })}
         </h3>
 
@@ -771,15 +774,15 @@ export default function CRMDashboard() {
             {/* Bar chart */}
             <div className="h-44 mb-5">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={campChartData} margin={{ top: 4, right: 4, bottom: 0, left: -18 }} barCategoryGap="28%" barGap={2}>
+                <BarChart data={campChartData} margin={{ top: scalePx(4), right: scalePx(4), bottom: 0, left: -scalePx(18) }} barCategoryGap="28%" barGap={scalePx(2)}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#374151" vertical={false} />
-                  <XAxis dataKey="name" tick={{ fontSize: 9, fill: '#6b7280' }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fontSize: 9, fill: '#6b7280' }} axisLine={false} tickLine={false} allowDecimals={false} />
+                  <XAxis dataKey="name" tick={{ fontSize: rem(9), fill: '#6b7280' }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: rem(9), fill: '#6b7280' }} axisLine={false} tickLine={false} allowDecimals={false} />
                   <Tooltip content={<CampTooltip />} cursor={{ fill: 'rgba(255,255,255,0.03)' }} />
-                  <Legend wrapperStyle={{ fontSize: 10, color: '#9ca3af', paddingTop: 2 }} />
-                  <Bar dataKey="Đã gửi"   name={tr('Đã gửi')} fill="#22c55e" radius={[3,3,0,0]} maxBarSize={18} />
-                  <Bar dataKey="Thất bại" name={tr('Thất bại')} fill="#ef4444" radius={[3,3,0,0]} maxBarSize={18} />
-                  <Bar dataKey="Phản hồi" name={tr('Phản hồi')} fill="#3b82f6" radius={[3,3,0,0]} maxBarSize={18} />
+                  <Legend wrapperStyle={{ fontSize: rem(10), color: '#9ca3af', paddingTop: rem(2) }} />
+                  <Bar dataKey="Đã gửi"   name={tr('Đã gửi')} fill="#22c55e" radius={[3,3,0,0]} maxBarSize={scalePx(18)} />
+                  <Bar dataKey="Thất bại" name={tr('Thất bại')} fill="#ef4444" radius={[3,3,0,0]} maxBarSize={scalePx(18)} />
+                  <Bar dataKey="Phản hồi" name={tr('Phản hồi')} fill="#3b82f6" radius={[3,3,0,0]} maxBarSize={scalePx(18)} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -788,13 +791,13 @@ export default function CRMDashboard() {
             <div className="overflow-x-auto rounded-xl border border-border/50">
               <table className="w-full text-xs border-collapse">
                 <thead>
-                  <tr className="text-[11px] text-muted-foreground bg-card/80">
+                  <tr className="text-11 text-muted-foreground bg-card/80">
                     <th className="text-left py-2.5 px-3 font-medium">{tr('Chiến dịch')}</th>
                     <th className="text-center py-2.5 px-2 font-medium">{tr('Loại')}</th>
                     <th className="text-right py-2.5 px-2 font-medium">{tr('Tổng KH')}</th>
-                    <th className="text-right py-2.5 px-2 font-medium min-w-[110px]">{tr('Thành công')}</th>
-                    <th className="text-right py-2.5 px-2 font-medium min-w-[90px]">{tr('Thất bại')}</th>
-                    <th className="text-right py-2.5 px-2 font-medium min-w-[90px]">{tr('Phản hồi lại')}</th>
+                    <th className="text-right py-2.5 px-2 font-medium min-w-[6.875rem]">{tr('Thành công')}</th>
+                    <th className="text-right py-2.5 px-2 font-medium min-w-[5.625rem]">{tr('Thất bại')}</th>
+                    <th className="text-right py-2.5 px-2 font-medium min-w-[5.625rem]">{tr('Phản hồi lại')}</th>
                     <th className="text-right py-2.5 px-3 font-medium">{tr('Trạng thái')}</th>
                   </tr>
                 </thead>
@@ -806,13 +809,13 @@ export default function CRMDashboard() {
                     return (
                       <tr key={c.id} className="border-t border-border/50 hover:bg-card/40 transition-colors">
                         <td className="py-2.5 px-3">
-                          <p className="text-foreground font-medium truncate max-w-[180px]">{c.name}</p>
-                          <p className="text-[11px] text-muted-foreground mt-0.5">
+                          <p className="text-foreground font-medium truncate max-w-[11.25rem]">{c.name}</p>
+                          <p className="text-11 text-muted-foreground mt-0.5">
                             {new Date(c.created_at).toLocaleDateString(appLocale(), { day: '2-digit', month: '2-digit', year: '2-digit' })}
                           </p>
                         </td>
                         <td className="py-2.5 px-2 text-center">
-                          <span className={`text-[11px] px-1.5 py-0.5 rounded-full border ${
+                          <span className={`text-11 px-1.5 py-0.5 rounded-full border ${
                             c.campaign_type === 'friend_request' ? 'bg-purple-500/20 text-purple-400 border-purple-500/30' :
                             c.campaign_type === 'mixed'          ? 'bg-indigo-500/20 text-indigo-400 border-indigo-500/30' :
                                                                    'bg-blue-500/20 text-blue-400 border-blue-500/30'
@@ -821,25 +824,25 @@ export default function CRMDashboard() {
                         <td className="py-2.5 px-2 text-right text-foreground/80 font-semibold">{c.total_contacts}</td>
                         <td className="py-2.5 px-2 text-right">
                           <span className="text-green-400 font-semibold">{c.sent_count}</span>
-                          <span className="text-muted-foreground text-[11px] ml-1">({sentPct}%)</span>
+                          <span className="text-muted-foreground text-11 ml-1">({sentPct}%)</span>
                           <ProgressBar value={sentPct} color="#22c55e" />
                         </td>
                         <td className="py-2.5 px-2 text-right">
                           {c.failed_count > 0 ? (
                             <>
                               <span className="text-red-400 font-semibold">{c.failed_count}</span>
-                              <span className="text-muted-foreground text-[11px] ml-1">({failPct}%)</span>
+                              <span className="text-muted-foreground text-11 ml-1">({failPct}%)</span>
                               <ProgressBar value={failPct} color="#ef4444" />
                             </>
                           ) : <span className="text-gray-700">-</span>}
                         </td>
                         <td className="py-2.5 px-2 text-right">
                           <span className="text-blue-400 font-semibold">{c.replied_count}</span>
-                          <span className="text-muted-foreground text-[11px] ml-1">({replyPct}%)</span>
+                          <span className="text-muted-foreground text-11 ml-1">({replyPct}%)</span>
                           <ProgressBar value={replyPct} color="#3b82f6" />
                         </td>
                         <td className="py-2.5 px-3 text-right">
-                          <span className={`text-[11px] px-2 py-0.5 rounded-full ${ST_STYLE[c.status] || ST_STYLE.draft}`}>
+                          <span className={`text-11 px-2 py-0.5 rounded-full ${ST_STYLE[c.status] || ST_STYLE.draft}`}>
                             {ST_LABEL[c.status] || c.status}
                           </span>
                         </td>
@@ -856,7 +859,7 @@ export default function CRMDashboard() {
       {/* Empty state (not shown when the figures failed to load: an error ≠ "no data yet") */}
       {totalContacts === 0 && campaigns.length === 0 && zaloLabels.length === 0 && !statsFailed && (
         <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
-          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.2" className="mb-3 opacity-30">
+          <svg width="3rem" height="3rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.2" className="mb-3 opacity-30">
             <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
             <circle cx="9" cy="7" r="4"/>
             <path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>

@@ -19,18 +19,28 @@ function contentString(msg: any): string {
   return typeof content === 'string' ? content : '';
 }
 
+/** Plain-text photo caption: '' for a media label such as "🖼️ Hình ảnh". */
+function plainPhotoCaption(raw: string): string {
+  const text = raw.trim();
+  return text && !PHOTO_LABELS.some(label => text.startsWith(label)) ? text : '';
+}
+
 /**
  * Photo caption. Zalo: `title` of the JSON content (unless it is a link). Telegram / Facebook: the plain-text content, unless it is a
  * media label such as "🖼️ Hình ảnh".
+ *
+ * Telegram stores the sender's text as typed, so it is never read as Zalo's JSON, even when the text is JSON itself (a pasted
+ * webhook payload) or a bare number: parsed, such a text has no `title` and the caption vanished. Deplao's optimistic rows for
+ * photos being sent carry no channel and Zalo-shaped JSON, so they still read as JSON.
  */
 export function photoCaption(msg: any): string {
   const raw = contentString(msg);
+  if (isTelegram(msg?.channel)) return plainPhotoCaption(raw);
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw || '{}');
   } catch {
-    const text = raw.trim();
-    return text && !PHOTO_LABELS.some(label => text.startsWith(label)) ? text : '';
+    return plainPhotoCaption(raw);
   }
   const title = parsed && typeof parsed === 'object' ? (parsed as { title?: unknown }).title : undefined;
   if (typeof title !== 'string') return '';
@@ -38,9 +48,13 @@ export function photoCaption(msg: any): string {
   return text && !text.startsWith('http') ? text : '';
 }
 
-/** Video / GIF caption: `title` / `text` / `caption` of a JSON content, else the plain-text content (not a Facebook media label). */
+/**
+ * Video / GIF caption: `title` / `text` / `caption` of a JSON content, else the plain-text content (not a Facebook media label).
+ * Telegram: the text as typed, JSON included (see photoCaption).
+ */
 export function videoCaption(msg: any): string {
   const raw = contentString(msg);
+  if (isTelegram(msg?.channel)) return raw.trim() === 'null' ? '' : raw;
   let caption: unknown = '';
   try {
     const parsed = JSON.parse(raw || '{}');
@@ -66,13 +80,14 @@ function telegramFileName(msg: any): string {
 }
 
 /**
- * Caption of a Telegram file (Telegram's `message.message` is stored as the content). Other channels keep file details in the
- * content, never a caption. `fileTitle`: the name the file card shows, when known (a content equal to it is not a caption).
+ * Caption of a Telegram file (Telegram's `message.message` is stored as the content, as typed: a JSON text is a caption too). Other
+ * channels keep file details in the content, never a caption. `fileTitle`: the name the file card shows, when known (a content equal
+ * to it is not a caption).
  */
 export function telegramFileCaption(msg: any, fileTitle?: string): string {
   if (!isTelegramUser(msg?.channel)) return '';
   const raw = contentString(msg).trim();
-  if (!raw || raw.startsWith('{')) return '';
+  if (!raw) return '';
   return raw === (fileTitle ?? telegramFileName(msg)) ? '' : raw;
 }
 

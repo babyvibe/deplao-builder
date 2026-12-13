@@ -145,11 +145,11 @@ const features: Feature[] = [
     glow: 'rgba(14,165,233,0.22)',
     title: 'Tích hợp bán hàng',
     desc: 'Tra cứu đơn, tạo vận đơn, xác nhận thanh toán và đẩy dữ liệu ra ngoài mà không rời màn hình chat.',
-    badges: ['POS', 'GHN/GHTK', 'Casso/SePay'],
+    badges: ['POS', 'Ship Nhanh', 'Casso/SePay'],
     useCases: [
       { label: 'POS', detail: 'KiotViet, Haravan, Sapo, Nhanh và Pancake POS.' },
       { label: 'Thanh toán', detail: 'Webhook nhận tiền → xác nhận đơn → nhắn lại khách.' },
-      { label: 'Vận chuyển', detail: 'Tạo vận đơn GHN/GHTK và tự báo trạng thái giao hàng.' },
+      { label: 'Vận chuyển', detail: 'Tạo vận đơn Ship Nhanh, so cước nhiều hãng và tự báo khách khi đơn đổi trạng thái.' },
       { label: 'Đồng bộ ngoài', detail: 'Đẩy dữ liệu đơn, khách hoặc trạng thái sang hệ thống khác mà không rời màn hình chat.' },
     ],
   },

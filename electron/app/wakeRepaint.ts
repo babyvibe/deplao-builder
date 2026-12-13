@@ -1,7 +1,8 @@
 /**
  * After the laptop wakes or the screen unlocks, Deplao asks the main window for a fresh picture (webContents.invalidate)
  * and times how long the UI takes to paint again. The time goes to Settings → Logs as "[Hiệu năng] …", so a slow wake can
- * be measured instead of guessed.
+ * be measured instead of guessed. No paint at all after WAKE_PAINT_TIMEOUT_MS calls onNoPaint: main reloads the page when
+ * the app never started on it (the window was opened right as the machine went to sleep and its page never loaded).
  *
  * Also the Chromium switches that keep the picture during sleep (disabledChromiumFeatures). Pure, tested; main.ts wires it.
  */
@@ -40,6 +41,8 @@ export interface WakePaintDeps {
   log: (message: string) => void;
   warn: (message: string) => void;
   setTimer: (fn: () => void, ms: number) => void;
+  /** No paint after WAKE_PAINT_TIMEOUT_MS: main checks whether the app is on the page at all (a blank page is reloaded). */
+  onNoPaint?: () => void;
 }
 
 /** IPC: main → preload asks for a paint; preload → main answers with the same id two animation frames later. */
@@ -65,6 +68,7 @@ export function createWakePaintCheck(deps: WakePaintDeps) {
         if (pending?.id !== id) return;
         pending = null;
         deps.warn(`[Hiệu năng] Giao diện chưa vẽ lại sau ${seconds(WAKE_PAINT_TIMEOUT_MS)} s kể từ khi máy thức dậy`);
+        try { deps.onNoPaint?.(); } catch { /* a recovery error must not break the next wake check */ }
       }, WAKE_PAINT_TIMEOUT_MS);
       return true;
     },

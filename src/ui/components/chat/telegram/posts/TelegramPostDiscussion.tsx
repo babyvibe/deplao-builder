@@ -50,6 +50,7 @@ import TelegramRichMessageBody, { getRichMessageBlocks } from '../messages/Teleg
 import { MessageTranslationBlock } from '../../window/rows/MessageTranslationBlock';
 import { tr } from '../../../../../shared/i18n';
 import { useChatDisplayStore } from '@/store/chat/chatDisplayStore';
+import { scalePx } from '@/lib/app/uiScale';
 
 const PAGE_SIZE = 50;
 const POLL_MS = 30_000;
@@ -350,7 +351,7 @@ export default function TelegramPostDiscussion({ accountId, channelId, postId, o
     const nodes = scroller.querySelectorAll<HTMLElement>('[data-comment-id]');
     let newest = 0;
     for (let index = nodes.length - 1; index >= 0; index--) {
-      if (nodes[index].getBoundingClientRect().top < bottom - 8) {
+      if (nodes[index].getBoundingClientRect().top < bottom - scalePx(8)) {
         newest = Number(nodes[index].dataset.commentId) || 0;
         break;
       }
@@ -492,7 +493,7 @@ export default function TelegramPostDiscussion({ accountId, channelId, postId, o
     }
     const divider = anchor === 'unread' ? scroller.querySelector<HTMLElement>('[data-unread-divider]') : null;
     if (divider) {
-      scroller.scrollTop = scroller.scrollTop + (divider.getBoundingClientRect().top - scroller.getBoundingClientRect().top) - 8;
+      scroller.scrollTop = scroller.scrollTop + (divider.getBoundingClientRect().top - scroller.getBoundingClientRect().top) - scalePx(8);
       return;
     }
     scroller.scrollTop = scroller.scrollHeight;
@@ -735,7 +736,7 @@ export default function TelegramPostDiscussion({ accountId, channelId, postId, o
 
   const daySeparator = (timestamp: number) => (
     <div className="my-2 flex w-full justify-center">
-      <span className="rounded-full bg-black/20 px-2.5 py-0.5 text-[11px] text-white dark:bg-white/15">{formatDaySeparator(timestamp)}</span>
+      <span className="rounded-full bg-black/20 px-2.5 py-0.5 text-11 text-white dark:bg-white/15">{formatDaySeparator(timestamp)}</span>
     </div>
   );
 
@@ -762,7 +763,7 @@ export default function TelegramPostDiscussion({ accountId, channelId, postId, o
           {newDay && daySeparator(comment.timestamp)}
           {unreadDivider}
           <div className="my-1.5 flex justify-center" data-comment-id={numericId}>
-            <span className="max-w-[80%] rounded-full bg-black/15 px-2.5 py-0.5 text-center text-[11px] text-white dark:bg-white/10">{comment.content}</span>
+            <span className="max-w-[80%] rounded-full bg-black/15 px-2.5 py-0.5 text-center text-11 text-white dark:bg-white/10">{comment.content}</span>
           </div>
         </React.Fragment>
       );
@@ -789,7 +790,7 @@ export default function TelegramPostDiscussion({ accountId, channelId, postId, o
       ? <img src={avatar} alt="" className="h-8 w-8 rounded-full object-cover" />
       : <PeerInitials id={comment.sender_id} name={sender.name} className="h-8 w-8 text-xs" />;
     const time = (
-      <span className={`ml-2 inline-flex shrink-0 items-center gap-1 align-bottom text-[11px] leading-4 select-none ${failed ? 'text-red-500' : 'text-subtle-foreground'}`} title={formatFullDateTime(comment.timestamp)}>
+      <span className={`ml-2 inline-flex shrink-0 items-center gap-1 align-bottom text-11 leading-4 select-none ${failed ? 'text-red-500' : 'text-subtle-foreground'}`} title={formatFullDateTime(comment.timestamp)}>
         {comment.is_edited ? tr('đã sửa') : ''}
         {failed ? tr('Gửi lỗi') : pending ? tr('Đang gửi…') : formatBubbleTime(comment.timestamp)}
       </span>
@@ -807,7 +808,7 @@ export default function TelegramPostDiscussion({ accountId, channelId, postId, o
             <div className="h-8 w-8 shrink-0">
               {endsRun && (openProfile ? (
                 <button type="button" onClick={openProfile} title={tr('Xem thông tin: {{name}}', { name: sender.name })}
-                  className="h-8 w-8 overflow-hidden rounded-full transition-all hover:ring-2 hover:ring-blue-400 focus:outline-none">
+                  className="h-8 w-8 overflow-hidden rounded-full transition-shadow hover:ring-2 hover:ring-blue-400 focus:outline-none">
                   {avatarNode}
                 </button>
               ) : avatarNode)}
@@ -819,11 +820,11 @@ export default function TelegramPostDiscussion({ accountId, channelId, postId, o
               : ''}${pending ? ' opacity-70' : ''}`}>
               {startsRun && !isSent && (openProfile ? (
                 <button type="button" onClick={openProfile}
-                  className={`chat-peer-${color} chat-peer-name block max-w-full truncate text-left text-[13px] font-semibold leading-5 hover:underline`}>
+                  className={`chat-peer-${color} chat-peer-name block max-w-full truncate text-left text-13 font-semibold leading-5 hover:underline`}>
                   {sender.name}
                 </button>
               ) : (
-                <div className={`chat-peer-${color} chat-peer-name truncate text-[13px] font-semibold leading-5`}>{sender.name}</div>
+                <div className={`chat-peer-${color} chat-peer-name truncate text-13 font-semibold leading-5`}>{sender.name}</div>
               ))}
               {replyId && (
                 <div className={`mb-1 rounded border-l-[3px] px-2 py-0.5 text-xs ${replied ? `chat-peer-${peerColorIndex(replied.sender_id, repliedName) ?? 5} chat-peer-quote` : 'border-foreground/20 bg-foreground/[0.04]'}`}>
@@ -867,7 +868,7 @@ export default function TelegramPostDiscussion({ accountId, channelId, postId, o
                 title={tr('Trả lời')}
                 onClick={() => useChatStore.getState().setReplyTo(comment as any)}
               >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/>
                 </svg>
               </MsgActionBtn>
@@ -925,8 +926,8 @@ export default function TelegramPostDiscussion({ accountId, channelId, postId, o
       {/* Header: back to the channel, "Bình luận" (Comments) + count, discussion group name */}
       <div className="flex shrink-0 items-center gap-2 border-b border-border bg-card px-2 py-1.5">
         <button type="button" onClick={onClose} title={tr('Quay lại bài đăng (Esc)')}
-          className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground press-sm">
+          <svg width="1.125rem" height="1.125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <polyline points="15 6 9 12 15 18" />
           </svg>
         </button>
@@ -934,14 +935,14 @@ export default function TelegramPostDiscussion({ accountId, channelId, postId, o
           <div className="truncate text-sm font-semibold">
             {total > 0 ? tr('{{v1}} bình luận', { v1: formatTelegramPostCount(total) }) : tr('Bình luận')}
           </div>
-          {meta?.title && <div className="truncate text-[11px] text-muted-foreground">{meta.title}</div>}
+          {meta?.title && <div className="truncate text-11 text-muted-foreground">{meta.title}</div>}
         </div>
       </div>
 
       <div className="relative flex min-h-0 flex-1 flex-col">
         {/* Loading more: floats over the list (does not push the content, so the reading position does not jump) */}
         {(loadingOlder || loadingNewer) && (
-          <div className={`pointer-events-none absolute left-1/2 z-10 -translate-x-1/2 rounded-full bg-card/95 px-3 py-1 text-[11px] text-muted-foreground shadow ${loadingOlder ? 'top-2' : 'bottom-2'}`}>
+          <div className={`pointer-events-none absolute left-1/2 z-10 -translate-x-1/2 rounded-full bg-card/95 px-3 py-1 text-11 text-muted-foreground shadow ${loadingOlder ? 'top-2' : 'bottom-2'}`}>
             {loadingOlder ? tr('Đang tải bình luận cũ hơn…') : tr('Đang tải bình luận mới hơn…')}
           </div>
         )}
@@ -970,7 +971,7 @@ export default function TelegramPostDiscussion({ accountId, channelId, postId, o
             {!hasOlder && !loading && renderPost()}
             {!hasOlder && !loading && !error && (
               <div className="my-2 flex justify-center">
-                <span className="rounded-full bg-black/20 px-2.5 py-0.5 text-[11px] text-white dark:bg-white/15">
+                <span className="rounded-full bg-black/20 px-2.5 py-0.5 text-11 text-white dark:bg-white/15">
                   {comments.length ? tr('Bắt đầu thảo luận') : tr('Chưa có bình luận')}
                 </span>
               </div>
@@ -991,9 +992,9 @@ export default function TelegramPostDiscussion({ accountId, channelId, postId, o
             type="button"
             onClick={() => void jumpToLatest()}
             title={tr('Bình luận mới nhất')}
-            className="absolute bottom-3 right-3 z-10 flex h-10 w-10 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-lg hover:text-foreground"
+            className="absolute bottom-3 right-3 z-10 flex h-10 w-10 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-lg hover:text-foreground press-sm"
           >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <svg width="1.125rem" height="1.125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
               <polyline points="6 9 12 15 18 9" />
             </svg>
           </button>
@@ -1011,7 +1012,7 @@ export default function TelegramPostDiscussion({ accountId, channelId, postId, o
               <span className="text-muted-foreground">{tr('Đã gửi yêu cầu tham gia — chờ quản trị viên nhóm thảo luận duyệt')}</span>
             ) : meta.joinMode !== 'none' ? (
               <button type="button" onClick={() => void join()} disabled={joinState === 'joining'}
-                className="rounded-md px-3 py-1.5 font-medium text-primary hover:bg-primary/10 disabled:opacity-60">
+                className="rounded-md px-3 py-1.5 font-medium text-primary hover:bg-primary/10 disabled:opacity-60 press">
                 {joinState === 'joining' ? tr('Đang tham gia…') : meta.joinMode === 'request' ? tr('Gửi yêu cầu tham gia để bình luận') : tr('Tham gia nhóm thảo luận để bình luận')}
               </button>
             ) : (

@@ -71,8 +71,8 @@ export default function FriendRequestNotification({ data, onAccept, onReject, on
 
   return (
     <div
-      className={`fixed top-5 right-5 z-[9998] w-[380px] max-w-[calc(100vw-40px)] rounded-2xl shadow-2xl overflow-hidden
-        transition-all duration-350 transform ${show ? 'translate-x-0 opacity-100' : 'translate-x-full opacity-0'}
+      className={`fixed top-5 right-5 z-[9998] w-[23.75rem] max-w-[calc(100vw-2.5rem)] rounded-2xl shadow-2xl overflow-hidden
+        transition-[color,background-color,border-color,opacity,transform,box-shadow] duration-350 transform ${show ? 'translate-x-0 opacity-100' : 'translate-x-full opacity-0'}
         ${isLight
           ? 'bg-white border border-gray-200 shadow-gray-200/60'
           : 'bg-gradient-to-br from-card to-background border border-border'
@@ -92,7 +92,7 @@ export default function FriendRequestNotification({ data, onAccept, onReject, on
           </div>
           <button
             onClick={handleDismiss}
-            className={`text-lg leading-none p-0.5 rounded-full transition-colors
+            className={`press-sm text-lg leading-none p-0.5 rounded-full transition-colors
               ${isLight ? 'text-muted-foreground hover:text-muted-foreground hover:bg-gray-100' : 'text-muted-foreground hover:text-foreground/80 hover:bg-muted'}`}
             title={tr('Đóng')}
           >
@@ -149,7 +149,7 @@ export default function FriendRequestNotification({ data, onAccept, onReject, on
             <button
               onClick={handleAccept}
               disabled={!!acting}
-              className={`flex-1 py-2 rounded-xl text-sm font-semibold transition-all duration-200 flex items-center justify-center gap-1.5
+              className={`press flex-1 py-2 rounded-xl text-sm font-semibold transition-[color,background-color,border-color,opacity,box-shadow] duration-200 flex items-center justify-center gap-1.5
                 ${acting === 'accept' ? 'opacity-70 cursor-wait' : ''}
                 ${isLight
                   ? 'bg-blue-500 text-white hover:bg-blue-600 shadow-sm shadow-blue-200/50'
@@ -165,7 +165,7 @@ export default function FriendRequestNotification({ data, onAccept, onReject, on
             <button
               onClick={handleReject}
               disabled={!!acting}
-              className={`flex-1 py-2 rounded-xl text-sm font-semibold transition-all duration-200 flex items-center justify-center gap-1.5
+              className={`press flex-1 py-2 rounded-xl text-sm font-semibold transition-[color,background-color,border-color,opacity] duration-200 flex items-center justify-center gap-1.5
                 ${acting === 'reject' ? 'opacity-70 cursor-wait' : ''}
                 ${isLight
                   ? 'bg-gray-100 text-muted-foreground hover:bg-gray-200'

@@ -4,47 +4,42 @@ import ipc from '@/lib/ipc';
 import { useErpEmployeeStore } from '@/store/erp/erpEmployeeStore';
 import { useEmployeeStore } from '@/store/employee/employeeStore';
 import { tr } from '../../../../shared/i18n';
+import { rem } from '@/lib/app/uiScale';
+import { Badge, type BadgeVariant } from '@/components/ui';
 
 // ─── PriorityBadge ────────────────────────────────────────────────────────────
 export type ErpPriority = 'low' | 'medium' | 'high' | 'urgent' | string;
 
-const PRIORITY_STYLE: Record<string, { label: string; cls: string }> = {
-  low:    { label: tr('Thấp'),    cls: 'bg-accent/20 text-foreground/80 border-border-strong/40' },
-  normal: { label: tr('Bình thường'), cls: 'bg-blue-500/20 text-blue-300 border-blue-500/40' },
-  medium: { label: tr('Trung'),   cls: 'bg-blue-500/20 text-blue-300 border-blue-500/40' },
-  high:   { label: tr('Cao'),     cls: 'bg-orange-500/20 text-orange-300 border-orange-500/40' },
-  urgent: { label: tr('Khẩn'),    cls: 'bg-red-500/20 text-red-300 border-red-500/40' },
+const PRIORITY_STYLE: Record<string, { label: string; variant: BadgeVariant }> = {
+  low:    { label: tr('Thấp'),       variant: 'success' },
+  normal: { label: tr('Trung bình'), variant: 'warning' },
+  medium: { label: tr('Trung bình'), variant: 'warning' },
+  high:   { label: tr('Cao'),        variant: 'destructive' },
+  urgent: { label: tr('Khẩn cấp'),   variant: 'destructive' },
 };
 
 export function PriorityBadge({ value, compact }: { value?: ErpPriority; compact?: boolean }) {
   const v = (value ?? 'normal') as string;
   const s = PRIORITY_STYLE[v] ?? PRIORITY_STYLE.normal;
-  return (
-    <span className={`inline-flex items-center rounded border px-1.5 ${compact ? 'py-0 text-[10px]' : 'py-0.5 text-[11px]'} font-medium ${s.cls}`}>
-      {s.label}
-    </span>
-  );
+  // Urgent is told apart from high by a dot; colour stays red.
+  return <Badge size="sm" variant={s.variant} dot={v === 'urgent'} className={compact ? 'h-4 text-10' : undefined}>{s.label}</Badge>;
 }
 
 // ─── StatusBadge ──────────────────────────────────────────────────────────────
 export type ErpStatus = 'todo' | 'doing' | 'review' | 'done' | 'cancelled' | string;
 
-const STATUS_STYLE: Record<string, { label: string; cls: string }> = {
-  todo:      { label: tr('Cần làm'),  cls: 'bg-accent/20 text-foreground/80' },
-  doing:     { label: tr('Đang làm'), cls: 'bg-blue-500/20 text-blue-300' },
-  review:    { label: tr('Xem xét'),  cls: 'bg-purple-500/20 text-purple-300' },
-  done:      { label: tr('Hoàn thành'), cls: 'bg-green-500/20 text-green-300' },
-  cancelled: { label: tr('Huỷ'),      cls: 'bg-red-500/20 text-red-300 line-through' },
+const STATUS_STYLE: Record<string, { label: string; variant: BadgeVariant }> = {
+  todo:      { label: tr('Cần làm'),    variant: 'default' },
+  doing:     { label: tr('Đang làm'),   variant: 'info' },
+  review:    { label: tr('Xem xét'),    variant: 'primary' },
+  done:      { label: tr('Hoàn thành'), variant: 'success' },
+  cancelled: { label: tr('Đã huỷ'),     variant: 'destructive' },
 };
 
 export function StatusBadge({ value, compact }: { value?: ErpStatus; compact?: boolean }) {
   const v = (value ?? 'todo') as string;
   const s = STATUS_STYLE[v] ?? STATUS_STYLE.todo;
-  return (
-    <span className={`inline-flex items-center rounded px-1.5 ${compact ? 'py-0 text-[10px]' : 'py-0.5 text-[11px]'} font-medium ${s.cls}`}>
-      {s.label}
-    </span>
-  );
+  return <Badge size="sm" variant={s.variant} className={compact ? 'h-4 text-10' : undefined}>{s.label}</Badge>;
 }
 
 // ─── EmployeeAvatar + Name ────────────────────────────────────────────────────
@@ -101,7 +96,8 @@ export function EmployeeAvatar({
 }: { employeeId?: string | null; size?: number; showName?: boolean }) {
   const { name, avatar } = useEmployeeDisplay(employeeId ?? undefined);
   const id = employeeId || '';
-  const dim = { width: size, height: size, fontSize: Math.round(size * 0.42) };
+  // size is px at the default 16 px root; rendered in rem so it follows the font size.
+  const dim = { width: rem(size), height: rem(size), fontSize: rem(Math.round(size * 0.42)) };
   return (
     <span className="inline-flex items-center gap-1.5">
       {avatar ? (
@@ -134,7 +130,7 @@ const markdownLinkRegex = new RegExp(String.raw`\[([^\]]+)\]\((https?:[^)\s]+)\)
 
 function inlineMd(s: string): string {
   return s
-    .replace(/`([^`]+)`/g, '<code class="bg-card px-1 rounded text-[12px]">$1</code>')
+    .replace(/`([^`]+)`/g, '<code class="bg-card px-1 rounded text-12">$1</code>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/\*([^*]+)\*/g, '<em>$1</em>')
     .replace(/_([^_]+)_/g, '<em>$1</em>')
@@ -152,7 +148,7 @@ function renderMarkdown(src: string): string {
   let m: RegExpExecArray | null;
   while ((m = fenceRe.exec(escaped)) !== null) {
     parts.push(renderBlocks(escaped.slice(lastIdx, m.index)));
-    parts.push(`<pre class="bg-card rounded p-3 my-2 text-[12px] overflow-x-auto"><code>${m[1].trim()}</code></pre>`);
+    parts.push(`<pre class="bg-card rounded p-3 my-2 text-12 overflow-x-auto"><code>${m[1].trim()}</code></pre>`);
     lastIdx = m.index + m[0].length;
   }
   parts.push(renderBlocks(escaped.slice(lastIdx)));

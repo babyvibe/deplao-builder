@@ -48,11 +48,11 @@ export default function FacebookPollBubble({ msg, isSent, accountId, threadId, g
   };
 
   return (
-    <div className="min-w-[260px] max-w-sm rounded-2xl p-3 text-foreground">
+    <div className="min-w-[16.25rem] max-w-sm rounded-2xl p-3 text-foreground">
       <div className="mb-3 flex items-start gap-2">
         <span className="mt-0.5 text-base" aria-hidden="true">📊</span>
         <div className="min-w-0">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">{tr('Bình chọn')}</p>
+          <p className="text-11 font-bold uppercase tracking-wider text-muted-foreground">{tr('Bình chọn')}</p>
           <p className="mt-0.5 break-words text-sm font-semibold leading-snug">{poll.question}</p>
         </div>
       </div>
@@ -72,7 +72,7 @@ export default function FacebookPollBubble({ msg, isSent, accountId, threadId, g
               )}
               <div className="relative flex items-center gap-2">
                 <span className={`flex h-4 w-4 flex-none items-center justify-center rounded border ${option.chosen ? 'border-current bg-current/20' : 'border-current/60'}`}>
-                  {option.chosen && <span className="text-[10px] leading-none">✓</span>}
+                  {option.chosen && <span className="text-10 leading-none">✓</span>}
                 </span>
                 <span className="min-w-0 flex-1 break-words text-sm">{option.text}</span>
                 {getPerson && option.voter_ids.length > 0 && (
@@ -117,7 +117,7 @@ export default function FacebookPollBubble({ msg, isSent, accountId, threadId, g
                   return (
                     <span key={id} className="inline-flex items-center gap-1 text-muted-foreground">
                       <VoterAvatar person={person} />
-                      <span className="max-w-[140px] truncate">{person.name}</span>
+                      <span className="max-w-[8.75rem] truncate">{person.name}</span>
                     </span>
                   );
                 })}

@@ -7,13 +7,44 @@ import {
 } from '@/lib/crm/loadFailure';
 import ipc from '@/lib/ipc';
 import ZaloLabelBadge from '../tags/ZaloLabelBadge';
+import LabelMultiSelect from '@/components/common/labels/LabelMultiSelect';
+import { groupChosenLabels } from '../../../../shared/crm/labelGroups';
 import LoadFailedNotice from '../LoadFailedNotice';
+import {
+  Button, Checkbox, Dialog, DialogClose, DialogDescription, DialogHeader, DialogTitle, Textarea,
+} from '@/components/ui';
+import { cn } from '@/lib/cn';
+
+/**
+ * A whole list row as one kit Checkbox: the row content is the checkbox label,
+ * so a click anywhere on the row toggles it (the kit row keeps the keyboard and screen reader state).
+ */
+function CheckRow({ checked, onToggle, className, children }: {
+  checked: boolean;
+  onToggle: () => void;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <Checkbox
+      checked={checked}
+      onCheckedChange={() => onToggle()}
+      className={cn('mx-0 w-full rounded-none border-b border-border/50 px-4 py-2.5 hover:bg-muted/40', className)}
+      label={<span className="flex w-full min-w-0 items-center gap-2.5">{children}</span>}
+    />
+  );
+}
 import { formatPhone } from '@/lib/contacts/phoneUtils';
-import { CloudIcon, HardDriveIcon, LinkIcon, TagIcon, UserCheckIcon, UsersIcon } from '@/components/common/icons';
+import { LinkIcon, TagIcon, UserCheckIcon, UsersIcon } from '@/components/common/icons';
 import { CHANNEL } from '@/lib/channels/channelHelper';
 import { getCapability, type Channel } from '../../../../configs/channels/channelConfig';
+import {
+  WHATSAPP_CHECK_BATCH, displayCampaignPhone, isValidCampaignPhone, normalizeCampaignPhone, splitWhatsAppChecks,
+} from '../../../../shared/crm/campaignPhones';
+import { waIpc } from '@/lib/whatsapp/waIpc';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { Input } from '@/components/ui';
 
 export interface LocalLabelItem {
   id: number;
@@ -47,14 +78,6 @@ function stripGroupPrefix(id: string): string {
   return id.startsWith('g') ? id.slice(1) : id;
 }
 
-/** Normalize a phone string: remove spaces/dashes, convert +84/84 prefix → 0 */
-function normalizePhone(raw: string): string {
-  let s = raw.replace(/[\s\-().]/g, '');
-  if (s.startsWith('+84')) s = '0' + s.slice(3);
-  else if (s.startsWith('84') && s.length >= 11) s = '0' + s.slice(2);
-  return s;
-}
-
 
 export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabels, localLabels, localLabelThreadMap, existingContactIds, onConfirm, onClose, headerContent }: TargetSelectorProps) {
   const channelCap = getCapability(channel);
@@ -77,6 +100,10 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
   const [phoneInput, setPhoneInput] = useState('');
   const [phoneList, setPhoneList] = useState<string[]>([]);
   const [phoneResolved, setPhoneResolved] = useState<Map<string, { uid: string; name: string; avatar?: string } | null>>(new Map());
+  // WhatsApp: numbers the account looked up (isOnWhatsApp). 'no' = not on WhatsApp: shown, and never added as a recipient.
+  const [waChecked, setWaChecked] = useState<Map<string, 'yes' | 'no'>>(new Map());
+  const [waChecking, setWaChecking] = useState(false);
+  const isWhatsApp = channel === 'whatsapp';
 
   // ── UID tab state ──
   const [uidInput, setUidInput] = useState('');
@@ -92,10 +119,6 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
   const [groupCountsFailed, setGroupCountsFailed] = useState(false);
   const countsOwnerRef = useRef<string | null>(null);
   const countsSeqRef = useRef(0);
-
-  // Label section scroll ref
-  const labelScrollRef = useRef<HTMLDivElement>(null);
-  const [labelTab, setLabelTab] = useState<'local' | 'zalo'>('local');
 
   // ── Load local labels directly (self-sufficient, not relying on parent props) ──
   const [fetchedLocalLabels, setFetchedLocalLabels] = useState<LocalLabelItem[]>([]);
@@ -202,8 +225,7 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
   // Switching to a channel without "Theo SĐT" / Zalo label while it is open → back to a mode that is available
   useEffect(() => {
     if (!supportsPhoneTargets && mode === 'by_phone') setMode('manual');
-    if (!supportsZaloLabels && labelTab === 'zalo') setLabelTab('local');
-  }, [supportsPhoneTargets, supportsZaloLabels, mode, labelTab]);
+  }, [supportsPhoneTargets, mode]);
 
   // Switching account while open (rare): the phone / UID matched from the previous account's contacts is not used for this account
   const resolvedForRef = useRef(zaloId);
@@ -220,33 +242,45 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
     [allContacts, existingContactIds]
   );
 
+  // Chosen labels grouped by name (same name on Deplao and Zalo = one label)
+  const labelPickerZalo = useMemo(
+    () => (supportsZaloLabels ? allLabels : []).map(l => ({ id: l.id, name: l.text, color: l.color, emoji: l.emoji })),
+    [allLabels, supportsZaloLabels],
+  );
+  const labelPickerDeplao = useMemo(
+    () => effectiveLocalLabels.map(l => ({ id: l.id, name: l.name, color: l.color, emoji: l.emoji })),
+    [effectiveLocalLabels],
+  );
+  const labelPickerValue = useMemo(
+    () => ({ deplao: selectedLocalLabelIds, zalo: supportsZaloLabels ? selectedZaloLabelIds : [] }),
+    [selectedLocalLabelIds, selectedZaloLabelIds, supportsZaloLabels],
+  );
+  const chosenLabelGroups = useMemo(
+    () => groupChosenLabels(labelPickerValue, labelPickerDeplao, labelPickerZalo),
+    [labelPickerValue, labelPickerDeplao, labelPickerZalo],
+  );
+
   // Filtered by mode + search
   const filtered = useMemo(() => {
     let list = available;
     if (mode === 'friends_only') list = list.filter(c => c.is_friend === 1);
     if (mode === 'groups_only') list = list.filter(c => c.contact_type === 'group');
     if (mode === 'by_label') {
-      // Filter by selected Zalo labels.
+      // A contact must have every chosen label NAME; inside one name, the Deplao OR the Zalo label is enough.
       // Zalo labels store group IDs with a "g" prefix (e.g. "g4579..."), while contact_id in the CRM does not
       // without the prefix → normalize both sides before matching.
-      if (supportsZaloLabels && selectedZaloLabelIds.length > 0) {
+      if (chosenLabelGroups.length === 0) {
+        list = [];
+      } else {
         list = list.filter(c => {
           const cid = stripGroupPrefix(c.contact_id);
-          return selectedZaloLabelIds.every(labelId =>
-            allLabels.find(l => l.id === labelId)?.conversations?.some(conv => stripGroupPrefix(conv) === cid)
+          const threadLabels = effectiveThreadMap?.[c.contact_id] || [];
+          return chosenLabelGroups.every(group =>
+            group.deplaoIds.some(lid => threadLabels.includes(lid)) ||
+            (supportsZaloLabels && group.zaloIds.some(zid =>
+              allLabels.find(l => l.id === zid)?.conversations?.some(conv => stripGroupPrefix(conv) === cid))),
           );
         });
-      }
-      // Filter by selected Local labels
-      if (selectedLocalLabelIds.length > 0 && effectiveThreadMap) {
-        list = list.filter(c => {
-          const threadLabels = effectiveThreadMap[c.contact_id] || [];
-          return selectedLocalLabelIds.every(lid => threadLabels.includes(lid));
-        });
-      }
-      // If no labels selected at all, show nothing (require at least one label filter)
-      if ((!supportsZaloLabels || selectedZaloLabelIds.length === 0) && selectedLocalLabelIds.length === 0) {
-        list = [];
       }
     }
     if (search.trim()) {
@@ -258,15 +292,15 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
       );
     }
     return list;
-  }, [available, mode, selectedZaloLabelIds, selectedLocalLabelIds, search, allLabels, effectiveThreadMap, supportsZaloLabels]);
+  }, [available, mode, chosenLabelGroups, search, allLabels, effectiveThreadMap, supportsZaloLabels]);
 
   // ── Phone input handling ──
   useEffect(() => {
     if (!phoneInput.trim()) { setPhoneList([]); return; }
     const lines = phoneInput.split(/[\n,;]+/).map(s => s.trim()).filter(Boolean);
-    const normalized = [...new Set(lines.map(normalizePhone).filter(s => /^\d{9,12}$/.test(s)))];
+    const normalized = [...new Set(lines.map(l => normalizeCampaignPhone(l, channel)).filter(s => isValidCampaignPhone(s, channel)))];
     setPhoneList(normalized);
-  }, [phoneInput]);
+  }, [phoneInput, channel]);
 
   // ── UID input handling ──
   useEffect(() => {
@@ -285,7 +319,7 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
       let changed = false;
       for (const phone of phoneList) {
         if (!next.has(phone)) {
-          const match = allContacts.find(c => normalizePhone(c.phone || '') === phone);
+          const match = allContacts.find(c => normalizeCampaignPhone(c.phone || '', channel) === phone);
           if (match) {
             next.set(phone, {
               uid: match.contact_id,
@@ -298,7 +332,48 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
       }
       return changed ? next : prev;
     });
-  }, [phoneList, allContacts]);
+  }, [phoneList, allContacts, channel]);
+
+  // ── WhatsApp: check the numbers on WhatsApp (batches of 100, after the typing settles). A failed lookup leaves the numbers unchecked: they are
+  //    then looked up again when the campaign sends. ──
+  useEffect(() => {
+    if (!isWhatsApp || !zaloId) return;
+    const todo = phoneList.filter(phone => !waChecked.has(phone));
+    if (todo.length === 0) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setWaChecking(true);
+      try {
+        for (let i = 0; i < todo.length; i += WHATSAPP_CHECK_BATCH) {
+          const batch = todo.slice(i, i + WHATSAPP_CHECK_BATCH);
+          const res: any = await waIpc.isOnWhatsApp({ accountId: zaloId, phones: batch });
+          if (cancelled || !res?.success) break;
+          const { onWhatsApp, missing } = splitWhatsAppChecks(batch, res.results || []);
+          setWaChecked(prev => {
+            const next = new Map(prev);
+            onWhatsApp.forEach((_row, phone) => next.set(phone, 'yes'));
+            missing.forEach(phone => next.set(phone, 'no'));
+            return next;
+          });
+          // A found number brings the WhatsApp id (and the verified name of a business): the recipient is then that chat
+          setPhoneResolved(prev => {
+            const next = new Map(prev);
+            onWhatsApp.forEach((row, phone) => {
+              const uid = String(row.jid || row.lid || '');
+              if (uid && !next.get(phone)) next.set(phone, { uid, name: row.verifiedName || '' });
+            });
+            return next;
+          });
+        }
+      } catch { /* checked again at send time */ }
+      if (!cancelled) setWaChecking(false);
+    }, 600);
+    return () => { cancelled = true; clearTimeout(timer); setWaChecking(false); };
+  }, [isWhatsApp, zaloId, phoneList, waChecked]);
+
+  /** Numbers that can become recipients: on WhatsApp, a number the lookup said has no account is left out. */
+  const sendablePhones = useMemo(() => phoneList.filter(phone => waChecked.get(phone) !== 'no'), [phoneList, waChecked]);
+  const notOnWhatsApp = phoneList.length - sendablePhones.length;
 
   // NOTE: Phone numbers are no longer resolved via Zalo API at add time.
   // Resolution happens at send time in CRMQueueService to avoid rate limiting.
@@ -390,7 +465,7 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
   const finalSelected: any[] = useMemo(() => {
     if (mode === 'by_phone') {
       // Return resolved phone contacts
-      return phoneList
+      return sendablePhones
         .map(phone => {
           const resolved = phoneResolved.get(phone);
           if (resolved) {
@@ -434,16 +509,10 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
     }
     // Manual mode & label-filter mode: nothing is ticked by default, the user picks each contact
     return filtered.filter(c => manualSelected.has(c.contact_id));
-  }, [mode, available, manualSelected, filtered, phoneList, phoneResolved, uidList, uidResolved, existingContactIds]);
+  }, [mode, available, manualSelected, filtered, sendablePhones, phoneResolved, uidList, uidResolved, existingContactIds]);
 
   const toggleManual = (id: string) => {
     setManualSelected(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
-  };
-  const toggleZaloLabel = (id: number) => {
-    setSelectedZaloLabelIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
-  };
-  const toggleLocalLabel = (id: number) => {
-    setSelectedLocalLabelIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
   };
   const selectAllFiltered = () => setManualSelected(new Set(filtered.map(c => c.contact_id)));
 
@@ -451,7 +520,7 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
     setPhoneList(prev => prev.filter(p => p !== phone));
     // Also remove from input textarea
     setPhoneInput(prev => {
-      const lines = prev.split('\n').filter(l => normalizePhone(l.trim()) !== phone);
+      const lines = prev.split('\n').filter(l => normalizeCampaignPhone(l.trim(), channel) !== phone);
       return lines.join('\n');
     });
   };
@@ -459,7 +528,7 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
   // Confirm phone contacts - unresolved phones are added directly,
   // Zalo API resolution will happen at send time in CRMQueueService.
   const handleConfirmPhones = () => {
-    const contacts = phoneList
+    const contacts = sendablePhones
       .map(phone => {
         const r = phoneResolved.get(phone);
         if (r) return { contact_id: r.uid, display_name: r.name || phone, avatar: r.avatar || '', phone };
@@ -476,7 +545,7 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
     if (contacts.length > 0) {
       onConfirm(contacts);
       onClose();
-    } else if (phoneList.length > 0) {
+    } else if (sendablePhones.length > 0) {
       // All phones already exist in campaign - close modal
       onClose();
     }
@@ -546,7 +615,7 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
     }
   };
 
-  const totalLabelFilters = (supportsZaloLabels ? selectedZaloLabelIds.length : 0) + selectedLocalLabelIds.length;
+  const totalLabelFilters = chosenLabelGroups.length;
 
   // ── Failed load → lock the "Thêm …" (Add …) button and state the reason ────────────────────────
   // A failed contact list / Local label assignment table can give an empty or incomplete recipient set that the user does not
@@ -567,22 +636,21 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
   ) : null;
 
   return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50" onClick={onClose}>
-      <div className={`bg-card border border-input rounded-2xl max-h-[85vh] flex flex-col shadow-2xl ${mode === 'by_phone' || mode === 'by_uid' ? 'w-[700px]' : 'w-[540px]'}`}
-        onClick={e => e.stopPropagation()}>
-
+    <Dialog open onOpenChange={open => { if (!open) onClose(); }} size="xl"
+      dirty={finalSelected.length > 0 || phoneInput.trim() !== '' || uidInput.trim() !== ''}
+      className={`max-h-[85vh] ${mode === 'by_phone' || mode === 'by_uid' ? 'max-w-[43.75rem]' : 'max-w-[33.75rem]'}`}>
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-border flex-shrink-0">
-          <div>
-            <h3 className="font-semibold text-foreground">{tr('Chọn liên hệ')}</h3>
-            <p className="text-xs text-muted-foreground mt-0.5">
+        <DialogHeader className="border-b border-border px-5 py-4">
+          <div className="min-w-0">
+            <DialogTitle className="font-semibold">{tr('Chọn liên hệ')}</DialogTitle>
+            <DialogDescription className="mt-0.5 text-xs">
               {loading ? tr('Đang tải...')
                 : contactsFailed && allContacts.length === 0 ? tr('Không tải được danh sách liên hệ')
                 : tr('{{count}} đã chọn · {{count1}} khả dụng', { count: finalSelected.length, count1: available.length })}
-            </p>
+            </DialogDescription>
           </div>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground">✕</button>
-        </div>
+          <DialogClose />
+        </DialogHeader>
 
         {/* Header content slot (e.g. wizard step indicator) */}
         {headerContent && (
@@ -605,87 +673,31 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
             <button key={key} onClick={() => setMode(key)}
               className={`text-xs px-3 py-1.5 rounded-lg border transition-colors whitespace-nowrap flex-shrink-0 ${
                 mode === key ? 'border-blue-500 bg-blue-500/20 text-blue-300' : 'border-input text-muted-foreground hover:border-border-strong'
-              }`}>{label}</button>
+              } press`}>{label}</button>
           ))}
         </div>
 
-        {/* ── Label filter chips (by_label mode) ── */}
+        {/* ── Label filter (by_label mode) ── */}
         {mode === 'by_label' && (
           <div className="border-b border-border flex-shrink-0 px-4 py-2.5 space-y-2">
-            {/* Tab switcher */}
-            <div className="flex gap-1 mb-1">
-              <button onClick={() => setLabelTab('local')}
-                className={`text-[11px] px-3 py-1 rounded-md font-medium transition-colors ${
-                  labelTab === 'local'
-                    ? 'bg-blue-500/20 text-blue-300 border border-blue-500/40'
-                    : 'text-muted-foreground hover:text-foreground/80 border border-transparent'
-                }`}>{trx('<0/> Nhãn Local{{v1}}', { 0: <HardDriveIcon className="w-4 h-4 inline" />, v1: effectiveLocalLabels.length > 0 ? ` (${effectiveLocalLabels.length})` : '' })}
-              </button>
-              {supportsZaloLabels && (
-                <button onClick={() => setLabelTab('zalo')}
-                  className={`text-[11px] px-3 py-1 rounded-md font-medium transition-colors ${
-                    labelTab === CHANNEL.ZALO
-                      ? 'bg-blue-500/20 text-blue-300 border border-blue-500/40'
-                      : 'text-muted-foreground hover:text-foreground/80 border border-transparent'
-                  }`}>
-                  {trx('<0/> Nhãn Zalo{{v1}}', { 0: <CloudIcon className="w-4 h-4 inline" />, v1: allLabels.length > 0 ? ` (${allLabels.length})` : '' })}
-                </button>
-              )}
-            </div>
-
-            {/* Local labels tab */}
-            {labelTab === 'local' && (
-              effectiveLocalLabels.length > 0 ? (
-                <div ref={labelScrollRef} className="flex gap-1.5 overflow-x-auto pb-1 flex-wrap" style={{ scrollbarWidth: 'thin' }}>
-                  {effectiveLocalLabels.map(label => {
-                    const isActive = selectedLocalLabelIds.includes(label.id);
-                    return (
-                      <button key={`local-${label.id}`} onClick={() => toggleLocalLabel(label.id)}
-                        className={`text-xs px-2.5 py-1 rounded-full border transition-all whitespace-nowrap flex-shrink-0 ${
-                          isActive ? 'border-transparent' : 'border-input text-muted-foreground hover:border-border-strong'
-                        }`}
-                        style={isActive
-                          ? { backgroundColor: (label.color || '#3b82f6') + '28', color: label.text_color || label.color || '#3b82f6', border: `1px solid ${label.color || '#3b82f6'}55` }
-                          : {}}>
-                        {label.emoji && <span className="mr-0.5">{label.emoji}</span>}{label.name}
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : localLabelsFailed ? (
-                <LoadFailedNotice className="justify-start px-0" text={tr('Không tải được Nhãn Local')}
-                  onRetry={loadLocalLabels} busy={localLabelsLoading} />
-              ) : (
+            {effectiveLocalLabels.length === 0 && localLabelsFailed ? (
+              <LoadFailedNotice className="justify-start px-0" text={tr('Không tải được Nhãn Local')}
+                onRetry={loadLocalLabels} busy={localLabelsLoading} />
+            ) : effectiveLocalLabels.length === 0 && labelPickerZalo.length === 0 ? (
+              <>
                 <p className="text-xs text-muted-foreground py-2">{tr('Chưa có Nhãn Local nào. Tạo nhãn từ trang Liên hệ.')}</p>
-              )
-            )}
-
-            {/* Zalo labels tab */}
-            {supportsZaloLabels && labelTab === CHANNEL.ZALO && (
-              allLabels.length > 0 ? (
-                <div className="flex gap-1.5 overflow-x-auto pb-1 flex-wrap" style={{ scrollbarWidth: 'thin' }}>
-                  {allLabels.map(label => {
-                    const isActive = selectedZaloLabelIds.includes(label.id);
-                    return (
-                      <button key={`zalo-${label.id}`} onClick={() => toggleZaloLabel(label.id)}
-                        className={`text-xs px-2.5 py-1 rounded-full border transition-all whitespace-nowrap flex-shrink-0 ${
-                          isActive ? 'border-transparent' : 'border-input text-muted-foreground hover:border-border-strong'
-                        }`}
-                        style={isActive
-                          ? { backgroundColor: (label.color || '#3b82f6') + '28', color: label.color || '#3b82f6', border: `1px solid ${label.color || '#3b82f6'}55` }
-                          : {}}>
-                        {label.emoji} {label.text}
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <p className="text-xs text-muted-foreground py-2">{tr('Chưa có nhãn Zalo nào. Đồng bộ nhãn từ header trước.')}</p>
-              )
+                {supportsZaloLabels && (
+                  <p className="text-xs text-muted-foreground py-2">{tr('Chưa có nhãn Zalo nào. Đồng bộ nhãn từ header trước.')}</p>
+                )}
+              </>
+            ) : (
+              <LabelMultiSelect controlSize="sm" wrapperClassName="w-full max-w-[22rem]"
+                deplaoLabels={labelPickerDeplao} zaloLabels={labelPickerZalo} value={labelPickerValue}
+                onChange={next => { setSelectedLocalLabelIds(next.deplao); setSelectedZaloLabelIds(next.zalo); }} />
             )}
 
             {totalLabelFilters > 0 && (
-              <p className="text-[11px] text-blue-400">{trx('{{count}} liên hệ phù hợp với {{totalLabelFilters}} nhãn đã chọn', { count: filtered.length, totalLabelFilters })}</p>
+              <p className="text-11 text-blue-400">{trx('{{count}} liên hệ phù hợp với {{totalLabelFilters}} nhãn đã chọn', { count: filtered.length, totalLabelFilters })}</p>
             )}
           </div>
         )}
@@ -697,29 +709,31 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
               {/* Left: textarea */}
               <div className="w-1/2 flex flex-col border-r border-border">
                 <div className="px-3 py-2 border-b border-border/50 flex-shrink-0">
-                  <p className="text-[11px] text-muted-foreground font-medium">{tr('Nhập hoặc dán SĐT (mỗi số 1 dòng)')}</p>
+                  <p className="text-11 text-muted-foreground font-medium">{isWhatsApp ? tr('Nhập hoặc dán SĐT có mã nước (mỗi số 1 dòng)') : tr('Nhập hoặc dán SĐT (mỗi số 1 dòng)')}</p>
                 </div>
-                <textarea
+                <Textarea
                   value={phoneInput}
                   onChange={e => setPhoneInput(e.target.value)}
-                  placeholder={"0901234567\n0912345678\n84987654321\n..."}
-                  className="flex-1 bg-transparent text-xs text-foreground placeholder-subtle-foreground p-3 resize-none outline-none font-mono leading-relaxed"
+                  placeholder={isWhatsApp ? "84901234567\n+14155550123\n..." : "0901234567\n0912345678\n84987654321\n..."}
+                  className="flex-1 resize-none rounded-none border-0 bg-transparent p-3 font-mono text-xs leading-relaxed shadow-none focus-visible:ring-0"
                   spellCheck={false}
                 />
               </div>
               {/* Right: phone list */}
               <div className="w-1/2 flex flex-col">
                 <div className="px-3 py-2 border-b border-border/50 flex-shrink-0 flex items-center justify-between">
-                  <p className="text-[11px] text-muted-foreground font-medium">
+                  <p className="text-11 text-muted-foreground font-medium">
                     {trx('{{count}} số hợp lệ', { count: phoneList.length })}
+                    {isWhatsApp && waChecking && <span className="ml-1 text-muted-foreground">{tr('· đang kiểm tra WhatsApp…')}</span>}
+                    {notOnWhatsApp > 0 && <span className="ml-1 text-red-400">{trx('· {{count}} không có WhatsApp', { count: notOnWhatsApp })}</span>}
                     {phoneList.length > 0 && (() => {
                       const resolved = phoneList.filter(p => phoneResolved.get(p) != null).length;
                       return resolved > 0 ? <span className="text-green-400 ml-1">{trx('· {{resolved}} có tên', { resolved })}</span> : null;
                     })()}
                   </p>
                   {phoneList.length > 0 && (
-                    <button onClick={() => { setPhoneInput(''); setPhoneList([]); setPhoneResolved(new Map()); }}
-                      className="text-[11px] text-red-400 hover:text-red-300">{tr('Xóa tất cả')}</button>
+                    <button onClick={() => { setPhoneInput(''); setPhoneList([]); setPhoneResolved(new Map()); setWaChecked(new Map()); }}
+                      className="text-11 text-red-400 hover:text-red-300">{tr('Xóa tất cả')}</button>
                   )}
                 </div>
                 <div className="flex-1 overflow-y-auto">
@@ -731,14 +745,15 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
                       // Check both resolved UID and phone: prefix for previously added unresolved phones
                       const phoneContactId = `phone:${phone}`;
                       const existing = existingContactIds.has(resolved?.uid || '') || existingContactIds.has(phoneContactId);
+                      const noWhatsApp = waChecked.get(phone) === 'no';
                       return (
-                        <div key={phone} className={`flex items-center gap-2 px-3 py-2 border-b border-border/30 ${existing ? 'opacity-40' : ''}`}>
-                          <span className="text-[11px] text-muted-foreground w-5 text-right flex-shrink-0">{i + 1}</span>
+                        <div key={phone} className={`flex items-center gap-2 px-3 py-2 border-b border-border/30 ${existing || noWhatsApp ? 'opacity-40' : ''}`}>
+                          <span className="text-11 text-muted-foreground w-5 text-right flex-shrink-0">{i + 1}</span>
                           {/* Avatar */}
                           <div className="w-7 h-7 rounded-full flex-shrink-0 overflow-hidden bg-muted">
                             {resolved?.avatar
                               ? <img src={resolved.avatar} alt="" className="w-full h-full object-cover" onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }} />
-                              : <div className="w-full h-full flex items-center justify-center text-foreground text-[10px] font-bold"
+                              : <div className="w-full h-full flex items-center justify-center text-foreground text-10 font-bold"
                                   style={{ background: resolved ? 'linear-gradient(135deg,#3b82f6,#8b5cf6)' : '#374151' }}>
                                   {resolved ? (resolved.name || phone).charAt(0).toUpperCase() : '?'}
                                 </div>}
@@ -748,12 +763,13 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
                             {resolved
                               ? <>
                                   <p className="text-xs text-foreground truncate font-medium leading-tight">{resolved.name || phone}</p>
-                                  <p className="text-[10px] text-muted-foreground font-mono leading-tight">{phone}</p>
+                                  <p className="text-10 text-muted-foreground font-mono leading-tight">{displayCampaignPhone(phone, channel)}</p>
                                 </>
-                              : <p className="text-xs text-muted-foreground font-mono">{phone}</p>
+                              : <p className="text-xs text-muted-foreground font-mono">{displayCampaignPhone(phone, channel)}</p>
                             }
                           </div>
-                          {existing && <span className="text-[10px] text-yellow-500 flex-shrink-0">{tr('đã có')}</span>}
+                          {noWhatsApp && <span className="text-10 text-red-400 flex-shrink-0">{tr('Không có WhatsApp')}</span>}
+                          {existing && <span className="text-10 text-yellow-500 flex-shrink-0">{tr('đã có')}</span>}
                           <button onClick={() => removePhone(phone)} className="text-muted-foreground hover:text-red-400 text-xs flex-shrink-0 ml-1">✕</button>
                         </div>
                       );
@@ -770,21 +786,21 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
                 <div className="flex-1 min-w-0 text-xs">{blockedHint}</div>
               ) : (
               <span className="text-xs text-muted-foreground flex-1">
-                {trx('{{count}} SĐT', { count: phoneList.length })}
+                {trx('{{count}} SĐT', { count: sendablePhones.length })}
                 {phoneList.length > 0 && (() => {
                   const resolvedCount = phoneList.filter(p => phoneResolved.get(p) != null).length;
                   return resolvedCount > 0 ? <span className="text-green-400"> {trx('· {{resolvedCount}} có tên', { resolvedCount })}</span> : null;
                 })()}
               </span>
               )}
-              <button onClick={onClose} className="px-4 py-2 rounded-xl bg-muted text-foreground/80 text-sm hover:bg-accent">{tr('Hủy')}</button>
-              <button
-                disabled={phoneList.length === 0 || !!blockReason}
+              <Button variant="secondary" onClick={onClose}>{tr('Hủy')}</Button>
+              <Button
+                disabled={sendablePhones.length === 0 || !!blockReason}
                 title={blockReason || undefined}
                 onClick={handleConfirmPhones}
-                className="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm hover:bg-blue-700 disabled:opacity-40">
-                {trx('Thêm {{count}} SĐT', { count: phoneList.length })}
-              </button>
+                >
+                {trx('Thêm {{count}} SĐT', { count: sendablePhones.length })}
+              </Button>
             </div>
           </>
         ) : mode === 'by_uid' ? (
@@ -793,20 +809,20 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
               {/* Left: textarea */}
               <div className="w-1/2 flex flex-col border-r border-border">
                 <div className="px-3 py-2 border-b border-border/50 flex-shrink-0">
-                  <p className="text-[11px] text-muted-foreground font-medium">{tr('Nhập hoặc dán UID (mỗi UID 1 dòng)')}</p>
+                  <p className="text-11 text-muted-foreground font-medium">{tr('Nhập hoặc dán UID (mỗi UID 1 dòng)')}</p>
                 </div>
-                <textarea
+                <Textarea
                   value={uidInput}
                   onChange={e => setUidInput(e.target.value)}
                   placeholder={"5872634901234\n1234567890123\n..."}
-                  className="flex-1 bg-transparent text-xs text-foreground placeholder-subtle-foreground p-3 resize-none outline-none font-mono leading-relaxed"
+                  className="flex-1 resize-none rounded-none border-0 bg-transparent p-3 font-mono text-xs leading-relaxed shadow-none focus-visible:ring-0"
                   spellCheck={false}
                 />
               </div>
               {/* Right: uid list */}
               <div className="w-1/2 flex flex-col">
                 <div className="px-3 py-2 border-b border-border/50 flex-shrink-0 flex items-center justify-between">
-                  <p className="text-[11px] text-muted-foreground font-medium">
+                  <p className="text-11 text-muted-foreground font-medium">
                     {trx('{{count}} UID hợp lệ', { count: uidList.length })}
                     {uidList.length > 0 && (() => {
                       const resolved = uidList.filter(u => uidResolved.get(u) != null).length;
@@ -815,7 +831,7 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
                   </p>
                   {uidList.length > 0 && (
                     <button onClick={() => { setUidInput(''); setUidList([]); setUidResolved(new Map()); }}
-                      className="text-[11px] text-red-400 hover:text-red-300">{tr('Xóa tất cả')}</button>
+                      className="text-11 text-red-400 hover:text-red-300">{tr('Xóa tất cả')}</button>
                   )}
                 </div>
                 <div className="flex-1 overflow-y-auto">
@@ -827,12 +843,12 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
                       const existing = existingContactIds.has(uid);
                       return (
                         <div key={uid} className={`flex items-center gap-2 px-3 py-2 border-b border-border/30 ${existing ? 'opacity-40' : ''}`}>
-                          <span className="text-[11px] text-muted-foreground w-5 text-right flex-shrink-0">{i + 1}</span>
+                          <span className="text-11 text-muted-foreground w-5 text-right flex-shrink-0">{i + 1}</span>
                           {/* Avatar */}
                           <div className="w-7 h-7 rounded-full flex-shrink-0 overflow-hidden bg-muted">
                             {resolved?.avatar
                               ? <img src={resolved.avatar} alt="" className="w-full h-full object-cover" onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }} />
-                              : <div className="w-full h-full flex items-center justify-center text-foreground text-[10px] font-bold"
+                              : <div className="w-full h-full flex items-center justify-center text-foreground text-10 font-bold"
                                   style={{ background: resolved ? 'linear-gradient(135deg,#3b82f6,#8b5cf6)' : '#374151' }}>
                                   {resolved ? (resolved.name || uid).charAt(0).toUpperCase() : '?'}
                                 </div>}
@@ -842,12 +858,12 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
                             {resolved
                               ? <>
                                   <p className="text-xs text-foreground truncate font-medium leading-tight">{resolved.name || uid}</p>
-                                  <p className="text-[10px] text-muted-foreground font-mono leading-tight">{uid}</p>
+                                  <p className="text-10 text-muted-foreground font-mono leading-tight">{uid}</p>
                                 </>
                               : <p className="text-xs text-muted-foreground font-mono">{uid}</p>
                             }
                           </div>
-                          {existing && <span className="text-[10px] text-yellow-500 flex-shrink-0">{tr('đã có')}</span>}
+                          {existing && <span className="text-10 text-yellow-500 flex-shrink-0">{tr('đã có')}</span>}
                           <button onClick={() => removeUid(uid)} className="text-muted-foreground hover:text-red-400 text-xs flex-shrink-0 ml-1">✕</button>
                         </div>
                       );
@@ -867,13 +883,13 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
                 })()}
                 {uidList.length > 0 && <span className="text-muted-foreground"> {tr('· Còn lại sẽ lấy tên khi gửi')}</span>}
               </span>
-              <button onClick={onClose} className="px-4 py-2 rounded-xl bg-muted text-foreground/80 text-sm hover:bg-accent">{tr('Hủy')}</button>
-              <button
+              <Button variant="secondary" onClick={onClose}>{tr('Hủy')}</Button>
+              <Button
                 disabled={uidList.length === 0}
                 onClick={handleConfirmUids}
-                className="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm hover:bg-blue-700 disabled:opacity-40">
+                >
                 {trx('Thêm {{count}} UID', { count: uidList.length })}
-              </button>
+              </Button>
             </div>
           </>
         ) : mode === 'by_group' ? (
@@ -895,19 +911,16 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
                   const isSelected = selectedGroupIds.has(g.contact_id);
                   const memberCount = getMemberCount(g.contact_id);
                   return (
-                    <label key={g.contact_id}
-                      className={`flex items-center gap-2.5 px-4 py-2.5 border-b border-border/50 cursor-pointer transition-colors hover:bg-muted/40 ${
-                        isSelected ? 'bg-blue-500/5' : ''
-                      }`}>
-                      <input type="checkbox" checked={isSelected} className="accent-blue-500 flex-shrink-0"
-                        onChange={() => {
+                    <CheckRow key={g.contact_id} checked={isSelected}
+                      className={isSelected ? 'bg-blue-500/5' : undefined}
+                      onToggle={() => {
                           setGroupConfirmError(null);
                           setSelectedGroupIds(prev => {
                             const next = new Set(prev);
                             next.has(g.contact_id) ? next.delete(g.contact_id) : next.add(g.contact_id);
                             return next;
                           });
-                        }} />
+                        }}>
                       <div className="w-8 h-8 rounded-lg overflow-hidden flex-shrink-0">
                         {g.avatar
                           ? <img src={g.avatar} alt="" className="w-full h-full object-cover" />
@@ -917,11 +930,11 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
                       </div>
                       <div className="flex-1 min-w-0">
                         <p className="text-xs text-foreground truncate font-medium">{g.display_name || g.contact_id}</p>
-                        <p className="text-[10px] text-muted-foreground">
+                        <p className="text-10 text-muted-foreground">
                           {memberCount > 0 ? tr('{{memberCount}} thành viên', { memberCount }) : tr('Chưa có thông tin')}
                         </p>
                       </div>
-                    </label>
+                    </CheckRow>
                   );
                 })
               )}
@@ -938,14 +951,14 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
                 {trx('{{count}} nhóm · ~{{totalEstimatedMembers}} thành viên', { count: selectedGroupIds.size, totalEstimatedMembers })}
               </span>
               )}
-              <button onClick={onClose} className="px-4 py-2 rounded-xl bg-muted text-foreground/80 text-sm hover:bg-accent">{tr('Hủy')}</button>
-              <button
+              <Button variant="secondary" onClick={onClose}>{tr('Hủy')}</Button>
+              <Button
                 disabled={selectedGroupIds.size === 0 || groupConfirmLoading || !!blockReason}
                 title={blockReason || undefined}
                 onClick={handleConfirmGroups}
-                className="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm hover:bg-blue-700 disabled:opacity-40">
+                >
                 {groupConfirmLoading ? tr('Đang tải...') : tr('Thêm thành viên')}
-              </button>
+              </Button>
             </div>
           </>
         ) : (
@@ -953,13 +966,13 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
             {/* Search + select-all (for non-phone modes) */}
             <div className="flex items-center gap-2 px-4 py-2 border-b border-border flex-shrink-0">
               <div className="relative flex-1">
-                <svg width="12" height="12" className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+                <svg width="0.75rem" height="0.75rem" className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
                   viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
                 </svg>
-                <input value={search} onChange={e => setSearch(e.target.value)}
+                <Input controlSize="sm" value={search} onChange={e => setSearch(e.target.value)}
                   placeholder={tr('Tìm tên, SĐT, UID...')}
-                  className="w-full bg-muted border border-input rounded-full pl-7 pr-3 py-1.5 text-xs text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500" />
+                  className="w-full pl-7 pr-3" />
               </div>
               <button onClick={selectAllFiltered} className="text-xs text-blue-400 hover:text-blue-300 flex-shrink-0">
                 {trx('Chọn tất cả ({{count}})', { count: filtered.length })}
@@ -989,12 +1002,9 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
                   const contactLocalLabelIds = effectiveThreadMap[c.contact_id] || [];
                   const contactLocalLabels = effectiveLocalLabels.filter(l => contactLocalLabelIds.includes(l.id));
                   return (
-                    <label key={c.contact_id}
-                      className={`flex items-center gap-2.5 px-4 py-2.5 border-b border-border/50 transition-colors cursor-pointer hover:bg-muted/40 ${
-                        isChecked ? 'bg-blue-500/5' : ''
-                      }`}>
-                      <input type="checkbox" checked={isChecked} className="accent-blue-500 flex-shrink-0"
-                        onChange={() => toggleManual(c.contact_id)} />
+                    <CheckRow key={c.contact_id} checked={isChecked}
+                      className={isChecked ? 'bg-blue-500/5' : undefined}
+                      onToggle={() => toggleManual(c.contact_id)}>
                       {/* Avatar */}
                       <div className="w-8 h-8 rounded-full overflow-hidden flex-shrink-0">
                         {c.avatar
@@ -1007,13 +1017,13 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
                         <div className="flex items-center gap-1.5">
                           <span className="text-xs text-foreground truncate font-medium">{name}</span>
                           {c.contact_type === 'group'
-                            ? <span className="text-[9px] text-purple-400 flex-shrink-0 bg-purple-400/10 px-1 rounded">{tr('nhóm')}</span>
-                            : c.is_friend === 1 && <span className="text-[9px] text-green-500 flex-shrink-0">●</span>}
+                            ? <span className="text-9 text-purple-400 flex-shrink-0 bg-purple-400/10 px-1 rounded">{tr('nhóm')}</span>
+                            : c.is_friend === 1 && <span className="text-9 text-green-500 flex-shrink-0">●</span>}
                         </div>
                         {(contactLabels.length > 0 || contactLocalLabels.length > 0) && (
                           <div className="flex gap-1 mt-0.5 flex-wrap">
                             {contactLocalLabels.slice(0, 2).map(l => (
-                              <span key={`ll-${l.id}`} className="text-[9px] px-1.5 py-0.5 rounded-full" style={{ backgroundColor: (l.color || '#3b82f6') + '30', color: l.text_color || l.color || '#3b82f6' }}>
+                              <span key={`ll-${l.id}`} className="text-9 px-1.5 py-0.5 rounded-full" style={{ backgroundColor: (l.color || '#3b82f6') + '30', color: l.text_color || l.color || '#3b82f6' }}>
                                 {l.emoji && <span className="mr-0.5">{l.emoji}</span>}{l.name}
                               </span>
                             ))}
@@ -1021,8 +1031,8 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
                           </div>
                         )}
                       </div>
-                      {c.phone && <span className="text-[11px] text-muted-foreground flex-shrink-0">{formatPhone(c.phone)}</span>}
-                    </label>
+                      {c.phone && <span className="text-11 text-muted-foreground flex-shrink-0">{isWhatsApp ? displayCampaignPhone(c.phone, channel) : formatPhone(c.phone)}</span>}
+                    </CheckRow>
                   );
                 })
               )}
@@ -1035,17 +1045,16 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
               ) : (
                 <span className="text-xs text-muted-foreground flex-1">{trx('{{count}} liên hệ được chọn', { count: finalSelected.length })}</span>
               )}
-              <button onClick={onClose} className="px-4 py-2 rounded-xl bg-muted text-foreground/80 text-sm hover:bg-accent">{tr('Hủy')}</button>
-              <button disabled={finalSelected.length === 0 || !!blockReason}
+              <Button variant="secondary" onClick={onClose}>{tr('Hủy')}</Button>
+              <Button disabled={finalSelected.length === 0 || !!blockReason}
                 title={blockReason || undefined}
                 onClick={() => { onConfirm(finalSelected); onClose(); }}
-                className="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm hover:bg-blue-700 disabled:opacity-40">
+                >
                 {trx('Thêm {{count}} liên hệ', { count: finalSelected.length })}
-              </button>
+              </Button>
             </div>
           </>
         )}
-      </div>
-    </div>
+    </Dialog>
   );
 }

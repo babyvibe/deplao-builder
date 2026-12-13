@@ -4,6 +4,8 @@ import { Spinner } from '@/components/common/PageLoading';
 import { LockIcon } from '@/components/common/icons';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { rem } from '@/lib/app/uiScale';
+import { Checkbox, Input } from '@/components/ui';
 
 interface Props {
   onUnlock: () => void;
@@ -157,21 +159,21 @@ export default function LockScreen({ onUnlock }: Props) {
 
       {/* Big glowing orbs */}
       <div className="absolute inset-0 pointer-events-none">
-        <div className="lock-blob-1 absolute -top-32 -left-32 w-[500px] h-[500px] rounded-full"
+        <div className="lock-blob-1 absolute -top-32 -left-32 w-[31.25rem] h-[31.25rem] rounded-full"
           style={{ background: 'radial-gradient(circle, rgba(147,51,234,0.35) 0%, transparent 70%)', filter: 'blur(60px)' }} />
-        <div className="lock-blob-2 absolute -bottom-40 -right-40 w-[600px] h-[600px] rounded-full"
+        <div className="lock-blob-2 absolute -bottom-40 -right-40 w-[37.5rem] h-[37.5rem] rounded-full"
           style={{ background: 'radial-gradient(circle, rgba(59,130,246,0.3) 0%, transparent 70%)', filter: 'blur(80px)' }} />
-        <div className="lock-blob-3 absolute top-1/3 right-1/4 w-[350px] h-[350px] rounded-full"
+        <div className="lock-blob-3 absolute top-1/3 right-1/4 w-[21.875rem] h-[21.875rem] rounded-full"
           style={{ background: 'radial-gradient(circle, rgba(236,72,153,0.2) 0%, transparent 70%)', filter: 'blur(50px)' }} />
-        <div className="lock-blob-2 absolute bottom-1/4 left-1/3 w-[400px] h-[400px] rounded-full"
+        <div className="lock-blob-2 absolute bottom-1/4 left-1/3 w-[25rem] h-[25rem] rounded-full"
           style={{ background: 'radial-gradient(circle, rgba(99,102,241,0.25) 0%, transparent 70%)', filter: 'blur(70px)', animationDelay: '-8s' }} />
       </div>
 
       {/* Orbiting ring decoration */}
       <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-        <div className="lock-orbit w-[600px] h-[600px] rounded-full border border-purple-500/10" />
-        <div className="absolute lock-orbit w-[750px] h-[750px] rounded-full border border-blue-500/5" style={{ animationDirection: 'reverse', animationDuration: '55s' }} />
-        <div className="absolute lock-orbit w-[450px] h-[450px] rounded-full border border-pink-500/8" style={{ animationDuration: '30s' }} />
+        <div className="lock-orbit w-[37.5rem] h-[37.5rem] rounded-full border border-purple-500/10" />
+        <div className="absolute lock-orbit w-[46.875rem] h-[46.875rem] rounded-full border border-blue-500/5" style={{ animationDirection: 'reverse', animationDuration: '55s' }} />
+        <div className="absolute lock-orbit w-[28.125rem] h-[28.125rem] rounded-full border border-pink-500/8" style={{ animationDuration: '30s' }} />
       </div>
 
       {/* Floating particles */}
@@ -179,10 +181,10 @@ export default function LockScreen({ onUnlock }: Props) {
         {[...Array(12)].map((_, i) => (
           <div key={i} className="absolute rounded-full"
             style={{
-              width: 3 + (i % 4) * 2 + 'px',
-              height: 3 + (i % 4) * 2 + 'px',
+              width: rem(3 + (i % 4) * 2),
+              height: rem(3 + (i % 4) * 2),
               left: (i * 8.3) % 100 + '%',
-              bottom: '-10px',
+              bottom: rem(-10),
               background: i % 3 === 0 ? '#a78bfa' : i % 3 === 1 ? '#60a5fa' : '#f472b6',
               animation: `lockParticle ${8 + i * 1.5}s linear infinite`,
               animationDelay: `${i * 0.8}s`,
@@ -239,7 +241,7 @@ export default function LockScreen({ onUnlock }: Props) {
               {/* Password Input */}
               <label className="block text-sm font-semibold text-white/70 mb-2 tracking-wide">{tr('Mật khẩu')}</label>
               <div className="relative">
-                <input
+                <Input controlSize="lg"
                   ref={inputRef}
                   type={showPassword ? 'text' : 'password'}
                   value={password}
@@ -247,7 +249,7 @@ export default function LockScreen({ onUnlock }: Props) {
                   onKeyDown={handleKeyDown}
                   placeholder={tr('Nhập mật khẩu...')}
                   disabled={loading || cooldown > 0}
-                  className="w-full px-4 py-3 rounded-xl text-white-important placeholder-white/30 focus:outline-none disabled:opacity-50 pr-12 transition-all duration-200"
+                  className="w-full px-4 py-3 rounded-xl text-white-important placeholder:text-white/30 focus:outline-none disabled:opacity-50 pr-12 transition-opacity duration-200"
                   style={{
                     background: 'rgba(255,255,255,0.06)',
                     border: '1px solid rgba(255,255,255,0.12)',
@@ -289,7 +291,7 @@ export default function LockScreen({ onUnlock }: Props) {
               <button
                 onClick={handleVerify}
                 disabled={!password.trim() || loading || cooldown > 0}
-                className="w-full mt-6 py-3 text-white-important font-semibold rounded-xl transition-all duration-300 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2 hover:shadow-lg hover:shadow-purple-500/25 hover:-translate-y-0.5 active:translate-y-0"
+                className="press w-full mt-6 py-3 text-white-important font-semibold rounded-xl transition-[opacity,transform,box-shadow] duration-300 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2 hover:shadow-lg hover:shadow-purple-500/25 hover:-translate-y-0.5 active:translate-y-0"
                 style={{
                   background: 'linear-gradient(135deg, #7c3aed, #3b82f6)',
                   boxShadow: '0 4px 20px rgba(124,58,237,0.3)',
@@ -329,7 +331,7 @@ export default function LockScreen({ onUnlock }: Props) {
               </p>
 
               <label className="block text-sm font-semibold text-white/70 mb-2 tracking-wide">{tr('Recovery Key')}</label>
-              <input
+              <Input controlSize="lg"
                 ref={inputRef}
                 type="text"
                 value={recoveryKey}
@@ -337,7 +339,7 @@ export default function LockScreen({ onUnlock }: Props) {
                 onKeyDown={handleKeyDown}
                 placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
                 disabled={loading}
-                className="w-full px-4 py-3 rounded-xl text-white-important placeholder-white/30 focus:outline-none disabled:opacity-50 font-mono tracking-wider transition-all duration-200"
+                className="w-full font-mono tracking-wider text-white-important placeholder:text-white/30"
                 style={{
                   background: 'rgba(255,255,255,0.06)',
                   border: '1px solid rgba(255,255,255,0.12)',
@@ -357,7 +359,7 @@ export default function LockScreen({ onUnlock }: Props) {
               <button
                 onClick={handleRecoveryVerify}
                 disabled={!recoveryKey.trim() || loading}
-                className="w-full mt-6 py-3 text-white-important font-semibold rounded-xl transition-all duration-300 disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-lg hover:shadow-purple-500/25 hover:-translate-y-0.5 active:translate-y-0"
+                className="press w-full mt-6 py-3 text-white-important font-semibold rounded-xl transition-[opacity,transform,box-shadow] duration-300 disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-lg hover:shadow-purple-500/25 hover:-translate-y-0.5 active:translate-y-0"
                 style={{
                   background: 'linear-gradient(135deg, #7c3aed, #3b82f6)',
                   boxShadow: '0 4px 20px rgba(124,58,237,0.3)',
@@ -377,14 +379,14 @@ export default function LockScreen({ onUnlock }: Props) {
               </p>
 
               <label className="block text-sm font-semibold text-white/70 mb-2 tracking-wide">{tr('Mật khẩu mới')}</label>
-              <input
+              <Input controlSize="lg"
                 ref={inputRef}
                 type={showPassword ? 'text' : 'password'}
                 value={newPassword}
                 onChange={e => { setNewPassword(e.target.value); setError(''); }}
                 placeholder={tr('Tối thiểu 4 ký tự')}
                 disabled={loading}
-                className="w-full px-4 py-3 rounded-xl text-white placeholder-white/30 focus:outline-none disabled:opacity-50 mb-3 transition-all duration-200"
+                className="w-full px-4 py-3 rounded-xl text-white placeholder:text-white/30 focus:outline-none disabled:opacity-50 mb-3 transition-opacity duration-200"
                 style={{
                   background: 'rgba(255,255,255,0.06)',
                   border: '1px solid rgba(255,255,255,0.12)',
@@ -395,14 +397,14 @@ export default function LockScreen({ onUnlock }: Props) {
               />
 
               <label className="block text-sm font-semibold text-white/70 mb-2 tracking-wide">{tr('Xác nhận mật khẩu')}</label>
-              <input
+              <Input controlSize="lg"
                 type={showPassword ? 'text' : 'password'}
                 value={confirmPassword}
                 onChange={e => { setConfirmPassword(e.target.value); setError(''); }}
                 onKeyDown={handleKeyDown}
                 placeholder={tr('Nhập lại mật khẩu')}
                 disabled={loading}
-                className="w-full px-4 py-3 rounded-xl text-white placeholder-white/30 focus:outline-none disabled:opacity-50 transition-all duration-200"
+                className="w-full px-4 py-3 rounded-xl text-white placeholder:text-white/30 focus:outline-none disabled:opacity-50 transition-opacity duration-200"
                 style={{
                   background: 'rgba(255,255,255,0.06)',
                   border: '1px solid rgba(255,255,255,0.12)',
@@ -412,15 +414,12 @@ export default function LockScreen({ onUnlock }: Props) {
                 autoComplete="new-password"
               />
 
-              <label className="flex items-center gap-2 mt-3 text-sm text-white/50 cursor-pointer hover:text-white/70 transition-colors">
-                <input
-                  type="checkbox"
-                  checked={showPassword}
-                  onChange={e => setShowPassword(e.target.checked)}
-                  className="rounded accent-purple-500"
-                />
-                {tr('Hiện mật khẩu')}
-              </label>
+              <Checkbox
+                className="mt-3"
+                checked={showPassword}
+                onCheckedChange={setShowPassword}
+                label={<span className="text-white/50">{tr('Hiện mật khẩu')}</span>}
+              />
 
               {error && (
                 <p className="mt-3 text-sm text-red-400 flex items-center gap-1.5">
@@ -432,7 +431,7 @@ export default function LockScreen({ onUnlock }: Props) {
               <button
                 onClick={handleResetPassword}
                 disabled={!newPassword || !confirmPassword || loading}
-                className="w-full mt-6 py-3 text-white font-semibold rounded-xl transition-all duration-300 disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-lg hover:shadow-emerald-500/25 hover:-translate-y-0.5 active:translate-y-0"
+                className="press w-full mt-6 py-3 text-white font-semibold rounded-xl transition-[opacity,transform,box-shadow] duration-300 disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-lg hover:shadow-emerald-500/25 hover:-translate-y-0.5 active:translate-y-0"
                 style={{
                   background: 'linear-gradient(135deg, #059669, #10b981)',
                   boxShadow: '0 4px 20px rgba(5,150,105,0.3)',

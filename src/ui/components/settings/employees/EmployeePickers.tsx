@@ -5,17 +5,11 @@
 import React from 'react';
 import { Button, Checkbox } from '@/components/ui';
 import type { AccountInfo } from '@/store/accounts/accountStore';
-import { getChannelLabel, resolveAccountChannel } from '../../../../configs/channels/channelConfig';
 import { EMPLOYEE_MODULES } from '@/lib/employee/employeeSettingsView';
-import { MiniAccountAvatar } from '../notifications/InAppNotifySettings';
+import AccountMultiDropdown from '@/components/common/accounts/AccountMultiDropdown';
 import { tr } from '../../../../shared/i18n';
 
-function accountDetail(account: AccountInfo): string {
-  const channel = getChannelLabel(resolveAccountChannel(account));
-  return account.phone ? `${channel} · ${account.phone}` : channel;
-}
-
-/** List of chat accounts with checkboxes + "Chọn hết" (Select all). */
+/** Chat accounts an employee may use. Picked in AccountMultiDropdown (with "Chọn tất cả"). */
 export function AccountChecklist({ accounts, value, onChange, disabled }: {
   accounts: readonly AccountInfo[];
   value: ReadonlySet<string>;
@@ -25,42 +19,14 @@ export function AccountChecklist({ accounts, value, onChange, disabled }: {
   if (accounts.length === 0) {
     return <p className="text-xs text-muted-foreground">{tr('Chưa có tài khoản chat nào. Thêm ở Cài đặt → Tài khoản.')}</p>;
   }
-  const all = accounts.every((account) => value.has(account.zalo_id));
-  const toggle = (id: string, on: boolean) => {
-    const next = new Set(value);
-    if (on) next.add(id); else next.delete(id);
-    onChange(next);
-  };
   return (
-    <div className="space-y-1">
-      {accounts.length > 1 && (
-        <div className="flex justify-end">
-          <Button variant="link" size="sm" className="h-auto p-0 text-xs" disabled={disabled}
-            onClick={() => onChange(all ? new Set() : new Set(accounts.map((account) => account.zalo_id)))}>
-            {all ? tr('Bỏ chọn hết') : tr('Chọn hết')}
-          </Button>
-        </div>
-      )}
-      <div className="max-h-60 space-y-2.5 overflow-y-auto pr-1">
-        {accounts.map((account) => (
-          <Checkbox
-            key={account.zalo_id}
-            checked={value.has(account.zalo_id)}
-            onCheckedChange={(on) => toggle(account.zalo_id, on)}
-            label={(
-              <span className="flex min-w-0 items-center gap-2.5">
-                <MiniAccountAvatar account={account} />
-                <span className="min-w-0">
-                  <span className="block truncate">{account.full_name || account.zalo_id}</span>
-                  <span className="block truncate text-xs font-normal text-muted-foreground">{accountDetail(account)}</span>
-                </span>
-              </span>
-            )}
-            disabled={disabled}
-            className="flex w-full items-center"
-          />
-        ))}
-      </div>
+    <div className={disabled ? 'pointer-events-none opacity-60' : undefined} aria-disabled={disabled || undefined}>
+      <AccountMultiDropdown
+        accounts={accounts as AccountInfo[]}
+        selectedIds={Array.from(value)}
+        onChange={(ids) => onChange(new Set(ids))}
+        fullWidth
+      />
     </div>
   );
 }

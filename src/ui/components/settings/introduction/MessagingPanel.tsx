@@ -12,7 +12,7 @@ import { trx } from '@/lib/i18n/trx';
 const b = (text: string) => `<strong class="text-foreground">${text}</strong>`;
 /** Keyboard key inside the HTML string of BulletList. */
 const kbd = (keys: string) =>
-  `<kbd class="px-1 rounded border border-border bg-muted text-foreground font-mono text-[10px]">${keys}</kbd>`;
+  `<kbd class="px-1 rounded border border-border bg-muted text-foreground font-mono text-10">${keys}</kbd>`;
 
 /** Note box colored by status (semantic tokens, correct in both Light and Dark themes). */
 function Callout({ tone, icon, title, children }: {
@@ -44,7 +44,7 @@ const COMPOSER_FEATURES: { icon: React.ReactNode; feat: string; desc: string }[]
   { icon: <ReplyIcon className="w-4 h-4 inline" />, feat: tr('Trả lời'), desc: tr('Trích dẫn một tin cụ thể; Esc để bỏ trích dẫn') },
   { icon: <span className="font-semibold">@</span>, feat: tr('Nhắc tên'), desc: tr('Gõ @ trong nhóm để chọn thành viên, có cả @all') },
   { icon: <ChartIcon className="w-4 h-4 inline" />, feat: tr('Bình chọn'), desc: tr('Tạo poll trong nhóm; Zalo có thêm thời hạn, chọn nhiều, ẩn danh') },
-  { icon: <FileTextIcon className="w-4 h-4 inline" />, feat: tr('Ghi chú'), desc: tr('Ghi chú nhóm Zalo (ghim đầu hội thoại) và ghi chú local nội bộ') },
+  { icon: <FileTextIcon className="w-4 h-4 inline" />, feat: tr('Ghi chú'), desc: tr('Khung ghi chú bên phải: chữ, ảnh và tin nhắn, xếp theo thời gian; ghi chú nhóm Zalo (ghim đầu hội thoại)') },
   { icon: <ClockIcon className="w-4 h-4 inline" />, feat: tr('Nhắc hẹn (Zalo)'), desc: tr('Tiêu đề, biểu tượng, màu, giờ hẹn, lặp hằng ngày / tuần / tháng') },
   { icon: <ClipboardIcon className="w-4 h-4 inline" />, feat: tr('Danh thiếp (Zalo)'), desc: tr('Gửi danh thiếp; gõ SĐT trong ô soạn tin, app gợi ý gửi kèm danh thiếp') },
   { icon: <CreditCardIcon className="w-4 h-4 inline" />, feat: tr('Thẻ ngân hàng (Zalo)'), desc: tr('Chọn ngân hàng, số tài khoản, tên chủ tài khoản; lưu sẵn thẻ hay dùng') },
@@ -56,7 +56,7 @@ export function MessagingPanel() {
       <Card>
         <SectionTitle>{trx('<0/> Hộp thư tập trung - Danh sách hội thoại', { 0: <ChatIcon className="w-4 h-4 inline" /> })}</SectionTitle>
         <Paragraph>
-          {tr('Mục Chat gom hội thoại của mọi tài khoản Zalo, Facebook Messenger, Telegram cá nhân và Telegram Bot. Muốn xử lý nhiều tài khoản trong cùng một danh sách, bật chế độ Gộp trang (xem mục Đa tài khoản).')}
+          {tr('Mục Chat gom hội thoại của mọi tài khoản Zalo, Facebook Messenger, WhatsApp, Instagram, Telegram cá nhân và Telegram Bot. Muốn xử lý nhiều tài khoản trong cùng một danh sách, bật chế độ Gộp trang (xem mục Đa tài khoản).')}
         </Paragraph>
         <BulletList items={[
           tr('{{v1}} Tất cả · Chưa đọc · Nhãn (Nhãn Local hoặc Nhãn Zalo; chọn nhiều nhãn theo kiểu "Tất cả nhãn đã chọn" hoặc "Có chứa 1 trong số nhãn"). Bấm {{v2}} là bỏ mọi bộ lọc đang bật (kể cả các bộ lọc của menu ⋮) và về danh sách đầy đủ.', { v1: b(tr('Bộ lọc:')), v2: b(tr('Tất cả')) }),
@@ -65,9 +65,9 @@ export function MessagingPanel() {
           tr('{{v1}} mở hội thoại (bấm trong danh sách, bấm thông báo, phím Tab, Chat nhanh) là báo đã đọc lên nền tảng; đang chat thì tin mới cũng được báo — khi hội thoại đang hiện, cửa sổ đang mở và bạn có thao tác chuột / phím trong 1 phút (bỏ máy đi thì báo khi bạn quay lại). Đang ở trang khác (Tổng quan, CRM, Cài đặt…) thì tin mới vẫn là chưa đọc. Chiều ngược lại: đọc trên Zalo (điện thoại, Zalo PC) hay Telegram ở máy khác thì Deplao tự bỏ số chưa đọc của hội thoại đó. Telegram Bot không có trạng thái đã đọc.', { v1: b(tr('Đã đọc trên Zalo / Facebook / Telegram:')) }),
           tr('{{v1}} tin mới hiện thành thẻ ở góc trên bên phải (ảnh và tên tài khoản, tên hội thoại, tin tối đa 2 dòng) trong 2 giây, tối đa 3 thẻ; bấm thẻ để mở hội thoại, ✕ để tắt nhanh, rê chuột để giữ lại. Không hiện với hội thoại đã tắt thông báo, ở thư mục Khác, đang mở, hoặc tin tải lại / đồng bộ lại. Bật / tắt từng tài khoản hoặc tất cả (cả tài khoản thêm sau): chuông trên thanh tiêu đề → ⚙, Cài đặt → Thông báo, hoặc dưới mỗi tài khoản ở Cài đặt → Tài khoản.', { v1: b(tr('Thông báo tin nhắn trong app:')) }),
           tr('{{v1}} (menu ⋮ → Tự động): chọn thời gian tin nhắn cuối, xem trước số hội thoại chưa trả lời rồi đánh dấu đã trả lời mà không cần gửi tin (chỉ trong app). Khách nhắn tiếp thì hội thoại tự chuyển lại Chưa trả lời.', { v1: b(tr('Đánh dấu đã trả lời hàng loạt')) }),
-          tr('{{v1}} (menu ⋮ → Tự động): đánh dấu đã đọc hàng loạt các hội thoại chưa đọc theo thời gian tin nhắn cuối (Tất cả · Hôm nay · 7 ngày qua · 30 ngày qua · Cũ hơn 7 ngày · Tuỳ chọn), có thể gồm cả Khác (lưu trữ) và đồng bộ "đã đọc" lên Zalo, Facebook, Telegram. Xem trước số hội thoại rồi bấm Bắt đầu; đóng popup vẫn chạy nền.', { v1: b(tr('Tự động đánh dấu đã đọc')) }),
+          tr('{{v1}} (menu ⋮ → Tự động): đánh dấu đã đọc hàng loạt các hội thoại chưa đọc theo thời gian tin nhắn cuối (Tất cả · Hôm nay · 7 ngày qua · 30 ngày qua · Cũ hơn 7 ngày · Tuỳ chọn), có thể gồm cả Khác (lưu trữ) và đồng bộ "đã đọc" lên Zalo, Facebook, Telegram, WhatsApp. Xem trước số hội thoại rồi bấm Bắt đầu; đóng popup vẫn chạy nền.', { v1: b(tr('Tự động đánh dấu đã đọc')) }),
           tr('{{v1}} Đánh dấu đã đọc / chưa đọc · Đánh dấu đã trả lời / chưa trả lời (hội thoại 1:1) · Tắt thông báo (Trong 1 giờ · Trong 4 giờ · Cho đến 8:00 AM · Cho đến khi được mở lại) · Ghim (đồng bộ Zalo / Telegram) hoặc Ghim trong app · Ẩn hội thoại bằng mã PIN (Zalo) · Chuyển vào Khác (lưu trữ) / Đưa về danh sách chính · Mời vào nhóm · Xóa hội thoại (chỉ xoá trên app này).', { v1: b(tr('Chuột phải vào hội thoại:')) }),
-          tr('{{v1}} cạnh ô tìm kiếm: chọn tài khoản rồi tạo nhóm Zalo / Telegram / Messenger, tham gia nhóm bằng link (xem trước nhóm trước khi vào), thêm bạn Zalo theo số điện thoại hoặc thêm liên hệ Telegram. Mục "Công việc của tôi" có Thêm lịch hẹn và Ghi chú nhanh (khi được dùng Quản lý công việc).', { v1: b(tr('Nút "+" (Thao tác nhanh)')) }),
+          tr('{{v1}} cạnh ô tìm kiếm: chọn tài khoản rồi tạo nhóm Zalo / Telegram / Messenger / WhatsApp / Instagram, tham gia nhóm bằng link (xem trước nhóm trước khi vào), thêm bạn Zalo theo số điện thoại hoặc thêm liên hệ Telegram. Mục "Công việc của tôi" có Thêm lịch hẹn và Ghi chú nhanh (khi được dùng Quản lý công việc).', { v1: b(tr('Nút "+" (Thao tác nhanh)')) }),
           tr('Hội thoại ghim luôn nằm đầu danh sách; My Documents (Zalo, Telegram) luôn ở trên cùng. Gộp trang: My Documents mọi tài khoản là 1 dòng, bấm vào rồi chọn tài khoản.'),
         ]} />
       </Card>
@@ -87,17 +87,18 @@ export function MessagingPanel() {
         <div className="grid grid-cols-2 gap-2">
           {COMPOSER_FEATURES.map((f) => (
             <div key={f.feat} className="bg-muted rounded-lg px-2.5 py-2">
-              <p className="text-foreground text-[11px] font-medium">{f.icon} {f.feat}</p>
-              <p className="text-muted-foreground text-[11px] mt-0.5">{f.desc}</p>
+              <p className="text-foreground text-11 font-medium">{f.icon} {f.feat}</p>
+              <p className="text-muted-foreground text-11 mt-0.5">{f.desc}</p>
             </div>
           ))}
         </div>
         <BulletList items={[
-          tr('{{v1}} trên thanh công cụ (hoặc {{v2}}): ghi chú nhóm Zalo và ghi chú local của hội thoại. Hội thoại đã có ghi chú thì nút hiện số ghi chú màu cam.', { v1: b(tr('Nút Ghi chú')), v2: kbd('Ctrl+N') }),
-          tr('{{v1}} trên thanh công cụ: Tạo bình chọn, Tạo nhắc hẹn, Tích hợp nhanh (tra cứu đơn, sản phẩm, vận chuyển…).', { v1: b(tr('Nút ⋯ (Thêm tính năng)')) }),
+          tr('{{v1}} trên thanh công cụ (hoặc {{v2}}) mở khung Ghi chú bên phải: ghi chú xếp theo thời gian như tin nhắn, dán ảnh bằng Ctrl+V hoặc kéo thả ảnh vào, có ô tìm kiếm. Chuột phải vào tin (hoặc chọn nhiều tin) rồi chọn Thêm vào ghi chú hội thoại để lưu cả chữ và ảnh của tin, bấm trích dẫn là về đúng tin đó. Nhóm Zalo có thêm nút tạo ghi chú nhóm (cả nhóm cùng thấy) trên đầu khung. Hội thoại đã có ghi chú thì nút hiện số ghi chú màu cam.', { v1: b(tr('Nút Ghi chú')), v2: kbd('Ctrl+N') }),
+          tr('{{v1}} trên thanh công cụ: Tạo bình chọn, Tạo nhắc hẹn, Tích hợp nhanh (tra cứu đơn, sản phẩm, vận chuyển…) và các nút bạn đã ẩn khỏi thanh.', { v1: b(tr('Nút ⋯ (Thêm tính năng)')) }),
+          tr('{{v1}} bấm bánh răng trong nút ⋯ để ẩn, hiện và kéo đổi thứ tự các nút, kể cả nút ghim từ Tích hợp nhanh và nút của ứng dụng. Nút bị ẩn vẫn dùng được trong nút ⋯; Khôi phục mặc định để về như cũ.', { v1: b(tr('Tuỳ chỉnh thanh công cụ:')) }),
           tr('{{v1}} {{v2}} gửi, {{v3}} xuống dòng, {{v4}} / {{v5}} / {{v6}} định dạng. Bấm biểu tượng bàn phím cuối thanh công cụ để xem đủ phím tắt (Tab chuyển hội thoại, {{v7}} ghim trong app, {{v8}} ghi chú nội bộ…).', { v1: b(tr('Phím tắt:')), v2: kbd('Enter'), v3: kbd('Shift+Enter'), v4: kbd('Ctrl+B'), v5: kbd('Ctrl+I'), v6: kbd('Ctrl+U'), v7: kbd('Ctrl+P'), v8: kbd('Ctrl+N') }),
           tr('Đang soạn dở mà chuyển sang hội thoại khác: nội dung nháp và trích dẫn được giữ riêng cho từng hội thoại.'),
-          tr('Nút nào kênh không hỗ trợ sẽ tự ẩn — định dạng chữ, danh thiếp, thẻ ngân hàng, nhắc hẹn chỉ có ở Zalo; Messenger không có sticker.'),
+          tr('Nút nào kênh không hỗ trợ sẽ tự ẩn — định dạng chữ, danh thiếp, thẻ ngân hàng, nhắc hẹn chỉ có ở Zalo; Messenger, WhatsApp và Instagram không có sticker.'),
           tr('Gợi ý AI trên thanh công cụ và Trợ lý AI ở đầu khung chat: xem mục Trợ lý AI. Ứng dụng đã cài (Công cụ → Ứng dụng, API &amp; Webhook) có thể thêm nút vào thanh công cụ và panel riêng trong khung chat.'),
         ]} />
       </Card>
@@ -219,10 +220,12 @@ export function MessagingPanel() {
       <Card>
         <SectionTitle>{trx('<0/> Hạn chế cần lưu ý', { 0: <AlertIcon className="w-4 h-4 inline" /> })}</SectionTitle>
         <Callout tone="warning" icon={<AlertIcon className="w-4 h-4" />} title={tr('Chưa nghe / gọi thoại, video trong Deplao')}>
-          {tr('Cuộc gọi Zalo và Messenger chưa được hỗ trợ. Với Telegram, Deplao chỉ hiện nhật ký cuộc gọi và báo khi có cuộc gọi đến (để từ chối hoặc mở hội thoại) — hãy nghe máy trên điện thoại hoặc Telegram Desktop.')}
+          {tr('Cuộc gọi Zalo, Messenger, WhatsApp và Instagram chưa được hỗ trợ. Với Telegram, Deplao chỉ hiện nhật ký cuộc gọi và báo khi có cuộc gọi đến (để từ chối hoặc mở hội thoại) — hãy nghe máy trên điện thoại hoặc Telegram Desktop.')}
         </Callout>
         <BulletList items={[
           tr('Ghim tin Zalo: mỗi hội thoại chỉ đồng bộ tối đa 3 tin ghim lên Zalo.'),
+          tr('WhatsApp: sửa tin trong 15 phút, thu hồi trong 48 giờ (hoặc khi bạn là quản trị nhóm). Tin Trạng thái và kênh chỉ để xem, không soạn được.'),
+          tr('Instagram: mỗi tin tối đa 1000 ký tự, sửa tối đa 5 lần trong 15 phút. Tin từ người chưa theo dõi vào mục tin nhắn chờ: chọn Chấp nhận, Xóa hoặc Chặn.'),
           tr('Facebook: hội thoại mã hoá đầu cuối không tải được tin cũ (Facebook không cho thiết bị mới đọc) — chỉ có tin nhận khi Deplao đang chạy.'),
           tr('Zalo: ảnh / video cũ có thể đã hết hạn trên máy chủ Zalo và không xem lại được.'),
           tr('Telegram Bot: không có trạng thái "đã đọc", và Telegram không cho bot tải lại lịch sử chat cũ.'),

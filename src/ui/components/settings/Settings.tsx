@@ -3,12 +3,13 @@
  * shared settingsUi frame (title + 1 description line, blocks, settings rows). Tab codes stay the same because many places open a tab directly through the
  * nav:settings { tab, subtab } event.
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import ipc from '@/lib/ipc';
 import { cn } from '@/lib/cn';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { FONT_SCALE_MAX, FONT_SCALE_MIN, FONT_SCALE_STEP, useAppStore } from '@/store/app/appStore';
+import { autoFontScale, formatFontScale } from '@/lib/app/uiScale';
 import { useEmployeeStore } from '@/store/employee/employeeStore';
 import { playNotificationSound, requestNotificationPermission, showDesktopNotification } from '@/lib/notifications/NotificationService';
 import { showConfirm } from '../common/ConfirmDialog';
@@ -36,7 +37,7 @@ import CloudMediaSummary from './cloud/CloudMediaSummary';
 import { toCloudSection } from './cloud/cloudUi';
 import { useCloudAlert } from './cloud/useCloudAlert';
 import { loadSeenTabs, markTabSeen, SETTINGS_WATCHLIST, hasUnseenChangelog, markChangelogSeen } from '@/lib/app/settingsSeenTabs';
-import { Button, Select, Switch } from '@/components/ui';
+import { Button, Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle, Select, Switch } from '@/components/ui';
 import { DesignSystemPage } from '@/components/ui/DesignSystemPage';
 import { Notice, PathText, SettingsPage, SettingsRow, SettingsSection } from './settingsUi';
 import { tr } from '../../../shared/i18n';
@@ -85,9 +86,14 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   },
 ];
 
+/** Time on a new tab before leaving it counts as having seen it. */
+const TAB_SEEN_AFTER_MS = 1000;
+
 export default function Settings() {
   const [activeTab, setActiveTab] = useState<SettingsTab>('chat');
   const [introSubtab, setIntroSubtab] = useState<string | null>(null);
+  // Optional anchor inside the guide page (e.g. 'ship-nhanh' from the Ship Nhanh "Xem hướng dẫn" links).
+  const [introAnchor, setIntroAnchor] = useState<{ id: string; nonce: number } | null>(null);
   // Internet & Cloud: the section opened by nav:settings { tab: 'cloud', subtab: 'address' | 'sync' } ('media' / 'db' old ids → 'sync')
   const [cloudSubtab, setCloudSubtab] = useState<CloudSection | null>(null);
   const [seenTabs, setSeenTabs] = useState<Set<string>>(() => loadSeenTabs());
@@ -124,7 +130,7 @@ export default function Settings() {
   // Listen for navigation events from other screens (e.g. the terms link in the login modal)
   useEffect(() => {
     const handler = (e: Event) => {
-      const { tab, subtab } = (e as CustomEvent).detail || {};
+      const { tab, subtab, anchor } = (e as CustomEvent).detail || {};
       // Webhooks moved to Tools → Apps, API & Webhook (old links still open the right place).
       if (tab === 'webhooks') {
         const app = useAppStore.getState();
@@ -137,16 +143,29 @@ export default function Settings() {
         if (tab === 'cloud') setCloudSubtab(toCloudSection(subtab));
         else setIntroSubtab(subtab);
       }
+      if (tab === 'introduction' && anchor) setIntroAnchor({ id: anchor, nonce: Date.now() });
     };
     window.addEventListener('nav:settings', handler);
     return () => window.removeEventListener('nav:settings', handler);
   }, []);
 
-  // Mark the tab as seen when the user opens it for the first time
+  // New tabs (SETTINGS_WATCHLIST) keep their red dot while open: Settings lands on "Hội thoại", so the dot shows where the
+  // user arrives. A tab counts as seen once clicked in the menu, or once the user leaves it (another tab, or out of
+  // Settings) after at least a second on it; a jump straight past it (nav:settings) and StrictMode's instant remount do not.
+  const shownTabRef = useRef({ tab: activeTab as string, at: Date.now() });
+  const markWatchedTabSeen = (tab: string) => {
+    if (!(SETTINGS_WATCHLIST as readonly string[]).includes(tab)) return;
+    markTabSeen(tab);
+    setSeenTabs(loadSeenTabs());
+  };
+  const leaveShownTab = () => {
+    const { tab, at } = shownTabRef.current;
+    if (Date.now() - at >= TAB_SEEN_AFTER_MS) markWatchedTabSeen(tab);
+  };
   useEffect(() => {
-    if ((SETTINGS_WATCHLIST as readonly string[]).includes(activeTab)) {
-      markTabSeen(activeTab);
-      setSeenTabs(loadSeenTabs());
+    if (shownTabRef.current.tab !== activeTab) {
+      leaveShownTab();
+      shownTabRef.current = { tab: activeTab, at: Date.now() };
     }
     // Changelog: mark the current version log as read
     if (activeTab === 'changelog') {
@@ -154,6 +173,7 @@ export default function Settings() {
       setUnreadChangelog(false);
     }
   }, [activeTab]);
+  useEffect(() => () => leaveShownTab(), []);
 
   const handleChangeStorageFolder = async () => {
     setChangingStorage(true);
@@ -269,7 +289,7 @@ export default function Settings() {
         <p className="px-5 text-base font-semibold text-foreground">{tr('Cài đặt')}</p>
         {visibleGroups.map(group => (
           <div key={group.label} className="pt-4">
-            <p className="px-5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-subtle-foreground">{group.label}</p>
+            <p className="px-5 pb-1 text-11 font-semibold uppercase tracking-wider text-subtle-foreground">{group.label}</p>
             {group.items.map(item => {
               const active = activeTab === item.id;
               const dot = dotFor(item.id);
@@ -278,13 +298,13 @@ export default function Settings() {
                   key={item.id}
                   type="button"
                   aria-current={active ? 'page' : undefined}
-                  onClick={() => { setActiveTab(item.id); setCloudSubtab(null); }}
+                  onClick={() => { setActiveTab(item.id); setCloudSubtab(null); markWatchedTabSeen(item.id); }}
                   className={cn(
                     'relative flex w-full items-center gap-2.5 px-5 py-2 text-left text-sm transition-colors',
                     active ? 'bg-selected font-medium text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
                   )}
                 >
-                  {active && <span aria-hidden="true" className="absolute inset-y-1 left-0 w-[3px] rounded-r-full bg-primary" />}
+                  {active && <span aria-hidden="true" className="absolute inset-y-1 left-0 w-[0.1875rem] rounded-r-full bg-primary" />}
                   <span className="flex-shrink-0">{item.icon}</span>
                   <span className="min-w-0 flex-1 truncate">{item.label}</span>
                   {/* Red dot: new tab not yet seen / version log not yet read / Internet & Cloud needs attention */}
@@ -325,27 +345,25 @@ export default function Settings() {
         {activeTab === 'workspace' && <WorkspaceSettings />}
         {/* Internet & Cloud (Cloudflare, server only) */}
         {activeTab === 'cloud' && !hideCloud && <CloudSettings initialSubtab={cloudSubtab} />}
-        {activeTab === 'introduction' && <IntroductionSettings initialSubtab={introSubtab as any} />}
+        {activeTab === 'introduction' && <IntroductionSettings initialSubtab={introSubtab as any} anchor={introAnchor?.id} anchorNonce={introAnchor?.nonce} />}
         {activeTab === 'changelog' && <ChangelogSettings />}
       </main>
     </div>
 
     {/* ── Target folder already has data: use that data, or overwrite it with the current data ── */}
     {pendingFolder && (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
-        onClick={() => !changingStorage && setPendingFolder(null)}>
-        <div role="dialog" aria-modal="true" aria-labelledby="storage-existing-title"
-          className="w-full max-w-md overflow-hidden rounded-2xl border border-border bg-popover shadow-2xl"
-          onClick={e => e.stopPropagation()}>
-          <div className="border-b border-border px-5 pb-3 pt-5">
-            <h3 id="storage-existing-title" className="flex items-center gap-2 text-base font-semibold text-foreground">
+      <Dialog open onOpenChange={o => { if (!o && !changingStorage) setPendingFolder(null); }} size="md">
+        <DialogHeader>
+          <div className="min-w-0">
+            <DialogTitle className="flex items-center gap-2">
               {trx('<0/> Thư mục đã có dữ liệu', { 0: <FolderIcon className="h-5 w-5 text-primary" /> })}
-            </h3>
+            </DialogTitle>
             <PathText value={pendingFolder} className="mt-2" />
             <p className="mt-2 text-xs text-muted-foreground">{tr('Ở đây đã có file dữ liệu Deplao. Bạn muốn làm gì?')}</p>
           </div>
+        </DialogHeader>
 
-          <div className="space-y-2.5 p-4">
+        <DialogBody className="space-y-2.5">
             <button
               type="button"
               disabled={changingStorage}
@@ -382,9 +400,10 @@ export default function Settings() {
                 </p>
               </div>
             </button>
-          </div>
+        </DialogBody>
 
-          <div className="px-4 pb-4">
+        <DialogFooter className="flex-col items-stretch">
+          <div>
             {changingStorage && (
               <div className="mb-3 rounded-xl bg-muted px-3 py-3">
                 {copyProgress > 0 ? (
@@ -401,12 +420,12 @@ export default function Settings() {
                     </div>
                     <div className="h-1.5 w-full overflow-hidden rounded-full bg-accent">
                       <div
-                        className="h-full rounded-full bg-primary transition-all duration-200"
+                        className="h-full rounded-full bg-primary transition-[width] duration-200"
                         style={{ width: copyTotal > 0 ? `${Math.min(100, (copyProgress / copyTotal) * 100).toFixed(1)}%` : '100%' }}
                       />
                     </div>
                     {copyTotal > 0 && (
-                      <p className="mt-1 text-[11px] text-muted-foreground">
+                      <p className="mt-1 text-11 text-muted-foreground">
                         {trx('{{v1}}% - đừng đóng ứng dụng', { v1: ((copyProgress / copyTotal) * 100).toFixed(0) })}
                       </p>
                     )}
@@ -419,12 +438,12 @@ export default function Settings() {
                 )}
               </div>
             )}
-            <Button variant="ghost" className="w-full" disabled={changingStorage} onClick={() => setPendingFolder(null)}>
+            <Button variant="secondary" className="w-full" disabled={changingStorage} onClick={() => setPendingFolder(null)}>
               {changingStorage ? tr('Đang xử lý...') : tr('Huỷ')}
             </Button>
           </div>
-        </div>
-      </div>
+        </DialogFooter>
+      </Dialog>
     )}
     </>
   );
@@ -467,7 +486,7 @@ function ThemeCard({ label, icon, preview, active, onSelect }: {
       role="radio"
       aria-checked={active}
       onClick={onSelect}
-      className={cn(
+      className={cn('press', 
         'w-44 rounded-xl border-2 p-2 text-left transition-colors',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         active ? 'border-primary' : 'border-border hover:border-border-strong',
@@ -496,12 +515,23 @@ function AppearancePage() {
   const setTheme = useAppStore(s => s.setTheme);
   const fontSizeScale = useAppStore(s => s.fontSizeScale);
   const setFontSizeScale = useAppStore(s => s.setFontSizeScale);
+  const fontSizeAuto = useAppStore(s => s.fontSizeAuto);
+  const setFontSizeAuto = useAppStore(s => s.setFontSizeAuto);
   const [showDesignSystem, setShowDesignSystem] = useState(false);
   // Drag the font size slider: shows the number right away, applies on release (changing the font size redraws the whole app)
   const [fontDraft, setFontDraft] = useState(fontSizeScale);
-  useEffect(() => { setFontDraft(fontSizeScale); }, [fontSizeScale]);
-  const commitFont = () => { if (fontDraft !== fontSizeScale) setFontSizeScale(fontDraft); };
-  const px = (scale: number) => Math.round(16 * scale);
+  const [fontDragged, setFontDragged] = useState(false);
+  // Automatic: the slider shows the size in use; manual: the picked scale
+  useEffect(() => {
+    setFontDraft(fontSizeAuto ? autoFontScale(window.screen.width, window.screen.height) : fontSizeScale);
+    setFontDragged(false);
+  }, [fontSizeScale, fontSizeAuto]);
+  // Only a drag commits a manual size, so a plain click keeps the automatic size
+  const commitFont = () => {
+    if (!fontDragged) return;
+    setFontDragged(false);
+    setFontSizeScale(fontDraft);
+  };
 
   // UI language picker: same list and order as the TopBar flag menu (Vietnamese, English, Chinese…; partly translated
   // ones in dev builds). The list comes from main, with coverage taken from resources/locales/index.json.
@@ -543,10 +573,15 @@ function AppearancePage() {
 
       <SettingsSection title={tr('Cỡ chữ')}>
         <SettingsRow
-          title={`${px(fontDraft)} px`}
+          title={tr('Tự động theo màn hình')}
+          description={tr('Màn hình lớn tự tăng cỡ chữ và icon.')}
+          control={<Switch aria-label={tr('Tự động theo màn hình')} checked={fontSizeAuto} onCheckedChange={setFontSizeAuto} />}
+        />
+        <SettingsRow
+          title={formatFontScale(fontDraft)}
           description={tr('Cỡ chữ của cả ứng dụng. Cũng chỉnh được ở thanh tiêu đề.')}
-          control={px(fontDraft) !== 16 && (
-            <Button variant="ghost" size="sm" onClick={() => { setFontDraft(1); setFontSizeScale(1); }}>{tr('Mặc định')}</Button>
+          control={!fontSizeAuto && (
+            <Button variant="ghost" size="sm" onClick={() => setFontSizeAuto(true)}>{tr('Mặc định')}</Button>
           )}
         >
           <div className="flex items-center gap-3">
@@ -558,7 +593,7 @@ function AppearancePage() {
               max={FONT_SCALE_MAX}
               step={FONT_SCALE_STEP}
               value={fontDraft}
-              onChange={e => setFontDraft(Number(e.target.value))}
+              onChange={e => { setFontDraft(Number(e.target.value)); setFontDragged(true); }}
               onMouseUp={commitFont}
               onTouchEnd={commitFont}
               onKeyUp={commitFont}

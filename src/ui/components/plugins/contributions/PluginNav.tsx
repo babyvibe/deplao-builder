@@ -19,9 +19,9 @@ export default function PluginNav() {
       onClick={openPluginHub}
       className={`w-10 h-10 rounded-lg flex items-center justify-center transition-colors ${
         isActive ? 'bg-sidebar-active text-sidebar-active-foreground' : 'text-sidebar-foreground/70 hover:bg-sidebar-hover hover:text-sidebar-foreground'
-      }`}
+      } press-sm`}
     >
-      <PluginIcon className="w-[18px] h-[18px]" />
+      <PluginIcon className="w-[1.125rem] h-[1.125rem]" />
     </button>
   );
 }

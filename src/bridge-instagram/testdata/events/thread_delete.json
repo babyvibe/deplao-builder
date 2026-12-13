@@ -1,0 +1,20 @@
+{
+  "name": "thread_delete",
+  "description": "Chat deleted on another device",
+  "input": {
+    "kind": "delta",
+    "delta": {
+      "__typename": "SlideUQPPDeleteThread",
+      "uq_seq_id": "100123",
+      "thread_fbid": "113546890001"
+    }
+  },
+  "events": [
+    {
+      "type": "threadDelete",
+      "data": {
+        "threadId": "100000000000002"
+      }
+    }
+  ]
+}

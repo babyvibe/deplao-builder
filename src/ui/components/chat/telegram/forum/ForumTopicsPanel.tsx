@@ -10,6 +10,7 @@ import { useAppStore } from '@/store/app/appStore';
 import { useChatStore } from '@/store/chat/chatStore';
 import { getAdapter } from '@/lib/channels/adapters/registry';
 import { cn } from '@/lib/cn';
+import { Button, Dialog, DialogBody, DialogClose, DialogFooter, DialogHeader, DialogTitle, FormField, Input } from '@/components/ui';
 import { Spinner } from '@/components/common/PageLoading';
 import { BellOffIcon, LockIcon } from '@/components/common/icons';
 import { ForumTopicIcon } from './ForumTopicIcon';
@@ -23,6 +24,7 @@ import {
 } from '../../../../../shared/telegram/forumTopics';
 import { tr, appLocale } from '../../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { isNotForumResult } from '@/lib/chat/telegram/forumPanelState';
 
 interface ForumTopicsPanelProps {
   accountId: string;
@@ -31,6 +33,8 @@ interface ForumTopicsPanelProps {
   activeTopicId?: string | null;
   onSelectTopic: (rootMessageId: string, topicTitle: string, forumTopicId?: string, topMessageId?: string) => void;
   onBack: () => void;
+  /** The group turned its topics off on Telegram: close the panel, back to a normal chat. */
+  onNotForum?: () => void;
   compact?: boolean;
 }
 
@@ -56,8 +60,71 @@ function PinGlyph({ className }: { className?: string }) {
   );
 }
 
-export default function ForumTopicsPanel({ accountId, chatId, chatName, activeTopicId, onSelectTopic, onBack }: ForumTopicsPanelProps) {
+/**
+ * Name dialog for a new topic (in place of the browser's text prompt): one field, Huỷ on the left, Tạo as the primary button.
+ * `onSubmit` resolves null once the topic was created (the dialog closes) or the error text, shown under the field
+ * so the user can fix the name and try again.
+ */
+function CreateTopicDialog({ onClose, onSubmit }: { onClose: () => void; onSubmit: (title: string) => Promise<string | null> }) {
+  const [title, setTitle] = useState('');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const submit = async () => {
+    if (saving) return;
+    const name = title.trim();
+    if (!name) {
+      setError(tr('Không để trống'));
+      inputRef.current?.focus();
+      return;
+    }
+    setSaving(true);
+    try {
+      const failure = await onSubmit(name);
+      if (failure) {
+        setError(failure);
+        inputRef.current?.focus();
+      } else {
+        onClose();
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(next) => { if (!next && !saving) onClose(); }} size="sm" dirty={title.trim() !== ''}>
+      <DialogHeader>
+        <DialogTitle>{tr('Tạo chủ đề mới')}</DialogTitle>
+        <DialogClose disabled={saving} />
+      </DialogHeader>
+      <DialogBody>
+        <FormField label={tr('Tên chủ đề')} htmlFor="forum-topic-title" error={error || undefined}>
+          <Input
+            id="forum-topic-title"
+            ref={inputRef}
+            value={title}
+            autoComplete="off"
+            onChange={(e) => { setTitle(e.target.value); if (error) setError(''); }}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void submit(); }}
+          />
+        </FormField>
+      </DialogBody>
+      <DialogFooter>
+        <Button variant="secondary" onClick={onClose} disabled={saving}>{tr('Huỷ')}</Button>
+        <Button onClick={() => void submit()} loading={saving}>{tr('Tạo')}</Button>
+      </DialogFooter>
+    </Dialog>
+  );
+}
+
+export default function ForumTopicsPanel({ accountId, chatId, chatName, activeTopicId, onSelectTopic, onBack, onNotForum }: ForumTopicsPanelProps) {
   const cacheKey = `${accountId}_${chatId}`;
+  // Inline handlers change identity every render: keep the latest one in a ref
+  // so loadTopics does not refetch when the parent re-renders.
+  const onNotForumRef = useRef(onNotForum);
+  onNotForumRef.current = onNotForum;
   const stored = useChatStore(s => s.forumTopics[cacheKey]) as ForumTopicRow[] | undefined;
   const setForumTopics = useChatStore(s => s.setForumTopics);
   const showNotification = useAppStore(s => s.showNotification);
@@ -78,6 +145,7 @@ export default function ForumTopicsPanel({ accountId, chatId, chatName, activeTo
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [canManageTopics, setCanManageTopics] = useState(cachedCanManageTopics);
+  const [createOpen, setCreateOpen] = useState(false);
   const mountedRef = useRef(true);
   // Group loading (the panel stays put when the group changes: an old group's load does not block or change the new group's state)
   const loadingKeyRef = useRef<string | null>(null);
@@ -93,6 +161,11 @@ export default function ForumTopicsPanel({ accountId, chatId, chatName, activeTo
     try {
       const adapter = getAdapter('telegram_user');
       const res = await (adapter as any).getForumTopics({ accountId, threadId: chatId });
+      if (isNotForumResult(res)) {
+        // Topics were turned off on Telegram: no error card, close the panel
+        if (isCurrent()) onNotForumRef.current?.();
+        return;
+      }
       if (res?.success && res.topics) {
         // The server may still report the pre-read unread count right after
         // messages.ReadDiscussion. Drop the badge for topics whose top message
@@ -141,15 +214,20 @@ export default function ForumTopicsPanel({ accountId, chatId, chatName, activeTo
     return () => { cancelled = true; };
   }, [accountId, chatId, cachedCanManageTopics]);
 
-  const handleCreateTopic = async () => {
-    const title = prompt(tr('Tên chủ đề mới:'));
-    if (!title?.trim()) return;
+  // The "+" button and "Tạo chủ đề đầu tiên" open the name dialog; the topic is created from its submit.
+  const handleCreateTopic = () => setCreateOpen(true);
+
+  /** Creates the topic: resolves null on success, otherwise the error text the dialog shows under the field. */
+  const createTopic = async (title: string): Promise<string | null> => {
     try {
       const adapter = getAdapter('telegram_user');
-      const res = await (adapter as any).createForumTopic({ accountId, threadId: chatId, title: title.trim() });
-      if (res?.success) { showNotification(tr('Đã tạo chủ đề mới'), 'success'); void loadTopics(); }
-      else showNotification(res?.error || tr('Tạo chủ đề thất bại'), 'error');
-    } catch (err: any) { showNotification(err.message, 'error'); }
+      const res = await (adapter as any).createForumTopic({ accountId, threadId: chatId, title });
+      if (isNotForumResult(res)) { onNotForumRef.current?.(); return null; }
+      if (res?.success) { showNotification(tr('Đã tạo chủ đề mới'), 'success'); void loadTopics(); return null; }
+      return res?.error || tr('Tạo chủ đề thất bại');
+    } catch (err: any) {
+      return err?.message || tr('Tạo chủ đề thất bại');
+    }
   };
 
   const handleTopicClick = (topic: ForumTopicRow) => {
@@ -185,8 +263,8 @@ export default function ForumTopicsPanel({ accountId, chatId, chatName, activeTo
     <div className="flex flex-col h-full bg-background">
       {/* Header */}
       <div className="flex items-center gap-2 px-2 py-2 border-b border-border bg-card/50">
-        <button onClick={onBack} title={tr('Quay lại')} className="w-9 h-9 flex-shrink-0 flex items-center justify-center rounded-full hover:bg-muted transition-colors text-muted-foreground hover:text-foreground">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="19" y1="12" x2="5" y2="12" /><polyline points="12 19 5 12 12 5" /></svg>
+        <button onClick={onBack} title={tr('Quay lại')} className="w-9 h-9 flex-shrink-0 flex items-center justify-center rounded-full hover:bg-muted transition-colors text-muted-foreground hover:text-foreground press-sm">
+          <svg width="1.25rem" height="1.25rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="19" y1="12" x2="5" y2="12" /><polyline points="12 19 5 12 12 5" /></svg>
         </button>
         <div className="flex-1 min-w-0">
           <h3 className="text-sm font-semibold text-foreground truncate">{chatName}</h3>
@@ -196,8 +274,8 @@ export default function ForumTopicsPanel({ accountId, chatId, chatName, activeTo
           </p>
         </div>
         {canManageTopics && (
-          <button onClick={handleCreateTopic} className="w-9 h-9 flex-shrink-0 flex items-center justify-center rounded-full hover:bg-muted transition-colors text-muted-foreground hover:text-foreground" title={tr('Tạo chủ đề mới')}>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+          <button onClick={handleCreateTopic} className="w-9 h-9 flex-shrink-0 flex items-center justify-center rounded-full hover:bg-muted transition-colors text-muted-foreground hover:text-foreground press-sm" title={tr('Tạo chủ đề mới')}>
+            <svg width="1.125rem" height="1.125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
           </button>
         )}
       </div>
@@ -253,11 +331,11 @@ export default function ForumTopicsPanel({ accountId, chatId, chatName, activeTo
                       {topic.lastMessageText || ''}
                     </span>
                     {hasMention && (
-                      <span className="flex-shrink-0 bg-primary text-primary-foreground text-[11px] font-bold rounded-full w-[18px] h-[18px] flex items-center justify-center">@</span>
+                      <span className="flex-shrink-0 bg-primary text-primary-foreground text-11 font-bold rounded-full w-[1.125rem] h-[1.125rem] flex items-center justify-center">@</span>
                     )}
                     {hasUnread ? (
                       <span className={cn(
-                        'flex-shrink-0 text-[11px] font-medium leading-none tabular-nums rounded-full h-[18px] min-w-[18px] px-1.5 inline-flex items-center justify-center',
+                        'flex-shrink-0 text-11 font-medium leading-none tabular-nums rounded-full h-[1.125rem] min-w-[1.125rem] px-1.5 inline-flex items-center justify-center',
                         muted ? 'bg-muted-foreground/60 text-background' : 'bg-primary text-primary-foreground',
                       )}>
                         {topic.unreadCount}
@@ -272,6 +350,8 @@ export default function ForumTopicsPanel({ accountId, chatId, chatName, activeTo
           })
         )}
       </div>
+
+      {createOpen && <CreateTopicDialog onClose={() => setCreateOpen(false)} onSubmit={createTopic} />}
     </div>
   );
 }

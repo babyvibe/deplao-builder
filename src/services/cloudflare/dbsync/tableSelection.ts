@@ -26,6 +26,8 @@ export const EXCLUDED_TABLES: ReadonlySet<string> = new Set([
     'sticker_packs',
     'keyword_stickers',
     'recent_stickers',
+    // Instagram sync cursors of this machine (initial sync / mailbox time): per machine, no point in sending every change.
+    'ig_sync_state',
 ]);
 
 export type TableExclusionReason = 'internal' | 'module' | 'fts' | 'fb_scan' | 'listed' | 'virtual' | 'view';
@@ -179,7 +181,7 @@ export interface ScopedTablePolicy {
 }
 
 /** Bump when SCOPED_TABLES changes → machines using a scoped sync take a new base snapshot under the new rules. */
-export const SCOPE_POLICY_VERSION = 1;
+export const SCOPE_POLICY_VERSION = 2;
 
 const own = (table: string, time?: string): ScopedTablePolicy => ({ table, account: { kind: 'account', column: 'owner_zalo_id' }, time });
 const byAccount = (table: string, column: string, time?: string): ScopedTablePolicy => ({ table, account: { kind: 'account', column }, time });
@@ -228,6 +230,15 @@ export const SCOPED_TABLES: ReadonlyArray<ScopedTablePolicy> = [
     own('telegram_update_state'),
     own('tg_bot_projects'),
     own('uid_aliases'),
+    // ── WhatsApp / Instagram side tables (the chats themselves are in contacts / messages above). Never the bridge login state: that lives in
+    //    encrypted files under userData, outside the DB. ig_sync_state is only a sync cursor of this machine, so it is scoped (base snapshot) but not tracked.
+    own('wa_lid_map'),
+    own('wa_people'),
+    own('wa_groups'),
+    own('wa_poll_votes', 'voted_at'),
+    own('ig_threads'),
+    own('ig_people'),
+    own('ig_sync_state'),
     own('zalo_plain_id_map'),
     // ── Theo zalo_id ──
     byAccount('accounts', 'zalo_id'),

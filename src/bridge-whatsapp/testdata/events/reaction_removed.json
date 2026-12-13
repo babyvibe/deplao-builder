@@ -1,0 +1,30 @@
+[
+  {
+    "type": "lidMapping",
+    "data": {
+      "lid": "333333333333333@lid",
+      "phoneJid": "14155550123@s.whatsapp.net",
+      "phone": "14155550123"
+    }
+  },
+  {
+    "type": "reaction",
+    "data": {
+      "chat": "120363012345678901@g.us",
+      "target": {
+        "chat": "120363012345678901@g.us",
+        "id": "3EB0OWN000000000001",
+        "sender": "111111111111111@lid",
+        "fromMe": true
+      },
+      "sender": {
+        "jid": "333333333333333@lid",
+        "lid": "333333333333333@lid",
+        "phone": "14155550123"
+      },
+      "fromMe": false,
+      "emoji": "",
+      "timestamp": 1765500031000
+    }
+  }
+]

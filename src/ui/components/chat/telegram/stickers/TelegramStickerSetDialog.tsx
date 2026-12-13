@@ -95,7 +95,7 @@ function TelegramStickerSetDialog({ request, onClose }: { request: StickerSetMod
   };
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }} size="sm" className="max-w-[400px]">
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }} size="sm" className="max-w-[25rem]">
       <DialogHeader className="pb-2">
         <div className="min-w-0">
           <DialogTitle className="truncate">{set?.title || tr('Bộ sticker')}</DialogTitle>
@@ -110,7 +110,7 @@ function TelegramStickerSetDialog({ request, onClose }: { request: StickerSetMod
               onClick={() => void copyLink()}
               title={tr('Sao chép link bộ sticker')}
               aria-label={tr('Sao chép link bộ sticker')}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground press-sm"
             >
               <LinkIcon className="h-4 w-4" />
             </button>

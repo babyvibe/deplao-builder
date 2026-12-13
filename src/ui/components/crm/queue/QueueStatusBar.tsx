@@ -64,7 +64,7 @@ export default function QueueStatusBar({ status, maxTokens: maxTokensProp = 60 }
       <div className="flex items-center gap-1.5 flex-shrink-0">
         <span className="text-muted-foreground">{tr('Hạn mức:')}</span>
         <div className="w-24 h-1.5 bg-muted rounded-full overflow-hidden">
-          <div className={`h-full rounded-full transition-all duration-500 ${tokenColor}`}
+          <div className={`h-full rounded-full transition-[width] duration-300 ${tokenColor}`}
             style={{ width: `${tokenPct}%` }} />
         </div>
         <span className={`font-medium tabular-nums ${tokenTextColor}`}>

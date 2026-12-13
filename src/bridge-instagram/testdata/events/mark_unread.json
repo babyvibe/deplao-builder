@@ -1,0 +1,22 @@
+{
+  "name": "mark_unread",
+  "description": "I marked the chat unread on my phone",
+  "input": {
+    "kind": "delta",
+    "delta": {
+      "__typename": "SlideUQPPIGMarkThreadUnread",
+      "uq_seq_id": "100123",
+      "thread_fbid": "113546890001",
+      "marked_as_unread": true
+    }
+  },
+  "events": [
+    {
+      "type": "markUnread",
+      "data": {
+        "threadId": "100000000000002",
+        "markedUnread": true
+      }
+    }
+  ]
+}

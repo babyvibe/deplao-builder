@@ -7,7 +7,7 @@ import { useAppStore } from '@/store/app/appStore';
 import { useErpCalendarStore } from '@/store/erp/erpCalendarStore';
 import { useErpNoteStore } from '@/store/erp/erpNoteStore';
 import {
-  Button, Checkbox, Dialog, DialogBody, DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Select, Textarea,
+  Button, Checkbox, DateInput, Dialog, DialogBody, DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Select, Textarea,
 } from '@/components/ui';
 import {
   QUICK_EVENT_DURATIONS, QUICK_EVENT_TYPES, buildQuickEventInput, defaultQuickEventStart, quickEventInputsAt,
@@ -68,6 +68,7 @@ export function QuickEventDialog({ activeThread, initial, heading = tr('Thêm l�
   const [error, setError] = useState('');
 
   const save = async () => {
+    if (title.length > 300) { setError(tr('Tiêu đề tối đa 300 ký tự')); return; }
     const linked = linkThread && activeThread ? activeThread : null;
     // The calendar does not display linked_contact_id yet → also write the conversation name into the note, so opening the appointment shows who it is with.
     const threadLine = linked ? `Hội thoại: ${linked.name}` : '';
@@ -104,15 +105,15 @@ export function QuickEventDialog({ activeThread, initial, heading = tr('Thêm l�
       </DialogHeader>
       <DialogBody className="space-y-3">
         <Field label={tr('Tiêu đề')} htmlFor="quick-event-title">
-          <Input id="quick-event-title" autoFocus value={title} maxLength={300} onChange={e => setTitle(e.target.value)}
+          <Input id="quick-event-title" autoFocus value={title} limit={300} onChange={e => setTitle(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter') void save(); }} placeholder={tr('Ví dụ: Gọi lại cho khách chốt đơn')} />
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label={tr('Ngày')} htmlFor="quick-event-date">
-            <Input id="quick-event-date" type="date" value={date} onChange={e => setDate(e.target.value)} />
+            <DateInput id="quick-event-date" type="date" value={date} onChange={e => setDate(e.target.value)} />
           </Field>
           <Field label={!time && duration !== 'all_day' ? tr('Chọn giờ') : tr('Giờ')} htmlFor="quick-event-time">
-            <Input id="quick-event-time" type="time" value={time} disabled={duration === 'all_day'} onChange={e => setTime(e.target.value)}
+            <DateInput id="quick-event-time" type="time" value={time} disabled={duration === 'all_day'} onChange={e => setTime(e.target.value)}
               className={!time && duration !== 'all_day' ? 'ring-1 ring-amber-500' : undefined} />
           </Field>
           <Field label={tr('Thời lượng')} htmlFor="quick-event-duration">
@@ -135,7 +136,7 @@ export function QuickEventDialog({ activeThread, initial, heading = tr('Thêm l�
         </div>
         <Field label={tr('Ghi chú')} htmlFor="quick-event-description">
           <Textarea id="quick-event-description" value={description} onChange={e => setDescription(e.target.value)}
-            className={initial?.description ? 'min-h-[96px]' : 'min-h-[64px]'} placeholder={tr('Không bắt buộc')} />
+            className={initial?.description ? 'min-h-24' : 'min-h-16'} placeholder={tr('Không bắt buộc')} />
         </Field>
         {activeThread && (
           <Checkbox checked={linkThread} onCheckedChange={setLinkThread}
@@ -162,6 +163,7 @@ export function QuickNoteDialog({ initial, onClose }: { initial?: { title?: stri
 
   const save = async () => {
     if (!title.trim() && !content.trim()) { setError(tr('Ghi chú đang trống')); return; }
+    if (title.length > 300) { setError(tr('Tiêu đề tối đa 300 ký tự')); return; }
     setSaving(true);
     setError('');
     try {
@@ -187,8 +189,8 @@ export function QuickNoteDialog({ initial, onClose }: { initial?: { title?: stri
         <DialogClose />
       </DialogHeader>
       <DialogBody className="space-y-3">
-        <Input value={title} maxLength={300} onChange={e => setTitle(e.target.value)} placeholder={tr('Tiêu đề (bỏ trống: lấy dòng đầu)')} aria-label={tr('Tiêu đề ghi chú')} />
-        <Textarea autoFocus value={content} onChange={e => setContent(e.target.value)} className="min-h-[160px]"
+        <Input value={title} limit={300} onChange={e => setTitle(e.target.value)} placeholder={tr('Tiêu đề (bỏ trống: lấy dòng đầu)')} aria-label={tr('Tiêu đề ghi chú')} />
+        <Textarea autoFocus value={content} onChange={e => setContent(e.target.value)} className="min-h-40"
           onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void save(); } }}
           placeholder={tr('Nội dung ghi chú…')} aria-label={tr('Nội dung ghi chú')} />
         {error && <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">{error}</p>}

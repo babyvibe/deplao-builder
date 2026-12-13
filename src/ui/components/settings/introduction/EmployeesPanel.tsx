@@ -38,7 +38,7 @@ export function EmployeesPanel() {
       <Card>
         <SectionTitle>{trx('<0/> Mô hình hoạt động', { 0: <HomeIcon className="w-4 h-4 inline" /> })}</SectionTitle>
         <Paragraph>
-          {trx('Máy <0>Boss</0> (máy chủ) đăng nhập các tài khoản Zalo, Facebook, Telegram và giữ toàn bộ dữ liệu. Nhân viên cài Deplao trên máy riêng, đăng nhập bằng tài khoản Boss cấp và kết nối tới máy Boss qua<1> mạng nội bộ (LAN)</1> hoặc <2>Internet</2>.', { 0: <strong className="text-foreground" />, 1: <strong className="text-foreground" />, 2: <strong className="text-foreground" /> })}
+          {trx('Máy <0>Boss</0> (máy chủ) đăng nhập các tài khoản Zalo, Facebook, WhatsApp, Instagram, Telegram và giữ toàn bộ dữ liệu. Nhân viên cài Deplao trên máy riêng, đăng nhập bằng tài khoản Boss cấp và kết nối tới máy Boss qua<1> mạng nội bộ (LAN)</1> hoặc <2>Internet</2>.', { 0: <strong className="text-foreground" />, 1: <strong className="text-foreground" />, 2: <strong className="text-foreground" /> })}
         </Paragraph>
         <div className="grid grid-cols-2 gap-2">
           {[
@@ -47,7 +47,7 @@ export function EmployeesPanel() {
           ].map((r, i) => (
             <div key={i} className="bg-muted rounded-lg p-3 space-y-1">
               <p className="text-foreground text-xs font-semibold flex items-center gap-1.5">{r.icon} {r.label}</p>
-              <p className="text-muted-foreground text-[11px] leading-relaxed">{r.desc}</p>
+              <p className="text-muted-foreground text-11 leading-relaxed">{r.desc}</p>
             </div>
           ))}
         </div>
@@ -55,7 +55,7 @@ export function EmployeesPanel() {
           tr('<strong class="text-foreground">Không sao chép cả dữ liệu:</strong> máy nhân viên đọc hội thoại, tin nhắn, khách hàng trực tiếp từ máy Boss khi cần; chỉ giữ bộ nhớ đệm ảnh / file (tự dọn khi quá 2 GB, xem ở Cài đặt → Lưu trữ).'),
           tr('<strong class="text-foreground">Realtime hai chiều:</strong> tin mới, tin sửa, thu hồi / xoá và cảm xúc hiện ngay trên cả máy Boss lẫn máy nhân viên.'),
           tr('<strong class="text-foreground">Ảnh lấy từ máy Boss:</strong> ảnh Zalo máy Boss chưa lưu (tin đồng bộ lịch sử, Boss tắt máy lúc nhận) thì Boss tự tải về khi nhân viên mở xem, link Zalo hết hạn vẫn còn ảnh.'),
-          tr('<strong class="text-foreground">Zalo, Facebook, Telegram đều chạy qua máy Boss:</strong> nhân viên gửi tin, thả cảm xúc, thao tác nhóm… như bình thường; thêm, đăng nhập lại hay xoá tài khoản chỉ làm trên máy Boss.'),
+          tr('<strong class="text-foreground">Zalo, Facebook, WhatsApp, Instagram, Telegram đều chạy qua máy Boss:</strong> nhân viên gửi tin, thả cảm xúc, thao tác nhóm… như bình thường; thêm, đăng nhập lại hay xoá tài khoản chỉ làm trên máy Boss.'),
           tr('<strong class="text-foreground">Biết ai đã trả lời:</strong> tin do nhân viên gửi có ảnh đại diện nhỏ của nhân viên bên cạnh (rê chuột để xem "Gửi bởi: …").'),
         ]} />
       </Card>
@@ -105,8 +105,8 @@ export function EmployeesPanel() {
             },
           ].map((m, i) => (
             <div key={i} className="bg-muted rounded-lg p-3 space-y-1">
-              <p className="text-foreground text-[11px] font-semibold flex items-center gap-1.5">{m.icon} {m.mode}</p>
-              <p className="text-muted-foreground text-[11px] leading-relaxed">{m.desc}</p>
+              <p className="text-foreground text-11 font-semibold flex items-center gap-1.5">{m.icon} {m.mode}</p>
+              <p className="text-muted-foreground text-11 leading-relaxed">{m.desc}</p>
             </div>
           ))}
         </div>
@@ -138,8 +138,8 @@ export function EmployeesPanel() {
             <div key={i} className="flex items-center gap-2 bg-muted rounded-lg px-2.5 py-2">
               <span className="text-muted-foreground flex-shrink-0">{p.icon}</span>
               <div>
-                <p className="text-foreground text-[11px] font-medium">{p.mod}</p>
-                <p className="text-muted-foreground text-[10px]">{p.desc}</p>
+                <p className="text-foreground text-11 font-medium">{p.mod}</p>
+                <p className="text-muted-foreground text-10">{p.desc}</p>
               </div>
             </div>
           ))}

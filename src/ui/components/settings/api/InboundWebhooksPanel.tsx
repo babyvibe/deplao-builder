@@ -8,7 +8,7 @@
 import React, { useEffect, useState } from 'react';
 import ipc from '@/lib/ipc';
 import { CreditCardIcon, InfoIcon, LightningIcon } from '@/components/common/icons';
-import { Badge, Button, Card, Input } from '@/components/ui';
+import { Badge, Button, Card, NumberInput } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import PublicAddressCard, { usePublicAddresses } from '@/components/common/cloud/PublicAddressCard';
 import type { TunnelServiceId } from '../../../../shared/cloud/cloudContracts';
@@ -73,7 +73,7 @@ const SERVICES: InboundService[] = [
     ],
     urlHint: tr('Mỗi kịch bản có đường dẫn riêng dạng <địa chỉ>/api/workflow/webhook/<token> (xem trong trigger của kịch bản).'),
     extra: (
-      <pre className="mt-2 rounded-lg bg-muted px-3 py-2 text-[11px] leading-relaxed text-muted-foreground font-mono overflow-x-auto">
+      <pre className="mt-2 rounded-lg bg-muted px-3 py-2 text-11 leading-relaxed text-muted-foreground font-mono overflow-x-auto">
 {`POST /api/workflow/webhook/a1b2c3
 { "orderId": "ORD123", "customer": { "name": "Nguyen Van A" } }
 
@@ -96,6 +96,8 @@ export default function InboundWebhooksPanel() {
   }, []);
 
   const savePort = async (key: ServiceKey) => {
+    const port = ports[key];
+    if (!(port >= 1024 && port <= 65535)) return;
     setSavingPort(key);
     try { await ipc.workflow?.setPortConfig(PORT_KEYS[key], ports[key]); } catch { /* keep as is */ } finally { setSavingPort(null); }
   };
@@ -130,7 +132,7 @@ export default function InboundWebhooksPanel() {
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="text-sm font-semibold text-foreground">{svc.title}</p>
                   {active && <Badge size="sm" dot variant="success">{tr('Đang nhận')}</Badge>}
-                  <span className="text-[11px] text-subtle-foreground">{trx('cổng {{v1}}', { v1: ports[svc.key] })}</span>
+                  <span className="text-11 text-subtle-foreground">{trx('cổng {{v1}}', { v1: ports[svc.key] })}</span>
                 </div>
                 <p className="mt-1 text-xs text-muted-foreground leading-relaxed">{svc.description}</p>
               </div>
@@ -138,18 +140,18 @@ export default function InboundWebhooksPanel() {
 
             <div className="mx-4 mb-3 space-y-1.5">
               <PublicAddressCard service={svc.service} title={tr('Địa chỉ nhận')} pathSuffix={svc.suffix} anyMode compact />
-              {svc.urlHint && <p className="text-[11px] text-subtle-foreground leading-relaxed">{svc.urlHint}</p>}
+              {svc.urlHint && <p className="text-11 text-subtle-foreground leading-relaxed">{svc.urlHint}</p>}
             </div>
 
             <div className="grid gap-4 border-t border-border px-4 py-3 md:grid-cols-2">
               <div>
-                <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-subtle-foreground">{tr('Dùng để')}</p>
+                <p className="mb-1 text-11 font-semibold uppercase tracking-wider text-subtle-foreground">{tr('Dùng để')}</p>
                 <ul className="space-y-1">
                   {svc.uses.map(u => <li key={u} className="text-xs text-muted-foreground leading-relaxed">• {u}</li>)}
                 </ul>
               </div>
               <details className="group">
-                <summary className="cursor-pointer select-none text-[11px] font-semibold uppercase tracking-wider text-subtle-foreground hover:text-foreground">{tr('Cách dùng')}</summary>
+                <summary className="cursor-pointer select-none text-11 font-semibold uppercase tracking-wider text-subtle-foreground hover:text-foreground">{tr('Cách dùng')}</summary>
                 <ol className="mt-1 list-decimal space-y-1 pl-4 text-xs text-muted-foreground leading-relaxed">
                   {svc.steps.map(s => <li key={s}>{s}</li>)}
                 </ol>
@@ -160,18 +162,18 @@ export default function InboundWebhooksPanel() {
             <details className="border-t border-border px-4 py-2">
               <summary className="cursor-pointer select-none text-xs text-muted-foreground hover:text-foreground">{tr('Nâng cao: đổi cổng')}</summary>
               <div className="flex flex-wrap items-center gap-2 py-2">
-                <Input
-                  type="number"
-                  min={1024}
-                  max={65535}
-                  value={ports[svc.key]}
+                <NumberInput
+                  group={false}
+                  maxDigits={5}
+                  value={ports[svc.key] == null ? '' : String(ports[svc.key])}
+                  invalid={!(ports[svc.key] >= 1024 && ports[svc.key] <= 65535)}
                   disabled={portLocked}
-                  onChange={e => setPorts(prev => ({ ...prev, [svc.key]: Number(e.target.value) }))}
+                  onChange={digits => setPorts(prev => ({ ...prev, [svc.key]: Number(digits) }))}
                   className="w-28"
                   aria-label={tr('Cổng nhận {{title}}', { title: svc.title })}
                 />
-                <Button size="sm" variant="outline" disabled={portLocked || savingPort === svc.key} loading={savingPort === svc.key} onClick={() => savePort(svc.key)}>{tr('Lưu cổng')}</Button>
-                <span className="text-[11px] text-subtle-foreground">
+                <Button size="sm" variant="outline" disabled={portLocked || savingPort === svc.key || !(ports[svc.key] >= 1024 && ports[svc.key] <= 65535)} loading={savingPort === svc.key} onClick={() => savePort(svc.key)}>{tr('Lưu cổng')}</Button>
+                <span className="text-11 text-subtle-foreground">
                   {portLocked ? tr('Tắt địa chỉ này ở Cài đặt → Internet & Cloud trước khi đổi cổng.') : tr('Chỉ đổi khi cổng mặc định bị phần mềm khác dùng.')}
                 </span>
               </div>

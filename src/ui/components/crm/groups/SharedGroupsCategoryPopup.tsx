@@ -7,48 +7,49 @@ import {
 } from '@/lib/crm/backendService';
 import { tr, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { Dialog, Input } from '@/components/ui';
 
 // ─── Icons ──────────────────────────────────────────────────────────────────
 
 const SpinIcon = (
-  <svg className="animate-spin" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+  <svg className="animate-spin" width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
     <path d="M21 12a9 9 0 1 1-6.219-8.56"/>
   </svg>
 );
 
 const CopyIcon = (
-  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+  <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
     <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
   </svg>
 );
 
 const CheckSmallIcon = (
-  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
+  <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
     <polyline points="20 6 9 17 4 12"/>
   </svg>
 );
 
 const SearchIcon = (
-  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+  <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
     <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
   </svg>
 );
 
 const ShareIcon = (
-  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+  <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
     <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>
     <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>
   </svg>
 );
 
 const PrevIcon = (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+  <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
     <polyline points="15 18 9 12 15 6"/>
   </svg>
 );
 
 const NextIcon = (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+  <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
     <polyline points="9 18 15 12 9 6"/>
   </svg>
 );
@@ -155,9 +156,7 @@ export default function SharedGroupsCategoryPopup({ pageId, onClose, onShareGrou
   const totalGroups = totalCount || categories.reduce((sum, c) => sum + (c.count ?? 0), 0);
 
   return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50" onClick={onClose}>
-      <div className="bg-card border border-input rounded-2xl w-[720px] h-[540px] shadow-2xl flex overflow-hidden"
-        onClick={e => e.stopPropagation()}>
+    <Dialog open onOpenChange={open => { if (!open) onClose(); }} size="xl" className="w-[45rem] h-[33.75rem] max-h-[90vh] flex-row overflow-hidden p-0">
 
         {/* ── Left: Category List ─────────────────────────────────────── */}
         <div className="w-52 flex-shrink-0 border-r border-border flex flex-col">
@@ -165,10 +164,10 @@ export default function SharedGroupsCategoryPopup({ pageId, onClose, onShareGrou
           <div className="px-4 py-3 border-b border-border flex items-center justify-between">
             <div>
               <h3 className="text-sm font-semibold text-foreground">{tr('Nhóm chung')}</h3>
-              <p className="text-[11px] text-muted-foreground mt-0.5">{trx('{{totalGroups}} nhóm', { totalGroups })}</p>
+              <p className="text-11 text-muted-foreground mt-0.5">{trx('{{totalGroups}} nhóm', { totalGroups })}</p>
             </div>
             <button onClick={onClose} className="text-subtle-foreground hover:text-foreground/80 transition-colors p-1">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
               </svg>
             </button>
@@ -186,7 +185,7 @@ export default function SharedGroupsCategoryPopup({ pageId, onClose, onShareGrou
               <div className="flex-1 min-w-0">
                 <p className="text-xs font-medium">{tr('Tất cả')}</p>
               </div>
-              <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full
+              <span className={`text-10 font-medium px-1.5 py-0.5 rounded-full
                 ${selectedCategoryId === null ? 'bg-green-500/10 text-green-400' : 'bg-muted text-foreground'}`}>
                 {totalGroups}
               </span>
@@ -212,7 +211,7 @@ export default function SharedGroupsCategoryPopup({ pageId, onClose, onShareGrou
                   <div className="flex-1 min-w-0">
                     <p className="text-xs font-medium truncate">{cat.name}</p>
                   </div>
-                  <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full
+                  <span className={`text-10 font-medium px-1.5 py-0.5 rounded-full
                     ${isActive ? 'bg-green-500/20 text-green-400' : 'bg-muted text-foreground/80'}`}>
                     {cat.count ?? 0}
                   </span>
@@ -225,8 +224,8 @@ export default function SharedGroupsCategoryPopup({ pageId, onClose, onShareGrou
           <div className="px-3 py-3 border-t border-border flex gap-2">
             {/*{onBulkImport && (*/}
             {/*  <button onClick={onBulkImport}*/}
-            {/*    className="flex-1 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-1.5">*/}
-            {/*    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">*/}
+            {/*    className="press flex-1 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-1.5">*/}
+            {/*    <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">*/}
             {/*      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>*/}
             {/*      <polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>*/}
             {/*    </svg>*/}
@@ -234,7 +233,7 @@ export default function SharedGroupsCategoryPopup({ pageId, onClose, onShareGrou
             {/*  </button>*/}
             {/*)}*/}
             <button onClick={onShareGroup}
-              className="flex-1 py-2 bg-green-600 hover:bg-green-700 text-white text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-1.5">
+              className="press flex-1 py-2 bg-green-600 hover:bg-green-700 text-white text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-1.5">
               {trx('{{ShareIcon}} Chia sẻ nhóm', { ShareIcon })}
             </button>
           </div>
@@ -248,13 +247,13 @@ export default function SharedGroupsCategoryPopup({ pageId, onClose, onShareGrou
               <h3 className="text-sm font-semibold text-foreground">
                 {selectedCategory ? `${selectedCategory.icon} ${selectedCategory.name}` : tr('📋 Tất cả nhóm')}
               </h3>
-              <span className="text-[11px] text-muted-foreground">{trx('{{count}} kết quả', { count: filteredGroups.length })}</span>
+              <span className="text-11 text-muted-foreground">{trx('{{count}} kết quả', { count: filteredGroups.length })}</span>
             </div>
             <div className="relative">
               <div className="absolute left-3 top-1/2 -translate-y-1/2 text-subtle-foreground">{SearchIcon}</div>
-              <input type="text" value={searchText} onChange={e => setSearchText(e.target.value)}
+              <Input controlSize="sm" type="text" value={searchText} onChange={e => setSearchText(e.target.value)}
                 placeholder={tr('Tìm theo tên nhóm, ID, người chia sẻ...')}
-                className="w-full bg-muted border border-input rounded-lg pl-9 pr-3 py-1.5 text-xs text-foreground placeholder-subtle-foreground focus:outline-none focus:border-green-500" />
+                className="w-full pl-9 pr-3" />
             </div>
           </div>
 
@@ -274,7 +273,7 @@ export default function SharedGroupsCategoryPopup({ pageId, onClose, onShareGrou
                 </p>
                 {!searchText && (
                   <button onClick={onShareGroup}
-                    className="mt-3 px-4 py-1.5 bg-green-600 hover:bg-green-700 text-white text-xs font-medium rounded-lg transition-colors flex items-center gap-1.5">
+                    className="mt-3 px-4 py-1.5 bg-green-600 hover:bg-green-700 text-white text-xs font-medium rounded-lg transition-colors flex items-center gap-1.5 press">
                     {trx('{{ShareIcon}} Chia sẻ nhóm đầu tiên', { ShareIcon })}
                   </button>
                 )}
@@ -299,8 +298,8 @@ export default function SharedGroupsCategoryPopup({ pageId, onClose, onShareGrou
 
                     {/* Info */}
                     <div className="flex-1 min-w-0">
-                      <p className="text-[13px] text-foreground font-medium truncate">{group.groupName}</p>
-                      <p className="text-[11px] text-muted-foreground mt-0.5">
+                      <p className="text-13 text-foreground font-medium truncate">{group.groupName}</p>
+                      <p className="text-11 text-muted-foreground mt-0.5">
                         {trx('{{v1}} thành viên', { v1: group.memberCount.toLocaleString(appLocale()) })}
                       </p>
                       <div className="flex items-center gap-1.5 mt-0.5">
@@ -308,13 +307,13 @@ export default function SharedGroupsCategoryPopup({ pageId, onClose, onShareGrou
                           <img src={group.submittedByAvatar} alt={group.submittedBy}
                             className="w-3.5 h-3.5 rounded-full object-cover flex-shrink-0" />
                         ) : (
-                          <div className="w-3.5 h-3.5 rounded-full bg-accent flex items-center justify-center text-[7px] text-foreground/80 flex-shrink-0">
+                          <div className="w-3.5 h-3.5 rounded-full bg-accent flex items-center justify-center text-7 text-foreground/80 flex-shrink-0">
                             {(group.submittedBy || '?').charAt(0).toUpperCase()}
                           </div>
                         )}
-                        <span className="text-[10px] text-subtle-foreground truncate">{group.submittedBy}</span>
+                        <span className="text-10 text-subtle-foreground truncate">{group.submittedBy}</span>
                         {group.submittedByUid && (
-                          <span className="text-[10px] text-subtle-foreground">· {group.submittedByUid}</span>
+                          <span className="text-10 text-subtle-foreground">· {group.submittedByUid}</span>
                         )}
                       </div>
                     </div>
@@ -322,10 +321,10 @@ export default function SharedGroupsCategoryPopup({ pageId, onClose, onShareGrou
                     {/* Actions — use group */}
                     <div className="flex-shrink-0">
                       <button onClick={() => handleCopyLink(group)}
-                        className={`px-2.5 py-1.5 text-[10px] font-medium rounded-md transition-colors flex items-center justify-center gap-1 whitespace-nowrap
+                        className={`px-2.5 py-1.5 text-10 font-medium rounded-md transition-colors flex items-center justify-center gap-1 whitespace-nowrap
                           ${copiedId === group.shareId
                             ? 'bg-green-600 text-white'
-                            : 'bg-blue-600 hover:bg-blue-700 text-white'}`}>
+                            : 'bg-blue-600 hover:bg-blue-700 text-white'} press`}>
                         {copiedId === group.shareId ? <>{trx('{{CheckSmallIcon}} Đã copy', { CheckSmallIcon })}</> : <>{trx('{{CopyIcon}} Copy link', { CopyIcon })}</>}
                       </button>
                     </div>
@@ -338,13 +337,13 @@ export default function SharedGroupsCategoryPopup({ pageId, onClose, onShareGrou
           {/* Pagination */}
           {totalPages > 1 && (
             <div className="px-4 py-2.5 border-t border-border flex items-center justify-between">
-              <span className="text-[11px] text-subtle-foreground">
+              <span className="text-11 text-subtle-foreground">
                 {trx('Trang {{currentPage}}/{{totalPages}} · {{totalCount}} nhóm', { currentPage, totalPages, totalCount })}
               </span>
               <div className="flex items-center gap-1">
                 <button onClick={() => handlePageChange(Math.max(1, currentPage - 1))}
                   disabled={currentPage <= 1}
-                  className="w-7 h-7 rounded-md bg-muted hover:bg-accent disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center text-foreground/80 transition-colors">
+                  className="w-7 h-7 rounded-md bg-muted hover:bg-accent disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center text-foreground/80 transition-colors press-sm">
                   {PrevIcon}
                 </button>
                 {/* Page numbers */}
@@ -361,24 +360,23 @@ export default function SharedGroupsCategoryPopup({ pageId, onClose, onShareGrou
                   }
                   return (
                     <button key={page} onClick={() => handlePageChange(page)}
-                      className={`w-7 h-7 rounded-md text-[11px] font-medium transition-colors
+                      className={`w-7 h-7 rounded-md text-11 font-medium transition-colors
                         ${currentPage === page
                           ? 'bg-green-600 text-white'
-                          : 'bg-muted text-muted-foreground hover:bg-accent'}`}>
+                          : 'bg-muted text-muted-foreground hover:bg-accent'} press-sm`}>
                       {page}
                     </button>
                   );
                 })}
                 <button onClick={() => handlePageChange(Math.min(totalPages, currentPage + 1))}
                   disabled={currentPage >= totalPages}
-                  className="w-7 h-7 rounded-md bg-muted hover:bg-accent disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center text-foreground/80 transition-colors">
+                  className="w-7 h-7 rounded-md bg-muted hover:bg-accent disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center text-foreground/80 transition-colors press-sm">
                   {NextIcon}
                 </button>
               </div>
             </div>
           )}
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

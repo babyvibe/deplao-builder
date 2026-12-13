@@ -17,9 +17,11 @@ import type { PinnedNote } from '@/components/chat/messages/PinnedMessages';
 import { CHANNEL } from '@/lib/channels/channelHelper';
 import { GiftIcon } from '@/components/common/icons';
 import type { Channel } from '../../../../configs/channels/channelConfig';
+import { waPhoneDigits } from '../../../../shared/crm/campaignPhones';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
 import { tr, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { DateInput, Select, Input } from '@/components/ui';
 
 interface CRMContactDetailPanelProps {
   contact: CRMContact;
@@ -271,7 +273,8 @@ export default function CRMContactDetailPanel({ contact, channel = CHANNEL.ZALO,
         contactId: contact.contact_id,
         displayName: contact.display_name || contact.alias || contact.contact_id,
         avatarUrl: contact.avatar || '',
-        phone: manualPhone.trim(),
+        // WhatsApp keeps the international digits (never the Vietnamese local form): that is what matches the same person across accounts
+        phone: channel === 'whatsapp' ? (waPhoneDigits(manualPhone) || manualPhone.trim()) : manualPhone.trim(),
         contactType: contact.contact_type || 'user',
         gender: manualGender,
         birthday: birthday || null,
@@ -310,13 +313,13 @@ export default function CRMContactDetailPanel({ contact, channel = CHANNEL.ZALO,
       {/* Header */}
       <div className="flex items-center gap-2 px-4 py-3 border-b border-border">
         <button onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
         </button>
         <span className="text-sm font-semibold text-foreground flex-1 truncate">{name}</span>
         <button onClick={() => onMessage(contact)}
           title={tr('Nhắn tin')}
-          className="p-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition-colors">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          className="p-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition-colors press-sm">
+          <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
         </button>
       </div>
 
@@ -333,12 +336,12 @@ export default function CRMContactDetailPanel({ contact, channel = CHANNEL.ZALO,
           {/* Gender & Birthday */}
           <div className="flex items-center gap-2 mt-1.5">
             {isZalo && <>
-            <span className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[11px] font-medium ${contact.is_friend ? 'bg-green-500/20 text-green-400' : 'bg-accent/50 text-muted-foreground'}`}>
+            <span className={`inline-block mt-1 px-2 py-0.5 rounded-full text-11 font-medium ${contact.is_friend ? 'bg-green-500/20 text-green-400' : 'bg-accent/50 text-muted-foreground'}`}>
               {contact.is_friend ? tr('✓ Bạn bè') : tr('Chưa kết bạn')}
             </span>
-            {contact.gender === 0 && <span className="text-[11px] text-blue-400 bg-blue-400/10 px-1.5 py-0.5 rounded">{tr('♂ Nam')}</span>}
-            {contact.gender === 1 && <span className="text-[11px] text-pink-400 bg-pink-400/10 px-1.5 py-0.5 rounded">{tr('♀ Nữ')}</span>}
-            {contact.birthday && <span className="text-[11px] text-muted-foreground bg-accent/30 px-1.5 py-0.5 rounded"><GiftIcon className="w-4 h-4 inline" /> {contact.birthday}</span>}
+            {contact.gender === 0 && <span className="text-11 text-blue-400 bg-blue-400/10 px-1.5 py-0.5 rounded">{tr('♂ Nam')}</span>}
+            {contact.gender === 1 && <span className="text-11 text-pink-400 bg-pink-400/10 px-1.5 py-0.5 rounded">{tr('♀ Nữ')}</span>}
+            {contact.birthday && <span className="text-11 text-muted-foreground bg-accent/30 px-1.5 py-0.5 rounded"><GiftIcon className="w-4 h-4 inline" /> {contact.birthday}</span>}
             </>}
           </div>
         </div>
@@ -351,16 +354,16 @@ export default function CRMContactDetailPanel({ contact, channel = CHANNEL.ZALO,
               if (!ll) return null;
               return (
                 <span key={`ll-${lid}`}
-                  className="inline-flex items-center gap-0.5 text-[11px] px-1.5 py-0.5 rounded-full leading-none"
+                  className="inline-flex items-center gap-0.5 text-11 px-1.5 py-0.5 rounded-full leading-none"
                   style={{ backgroundColor: ll.color || '#3b82f6', color: ll.text_color || '#fff' }}>
-                  {ll.emoji && <span className="text-[9px]">{ll.emoji}</span>}
+                  {ll.emoji && <span className="text-9">{ll.emoji}</span>}
                   <span>{ll.name}</span>
                 </span>
               );
             })}
           </div>
         )}
-        <p className="text-[11px] text-muted-foreground">{trx('ID: {{contact_id}}', { contact_id: contact.contact_id })}</p>
+        <p className="text-11 text-muted-foreground">{trx('ID: {{contact_id}}', { contact_id: contact.contact_id })}</p>
       </div>
 
       {/* Tabs */}
@@ -376,7 +379,7 @@ export default function CRMContactDetailPanel({ contact, channel = CHANNEL.ZALO,
       {/* Tab content */}
       <div className="flex-1 overflow-y-auto p-3">
         {loading ? (
-          <div className="flex items-center justify-center h-full min-h-[200px]">
+          <div className="flex items-center justify-center h-full min-h-[12.5rem]">
             <PageLoading variant="inline" text={tr('Đang tải thông tin liên hệ...')} />
           </div>
         ) : (
@@ -388,37 +391,37 @@ export default function CRMContactDetailPanel({ contact, channel = CHANNEL.ZALO,
                   <div className="flex items-center justify-between mb-2">
                     <p className="text-xs text-foreground/80 font-medium">{tr('Thông tin liên hệ')}</p>
                     {!editingDetails && (
-                      <button onClick={() => setEditingDetails(true)} className="text-[11px] text-blue-400 hover:text-blue-300">
+                      <button onClick={() => setEditingDetails(true)} className="text-11 text-blue-400 hover:text-blue-300">
                         {tr('Sửa')}
                       </button>
                     )}
                   </div>
                   {editingDetails ? (
                     <div className="space-y-2">
-                      <label className="block text-[11px] text-muted-foreground">
+                      <label className="block text-11 text-muted-foreground">
                         {tr('Điện thoại')}
-                        <input value={manualPhone} onChange={e => setManualPhone(e.target.value)} type="tel" placeholder={tr('Nhập số điện thoại')}
-                          className="mt-1 w-full rounded-lg border border-input bg-card px-2.5 py-2 text-xs text-foreground placeholder:text-subtle-foreground outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500" />
+                        <Input controlSize="sm" value={manualPhone} onChange={e => setManualPhone(e.target.value)} type="tel" placeholder={tr('Nhập số điện thoại')}
+                          className="mt-1 w-full" />
                       </label>
-                      <label className="block text-[11px] text-muted-foreground">
+                      <label className="block text-11 text-muted-foreground">
                         {tr('Giới tính')}
-                        <select value={manualGender ?? ''} onChange={e => setManualGender(e.target.value === '' ? null : Number(e.target.value))}
+                        <Select controlSize="sm" value={manualGender ?? ''} onChange={e => setManualGender(e.target.value === '' ? null : Number(e.target.value))}
                           style={{ colorScheme: 'dark' }}
-                          className="mt-1 w-full rounded-lg border border-input bg-card px-2.5 py-2 text-xs text-foreground outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500">
+ wrapperClassName="mt-1 w-full">
                           <option value="">{tr('Chưa xác định')}</option>
                           <option value="0">{tr('Nam')}</option>
                           <option value="1">{tr('Nữ')}</option>
-                        </select>
+                        </Select>
                       </label>
-                      <label className="block text-[11px] text-muted-foreground">
+                      <label className="block text-11 text-muted-foreground">
                         {tr('Sinh nhật')}
-                        <input type="date" value={manualBirthday} onChange={e => setManualBirthday(e.target.value)}
+                        <DateInput controlSize="sm" value={manualBirthday} onChange={e => setManualBirthday(e.target.value)}
                           style={{ colorScheme: 'dark' }}
-                          className="mt-1 w-full rounded-lg border border-input bg-card px-2.5 py-2 text-xs text-foreground outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500" />
+                          className="mt-1 w-full" />
                       </label>
                       <div className="flex justify-end gap-2 pt-1">
-                        <button onClick={cancelEditManualDetails} disabled={savingDetails} className="px-2.5 py-1 rounded text-[11px] text-foreground/80 hover:bg-muted disabled:opacity-50">{tr('Huỷ')}</button>
-                        <button onClick={handleSaveManualDetails} disabled={savingDetails} className="px-2.5 py-1 rounded bg-blue-600 text-[11px] text-white hover:bg-blue-700 disabled:opacity-50">
+                        <button onClick={cancelEditManualDetails} disabled={savingDetails} className="px-2.5 py-1 rounded text-11 text-foreground/80 hover:bg-muted disabled:opacity-50 press">{tr('Huỷ')}</button>
+                        <button onClick={handleSaveManualDetails} disabled={savingDetails} className="px-2.5 py-1 rounded bg-blue-600 text-11 text-white hover:bg-blue-700 disabled:opacity-50 press">
                           {savingDetails ? tr('Đang lưu...') : tr('Lưu')}
                         </button>
                       </div>
@@ -460,7 +463,7 @@ export default function CRMContactDetailPanel({ contact, channel = CHANNEL.ZALO,
                   )}
                   {labelsDirty && (
                     <button onClick={handleSaveLabels} disabled={savingLabels}
-                      className="w-full py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs disabled:opacity-50">
+                      className="press w-full py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs disabled:opacity-50">
                       {savingLabels ? tr('Đang lưu...') : tr('Lưu nhãn')}
                     </button>
                   )}
@@ -470,7 +473,7 @@ export default function CRMContactDetailPanel({ contact, channel = CHANNEL.ZALO,
 
                 {/* Tab switcher: only shown for groups */}
                 {isZalo && isGroup && (
-                  <div className="flex rounded-lg overflow-hidden border border-input text-[11px] mb-1">
+                  <div className="flex rounded-lg overflow-hidden border border-input text-11 mb-1">
                     <button
                       onClick={() => setNoteTab('local')}
                       className={`flex-1 py-1 font-medium transition-colors ${noteTab === 'local' ? 'bg-blue-600 text-white' : 'text-muted-foreground hover:text-foreground'}`}>
@@ -500,9 +503,9 @@ export default function CRMContactDetailPanel({ contact, channel = CHANNEL.ZALO,
                         <p className="text-xs text-foreground whitespace-pre-wrap">{note.title}</p>
                         <div className="flex items-center justify-between mt-1.5">
                           {note.creatorName && (
-                            <span className="text-[11px] text-muted-foreground">{note.creatorName}</span>
+                            <span className="text-11 text-muted-foreground">{note.creatorName}</span>
                           )}
-                          <span className="text-[11px] text-muted-foreground ml-auto">
+                          <span className="text-11 text-muted-foreground ml-auto">
                             {note.editTime ? new Date(note.editTime).toLocaleString(appLocale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''}
                           </span>
                         </div>
@@ -525,7 +528,7 @@ export default function CRMContactDetailPanel({ contact, channel = CHANNEL.ZALO,
                       <span className="text-muted-foreground">{fmt(log.sent_at)}</span>
                     </div>
                     <p className="text-foreground/80 line-clamp-2">{log.message}</p>
-                    {log.error && <p className="text-red-400 text-[11px] mt-1">{log.error}</p>}
+                    {log.error && <p className="text-red-400 text-11 mt-1">{log.error}</p>}
                   </div>
                 ))}
               </div>

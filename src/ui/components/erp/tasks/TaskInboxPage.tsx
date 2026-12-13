@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useFrameRem } from '@/hooks/layout/useFrameRem';
 import DataAccessor from '@/lib/data/DataAccessor';
 import { useAppStore } from '@/store/app/appStore';
 import { withErpDeniedNotice } from '@/store/erp/erpStoreHelpers';
@@ -6,22 +7,19 @@ import { useErpEmployeeStore } from '@/store/erp/erpEmployeeStore';
 import { useErpTaskStore } from '@/store/erp/erpTaskStore';
 import { useCurrentEmployeeId, useErpPermissions } from '@/hooks/erp/useErpContext';
 import TaskEditorDrawer from './TaskEditorDrawer';
-import { EmployeeAvatar, RichContentPreview } from '../shared/ErpBadges';
-import { ConfirmDialog, ErpModalCard, ErpOverlay } from '../shared/ErpDialogs';
+import { EmployeeAvatar, PriorityBadge, StatusBadge } from '../shared/ErpBadges';
+import { ConfirmDialog } from '../shared/ErpDialogs';
 import { ERP_DATE_FILTER_OPTIONS, getDefaultCustomRange, resolveErpDateRange, type ErpDateFilterPreset } from '../shared/erpDateFilters';
 import type { CreateCalendarEventInput, ErpCalendarEvent, ErpTask } from '../../../../models/erp';
-import { AlertIcon, CalendarIcon, CheckIcon, CloseIcon, TargetIcon, UsersIcon } from '@/components/common/icons';
+import { CalendarIcon, CheckIcon, TargetIcon } from '@/components/common/icons';
 import { tr, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import {
+  Button, Checkbox, DateInput, Dialog, DialogBody, DialogClose, DialogFooter, DialogHeader, DialogTitle, EmptyState, FormField, Input, SegmentedControl, Select, Textarea,
+} from '@/components/ui';
 
 
-const STATUS_LABELS: Record<string, string> = {
-  todo: tr('Cần làm'),
-  doing: tr('Đang làm'),
-  review: tr('Xem xét'),
-  done: tr('Hoàn thành'),
-  cancelled: tr('Huỷ'),
-};
+type InboxScope = 'open' | 'done' | 'all';
 
 function startOfDay(ts: number) {
   const d = new Date(ts);
@@ -65,7 +63,12 @@ export default function TaskInboxPage() {
   const { showNotification } = useAppStore();
   const currentEmployeeId = useCurrentEmployeeId();
   const perms = useErpPermissions();
-  const { inboxTasks, loadInbox } = useErpTaskStore();
+  const { inboxTasks, loadInbox, updateTaskStatus } = useErpTaskStore();
+  const [frameRef, frameRem] = useFrameRem<HTMLDivElement>();
+  const kpiCols = frameRem >= 58 ? 5 : frameRem >= 33 ? 3 : 2;
+  const twoColumns = frameRem >= 62;
+  const [search, setSearch] = useState('');
+  const [scope, setScope] = useState<InboxScope>('open');
   const loadProfiles = useErpEmployeeStore(s => s.loadProfiles);
   const [dateFilter, setDateFilter] = useState<ErpDateFilterPreset>('last30');
   const [customDateRange, setCustomDateRange] = useState(() => getDefaultCustomRange());
@@ -78,6 +81,7 @@ export default function TaskInboxPage() {
   const [hasEndTime, setHasEndTime] = useState(false);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [savingEvent, setSavingEvent] = useState(false);
+  const [eventErrors, setEventErrors] = useState<{ title?: string; start?: string }>({});
 
   const activeRange = useMemo(() => resolveErpDateRange(dateFilter, customDateRange), [customDateRange, dateFilter]);
   const windowStart = activeRange?.from ?? startOfDay(Date.now() - 29 * 86400_000);
@@ -115,6 +119,7 @@ export default function TaskInboxPage() {
     setShowEventModal(false);
     setEditingEventId(null);
     setSavingEvent(false);
+    setEventErrors({});
   }, []);
 
   const openCreateEventModal = useCallback(() => {
@@ -135,7 +140,16 @@ export default function TaskInboxPage() {
   }, [resetEventForm]);
 
   const handleSaveEvent = useCallback(async () => {
-    if (!eventDraft.title?.trim() || !eventDraft.start_at) return;
+    const errors = {
+      title: eventDraft.title?.trim() ? undefined : tr('Nhập tiêu đề sự kiện'),
+      start: eventDraft.start_at ? undefined : tr('Chọn thời gian bắt đầu'),
+    };
+    setEventErrors(errors);
+    if (errors.title || errors.start) {
+      document.getElementById(errors.title ? 'erp-inbox-event-title' : 'erp-inbox-event-start')?.focus();
+      return;
+    }
+    if (!eventDraft.start_at) return;
     const payload: CreateCalendarEventInput = {
       ...(eventDraft as CreateCalendarEventInput),
       description: eventDraft.description?.trim() || undefined,
@@ -193,305 +207,334 @@ export default function TaskInboxPage() {
     const review = relevantTasks.filter(task => task.status === 'review');
 
     const cards = [
-      { label: tr('Cần làm'), value: todo.length, tone: 'text-blue-100', chip: 'text-blue-200 bg-blue-900/30 border-blue-500/30', card: 'border-blue-500/20 bg-blue-900/10' },
-      { label: tr('Đang làm'), value: doing.length, tone: 'text-sky-300', chip: 'text-sky-300 bg-sky-900/50 border-sky-600', card: 'border-sky-600/30 bg-sky-900/50' },
-      { label: tr('Đã hoàn thành'), value: done.length, tone: 'text-green-200', chip: 'text-green-200 bg-green-900/50 border-green-600/40', card: 'border-green-600/30 bg-green-900/30' },
-      { label: tr('Quá hạn'), value: overdue.length, tone: 'text-red-200', chip: 'text-red-200 bg-red-900/40 border-red-400/40', card: 'border-red-500/20 bg-red-500/5' },
+      { label: tr('Cần làm'), value: todo.length, dot: 'bg-blue-500' },
+      { label: tr('Đang làm'), value: doing.length, dot: 'bg-sky-500' },
+      { label: tr('Đã hoàn thành'), value: done.length, dot: 'bg-green-500' },
+      { label: tr('Quá hạn'), value: overdue.length, dot: 'bg-red-500' },
     ];
 
     if (perms.role === 'owner' || perms.role === 'admin' || perms.role === 'manager') {
-      cards.push({ label: tr('Chờ xem xét'), value: review.length, tone: 'text-yellow-200', chip: 'text-yellow-200 bg-yellow-900/40 border-yellow-500/30', card: 'border-yellow-500/20 bg-yellow-500/10' });
+      cards.push({ label: tr('Chờ xem xét'), value: review.length, dot: 'bg-yellow-500' });
     } else {
-      cards.push({ label: tr('Sự kiện trong kỳ'), value: events.length, tone: 'text-violet-300', chip: 'text-violet-300 bg-violet-600/20 border-violet-500/40', card: 'border-violet-500/20 bg-purple-500/10' });
+      cards.push({ label: tr('Sự kiện trong kỳ'), value: events.length, dot: 'bg-violet-500' });
     }
 
     return { cards, overdue };
   }, [events.length, perms.role, relevantTasks, windowEnd, windowStart]);
 
   const taskList = useMemo(() => {
+    const q = search.trim().toLowerCase();
     return [...relevantTasks]
       .filter(task => task.status !== 'done' || (task.completed_at ?? task.updated_at) >= windowStart)
-      .sort((a, b) => {
-        const aOverdue = !!a.due_date && a.due_date < Date.now() && !['done', 'cancelled'].includes(a.status);
-        const bOverdue = !!b.due_date && b.due_date < Date.now() && !['done', 'cancelled'].includes(b.status);
-        if (aOverdue !== bOverdue) return aOverdue ? -1 : 1;
-        return (a.due_date ?? a.updated_at) - (b.due_date ?? b.updated_at);
-      })
-      .slice(0, 16);
-  }, [relevantTasks, windowStart]);
+      .filter(task => scope === 'all' || (scope === 'done' ? task.status === 'done' : task.status !== 'done'))
+      .filter(task => !q || task.title.toLowerCase().includes(q))
+      .sort((a, b) => (a.due_date ?? a.updated_at) - (b.due_date ?? b.updated_at))
+      .slice(0, 60);
+  }, [relevantTasks, scope, search, windowStart]);
+
+  // Flat groups with counts: overdue, today, upcoming, no due date, done
+  const taskGroups = useMemo(() => {
+    const now = Date.now();
+    const todayEnd = endOfDay(now);
+    const defs = [
+      { key: 'overdue', label: tr('Quá hạn'), dot: 'bg-red-500', match: (t: ErpTask) => t.status !== 'done' && !!t.due_date && t.due_date < now },
+      { key: 'today', label: tr('Hôm nay'), dot: 'bg-amber-500', match: (t: ErpTask) => t.status !== 'done' && !!t.due_date && t.due_date >= now && t.due_date <= todayEnd },
+      { key: 'upcoming', label: tr('Sắp tới'), dot: 'bg-blue-500', match: (t: ErpTask) => t.status !== 'done' && !!t.due_date && t.due_date > todayEnd },
+      { key: 'nodue', label: tr('Không có hạn'), dot: 'bg-muted-foreground', match: (t: ErpTask) => t.status !== 'done' && !t.due_date },
+      { key: 'done', label: tr('Hoàn thành'), dot: 'bg-green-500', match: (t: ErpTask) => t.status === 'done' },
+    ];
+    return defs
+      .map(def => ({ key: def.key, label: def.label, dot: def.dot, items: taskList.filter(def.match) }))
+      .filter(group => group.items.length > 0);
+  }, [taskList]);
+
+  const toggleDone = useCallback(async (task: ErpTask, checked: boolean) => {
+    await updateTaskStatus(task.id, checked ? 'done' : 'todo');
+    await loadInbox('all');
+  }, [loadInbox, updateTaskStatus]);
 
   return (
-    <div className="flex flex-col h-full overflow-hidden">
-      <div className="px-4 py-3 border-b border-border/60 flex-shrink-0 space-y-3">
+    <div ref={frameRef} className="flex flex-col h-full overflow-hidden">
+      <div className="px-6 py-4 border-b border-border/60 flex-shrink-0 space-y-4 min-w-0">
         <div className="flex items-center justify-between gap-3 flex-wrap">
-          <div>
-            <h3 className="text-sm font-semibold text-foreground">{tr('Tổng quan công việc của tôi')}</h3>
-            <p className="text-[11px] text-muted-foreground mt-1">{trx('Vai trò hiện tại: <0>{{v1}}</0>', { 0: <span className="text-foreground/80" />, v1: roleLabel(perms.role) })}</p>
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-blue-500"><TargetIcon className="size-4" /></span>
+            <div className="min-w-0">
+              <h3 className="text-15 font-semibold text-foreground">{tr('Tổng quan công việc của tôi')}</h3>
+              <p className="text-13 text-muted-foreground">{trx('Vai trò hiện tại: <0>{{v1}}</0>', { 0: <span className="text-foreground/80" />, v1: roleLabel(perms.role) })}</p>
+            </div>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] uppercase tracking-wider text-muted-foreground">{tr('Thời gian')}</span>
-            <select
+          <div className="flex flex-wrap items-center gap-2">
+            <Select controlSize="sm"
+              aria-label={tr('Thời gian')}
               value={dateFilter}
               onChange={e => setDateFilter(e.target.value as ErpDateFilterPreset)}
-              className="bg-card border border-border rounded-lg px-2.5 py-1.5 text-xs text-foreground"
             >
               {ERP_DATE_FILTER_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
-            </select>
+            </Select>
             {dateFilter === 'custom' && (
               <>
-                <input
+                <DateInput
                   type="date"
+                  controlSize="sm"
+                  wrapperClassName="w-auto"
+                  className="w-auto"
                   value={customDateRange.from}
                   onChange={e => setCustomDateRange(current => ({ ...current, from: e.target.value }))}
-                  className="bg-card border border-border rounded-lg px-2.5 py-1.5 text-xs text-foreground"
                 />
-                <input
+                <DateInput
                   type="date"
+                  controlSize="sm"
+                  wrapperClassName="w-auto"
+                  className="w-auto"
                   value={customDateRange.to}
                   onChange={e => setCustomDateRange(current => ({ ...current, to: e.target.value }))}
-                  className="bg-card border border-border rounded-lg px-2.5 py-1.5 text-xs text-foreground"
                 />
               </>
             )}
           </div>
         </div>
 
-        <div className="grid grid-cols-2 xl:grid-cols-5 gap-3">
-          {summaryCards.cards.map(card => (
-            <div key={card.label} className={`rounded-xl border px-4 py-3 shadow-sm ${card.card}`}>
-              <div className="flex items-center justify-between gap-2">
-                <div className="text-[11px] uppercase tracking-wider text-muted-foreground font-semibold">{card.label}</div>
-                <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold ${card.chip}`}>{tr('task')}</span>
+        <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(${kpiCols}, minmax(0, 1fr))` }}>
+          {summaryCards.cards.map((card, index) => (
+            <div
+              key={card.label}
+              className={`rounded-xl border border-border bg-card px-5 py-4 ${kpiCols === 2 && index === summaryCards.cards.length - 1 && summaryCards.cards.length % 2 === 1 ? 'col-span-2' : ''}`}
+            >
+              <div className="flex items-center gap-2 text-13 text-muted-foreground">
+                <span className={`size-2 rounded-full ${card.dot}`} />
+                {card.label}
               </div>
-              <div className={`text-[32px] leading-none font-bold mt-3 tracking-tight ${card.tone}`}>{card.value}</div>
+              <div className="mt-2 text-2xl leading-none font-semibold tracking-tight text-foreground">{card.value}</div>
             </div>
           ))}
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-4 grid grid-cols-1 xl:grid-cols-[minmax(0,1.2fr)_minmax(320px,0.8fr)] gap-4">
-        <div className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">{tr('Task trong giai đoạn đã chọn')}</div>
-            <div className="text-[11px] text-muted-foreground">{trx('{{count}} / {{count1}} task hiển thị', { count: taskList.length, count1: relevantTasks.length })}</div>
+      <div
+        className="flex-1 overflow-y-auto p-6 grid gap-6 content-start"
+        style={{ gridTemplateColumns: twoColumns ? 'minmax(0, 1.2fr) minmax(20rem, 0.8fr)' : 'minmax(0, 1fr)' }}
+      >
+        <div className="space-y-4 min-w-0">
+          <div className="flex items-center gap-3 flex-wrap">
+            <div className="min-w-0 flex-1 basis-48">
+              <Input
+                controlSize="sm"
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                placeholder={tr('Tìm task…')}
+                aria-label={tr('Tìm task')}
+              />
+            </div>
+            <SegmentedControl<InboxScope>
+              size="sm"
+              aria-label={tr('Lọc task')}
+              value={scope}
+              onValueChange={setScope}
+              items={[
+                { value: 'open', label: tr('Đang mở') },
+                { value: 'done', label: tr('Hoàn thành') },
+                { value: 'all', label: tr('Tất cả') },
+              ]}
+            />
           </div>
 
-          {taskList.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-40 text-muted-foreground bg-card border border-border/50 rounded-xl">
-              <span className="mb-2"><CheckIcon className="w-8 h-8" /></span>
-              <p className="text-sm">{tr('Không có task nào trong giai đoạn này')}</p>
+          {taskGroups.length === 0 ? (
+            <div className="rounded-xl border border-border bg-card">
+              <EmptyState
+                icon={<CheckIcon className="size-6" />}
+                title={tr('Không có task nào trong giai đoạn này')}
+                description={search.trim() || scope !== 'open' ? tr('Thử đổi từ khoá hoặc bộ lọc.') : undefined}
+              />
             </div>
           ) : (
-            taskList.map(task => {
-              const overdue = !!task.due_date && task.due_date < Date.now() && !['done', 'cancelled'].includes(task.status);
-              return (
-                <div
-                  key={task.id}
-                  onClick={() => setSelectedTaskId(task.id)}
-                  className="bg-card border border-border/60 rounded-xl p-3 cursor-pointer shadow-sm hover:border-border-strong hover:bg-card/80 transition-colors"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="text-sm text-foreground font-semibold leading-snug">{task.title}</p>
-                    <span className={`text-[10px] px-1.5 py-0.5 rounded-full flex-shrink-0 ${
-                      task.status === 'done' ? 'bg-green-900/50 text-green-200 border border-green-600/40'
-                      : task.status === 'doing' ? 'bg-blue-900/50 text-blue-200 border border-blue-500/30'
-                      : task.status === 'review' ? 'bg-yellow-900/50 text-yellow-200 border border-yellow-500/30'
-                      : 'bg-muted text-foreground/80 border border-input'
-                    }`}>{STATUS_LABELS[task.status] || task.status}</span>
-                  </div>
-                  {task.description?.trim() && (
-                    <div className="mt-2 rounded-lg border border-border/50 bg-card px-3 py-2">
-                      <RichContentPreview source={task.description} compact className="text-[12px] text-muted-foreground" />
-                    </div>
-                  )}
-                  <div className="flex items-center gap-3 mt-2 text-[11px] text-muted-foreground flex-wrap">
-                    <span className="font-medium"><span className={`inline-block w-2.5 h-2.5 rounded-full ${task.priority === 'urgent' ? 'bg-red-500' : task.priority === 'high' ? 'bg-orange-500' : task.priority === 'normal' ? 'bg-blue-500' : 'bg-gray-400'}`} /> {task.priority}</span>
-                    {task.due_date && (
-                      <span className={overdue ? 'text-red-300 font-medium' : 'text-muted-foreground'}><CalendarIcon className="w-4 h-4 inline" /> {new Date(task.due_date).toLocaleDateString(appLocale())}
-                      </span>
-                    )}
-                    {!!task.assignees?.length && (
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span><UsersIcon className="w-4 h-4" /></span>
-                        {task.assignees.slice(0, 3).map(employeeId => (
-                          <EmployeeAvatar key={`${task.id}-${employeeId}`} employeeId={employeeId} size={18} showName />
-                        ))}
-                        {task.assignees.length > 3 && <span>+{task.assignees.length - 3}</span>}
-                      </div>
-                    )}
-                    {!!task.watchers?.length && (
-                      <div className="flex items-center gap-1.5 flex-wrap rounded-full border border-violet-500/20 bg-violet-500/5 px-2 py-1 text-violet-500">
-                        <span>👀</span>
-                        {task.watchers.slice(0, 2).map(employeeId => (
-                          <EmployeeAvatar key={`watcher-${task.id}-${employeeId}`} employeeId={employeeId} size={16} showName={false} />
-                        ))}
-                        <span>{trx('{{count}} theo dõi', { count: task.watchers.length })}</span>
-                      </div>
-                    )}
-                  </div>
+            taskGroups.map(group => (
+              <section key={group.key} className="rounded-xl border border-border bg-card overflow-hidden">
+                <div className="flex items-center gap-2 px-5 py-3 border-b border-border/60">
+                  <span className={`size-2 rounded-full ${group.dot}`} />
+                  <h4 className="text-13 font-semibold text-foreground">{group.label}</h4>
+                  <span className="text-13 text-muted-foreground">{group.items.length}</span>
                 </div>
-              );
-            })
+                <ul>
+                  {group.items.map(task => {
+                    const done = task.status === 'done';
+                    return (
+                      <li
+                        key={task.id}
+                        onClick={() => setSelectedTaskId(task.id)}
+                        className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3 border-b border-border/40 last:border-b-0 cursor-pointer hover:bg-muted/50"
+                      >
+                        <span onClick={e => e.stopPropagation()} className="flex shrink-0">
+                          <Checkbox
+                            checked={done}
+                            onCheckedChange={checked => void toggleDone(task, checked)}
+                            aria-label={tr('Đánh dấu hoàn thành')}
+                          />
+                        </span>
+                        <div className="min-w-0 flex-1 basis-40">
+                          <p className={`text-sm font-medium truncate ${done ? 'text-muted-foreground line-through' : 'text-foreground'}`}>{task.title}</p>
+                          {!!task.assignees?.length && (
+                            <div className="mt-1 flex items-center gap-1.5 text-13 text-muted-foreground">
+                              {task.assignees.slice(0, 2).map(employeeId => (
+                                <EmployeeAvatar key={`${task.id}-${employeeId}`} employeeId={employeeId} size={18} showName />
+                              ))}
+                              {task.assignees.length > 2 && <span>+{task.assignees.length - 2}</span>}
+                            </div>
+                          )}
+                        </div>
+                        {task.due_date && (
+                          <span className={`inline-flex items-center gap-1 text-13 shrink-0 whitespace-nowrap ${group.key === 'overdue' ? 'text-red-500' : 'text-muted-foreground'}`}>
+                            <CalendarIcon className="size-3.5" />{new Date(task.due_date).toLocaleDateString(appLocale())}
+                          </span>
+                        )}
+                        <span className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap">
+                          <PriorityBadge value={task.priority} compact />
+                          <StatusBadge value={task.status} compact />
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))
+          )}
+          {relevantTasks.length > taskList.length && (
+            <p className="text-13 text-muted-foreground">{trx('{{count}} / {{count1}} task hiển thị', { count: taskList.length, count1: relevantTasks.length })}</p>
           )}
         </div>
 
-        <div className="space-y-3">
+        <section className="min-w-0 space-y-4">
           <div className="flex items-center justify-between gap-2">
-            <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">{tr('Lịch của tôi')}</div>
-            <button
-              type="button"
-              onClick={openCreateEventModal}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 px-2.5 py-1 text-[11px] font-medium text-blue-300 hover:border-blue-400/50 hover:bg-blue-500/20 hover:text-foreground transition-colors"
-            >
-              <span className="text-sm leading-none">＋</span>
-              <span>{tr('Thêm sự kiện')}</span>
-            </button>
+            <h4 className="text-13 font-semibold text-foreground">{tr('Lịch của tôi')}</h4>
+            <Button variant="outline" size="sm" onClick={openCreateEventModal}>{tr('Thêm sự kiện…')}</Button>
           </div>
-          <div className="bg-card border border-border/60 rounded-xl p-3 space-y-2">
+          <div className="rounded-xl border border-border bg-card overflow-hidden">
             {events.length === 0 ? (
-              <div className="text-sm text-muted-foreground py-6 text-center">{tr('Không có sự kiện trong khoảng thời gian hiện tại')}</div>
+              <EmptyState compact icon={<CalendarIcon className="size-6" />} title={tr('Không có sự kiện trong khoảng thời gian hiện tại')} />
             ) : (
               events.slice(0, 12).map(event => (
                 <button
                   key={event.id}
                   type="button"
                   onClick={() => setSelectedEvent(event)}
-                  className="w-full rounded-lg border border-border/60 bg-card px-3 py-2 shadow-sm text-left hover:border-blue-500/40 hover:bg-background/50 transition-colors"
+                  className="w-full flex items-start gap-3 px-5 py-3 border-b border-border/40 last:border-b-0 text-left hover:bg-muted/50"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-sm text-foreground font-medium truncate">{event.title}</p>
-                    <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: event.color || '#3b82f6' }} />
-                  </div>
-                  <p className="text-xs text-foreground/80 mt-1">{new Date(event.start_at).toLocaleString(appLocale())}</p>
-                  {event.location && <p className="text-[11px] text-muted-foreground mt-1">📍 {event.location}</p>}
+                  <span className="mt-1.5 size-2 rounded-full shrink-0" style={{ background: event.color || '#3b82f6' }} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium text-foreground truncate">{event.title}</span>
+                    <span className="block text-13 text-muted-foreground mt-0.5">{new Date(event.start_at).toLocaleString(appLocale())}</span>
+                    {event.location && <span className="block text-13 text-muted-foreground truncate">{event.location}</span>}
+                  </span>
                 </button>
               ))
             )}
           </div>
-
-          {summaryCards.overdue.length > 0 && (
-            <div className="rounded-xl border border-red-500/20 bg-red-500/5 p-3">
-              <div className="text-xs font-semibold text-red-300 uppercase tracking-wider mb-2">{tr('Ưu tiên xử lý')}</div>
-              <div className="space-y-2">
-                {summaryCards.overdue.slice(0, 4).map(task => (
-                  <button
-                    key={task.id}
-                    type="button"
-                    onClick={() => setSelectedTaskId(task.id)}
-                    className="w-full text-left rounded-lg border border-red-500/10 bg-card px-3 py-2 hover:border-red-400/40"
-                  >
-                    <div className="text-sm text-foreground truncate">{task.title}</div>
-                    <div className="text-[11px] text-red-300 mt-1">{trx('Quá hạn từ {{v1}}', { v1: task.due_date ? new Date(task.due_date).toLocaleDateString(appLocale()) : '-' })}</div>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
+        </section>
       </div>
 
       {selectedTaskId && (
         <TaskEditorDrawer taskId={selectedTaskId} onClose={() => setSelectedTaskId(null)} />
       )}
 
-      {showEventModal && (
-        <ErpOverlay onClose={closeEventModal} className="z-50">
-          <ErpModalCard className="w-full max-w-md p-5">
-            <h3 className="text-sm font-bold text-foreground mb-4">{editingEventId ? tr('Chỉnh sửa sự kiện') : tr('Tạo sự kiện mới')}</h3>
-            <div className="space-y-3">
-              <input
-                placeholder={tr('Tiêu đề sự kiện')}
-                value={eventDraft.title ?? ''}
-                onChange={e => setEventDraft(v => ({ ...v, title: e.target.value }))}
-                className="w-full bg-muted border border-input rounded-lg px-3 py-2 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500"
+      <Dialog
+        open={showEventModal}
+        onOpenChange={open => { if (!open) closeEventModal(); }}
+        size="md"
+        dirty={!!(eventDraft.title?.trim() || eventDraft.location?.trim() || eventDraft.description?.trim())}
+      >
+        <DialogHeader>
+          <DialogTitle>{editingEventId ? tr('Chỉnh sửa sự kiện') : tr('Tạo sự kiện mới')}</DialogTitle>
+          <DialogClose />
+        </DialogHeader>
+        <DialogBody className="space-y-[1.375rem]">
+          <FormField label={tr('Tiêu đề')} required error={eventErrors.title} htmlFor="erp-inbox-event-title">
+            <Input
+              id="erp-inbox-event-title"
+              placeholder={tr('Tiêu đề sự kiện')}
+              value={eventDraft.title ?? ''}
+              onChange={e => setEventDraft(v => ({ ...v, title: e.target.value }))}
+              onBlur={() => setEventErrors(v => ({ ...v, title: eventDraft.title?.trim() ? undefined : tr('Nhập tiêu đề sự kiện') }))}
+            />
+          </FormField>
+          <FormField label={tr('Bắt đầu')} required error={eventErrors.start} htmlFor="erp-inbox-event-start">
+            <DateInput
+              id="erp-inbox-event-start"
+              type="datetime-local"
+              value={eventDraft.start_at ? new Date(eventDraft.start_at - new Date(eventDraft.start_at).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''}
+              onChange={e => setEventDraft(v => ({ ...v, start_at: e.target.value ? new Date(e.target.value).getTime() : undefined }))}
+            />
+          </FormField>
+          <Checkbox
+            checked={hasEndTime}
+            onCheckedChange={checked => {
+              setHasEndTime(checked);
+              if (!checked) setEventDraft(v => ({ ...v, end_at: undefined }));
+            }}
+            label={tr('Có thời gian / ngày kết thúc')}
+          />
+          {hasEndTime && (
+            <FormField label={tr('Kết thúc')} htmlFor="erp-inbox-event-end">
+              <DateInput
+                id="erp-inbox-event-end"
+                type="datetime-local"
+                value={eventDraft.end_at ? new Date(eventDraft.end_at - new Date(eventDraft.end_at).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''}
+                onChange={e => setEventDraft(v => ({ ...v, end_at: e.target.value ? new Date(e.target.value).getTime() : undefined }))}
               />
-              <div>
-                <label className="text-[11px] text-muted-foreground mb-1 block">{tr('Bắt đầu')}</label>
-                <input
-                  type="datetime-local"
-                  value={eventDraft.start_at ? new Date(eventDraft.start_at - new Date(eventDraft.start_at).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''}
-                  onChange={e => setEventDraft(v => ({ ...v, start_at: e.target.value ? new Date(e.target.value).getTime() : undefined }))}
-                  className="w-full bg-muted border border-input rounded-lg px-2 py-1.5 text-xs text-foreground focus:outline-none focus:border-blue-500"
-                />
-              </div>
-              <label className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs text-foreground/80 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={hasEndTime}
-                  onChange={e => {
-                    const checked = e.target.checked;
-                    setHasEndTime(checked);
-                    if (!checked) setEventDraft(v => ({ ...v, end_at: undefined }));
-                  }}
-                />
-                {tr('Có thời gian / ngày kết thúc')}
-              </label>
-              {hasEndTime && (
-                <div>
-                  <label className="text-[11px] text-muted-foreground mb-1 block">{tr('Kết thúc')}</label>
-                  <input
-                    type="datetime-local"
-                    value={eventDraft.end_at ? new Date(eventDraft.end_at - new Date(eventDraft.end_at).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''}
-                    onChange={e => setEventDraft(v => ({ ...v, end_at: e.target.value ? new Date(e.target.value).getTime() : undefined }))}
-                    className="w-full bg-muted border border-input rounded-lg px-2 py-1.5 text-xs text-foreground focus:outline-none focus:border-blue-500"
-                  />
-                </div>
-              )}
-              <input
-                placeholder={tr('Địa điểm (tùy chọn)')}
-                value={eventDraft.location ?? ''}
-                onChange={e => setEventDraft(v => ({ ...v, location: e.target.value }))}
-                className="w-full bg-muted border border-input rounded-lg px-3 py-2 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500"
-              />
-              <textarea
-                placeholder={tr('Ghi chú / note thông tin thêm (tùy chọn)')}
-                value={eventDraft.description ?? ''}
-                onChange={e => setEventDraft(v => ({ ...v, description: e.target.value }))}
-                rows={3}
-                className="w-full bg-muted border border-input rounded-lg px-3 py-2 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500 resize-y"
-              />
-            </div>
-            <div className="flex gap-2 mt-4">
-              <button
-                onClick={handleSaveEvent}
-                disabled={savingEvent || !eventDraft.title?.trim() || !eventDraft.start_at || (hasEndTime && !eventDraft.end_at)}
-                className="flex-1 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-sm rounded-lg"
-              >{savingEvent ? tr('Đang lưu...') : (editingEventId ? tr('Lưu') : tr('Tạo'))}</button>
-              <button onClick={closeEventModal} className="px-4 py-2 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg text-sm">{tr('Huỷ')}</button>
-            </div>
-          </ErpModalCard>
-        </ErpOverlay>
-      )}
+            </FormField>
+          )}
+          <Input
+            placeholder={tr('Địa điểm (tùy chọn)')}
+            value={eventDraft.location ?? ''}
+            onChange={e => setEventDraft(v => ({ ...v, location: e.target.value }))}
+          />
+          <Textarea
+            placeholder={tr('Ghi chú / note thông tin thêm (tùy chọn)')}
+            value={eventDraft.description ?? ''}
+            onChange={e => setEventDraft(v => ({ ...v, description: e.target.value }))}
+            rows={3}
+          />
+        </DialogBody>
+        <DialogFooter>
+          <Button variant="secondary" onClick={closeEventModal}>{tr('Huỷ')}</Button>
+          <Button
+            onClick={handleSaveEvent}
+            loading={savingEvent}
+          >{editingEventId ? tr('Lưu') : tr('Tạo')}</Button>
+        </DialogFooter>
+      </Dialog>
 
-      {selectedEvent && (
-        <ErpOverlay onClose={() => setSelectedEvent(null)} className="z-50" backdropClassName="bg-black/50">
-          <ErpModalCard className="w-full max-w-sm p-5">
-            <h3 className="text-sm font-bold text-foreground mb-2">{selectedEvent.title}</h3>
-            <p className="text-xs text-muted-foreground">
-              {new Date(selectedEvent.start_at).toLocaleString(appLocale())}
-              {selectedEvent.end_at && selectedEvent.end_at > selectedEvent.start_at
-                ? ` → ${new Date(selectedEvent.end_at).toLocaleString(appLocale())}`
-                : ''}
-            </p>
-            {selectedEvent.location && <p className="text-xs text-muted-foreground mt-1">📍 {selectedEvent.location}</p>}
-            {selectedEvent.description && <p className="text-xs text-foreground/80 mt-2 whitespace-pre-wrap">{selectedEvent.description}</p>}
-            <div className="flex gap-2 mt-4 justify-end">
-              <button
-                onClick={() => openEditEventModal(selectedEvent)}
-                className="px-3 py-1.5 text-xs text-blue-300 hover:text-white hover:bg-blue-600 rounded-lg"
-              >{tr('Sửa')}</button>
-              <button
+      <Dialog open={selectedEvent !== null} onOpenChange={open => { if (!open) setSelectedEvent(null); }} size="sm">
+        {selectedEvent && (
+          <>
+            <DialogHeader>
+              <DialogTitle>{selectedEvent.title}</DialogTitle>
+              <DialogClose />
+            </DialogHeader>
+            <DialogBody className="space-y-1">
+              <p className="text-xs text-muted-foreground">
+                {new Date(selectedEvent.start_at).toLocaleString(appLocale())}
+                {selectedEvent.end_at && selectedEvent.end_at > selectedEvent.start_at
+                  ? ` → ${new Date(selectedEvent.end_at).toLocaleString(appLocale())}`
+                  : ''}
+              </p>
+              {selectedEvent.location && <p className="text-xs text-muted-foreground">📍 {selectedEvent.location}</p>}
+              {selectedEvent.description && <p className="pt-2 text-xs text-foreground/80 whitespace-pre-wrap">{selectedEvent.description}</p>}
+            </DialogBody>
+            <DialogFooter>
+              <Button variant="outline" size="sm" onClick={() => openEditEventModal(selectedEvent)}>{tr('Sửa')}</Button>
+              <Button
+                variant="destructive"
+                size="sm"
                 onClick={() => {
                   setDeleteTarget(selectedEvent);
                   setSelectedEvent(null);
                 }}
-                className="px-3 py-1.5 text-xs font-medium text-red-300 border border-red-500/30 bg-red-500/10 hover:text-white hover:bg-red-600 rounded-lg"
-              >{tr('Xoá')}</button>
-              <button onClick={() => setSelectedEvent(null)} className="px-3 py-1.5 text-xs text-foreground/80 hover:text-foreground hover:bg-muted rounded-lg">{tr('Đóng')}</button>
-            </div>
-          </ErpModalCard>
-        </ErpOverlay>
-      )}
+              >{tr('Xoá')}</Button>
+              <Button variant="secondary" size="sm" onClick={() => setSelectedEvent(null)}>{tr('Đóng')}</Button>
+            </DialogFooter>
+          </>
+        )}
+      </Dialog>
 
       {deleteTarget && (
         <ConfirmDialog

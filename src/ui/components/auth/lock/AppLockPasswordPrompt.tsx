@@ -8,26 +8,46 @@ import { createRoot } from 'react-dom/client';
 import ipc from '@/lib/ipc';
 import { LockIcon } from '@/components/common/icons';
 import { tr } from '../../../../shared/i18n';
+import {
+  Button,
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Input,
+} from '@/components/ui';
+
+/** Dialog exit time (ui-motion: 150 ms); the prompt unmounts after it has closed. */
+const EXIT_MS = 150;
 
 function AppLockPasswordPrompt({ reason, onDone, onCancel }: { reason: string; onDone: () => void; onCancel: () => void }) {
   const [password, setPassword] = React.useState('');
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState('');
+  const [open, setOpen] = React.useState(true);
+  const inputRef = React.useRef<HTMLInputElement>(null);
 
-  React.useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onCancel(); };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onCancel]);
+  // Close the dialog first so it animates out, then report the result.
+  const finish = (done: () => void) => {
+    setOpen(false);
+    window.setTimeout(done, EXIT_MS);
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (busy || !password) return;
+    if (busy) return;
+    if (!password) {
+      setError(tr('Nhập mật khẩu khoá màn hình.'));
+      inputRef.current?.focus();
+      return;
+    }
     setBusy(true);
     setError('');
     try {
       const res = await ipc.lockScreen?.verify({ password });
-      if (res?.success) onDone();
+      if (res?.success) finish(onDone);
       else setError(res?.error || tr('Sai mật khẩu'));
     } catch (err: any) {
       setError(err?.message || tr('Không kiểm được mật khẩu'));
@@ -37,30 +57,29 @@ function AppLockPasswordPrompt({ reason, onDone, onCancel }: { reason: string; o
   };
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4" onClick={onCancel}>
-      <form onSubmit={submit} onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xs space-y-4 overflow-hidden rounded-2xl border border-input bg-card p-5 shadow-2xl">
-        <div className="flex items-center gap-2">
-          <LockIcon className="h-5 w-5 text-muted-foreground" />
-          <h3 className="text-base font-semibold text-foreground">{tr('Nhập mật khẩu khoá màn hình')}</h3>
-        </div>
-        <p className="text-xs leading-relaxed text-muted-foreground">{reason}</p>
-        <input type="password" autoFocus autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)}
-          aria-label={tr('Mật khẩu khoá màn hình')}
-          className="w-full rounded-lg border border-input bg-muted px-3 py-2 text-sm text-foreground focus:border-blue-500 focus:outline-none" />
-        {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
-        <div className="flex gap-2">
-          <button type="button" onClick={onCancel}
-            className="flex-1 rounded-xl py-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
-            {tr('Huỷ')}
-          </button>
-          <button type="submit" disabled={busy || !password}
-            className="flex-1 rounded-xl bg-blue-600 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-500 disabled:opacity-50">
-            {busy ? tr('Đang kiểm...') : tr('Tiếp tục')}
-          </button>
-        </div>
+    <Dialog open={open} onOpenChange={(next) => { if (!next) finish(onCancel); }} size="sm" dirty={password !== ''}>
+      <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <LockIcon className="size-5 text-muted-foreground" />
+            {tr('Nhập mật khẩu khoá màn hình')}
+          </DialogTitle>
+          <DialogClose />
+        </DialogHeader>
+        <DialogBody>
+          <p className="text-13 leading-relaxed text-muted-foreground">{reason}</p>
+          <Input ref={inputRef} type="password" autoFocus autoComplete="off" value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            aria-label={tr('Mật khẩu khoá màn hình')} invalid={!!error}
+            className="w-full" />
+          {error && <p role="alert" className="text-13 text-destructive">{error}</p>}
+        </DialogBody>
+        <DialogFooter>
+          <Button variant="secondary" onClick={() => finish(onCancel)}>{tr('Huỷ')}</Button>
+          <Button type="submit" loading={busy}>{tr('Tiếp tục')}</Button>
+        </DialogFooter>
       </form>
-    </div>
+    </Dialog>
   );
 }
 

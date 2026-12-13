@@ -1,0 +1,60 @@
+{
+  "name": "group_image",
+  "description": "Group photo changed",
+  "input": {
+    "kind": "delta",
+    "delta": {
+      "__typename": "SlideUQPPThreadImage",
+      "uq_seq_id": "100123",
+      "thread_fbid": "800000000000777",
+      "thread_image": {
+        "uri": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/group.jpg?stp=dst-jpg&_nc_ht=x&oe=6960A1B2&oh=00_AbC"
+      },
+      "message": {
+        "id": "mid.$cAAAgim001",
+        "message_id": "mid.$cAAAgim001",
+        "thread_fbid": "800000000000777",
+        "sender_fbid": "100000000000003",
+        "timestamp_ms": "1796999995000",
+        "offline_threading_id": "74000000000gim001",
+        "content": {
+          "__typename": "SlideMessageAdminText",
+          "text_fragments": [
+            {
+              "plaintext": "Lan Nguyen changed the group photo."
+            }
+          ]
+        },
+        "content_type": "",
+        "text_body": "",
+        "sender": {
+          "name": "Lan Nguyen",
+          "id": "100000000000003",
+          "igid": "5550003",
+          "user_dict": {
+            "interop_messaging_user_fbid": "100000000000003",
+            "username": "lan.nguyen",
+            "full_name": "Lan Nguyen",
+            "id": "5550003",
+            "profile_pic_url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550003.jpg?stp=dst-jpg&_nc_ht=x&oe=6960A1B2&oh=00_AbC",
+            "is_verified": false,
+            "pk": "5550003"
+          }
+        }
+      }
+    }
+  },
+  "events": [
+    {
+      "type": "groupImage",
+      "data": {
+        "threadId": "800000000000777",
+        "actorId": "100000000000003",
+        "avatarUrl": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/group.jpg?stp=dst-jpg\u0026_nc_ht=x\u0026oe=6960A1B2\u0026oh=00_AbC",
+        "timestamp": 1796999995000,
+        "messageId": "mid.$cAAAgim001",
+        "text": "Lan Nguyen changed the group photo."
+      }
+    }
+  ]
+}

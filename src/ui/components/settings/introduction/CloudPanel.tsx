@@ -66,7 +66,7 @@ function portOf(service: TunnelServiceId): number | undefined {
 
 // ─── HTML pieces for BulletList / StepList (HTML strings: use class, not className) ──────
 
-const CODE_CLASS = 'rounded border border-border px-1 font-mono text-[11px] text-foreground';
+const CODE_CLASS = 'rounded border border-border px-1 font-mono text-11 text-foreground';
 const bold = (html: string) => `<strong class="text-foreground">${html}</strong>`;
 const mono = (html: string) => `<code class="${CODE_CLASS}">${html}</code>`;
 
@@ -102,9 +102,9 @@ function InfoTile({ title, meta, badge, desc }: { title: string; meta?: string; 
       <p className="flex flex-wrap items-center gap-1.5 text-foreground text-xs font-semibold">
         {title}
         {badge && <Badge text={badge} color="bg-primary/15 text-primary" />}
-        {meta && <span className="text-muted-foreground text-[11px] font-normal">{meta}</span>}
+        {meta && <span className="text-muted-foreground text-11 font-normal">{meta}</span>}
       </p>
-      <p className="text-muted-foreground text-[11px] leading-relaxed" dangerouslySetInnerHTML={{ __html: desc }} />
+      <p className="text-muted-foreground text-11 leading-relaxed" dangerouslySetInnerHTML={{ __html: desc }} />
     </div>
   );
 }

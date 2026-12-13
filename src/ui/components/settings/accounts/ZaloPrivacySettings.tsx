@@ -129,7 +129,7 @@ export default function ZaloPrivacySettings({ accountId }: { accountId: string }
                   {value === null && <option value="">{tr('Không rõ')}</option>}
                   {(def.options || []).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                 </Select>
-                <p className="text-[11px] leading-4 text-muted-foreground">{def.hint}</p>
+                <p className="text-11 leading-4 text-muted-foreground">{def.hint}</p>
               </div>
             );
           })}
@@ -142,7 +142,7 @@ export default function ZaloPrivacySettings({ accountId }: { accountId: string }
           <p className="flex items-center gap-2 text-sm text-foreground">
             {trx('<0/>Xác thực 2 lớp: {{v1}}', { 0: <ShieldIcon className="h-4 w-4 text-muted-foreground" />, v1: twoFactor === null ? tr('không rõ') : twoFactor ? tr('đang bật') : tr('đang tắt') })}
           </p>
-          <p className="text-[11px] leading-4 text-muted-foreground">{tr('Bật / tắt trên app Zalo điện thoại.')}</p>
+          <p className="text-11 leading-4 text-muted-foreground">{tr('Bật / tắt trên app Zalo điện thoại.')}</p>
         </section>
       )}
     </div>

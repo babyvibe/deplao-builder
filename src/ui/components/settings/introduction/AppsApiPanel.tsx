@@ -24,7 +24,7 @@ import { trx } from '@/lib/i18n/trx';
 
 // ─── HTML pieces for BulletList / StepList (HTML strings: use class, not className) ──────
 
-const CODE_CLASS = 'rounded border border-border px-1 font-mono text-[11px] text-foreground';
+const CODE_CLASS = 'rounded border border-border px-1 font-mono text-11 text-foreground';
 const bold = (html: string) => `<strong class="text-foreground">${html}</strong>`;
 const mono = (html: string) => `<code class="${CODE_CLASS}">${html}</code>`;
 
@@ -40,7 +40,7 @@ function Code({ children }: { children: React.ReactNode }) {
 
 function CodeBlock({ children }: { children: string }) {
   return (
-    <pre className="overflow-x-auto whitespace-pre rounded-lg border border-border bg-muted px-3 py-2 font-mono text-[11px] leading-relaxed text-foreground">
+    <pre className="overflow-x-auto whitespace-pre rounded-lg border border-border bg-muted px-3 py-2 font-mono text-11 leading-relaxed text-foreground">
       {children}
     </pre>
   );
@@ -63,9 +63,9 @@ function InfoTile({ title, meta, desc }: { title: string; meta?: string; desc: s
     <div className="bg-muted rounded-lg p-3 space-y-1">
       <p className="flex flex-wrap items-center gap-1.5 text-foreground text-xs font-semibold">
         {title}
-        {meta && <span className="text-muted-foreground text-[11px] font-normal">{meta}</span>}
+        {meta && <span className="text-muted-foreground text-11 font-normal">{meta}</span>}
       </p>
-      <p className="text-muted-foreground text-[11px] leading-relaxed" dangerouslySetInnerHTML={{ __html: desc }} />
+      <p className="text-muted-foreground text-11 leading-relaxed" dangerouslySetInnerHTML={{ __html: desc }} />
     </div>
   );
 }
@@ -110,7 +110,7 @@ export function AppsApiPanel() {
           {trx('API là "cửa" để phần mềm khác làm việc với Deplao như một người dùng: đọc hội thoại, gửi tin, cập nhật khách hàng, chạy workflow… Mỗi hệ thống dùng một <0>API key</0> riêng — giống mật khẩu, kèm danh sách <1>quyền (scope)</1> cho biết key được làm gì.', { 0: <strong className="text-foreground" />, 1: <strong className="text-foreground" /> })}
         </Paragraph>
         <BulletList items={[
-          tr('{{v1}} tài khoản, chat Zalo / Facebook / Telegram, nhóm, nhãn, danh bạ, CRM, workflow, tích hợp, ERP, AI, báo cáo, media, nhân viên.', { v1: bold(tr('Gần 300 thao tác:')) }),
+          tr('{{v1}} tài khoản, chat Zalo / Facebook / WhatsApp / Instagram / Telegram, nhóm, nhãn, danh bạ, CRM, workflow, tích hợp, ERP, AI, báo cáo, media, nhân viên.', { v1: bold(tr('Gần 300 thao tác:')) }),
           tr('{{v1}}, cổng mặc định {{v2}} (chung server với kết nối nhân viên). {{v3}} cho tới khi bạn bật; mọi lời gọi đều cần API key do bạn tạo.', { v1: bold(tr('Chạy ngay trên máy cài Deplao')), v2: mono('9900'), v3: bold(tr('Mặc định tắt')) }),
           tr('{{v1}} tin gửi bằng API vẫn hiện trong khung chat, được lưu và kích hoạt workflow như khi bạn tự gửi.', { v1: bold(tr('Đi đúng luồng của app:')) }),
           tr('Gửi key trong header {{v1}} (hoặc {{v2}}).', { v1: mono('Authorization: Bearer dpk_…'), v2: mono('X-Api-Key') }),

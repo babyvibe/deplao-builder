@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import { RenderErrorBoundary } from './components/app/RenderErrorBoundary';
 import './index.css';
+import { installInputModality } from './lib/app/inputModality';
 import Logger from '../utils/Logger';
 
 // Every import above has loaded and run: main's boot watchdog (electron/app/bootWatchdog.ts) reads this to tell a stalled
@@ -33,6 +34,9 @@ window.addEventListener('dragover', (event) => {
 window.addEventListener('drop', (event) => {
   if (!event.defaultPrevented) event.preventDefault();
 });
+
+// Track keyboard vs mouse input for popup motion (index.css html[data-input='kbd'])
+installInputModality();
 
 // A render error that no inner boundary catches would make React unmount everything (blank window): show a reload screen
 ReactDOM.createRoot(document.getElementById('root')!).render(

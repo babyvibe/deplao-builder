@@ -4,6 +4,7 @@ import { DEFAULT_CONFIGS } from '../nodes/workflowConfig';
 import { Channel } from '../../../../configs/channels/channelConfig';
 import { AwardIcon, BellIcon, BookIcon, BookmarkIcon, BotIcon, BrainIcon, CalendarIcon, ChartIcon, ChatIcon, CheckIcon, ClipboardListIcon, ClockIcon, CreditCardIcon, CrownIcon, DollarIcon, EditIcon, FileTextIcon, GiftIcon, HardDriveIcon, HomeIcon, ImageIcon, InboxIcon, KeyIcon, LightningIcon, LinkIcon, MaximizeIcon, MegaphoneIcon, MinimizeIcon, PackageIcon, PinIcon, PluginIcon, RefreshIcon, RocketIcon, SendIcon, SettingsIcon, ShieldIcon, ShoppingCartIcon, ShuffleIcon, SmartphoneIcon, StarIcon, TagIcon, TargetIcon, TrendingUpIcon, TruckIcon, UserCheckIcon, UserIcon, UsersIcon, WaveIcon, WifiIcon } from '@/components/common/icons';
 import { tr } from '../../../../shared/i18n';
+import type { BrandKey } from '@/components/common/brand/brandLogos';
 
 
 // ── Template types ─────────────────────────────────────────────────────────────
@@ -32,6 +33,8 @@ export interface WorkflowTemplate {
   category: TemplateCategory;
   tags: string[];
   icon: string | React.ReactNode;
+  /** Single-brand template: the store draws this logo instead of `icon`. */
+  brand?: BrandKey;
   difficulty: 'easy' | 'medium' | 'advanced';
   channel?: Channel;
   nodes: TemplateNode[];
@@ -337,7 +340,7 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
 
   // ━━━━━ 7. Log orders to Google Sheets ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   {
-    id: 'tpl-order-to-sheets',
+    id: 'tpl-order-to-sheets', brand: 'google-sheets',
     name: tr('Ghi đơn hàng vào Google Sheets'),
     description: tr('Khi nhận tin nhắn chứa "đặt hàng", tự động lấy thông tin người gửi và ghi vào Google Sheets. Quản lý đơn hàng không cần thao tác tay.'),
     category: 'quan-ly',
@@ -548,7 +551,7 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
 
   // ━━━━━ 15. Log new customer info to Notion ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   {
-    id: 'tpl-notion-crm',
+    id: 'tpl-notion-crm', brand: 'notion',
     name: tr('Lưu khách hàng mới vào Notion'),
     description: tr('Khi chấp nhận lời mời kết bạn, tự động lấy thông tin và tạo trang mới trong Notion Database. Biến Notion thành CRM đơn giản.'),
     category: 'thong-bao',

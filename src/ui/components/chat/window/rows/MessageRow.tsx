@@ -16,6 +16,7 @@ import ZaloOaCard from '../../zalo/messages/ZaloOaCard';
 import { isFacebook, isTelegram as isTelegramCh, isTelegramUser } from '@/lib/channels/channelHelper';
 import { isFromUpgradedGroup } from '@/lib/chat/telegram/upgradedGroup';
 import { BankCardBubble } from '../../messages/MessageBubbles';
+import { WaMediaTemplateExtras } from '../../whatsapp/WaMessageBubble';
 import { getTelegramPostMeta } from '@/lib/media/mediaResolver';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import { useEmployeeStore } from '@/store/employee/employeeStore';
@@ -47,6 +48,8 @@ import { TelegramPostRowFooter } from '../channels/telegram/TelegramPostRowFoote
 import { handleTelegramInlineButton } from '@/lib/chat/links/chatLinks';
 import type { MessageRowContext } from './rowContext';
 import { UnreadDivider } from './UnreadDivider';
+import ShipOrderCardRow from './ShipOrderCardRow';
+import { SHIP_ORDER_MSG_TYPE } from '../../../../../shared/integrations/nhanhship/constants';
 
 /** Date marker (the first displayed message of each calendar day) */
 function renderDaySeparator(timestamp: number) {
@@ -54,7 +57,7 @@ function renderDaySeparator(timestamp: number) {
   return (
     // Not part of the copied text when selecting across days (like the other controls around the messages)
     <div className="flex justify-center w-full my-2 select-none" data-day-label={label}>
-      <span className="text-[11px] text-white bg-black/20 dark:bg-white/15 px-2.5 py-0.5 rounded-full">{label}</span>
+      <span className="text-11 text-white bg-black/20 dark:bg-white/15 px-2.5 py-0.5 rounded-full">{label}</span>
     </div>
   );
 }
@@ -122,6 +125,17 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
     return renderSystemNoticeRow(ctx, { msg, idx, daySeparator, isTelegramPinnedNotice });
   }
 
+  // ── Ship Nhanh order card: its own row (no bubble, no message menu, not part of multi-select) ──
+  if (msg.msg_type === SHIP_ORDER_MSG_TYPE) {
+    const cardCustomer = activeContact?.alias || activeContact?.display_name || '';
+    return (
+      <>
+        {daySeparator}
+        <ShipOrderCardRow msg={msg} customerName={cardCustomer} />
+      </>
+    );
+  }
+
   // Start of a message run (sender changed / more than 30 minutes apart): show the sender's name in the group. Date marker: daySeparator.
   const startsRun = !prevMsg ||
     (msg.timestamp - prevMsg.timestamp > 30 * 60 * 1000) ||
@@ -148,7 +162,7 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
         : groupRankLabel(msg.channel, (groupMember as any)?.role))
     : '';
   const senderAvatarFallback = !isSent ? (
-    <PeerInitials id={msg.sender_id} name={displayName} fallback="U" className="w-7 h-7 text-[10px]" />
+    <PeerInitials id={msg.sender_id} name={displayName} fallback="U" className="w-7 h-7 text-10" />
   ) : null;
 
   const isRecalled = msg.is_recalled === 1 || msg.status === 'recalled' || msg.msg_type === 'recalled';
@@ -290,7 +304,7 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
           <div className="w-5 h-5 flex-shrink-0 self-center mb-1">
             <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${isMsgSelected ? 'bg-blue-500 border-blue-500' : 'border-border-strong bg-transparent'}`}>
               {isMsgSelected && (
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3"><polyline points="20 6 9 17 4 12"/></svg>
+                <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3"><polyline points="20 6 9 17 4 12"/></svg>
               )}
             </div>
           </div>
@@ -331,7 +345,7 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
             {showGroupName && !nameInBubble && (
               <p className="flex items-center gap-2 mb-0.5 px-1 min-w-0 max-w-full">
                 <span className={`chat-peer-${senderPeer ?? 5} chat-peer-name pv-name truncate text-xs font-semibold`}>{displayName}</span>
-                {senderRank && <span className="chat-rank shrink-0 rounded-full px-1.5 py-px text-[10px] leading-4">{senderRank}</span>}
+                {senderRank && <span className="chat-rank shrink-0 rounded-full px-1.5 py-px text-10 leading-4">{senderRank}</span>}
               </p>
             )}
             {/* Forwarded sticker (no frame): the source sits right above the sticker */}
@@ -359,7 +373,7 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
               <div className={`flex items-center gap-2 min-w-0 ${bubbleShell ? `px-2.5 pt-1.5${quoteShell ? '' : ' pb-1.5'}` : 'mb-0.5'}${nameShell ? ' w-0 min-w-full' : ''}`}>
                 <button
                   type="button"
-                  className={`chat-peer-${senderPeer ?? 5} chat-peer-name pv-name min-w-0 truncate text-left text-[13px] font-semibold leading-5 hover:underline`}
+                  className={`chat-peer-${senderPeer ?? 5} chat-peer-name pv-name min-w-0 truncate text-left text-13 font-semibold leading-5 hover:underline`}
                   onClick={(e) => {
                     e.stopPropagation();
                     setUserProfilePopup({ userId: msg.sender_id, x: e.clientX, y: e.clientY });
@@ -368,7 +382,7 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
                   {displayName}
                 </button>
                 {senderRank && (
-                  <span className="chat-rank ml-auto shrink-0 rounded-full px-1.5 py-px text-[11px] leading-4">{senderRank}</span>
+                  <span className="chat-rank ml-auto shrink-0 rounded-full px-1.5 py-px text-11 leading-4">{senderRank}</span>
                 )}
               </div>
             )}
@@ -471,6 +485,8 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
                   telegramPostMeta={telegramPostMeta} inlineTime={inlineTime && !telegramChipsInFrame} outgoingStatus={outgoingStatus} />
               )}
             />
+            {/* WhatsApp business message with a photo / video / file header: its footer and buttons under the media */}
+            {msg.channel === 'whatsapp' && <WaMediaTemplateExtras msg={msg} />}
             </MessageTimeElsewhereContext.Provider>
             </BubbleEmbedContext.Provider>
             </TelegramPostLayoutContext.Provider>
@@ -483,7 +499,7 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
                 trailingSpacerClass={inlineTimeSpacerClass(!!outgoingStatus, (msg as any).ttl)} />
             )}
             {!telegramPostMeta && (inlineTime || timeOnReactionRow) ? (
-              <span className="absolute bottom-1.5 right-2.5 inline-flex items-center gap-0.5 text-[11px] leading-none text-subtle-foreground select-none cursor-default"
+              <span className="absolute bottom-1.5 right-2.5 inline-flex items-center gap-0.5 text-11 leading-none text-subtle-foreground select-none cursor-default"
                 title={formatFullDateTime(msg.timestamp)}>
                 <TtlMark ttl={(msg as any).ttl} sentAt={msg.timestamp} />
                 {formatBubbleTime(msg.timestamp)}

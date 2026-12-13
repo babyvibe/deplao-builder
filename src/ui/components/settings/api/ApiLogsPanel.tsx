@@ -7,6 +7,7 @@ import ipc, { ApiKeyRecord, ApiRequestLogRow } from '@/lib/ipc';
 import { Spinner } from '@/components/common/PageLoading';
 import { Badge, btn, ErrorBox, fmtTime, httpTone, inputCls } from './apiUi';
 import { tr } from '../../../../shared/i18n';
+import { Select } from '@/components/ui';
 
 export function principalLabel(principalId: string, keyNames: Map<string, string>): string {
   if (keyNames.has(principalId)) return keyNames.get(principalId)!;
@@ -44,12 +45,12 @@ export default function ApiLogsPanel() {
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-2">
-        <select className={cn(inputCls, 'w-auto min-w-[220px]')} value={filter} onChange={e => setFilter(e.target.value)}>
+        <Select wrapperClassName="w-auto min-w-[13.75rem]" value={filter} onChange={e => setFilter(e.target.value)}>
           <option value="">{tr('Mọi key')}</option>
           {keys.map(k => <option key={k.id} value={k.id}>{k.name}</option>)}
-        </select>
-        <button type="button" className={btn.secondary} onClick={load} disabled={loading}>{tr('Tải lại')}</button>
-        <span className="text-[11px] text-subtle-foreground">{tr('200 request gần nhất. Không lưu nội dung request.')}</span>
+        </Select>
+        <button type="button" className={`press ${btn.secondary}`} onClick={load} disabled={loading}>{tr('Tải lại')}</button>
+        <span className="text-11 text-subtle-foreground">{tr('200 request gần nhất. Không lưu nội dung request.')}</span>
       </div>
       <ErrorBox message={error} />
       {loading && rows.length === 0 ? (
@@ -65,7 +66,7 @@ export function LogTable({ rows, keyNames }: { rows: ApiRequestLogRow[]; keyName
   if (rows.length === 0) return <p className="text-xs text-subtle-foreground">{tr('Chưa có request nào.')}</p>;
   return (
     <div className="bg-card rounded-xl p-2 overflow-x-auto">
-      <table className="w-full text-[11px]">
+      <table className="w-full text-11">
         <thead>
           <tr className="text-subtle-foreground text-left">
             <th className="py-1 px-2 font-medium">{tr('Thời gian')}</th>

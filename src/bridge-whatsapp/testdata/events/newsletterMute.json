@@ -1,0 +1,9 @@
+[
+  {
+    "type": "newsletterMute",
+    "data": {
+      "jid": "120363098765432109@newsletter",
+      "muted": true
+    }
+  }
+]

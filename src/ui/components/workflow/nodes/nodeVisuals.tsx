@@ -9,14 +9,18 @@ import {
   BarChartIcon, BellOffIcon, BookIcon, BoxIcon, BrainIcon, CalendarIcon, CheckCircleIcon,
   ClipboardListIcon, ClockIcon, CreditCardIcon, CrownIcon, EditIcon, FileIcon, FileTextIcon,
   GlobeIcon, HashIcon, HeartIcon, ImageIcon, InboxIcon, LightningIcon, LinkIcon, LockIcon,
-  MailIcon, MapPinIcon, MenuIcon, MessageCircleIcon, MessageSquareIcon, MusicIcon, PackageIcon,
+  MailIcon, MenuIcon, MessageCircleIcon, MessageSquareIcon, MusicIcon, PackageIcon,
   PaperclipIcon, PinIcon, PlayIcon, RepeatIcon, ReplyIcon, SearchIcon, SendIcon, ShareIcon,
   ShieldIcon, ShoppingCartIcon, ShuffleIcon, SmileIcon, SparklesIcon, TagIcon, TargetIcon,
   TerminalIcon, TrashIcon, TruckIcon, UndoIcon, UserCheckIcon, UserIcon, UserPlusIcon, UsersIcon,
   WebhookIcon,
 } from '@/components/common/icons';
-import { FacebookIcon, TelegramIcon, ZaloIcon, MESSENGER_GRADIENT } from '@/components/common/avatars/ChannelBadge';
+import { FacebookIcon, TelegramIcon, ZaloIcon, WhatsAppIcon, InstagramIcon, MESSENGER_GRADIENT, INSTAGRAM_GRADIENT } from '@/components/common/avatars/ChannelBadge';
 import { tr } from '../../../../shared/i18n';
+import { retiredIntegrationOfNode } from '../../../../shared/integrations/retiredIntegrations';
+import { getChannelLabel } from '../../../../configs/channels/channelConfig';
+import { BrandLogo } from '@/components/common/brand/BrandLogo';
+import type { BrandKey } from '@/components/common/brand/brandLogos';
 
 type IconComponent = (props: { className?: string }) => JSX.Element;
 
@@ -105,7 +109,6 @@ export const PALETTE_GROUP_FAMILY: Record<string, NodeFamily> = {
   [tr('Đầu ra & API')]: 'output',
   [tr('POS / Bán hàng')]: 'pos',
   [tr('Thanh toán')]: 'payment',
-  [tr('Vận chuyển')]: 'shipping',
 };
 
 const POS_PREFIXES = ['kiotviet.', 'haravan.', 'sapo.', 'nhanh.', 'pancake.'];
@@ -121,13 +124,14 @@ export function getNodeFamily(type: string): NodeFamily {
   if (t.startsWith('output.')) return 'output';
   if (POS_PREFIXES.some(p => t.startsWith(p))) return 'pos';
   if (t.startsWith('payment.')) return 'payment';
-  if (t.startsWith('ghn.') || t.startsWith('ghtk.')) return 'shipping';
+  // Old GHN / GHTK steps keep their shipping look so owners can spot them in old workflows
+  if (retiredIntegrationOfNode(t)) return 'shipping';
   return 'action';
 }
 
 // ─── Channel ─────────────────────────────────────────────────────────────────
 
-export type NodeChannel = 'zalo' | 'facebook' | 'telegram_user' | 'telegram_bot';
+export type NodeChannel = 'zalo' | 'facebook' | 'telegram_user' | 'telegram_bot' | 'whatsapp' | 'instagram';
 
 const ITEM_BY_TYPE: Record<string, { label: string; desc: string; channel?: string }> = (() => {
   const map: Record<string, { label: string; desc: string; channel?: string }> = {};
@@ -140,7 +144,8 @@ const ITEM_BY_TYPE: Record<string, { label: string; desc: string; channel?: stri
 export function getNodeChannel(type: string): NodeChannel | undefined {
   const t = type || '';
   const declared = ITEM_BY_TYPE[t]?.channel;
-  if (declared === 'zalo' || declared === 'facebook' || declared === 'telegram_user' || declared === 'telegram_bot') {
+  if (declared === 'zalo' || declared === 'facebook' || declared === 'telegram_user' || declared === 'telegram_bot'
+    || declared === 'whatsapp' || declared === 'instagram') {
     return declared;
   }
   if (declared === 'both') return undefined;
@@ -148,14 +153,19 @@ export function getNodeChannel(type: string): NodeChannel | undefined {
   if (t.startsWith('fb.')) return 'facebook';
   if (t.startsWith('tgbot.')) return 'telegram_bot';
   if (t.startsWith('tg.')) return 'telegram_user';
+  if (t.startsWith('wa.')) return 'whatsapp';
+  if (t.startsWith('ig.')) return 'instagram';
   return undefined;
 }
 
+// Getters keep the shared channel names current with the UI language.
 export const CHANNEL_NAME: Record<NodeChannel, string> = {
-  zalo: 'Zalo',
-  facebook: 'Facebook Messenger',
-  telegram_user: 'Telegram',
-  telegram_bot: 'Telegram Bot',
+  get zalo() { return getChannelLabel('zalo'); },
+  get facebook() { return getChannelLabel('facebook'); },
+  get telegram_user() { return getChannelLabel('telegram_user'); },
+  get telegram_bot() { return getChannelLabel('telegram_bot'); },
+  get whatsapp() { return getChannelLabel('whatsapp'); },
+  get instagram() { return getChannelLabel('instagram'); },
 };
 
 /** Node description from the palette catalogue (empty for engine-only types). */
@@ -207,8 +217,6 @@ const OP_ICONS: Record<string, IconComponent> = {
   httpRequest: GlobeIcon, log: TerminalIcon,
   lookupCustomer: UserIcon, lookupOrder: ClipboardListIcon, lookupProduct: BoxIcon,
   createOrder: ShoppingCartIcon, getInventory: PackageIcon, getTransactions: CreditCardIcon,
-  getTracking: MapPinIcon, getProvinces: MapPinIcon, getDistricts: MapPinIcon,
-  getWards: MapPinIcon, getServices: ClipboardListIcon,
 };
 
 export function getNodeIcon(type: string): IconComponent {
@@ -216,8 +224,26 @@ export function getNodeIcon(type: string): IconComponent {
   const op = t.split('.').pop() || '';
   if (getNodeFamily(t) === 'trigger') return TRIGGER_ICONS[op] || LightningIcon;
   if (t === 'notify.telegram') return SendIcon;
-  if (t.startsWith('ghn.createOrder') || t.startsWith('ghtk.createOrder')) return TruckIcon;
+  if (retiredIntegrationOfNode(t)) return TruckIcon;
   return OP_ICONS[op] || LightningIcon;
+}
+
+/** Real brand of a node type; generic nodes (POS webhook trigger, SMTP email, AI, logic, data) have none. */
+export function getNodeBrand(type: string): BrandKey | undefined {
+  const t = type || '';
+  if (t === 'notify.discord') return 'discord';
+  if (t === 'notify.notion') return 'notion';
+  if (t === 'notify.telegram') return 'telegram';
+  const prefix = t.split('.')[0];
+  switch (prefix) {
+    case 'kiotviet': case 'haravan': case 'sapo': case 'nhanh': case 'pancake':
+    case 'casso': case 'sepay':
+      return prefix;
+    case 'sheets':
+      return 'google-sheets';
+    default:
+      return undefined;
+  }
 }
 
 // ─── Aggregate ───────────────────────────────────────────────────────────────
@@ -258,13 +284,26 @@ export function ChannelMark({ channel, className = '' }: { channel: NodeChannel;
       </span>
     );
   }
-  const bg = channel === 'facebook' ? MESSENGER_GRADIENT : '#229ED9';
+  const bg = channel === 'facebook' ? MESSENGER_GRADIENT
+    : channel === 'instagram' ? INSTAGRAM_GRADIENT
+    : channel === 'whatsapp' ? '#25D366'
+    : '#229ED9';
   return (
     <span className={`wf-channel-mark ${className}`} style={{ background: bg }} title={CHANNEL_NAME[channel]}>
-      {channel === 'facebook' ? <FacebookIcon size={10} /> : <TelegramIcon size={10} />}
+      {channel === 'facebook' ? <FacebookIcon size={10} />
+        : channel === 'instagram' ? <InstagramIcon size={10} />
+        : channel === 'whatsapp' ? <WhatsAppIcon size={10} />
+        : <TelegramIcon size={10} />}
     </span>
   );
 }
+
+/** Tile size (px at the 16 px root) and rounding that match `.wf-icon-tile` per size. */
+const TILE_BRAND_SIZE: Record<'sm' | 'md' | 'lg', [number, string]> = {
+  sm: [28, 'rounded-lg'],
+  md: [36, 'rounded-[0.625rem]'],
+  lg: [40, 'rounded-xl'],
+};
 
 export function NodeIconTile({ type, size = 'md', showChannel = true }: {
   type: string;
@@ -273,6 +312,16 @@ export function NodeIconTile({ type, size = 'md', showChannel = true }: {
 }) {
   const visual = getNodeVisual(type);
   const Icon = visual.Icon;
+  const brand = getNodeBrand(type);
+  if (brand) {
+    const [px, round] = TILE_BRAND_SIZE[size];
+    return (
+      <span className="relative inline-flex shrink-0" style={accentStyle(visual.accent)}>
+        <BrandLogo brand={brand} size={px} className={round} />
+        {showChannel && visual.channel && <ChannelMark channel={visual.channel} />}
+      </span>
+    );
+  }
   return (
     <span className="wf-icon-tile" data-size={size} style={accentStyle(visual.accent)}>
       <Icon className="wf-icon-tile__glyph" />

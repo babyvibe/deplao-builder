@@ -12,6 +12,9 @@ import { CHANNEL, isZalo } from '@/lib/channels/channelHelper';
 import { ImageIcon, PlayIcon } from '@/components/common/icons';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { rem } from '@/lib/app/uiScale';
+import { Textarea, Input, Button, Dialog, DialogHeader, DialogTitle, DialogBody, DialogFooter } from '@/components/ui';
+import { useOverlayMotion } from '@/components/ui/dialog';
 
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -134,12 +137,7 @@ function QuickMessageDialog({
   );
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const overlayRef = useRef<HTMLDivElement>(null);
   const { showNotification } = useAppStore();
-
-  const handleOverlayClick = (e: React.MouseEvent) => {
-    if (e.target === overlayRef.current) onClose();
-  };
 
   // ── Zalo mode: single image ────────────────────────────────────────────────
   const handlePickImage = async () => {
@@ -204,33 +202,26 @@ function QuickMessageDialog({
   };
 
   return (
-    <div ref={overlayRef} onClick={handleOverlayClick} data-qm-overlay
-      className="fixed inset-0 bg-black/60 flex items-center justify-center"
-      style={{ zIndex: 10000 }}>
-      <div className="bg-card rounded-2xl shadow-2xl w-full max-w-md mx-4 overflow-hidden flex flex-col" style={{ maxHeight: '90vh' }}>
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-border flex-shrink-0">
-          <h2 className="text-foreground font-semibold text-base">
-            {initial ? tr('Chỉnh sửa tin nhắn nhanh') : tr('Tạo tin nhắn nhanh')}
-          </h2>
-          <button onClick={onClose}
-            className="text-muted-foreground hover:text-foreground w-8 h-8 flex items-center justify-center rounded-lg hover:bg-muted transition-colors text-lg">✕</button>
-        </div>
-        {/* Body */}
-        <div className="px-6 py-5 flex flex-col gap-4 overflow-y-auto flex-1">
+    // data-qm-overlay: the panel's outside-click handler ignores clicks inside this dialog
+    <Dialog open data-qm-overlay onOpenChange={(next) => { if (!next) onClose(); }} size="sm"
+      dirty={!initial && (keyword !== '' || title !== '')}>
+      <DialogHeader>
+        <DialogTitle>
+          {initial ? tr('Chỉnh sửa tin nhắn nhanh') : tr('Tạo tin nhắn nhanh')}
+        </DialogTitle>
+      </DialogHeader>
+      <DialogBody>
           {/* Keyword */}
-          <div className="flex items-center gap-3 bg-muted rounded-xl px-4 py-3 border border-input focus-within:border-blue-500 transition-colors">
-            <div className="w-8 h-8 bg-accent rounded-lg flex items-center justify-center text-foreground/80 font-bold text-sm flex-shrink-0">/</div>
-            <input autoFocus type="text" value={keyword}
-              onChange={e => setKeyword(e.target.value.replace(/\s/g, '').slice(0, 20))}
-              placeholder="ten_phim_tat"
-              className="flex-1 bg-transparent text-foreground placeholder-subtle-foreground text-sm focus:outline-none" />
-            <span className="text-xs text-muted-foreground flex-shrink-0">{keyword.length}/20</span>
-          </div>
+          <Input autoFocus value={keyword}
+            onChange={e => setKeyword(e.target.value.replace(/\s/g, '').slice(0, 20))}
+            placeholder="ten_phim_tat"
+            leftIcon={<span className="font-bold text-foreground/80">/</span>}
+            rightSlot={<span className="text-xs text-muted-foreground">{keyword.length}/20</span>}
+          />
           {/* Title */}
-          <textarea value={title} onChange={e => setTitle(e.target.value)}
+          <Textarea value={title} onChange={e => setTitle(e.target.value)}
             placeholder={tr('Nội dung tin nhắn nhanh...')} rows={4}
-            className="w-full bg-muted border border-input focus:border-blue-500 rounded-xl px-4 py-3 text-sm text-foreground placeholder-subtle-foreground resize-none focus:outline-none transition-colors" />
+            className="w-full resize-none" />
 
           {/* ── Zalo mode: single image ── */}
           {mode === CHANNEL.ZALO && (
@@ -238,12 +229,12 @@ function QuickMessageDialog({
               <div className="relative inline-block">
                 <img src={mediaPreview} alt={tr('preview')} className="w-24 h-24 rounded-xl object-cover border border-input" />
                 <button onClick={handleRemoveImage}
-                  className="absolute -top-2 -right-2 w-6 h-6 bg-red-500 hover:bg-red-600 rounded-full flex items-center justify-center text-white text-xs font-bold shadow transition-colors">✕</button>
+                  className="absolute -top-2 -right-2 w-6 h-6 bg-red-500 hover:bg-red-600 rounded-full flex items-center justify-center text-white text-xs font-bold shadow transition-colors press-sm">✕</button>
               </div>
             ) : (
               <button onClick={handlePickImage}
-                className="self-start flex items-center gap-2 px-4 py-2 bg-muted hover:bg-accent border border-input rounded-xl text-sm text-foreground/80 hover:text-foreground transition-colors">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                className="self-start flex items-center gap-2 px-4 py-2 bg-muted hover:bg-accent border border-input rounded-xl text-sm text-foreground/80 hover:text-foreground transition-colors press">
+                <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>
                 </svg>
                 {tr('Thêm ảnh')}
@@ -272,20 +263,20 @@ function QuickMessageDialog({
                           <div className="w-20 h-20 rounded-xl border border-input bg-muted flex flex-col items-center justify-center gap-1 overflow-hidden relative">
                             <video src={fileUrl} className="absolute inset-0 w-full h-full object-cover opacity-60" muted />
                             <div className="relative z-10 w-8 h-8 bg-black/60 rounded-full flex items-center justify-center">
-                              <svg width="14" height="14" viewBox="0 0 24 24" fill="white">
+                              <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="white">
                                 <polygon points="5 3 19 12 5 21 5 3"/>
                               </svg>
                             </div>
                           </div>
                         )}
                         {/* Type badge */}
-                        <span className="absolute bottom-1 left-1 text-[9px] bg-black/70 text-white px-1 py-0.5 rounded font-medium z-10">
+                        <span className="absolute bottom-1 left-1 text-9 bg-black/70 text-white px-1 py-0.5 rounded font-medium z-10">
                           {f.type === 'video' ? <>{trx('<0/> Video', { 0: <PlayIcon className="w-3 h-3 inline" /> })}</> : <>{trx('<0/> Ảnh', { 0: <ImageIcon className="w-3 h-3 inline" /> })}</>}
                         </span>
                         {/* Remove button */}
                         <button
                           onClick={() => handleRemoveLocalMedia(f.path)}
-                          className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-red-500 hover:bg-red-600 rounded-full flex items-center justify-center text-white text-xs font-bold shadow transition-colors z-20 opacity-0 group-hover:opacity-100">✕</button>
+                          className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-red-500 hover:bg-red-600 rounded-full flex items-center justify-center text-white text-xs font-bold shadow transition-colors z-20 opacity-0 group-hover:opacity-100 press-sm">✕</button>
                       </div>
                     );
                   })}
@@ -294,51 +285,42 @@ function QuickMessageDialog({
               {/* Pick buttons */}
               <div className="flex items-center gap-2 flex-wrap">
                 <button onClick={handlePickLocalImages}
-                  className="flex items-center gap-1.5 px-3 py-1.5 bg-muted hover:bg-accent border border-input rounded-lg text-xs text-foreground/80 hover:text-foreground transition-colors">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-muted hover:bg-accent border border-input rounded-lg text-xs text-foreground/80 hover:text-foreground transition-colors press">
+                  <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>
                   </svg>
                   {tr('Thêm ảnh')}
                 </button>
                 <button onClick={handlePickLocalVideos}
-                  className="flex items-center gap-1.5 px-3 py-1.5 bg-muted hover:bg-accent border border-input rounded-lg text-xs text-foreground/80 hover:text-foreground transition-colors">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-muted hover:bg-accent border border-input rounded-lg text-xs text-foreground/80 hover:text-foreground transition-colors press">
+                  <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
                   </svg>
                   {tr('Thêm video')}
                 </button>
                 {localMediaFiles.length > 0 && (
                   <button onClick={() => setLocalMediaFiles([])}
-                    className="flex items-center gap-1.5 px-3 py-1.5 bg-red-900/40 hover:bg-red-900/60 border border-red-700/40 rounded-lg text-xs text-red-400 hover:text-red-300 transition-colors ml-auto">
+                    className="flex items-center gap-1.5 px-3 py-1.5 bg-red-900/40 hover:bg-red-900/60 border border-red-700/40 rounded-lg text-xs text-red-400 hover:text-red-300 transition-colors ml-auto press">
                     {tr('Xóa tất cả')}
                   </button>
                 )}
               </div>
-              <p className="text-[11px] text-muted-foreground leading-relaxed">
+              <p className="text-11 text-muted-foreground leading-relaxed">
                 {trx('Khi chọn tin nhắn nhanh này, ảnh/video sẽ được gửi tự động kèm theo nội dung.<0/>Thứ tự: Ảnh/video sẽ được gửi trước text', { 0: <br/> })}
               </p>
             </div>
           )}
-        </div>
-        {/* Footer */}
-        <div className="flex flex-col gap-2 px-6 py-4 border-t border-border flex-shrink-0">
           {saveError && (
             <p className="text-xs text-red-400 bg-red-900/20 border border-red-700/40 rounded-lg px-3 py-2 leading-relaxed">
               ⚠ {saveError}
             </p>
           )}
-          <div className="flex items-center justify-end gap-3">
-            <button onClick={onClose}
-              className="px-5 py-2 rounded-xl text-sm font-medium text-foreground/80 hover:text-foreground hover:bg-muted transition-colors">{tr('Hủy')}</button>
-            <button onClick={handleSave} disabled={saving || !keyword.trim() || !title.trim()}
-              className="px-6 py-2 rounded-xl text-sm font-semibold bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white transition-colors flex items-center gap-2">
-              {saving && <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />}
-              {tr('Lưu')}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+      </DialogBody>
+      <DialogFooter>
+        <Button variant="secondary" onClick={onClose}>{tr('Hủy')}</Button>
+        <Button onClick={handleSave} loading={saving} disabled={!keyword.trim() || !title.trim()}>{tr('Lưu')}</Button>
+      </DialogFooter>
+    </Dialog>
   );
 }
 
@@ -349,6 +331,7 @@ function SyncDropdown({ onSync, syncing, anchorRef }: {
   anchorRef: React.RefObject<HTMLButtonElement>;
 }) {
   const [open, setOpen] = useState(false);
+  const menuMotionRef = useOverlayMotion('popover');
   const dropRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -370,21 +353,21 @@ function SyncDropdown({ onSync, syncing, anchorRef }: {
         disabled={syncing}
         onClick={() => setOpen(p => !p)}
         title={tr('Đồng bộ từ Zalo về Local')}
-        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs text-foreground/80 hover:text-foreground bg-muted hover:bg-accent border border-input/60 transition-colors disabled:opacity-50"
+        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs text-foreground/80 hover:text-foreground bg-muted hover:bg-accent border border-input/60 transition-colors disabled:opacity-50 press"
       >
         {syncing
           ? <div className="w-3 h-3 border border-border-strong border-t-transparent rounded-full animate-spin" />
-          : <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          : <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M21 2v6h-6"/><path d="M3 12a9 9 0 0115-6.7L21 8"/><path d="M3 22v-6h6"/><path d="M21 12a9 9 0 01-15 6.7L3 16"/>
             </svg>
         }
         {tr('Đồng bộ')}
-        <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+        <svg width="0.5625rem" height="0.5625rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
           <polyline points="6 9 12 15 18 9"/>
         </svg>
       </button>
       {open && !syncing && (
-        <div className="absolute top-full left-0 mb-1.5 bg-card border border-input rounded-xl shadow-2xl overflow-hidden min-w-[200px]"
+        <div ref={menuMotionRef} className="absolute top-full left-0 origin-top-left mb-1.5 bg-card border border-input rounded-xl shadow-2xl overflow-hidden min-w-[12.5rem]"
           style={{ zIndex: 10001 }}>
           <div className="px-3 py-2 border-b border-border">
             <p className="text-xs text-muted-foreground font-medium">{tr('Đồng bộ từ Zalo → Local')}</p>
@@ -393,25 +376,25 @@ function SyncDropdown({ onSync, syncing, anchorRef }: {
             onClick={() => { setOpen(false); onSync('replace'); }}
             className="w-full flex items-start gap-2.5 px-3 py-2.5 hover:bg-muted transition-colors text-left"
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-orange-400 mt-0.5 flex-shrink-0">
+            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-orange-400 mt-0.5 flex-shrink-0">
               <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/>
               <path d="M10 11v6"/><path d="M14 11v6"/>
             </svg>
             <div>
               <p className="text-xs text-foreground font-medium">{tr('Thay thế')}</p>
-              <p className="text-[11px] text-muted-foreground leading-snug">{tr('Xóa local cũ, dùng dữ liệu Zalo')}</p>
+              <p className="text-11 text-muted-foreground leading-snug">{tr('Xóa local cũ, dùng dữ liệu Zalo')}</p>
             </div>
           </button>
           <button
             onClick={() => { setOpen(false); onSync('merge'); }}
             className="w-full flex items-start gap-2.5 px-3 py-2.5 hover:bg-muted transition-colors text-left"
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-green-400 mt-0.5 flex-shrink-0">
+            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-green-400 mt-0.5 flex-shrink-0">
               <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
             </svg>
             <div>
               <p className="text-xs text-foreground font-medium">{tr('Thêm vào')}</p>
-              <p className="text-[11px] text-muted-foreground leading-snug">{tr('Giữ local, bổ sung từ Zalo')}</p>
+              <p className="text-11 text-muted-foreground leading-snug">{tr('Giữ local, bổ sung từ Zalo')}</p>
             </div>
           </button>
         </div>
@@ -630,14 +613,14 @@ export function QuickMessageManagerPanel({ onClose, onSelect }: { onClose: () =>
       <div
         ref={panelRef}
         data-qm-panel
-        className="fixed w-[360px] max-h-[520px] bg-card border border-input rounded-2xl shadow-2xl overflow-hidden flex flex-col z-[9999]"
+        className="fixed w-[22.5rem] max-h-[32.5rem] bg-card border border-input rounded-2xl shadow-2xl overflow-hidden flex flex-col z-[9999]"
         style={{
           left: '50%',
-          bottom: '80px',
+          bottom: rem(80),
           opacity: visible ? 1 : 0,
           transform: visible
-            ? 'translateX(-50%) translateY(0px)'
-            : 'translateX(-50%) translateY(10px)',
+            ? 'translateX(-50%) translateY(0)'
+            : 'translateX(-50%) translateY(0.625rem)',
           transition: 'opacity 0.18s ease, transform 0.18s ease',
         }}
       >
@@ -651,9 +634,9 @@ export function QuickMessageManagerPanel({ onClose, onSelect }: { onClose: () =>
               <button
                 onClick={() => switchMode('local')}
                 title={tr('Local (không bị chặn)')}
-                className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium transition-all ${mode === 'local' ? 'bg-green-600 text-white' : 'text-muted-foreground hover:text-foreground'}`}
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${mode === 'local' ? 'bg-green-600 text-white' : 'text-muted-foreground hover:text-foreground'} press`}
               >
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>
                 </svg>
                 {tr('Local')}
@@ -661,9 +644,9 @@ export function QuickMessageManagerPanel({ onClose, onSelect }: { onClose: () =>
               <button
                 onClick={() => switchMode('zalo')}
                 title="Zalo API"
-                className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium transition-all ${mode === CHANNEL.ZALO ? 'bg-blue-600 text-white' : 'text-muted-foreground hover:text-foreground'}`}
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${mode === CHANNEL.ZALO ? 'bg-blue-600 text-white' : 'text-muted-foreground hover:text-foreground'} press`}
               >
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
                 </svg>
                 Zalo
@@ -671,7 +654,7 @@ export function QuickMessageManagerPanel({ onClose, onSelect }: { onClose: () =>
             </div>
             )}
             <button onClick={onClose}
-              className="text-muted-foreground hover:text-foreground w-7 h-7 flex items-center justify-center rounded-lg hover:bg-muted transition-colors text-sm">✕</button>
+              className="text-muted-foreground hover:text-foreground w-7 h-7 flex items-center justify-center rounded-lg hover:bg-muted transition-colors text-sm press-sm">✕</button>
           </div>
         </div>
 
@@ -683,8 +666,8 @@ export function QuickMessageManagerPanel({ onClose, onSelect }: { onClose: () =>
               <SyncDropdown onSync={handleSync} syncing={syncing} anchorRef={syncBtnRef} />
             )}
             <button onClick={() => load(true)} disabled={loading} title={tr('Làm mới')}
-              className="w-7 h-7 flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-40">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={loading ? 'animate-spin' : ''}>
+              className="w-7 h-7 flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-40 press-sm">
+              <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={loading ? 'animate-spin' : ''}>
                 <path d="M23 4v6h-6"/><path d="M1 20v-6h6"/>
                 <path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/>
               </svg>
@@ -694,7 +677,7 @@ export function QuickMessageManagerPanel({ onClose, onSelect }: { onClose: () =>
             onClick={() => { setEditItem(undefined); setShowDialog(true); }}
             className="flex items-center gap-1.5 text-xs text-blue-400 hover:text-blue-300 font-semibold transition-colors"
           >
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
             </svg>
             {tr('Tạo mới')}
@@ -709,7 +692,7 @@ export function QuickMessageManagerPanel({ onClose, onSelect }: { onClose: () =>
             </div>
           ) : items.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-10 text-muted-foreground text-xs gap-2 px-4 text-center">
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-muted-foreground">
+              <svg width="1.75rem" height="1.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-muted-foreground">
                 <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
               </svg>
               {tr('Chưa có tin nhắn nhanh nào.')}
@@ -744,13 +727,13 @@ export function QuickMessageManagerPanel({ onClose, onSelect }: { onClose: () =>
                               {f.type === 'image'
                                 ? <img src={fileUrl} alt="" className="w-full h-full object-cover" />
                                 : <div className="w-full h-full flex items-center justify-center">
-                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="white" className="opacity-80">
+                                    <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="white" className="opacity-80">
                                       <polygon points="5 3 19 12 5 21 5 3"/>
                                     </svg>
                                   </div>
                               }
                               {fi === 3 && item._localMedia!.length > 4 && (
-                                <div className="absolute inset-0 bg-black/60 flex items-center justify-center text-white text-[11px] font-bold">
+                                <div className="absolute inset-0 bg-black/60 flex items-center justify-center text-white text-11 font-bold">
                                   +{item._localMedia!.length - 4}
                                 </div>
                               )}
@@ -765,8 +748,8 @@ export function QuickMessageManagerPanel({ onClose, onSelect }: { onClose: () =>
                     <button
                       onClick={(e) => { e.stopPropagation(); setEditItem(item); setShowDialog(true); }}
                       title={tr('Chỉnh sửa')}
-                      className="w-8 h-8 flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      className="w-8 h-8 flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors press-sm">
+                      <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                         <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/>
                         <path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/>
                       </svg>
@@ -774,8 +757,8 @@ export function QuickMessageManagerPanel({ onClose, onSelect }: { onClose: () =>
                     <button
                       onClick={(e) => { e.stopPropagation(); handleDelete(item); }}
                       title={tr('Xóa')}
-                      className="w-8 h-8 flex items-center justify-center rounded-lg text-muted-foreground hover:text-red-400 hover:bg-muted transition-colors">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      className="w-8 h-8 flex items-center justify-center rounded-lg text-muted-foreground hover:text-red-400 hover:bg-muted transition-colors press-sm">
+                      <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                         <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/>
                         <path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2"/>
                       </svg>
@@ -871,16 +854,16 @@ export function QuickMessageDropdown({
                   {item._localMedia && item._localMedia.length > 0 && (
                     <div className="flex items-center gap-1 mt-1">
                       {item._localMedia.filter(f => f.type === 'image').length > 0 && (
-                        <span className="inline-flex items-center gap-0.5 text-[11px] text-blue-400 bg-blue-900/30 px-1.5 py-0.5 rounded">
-                          <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <span className="inline-flex items-center gap-0.5 text-11 text-blue-400 bg-blue-900/30 px-1.5 py-0.5 rounded">
+                          <svg width="0.5625rem" height="0.5625rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                             <rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>
                           </svg>
                           {item._localMedia.filter(f => f.type === 'image').length} {tr('ảnh')}
                         </span>
                       )}
                       {item._localMedia.filter(f => f.type === 'video').length > 0 && (
-                        <span className="inline-flex items-center gap-0.5 text-[11px] text-purple-400 bg-purple-900/30 px-1.5 py-0.5 rounded">
-                          <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <span className="inline-flex items-center gap-0.5 text-11 text-purple-400 bg-purple-900/30 px-1.5 py-0.5 rounded">
+                          <svg width="0.5625rem" height="0.5625rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                             <polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
                           </svg>
                           {item._localMedia.filter(f => f.type === 'video').length} {tr('video')}
@@ -901,7 +884,7 @@ export function QuickMessageDropdown({
                 )}
                 {!item.media?.items?.[0] && item._localMedia?.[0]?.type === 'video' && (
                   <div className="w-10 h-10 rounded-lg border border-input bg-muted flex items-center justify-center flex-shrink-0">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="white" className="opacity-80">
+                    <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="white" className="opacity-80">
                       <polygon points="5 3 19 12 5 21 5 3"/>
                     </svg>
                   </div>

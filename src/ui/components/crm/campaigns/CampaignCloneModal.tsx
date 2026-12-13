@@ -4,6 +4,10 @@ import AccountMultiDropdown from '@/components/common/accounts/AccountMultiDropd
 import type { AccountInfo } from '@/store/accounts/accountStore';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import {
+  Button, ChoiceCard, ChoiceCardGroup, Dialog, DialogBody, DialogClose, DialogFooter,
+  DialogHeader, DialogTitle, FormField, Input,
+} from '@/components/ui';
 
 
 export interface CampaignCloneOptions {
@@ -33,7 +37,8 @@ export default function CampaignCloneModal({
 }: CampaignCloneModalProps) {
   const [includeContacts, setIncludeContacts] = useState(false);
   const [cloning, setCloning] = useState(false);
-  const [cloneName, setCloneName] = useState(tr('{{campaignName}} (bản sao)', { campaignName }));
+  const defaultCloneName = tr('{{campaignName}} (bản sao)', { campaignName });
+  const [cloneName, setCloneName] = useState(defaultCloneName);
   const [targetIds, setTargetIds] = useState<string[]>([sourceAccountId]);
 
   // The campaign's own account first, then the others in the usual order
@@ -57,41 +62,37 @@ export default function CampaignCloneModal({
   };
 
   return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50" onClick={onClose}>
-      <div
-        className="bg-card border border-input rounded-2xl w-[400px] shadow-2xl"
-        onClick={e => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-border">
-          <div className="flex items-center gap-2">
-            <span className="text-lg"><ClipboardListIcon className="w-4 h-4" /></span>
-            <h3 className="font-semibold text-foreground text-sm">{tr('Nhân bản chiến dịch')}</h3>
-          </div>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors">✕</button>
-        </div>
+    <Dialog open onOpenChange={open => { if (!open) onClose(); }} size="sm" dirty={cloneName !== defaultCloneName}>
+      <DialogHeader>
+        <DialogTitle className="flex items-center gap-2">
+          <ClipboardListIcon className="size-4" />
+          {tr('Nhân bản chiến dịch')}
+        </DialogTitle>
+        <DialogClose />
+      </DialogHeader>
 
-        <div className="p-5 space-y-4">
+      <DialogBody>
+        <div className="space-y-4">
           {/* Campaign preview */}
           <div className="bg-muted/60 rounded-xl px-4 py-3">
-            <p className="text-[11px] text-muted-foreground mb-0.5">{tr('Chiến dịch gốc')}</p>
+            <p className="text-11 text-muted-foreground mb-0.5">{tr('Chiến dịch gốc')}</p>
             <p className="text-sm text-foreground font-medium truncate">{campaignName}</p>
             <p className="text-xs text-muted-foreground mt-0.5">{trx('{{totalContacts}} liên hệ', { totalContacts })}</p>
           </div>
 
           {/* New name input */}
-          <div>
-            <label className="text-xs text-muted-foreground font-medium mb-1.5 block">{tr('Tên bản sao')}</label>
-            <input
+          <FormField label={tr('Tên bản sao')} htmlFor="clone-campaign-name">
+            <Input
+              id="clone-campaign-name"
               value={cloneName}
               onChange={e => setCloneName(e.target.value)}
               placeholder={tr('Nhập tên cho bản sao...')}
-              className="w-full bg-muted border border-input rounded-xl px-3 py-2.5 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500 transition-colors"
+              className="w-full"
             />
             {!cloneName.trim() && (
-              <p className="text-[11px] text-red-400 mt-1">{tr('Tên không được để trống')}</p>
+              <p className="text-11 text-red-400 mt-1">{tr('Tên không được để trống')}</p>
             )}
-          </div>
+          </FormField>
 
           {/* Accounts that get a copy: one draft per account (only accounts of the same channel are listed) */}
           {orderedAccounts.length > 1 && (
@@ -114,40 +115,25 @@ export default function CampaignCloneModal({
           {/* Include contacts option */}
           <div>
             <p className="text-xs text-muted-foreground font-medium mb-2">{tr('Tuỳ chọn sao chép tệp khách')}</p>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                onClick={() => setIncludeContacts(false)}
-                className={`flex flex-col items-center gap-1.5 p-3 rounded-xl border text-center transition-colors ${
-                  !includeContacts
-                    ? 'border-blue-500 bg-blue-500/15 text-foreground'
-                    : 'border-input text-muted-foreground hover:border-border-strong hover:text-foreground'
-                }`}
-              >
-                <span className="text-xl"><EditIcon className="w-4 h-4" /></span>
-                <span className="text-xs font-semibold">{tr('Chỉ clone template')}</span>
-                <span className="text-[11px] leading-snug opacity-70">
-                  {tr('Sao chép nội dung trừ danh sách tệp gửi.')}
-                </span>
-              </button>
-
-              <button
-                onClick={() => setIncludeContacts(true)}
-                className={`flex flex-col items-center gap-1.5 p-3 rounded-xl border text-center transition-colors ${
-                  includeContacts
-                    ? 'border-purple-500 bg-purple-500/15 text-foreground'
-                    : 'border-input text-muted-foreground hover:border-border-strong hover:text-foreground'
-                }`}
-              >
-                <span className="text-xl"><UsersIcon className="w-4 h-4" /></span>
-                <span className="text-xs font-semibold">{tr('Clone giống hệt')}</span>
-                <span className="text-[11px] leading-snug opacity-70">
-                  {tr('Sao chép toàn bộ, cả danh sách tệp gửi.')}
-                </span>
-              </button>
-            </div>
+            <ChoiceCardGroup aria-label={tr('Tuỳ chọn sao chép tệp khách')} className="grid grid-cols-1 gap-2">
+              <ChoiceCard
+                selected={!includeContacts}
+                onSelect={() => setIncludeContacts(false)}
+                icon={<EditIcon className="size-4" />}
+                title={tr('Chỉ clone template')}
+                description={tr('Sao chép nội dung trừ danh sách tệp gửi.')}
+              />
+              <ChoiceCard
+                selected={includeContacts}
+                onSelect={() => setIncludeContacts(true)}
+                icon={<UsersIcon className="size-4" />}
+                title={tr('Clone giống hệt')}
+                description={tr('Sao chép toàn bộ, cả danh sách tệp gửi.')}
+              />
+            </ChoiceCardGroup>
             {/* Recipient and group IDs belong to each account (shared/crm/campaignCopy): say what another account gets */}
             {toOtherAccounts && (includeContacts || invitesToGroups) && (
-              <div className="mt-2 space-y-1 text-[11px] leading-snug text-muted-foreground">
+              <div className="mt-2 space-y-1 text-11 leading-snug text-muted-foreground">
                 {includeContacts && (
                   <p>{canCopyPhoneRecipients
                     ? tr('Tài khoản khác chỉ nhận người nhận có SĐT.')
@@ -158,28 +144,25 @@ export default function CampaignCloneModal({
             )}
           </div>
         </div>
+      </DialogBody>
 
-        {/* Footer */}
-        <div className="flex gap-2 px-5 py-4 border-t border-border">
-          <button
-            onClick={onClose}
-            className="flex-1 py-2.5 rounded-xl bg-muted text-foreground/80 text-sm hover:bg-accent transition-colors"
-          >
-            {tr('Hủy')}
-          </button>
-          <button
-            onClick={handleConfirm}
-            disabled={cloning || !cloneName.trim() || targetIds.length === 0}
-            className="flex-1 py-2.5 rounded-xl bg-blue-600 text-white text-sm hover:bg-blue-700 disabled:opacity-40 transition-colors font-medium"
-          >
-            {cloning
-              ? tr('Đang nhân bản...')
-              : targetIds.length > 1
-                ? tr('📋 Nhân bản sang {{count}} tài khoản', { count: targetIds.length })
-                : tr('📋 Nhân bản')}
-          </button>
-        </div>
-      </div>
-    </div>
+      <DialogFooter>
+        <Button variant="secondary" onClick={onClose} className="flex-1">
+          {tr('Hủy')}
+        </Button>
+        <Button
+          onClick={handleConfirm}
+          loading={cloning}
+          disabled={!cloneName.trim() || targetIds.length === 0}
+          className="flex-1"
+        >
+          {cloning
+            ? tr('Đang nhân bản...')
+            : targetIds.length > 1
+              ? tr('Nhân bản sang {{count}} tài khoản', { count: targetIds.length })
+              : tr('Nhân bản')}
+        </Button>
+      </DialogFooter>
+    </Dialog>
   );
 }

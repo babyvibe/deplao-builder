@@ -50,7 +50,7 @@ function WallpaperTile({ label, active, onSelect, children }: {
       role="radio"
       aria-checked={active}
       onClick={onSelect}
-      className="flex w-20 flex-col items-center gap-1 rounded-lg text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="press flex w-20 flex-col items-center gap-1 rounded-lg text-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <span className={cn('block h-14 w-20 overflow-hidden rounded-lg border-2', active ? 'border-primary' : 'border-border hover:border-border-strong')}>
         {children}
@@ -101,7 +101,7 @@ function WallpaperPicker() {
         type="button"
         onClick={pick}
         disabled={busy || !ipc.chat?.pickWallpaper}
-        className="flex w-20 flex-col items-center gap-1 rounded-lg text-[11px] text-muted-foreground hover:text-foreground disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="press flex w-20 flex-col items-center gap-1 rounded-lg text-11 text-muted-foreground hover:text-foreground disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span className="flex h-14 w-20 items-center justify-center rounded-lg border-2 border-dashed border-border">
           <ImageIcon className="h-5 w-5" />
@@ -116,7 +116,7 @@ function WallpaperPicker() {
 function Keys({ keys }: { keys: string[] }) {
   return (
     <span className="inline-flex items-center gap-1">
-      {keys.map(k => <kbd key={k} className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground">{k}</kbd>)}
+      {keys.map(k => <kbd key={k} className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-11 text-foreground">{k}</kbd>)}
     </span>
   );
 }
@@ -155,6 +155,9 @@ export default function ChatSettings() {
   const setPrefs = useChatDisplayStore(s => s.setPrefs);
   const set = (patch: Partial<ChatDisplayPrefs>) => setPrefs(patch);
   const anyHidden = PRIVACY_KEYS.some(k => prefs[k]);
+  // Account that gets a new message jumps to the top of the account list (on by default, saved on this machine at once)
+  const accountAutoBump = useAppStore(s => s.accountAutoBump);
+  const setAccountAutoBump = useAppStore(s => s.setAccountAutoBump);
 
   return (
     <SettingsPage title={tr('Hội thoại')}>
@@ -201,6 +204,14 @@ export default function ChatSettings() {
           />
         </SettingsSection>
       )}
+
+      <SettingsSection title={tr('Danh sách tài khoản')}>
+        <SettingsRow
+          title={tr('Tài khoản có tin mới tự lên đầu')}
+          description={tr('Khi có trên 5 tài khoản, tài khoản vừa nhận tin mới được đưa lên đầu danh sách.')}
+          control={<Switch aria-label={tr('Tài khoản có tin mới tự lên đầu')} checked={accountAutoBump !== false} onCheckedChange={setAccountAutoBump} />}
+        />
+      </SettingsSection>
 
       <SettingsSection title={tr('Tin nhắn')}>
         <SettingsRow

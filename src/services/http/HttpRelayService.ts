@@ -43,6 +43,7 @@ import {
 import { canAccessLibraryOwner, checkMediaAccess, classifyMediaPath } from './bossFileAccess';
 import ApiPlatform from '../api/ApiPlatform';
 import { getApiSettingBool } from '../api/settings';
+import { withNhanhShipScope } from '../integrations/nhanhship/shipScope';
 import { tr } from '../../shared/i18n';
 
 /**
@@ -96,7 +97,7 @@ interface EmployeeSnapshot {
         phone: string;
         is_business: number;
         is_active: number;
-        /** zalo | facebook | telegram_user | telegram_bot */
+        /** zalo | facebook | telegram_user | telegram_bot | whatsapp | instagram */
         channel: string;
         /** 1 = session is running on Boss (per channel: isAccountSessionOnline) */
         listener_active: number;
@@ -1266,6 +1267,17 @@ class HttpRelayService {
                 }
 
                 return result;
+            }
+
+            // Ship Nhanh: overwrite any `_scope` the employee sent with the authenticated employee's own scope.
+            if (channel === 'integration:execute' || channel === 'integration:executeByType') {
+                params = withNhanhShipScope(channel, params, employee, (id: string) => {
+                    try {
+                        return require('../integrations/IntegrationRegistry').default.getConfig(id)?.type;
+                    } catch {
+                        return null;
+                    }
+                });
             }
 
             // Fallback: ipcMain._invokeHandlers
@@ -3495,6 +3507,8 @@ class HttpRelayService {
             }
             if (channel === 'telegram_user') return !!require('../telegram/TelegramUserListener').isConnected(zaloId);
             if (channel === 'telegram_bot') return !!require('../telegram/bot/TelegramBotChannelService').isBotPolling(zaloId);
+            // Bridge channels (WhatsApp, Instagram…): the channel runtime registry, never the Zalo ConnectionManager
+            if (channel && channel !== 'zalo') return require('../accounts/channelRuntime').channelAccountStatus(channel, zaloId).isConnected;
         } catch {
             return false;
         }

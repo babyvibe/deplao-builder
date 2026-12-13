@@ -55,13 +55,39 @@ export function joinGroupMembersApiSync(key: string, start: () => Promise<unknow
 
 /** page_group_member row → member. */
 export function memberFromRow(row: any): GroupMember {
+  const leftAt = Number(row?.left_at) || 0;
   return {
     userId: String(row?.member_id ?? '').trim(),
     displayName: row?.display_name || '',
     avatar: row?.avatar || '',
     role: Number(row?.role || 0),
     ...(row?.username ? { username: String(row.username) } : {}),
+    ...(leftAt > 0 ? { leftAt } : {}),
   };
+}
+
+/** Telegram re-syncs on open at most this often inside one app session (main only marks people left while a sync runs). */
+export const TELEGRAM_MEMBERS_SESSION_SYNC_MS = 10 * 60 * 1000;
+
+/** Last member sync finished inside this app session, key "account:group" (lost on app restart: the panel syncs once more). */
+const sessionSyncs = new Map<string, number>();
+
+export function markGroupMembersSessionSynced(accountId: string, groupId: string, at = Date.now()): void {
+  sessionSyncs.set(`${accountId}:${groupId}`, at);
+}
+
+/**
+ * Whether opening the panel should sync members through the API now. Never synced before (any channel) → yes.
+ * Telegram: yes when this app session has not synced the group in the last 10 minutes - main only marks who left
+ * during a sync, so a fresh open must sync again to update Đã rời nhóm.
+ */
+export function shouldSyncGroupMembers(accountId: string, groupId: string, channel: string | undefined, now = Date.now()): boolean {
+  if (!accountId || !groupId) return false;
+  if (!groupMembersApiSyncedAt(accountId, groupId)) return true;
+  if (channel !== 'telegram_user') return false;
+  const last = sessionSyncs.get(`${accountId}:${groupId}`) || 0;
+  if (!last) return true; // this app session has not synced the group yet
+  return now - last >= TELEGRAM_MEMBERS_SESSION_SYNC_MS;
 }
 
 /**

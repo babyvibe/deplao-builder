@@ -11,6 +11,7 @@ import { type Channel, getChannelLabel } from '@/../configs/channels/channelConf
 import { QuickEventDialog, QuickNoteDialog } from '../../quick/QuickErpDialogs';
 import { QuickTaskFromMessages } from '../../quick/QuickTaskFromMessages';
 import { eventDraftFromMessages, noteDraftFromMessages } from '@/lib/chat/erp/messageToErp';
+import { addMessagesToConversationNote } from '@/lib/chat/notes/noteActions';
 import { CHANNEL, isTelegram, isZalo } from '@/lib/channels/channelHelper';
 import { myDocumentsThreadId } from '@/lib/chat/zalo/myDocuments';
 import { ManagePanel } from '../../groups/GroupInfoPanel';
@@ -146,6 +147,9 @@ export function ChatWindowModals(props: ChatWindowModalsProps) {
             && activeThreadId !== myDocumentsThreadId(allAccounts.find((a) => a.zalo_id === activeAccountId)) ? handleSaveToMyDocuments : undefined}
           onAddToCalendar={erpAccess.event ? (m) => setErpDraft({ kind: 'event', msgs: groupedFirstMsgs[m.msg_id] || [m] }) : undefined}
           onSaveToNote={erpAccess.note ? (m) => setErpDraft({ kind: 'note', msgs: groupedFirstMsgs[m.msg_id] || [m] }) : undefined}
+          onAddToConversationNote={activeAccountId && activeThreadId && !contextMenu.recalled ? (m) => {
+            void addMessagesToConversationNote({ accountId: activeAccountId, threadId: activeThreadId, msgs: groupedFirstMsgs[m.msg_id] || [m], sourceOf: erpSourceOf });
+          } : undefined}
           onCreateTask={erpAccess.task ? (m) => setErpDraft({ kind: 'task', msgs: groupedFirstMsgs[m.msg_id] || [m] }) : undefined}
           showNotification={showNotification}
           readReceipts={activeAccountId && canQueryTelegramReadReceipts(contextMenu.msg, {
@@ -253,7 +257,7 @@ export function ChatWindowModals(props: ChatWindowModalsProps) {
           className="absolute inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
           onClick={(e) => { if (e.target === e.currentTarget) setManageGroupOpen(false); }}
         >
-          <div className="bg-card border border-border rounded-2xl shadow-2xl w-[380px] max-h-[80vh] flex flex-col overflow-hidden">
+          <div className="bg-card border border-border rounded-2xl shadow-2xl w-[23.75rem] max-h-[80vh] flex flex-col overflow-hidden">
             <ManagePanel
               groupInfo={threadGroupInfo || null}
               groupId={activeThreadId}
@@ -273,7 +277,6 @@ export function ChatWindowModals(props: ChatWindowModalsProps) {
           groupId={activeThreadId}
           creatorName={noteModal.creatorName}
           createTime={noteModal.createTime}
-          isGroup={!!contactMap.get(activeThreadId) && (contactMap.get(activeThreadId)?.contact_type === 'group' || contactMap.get(activeThreadId)?.contact_type === '1')}
           activeAccountId={activeAccountId}
           onClose={() => setNoteModal(null)}
           onNotePinned={(note) => {

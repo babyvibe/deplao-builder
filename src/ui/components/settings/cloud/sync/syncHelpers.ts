@@ -191,5 +191,5 @@ export function syncMediaHint(overview: SyncOverview | null): string | null {
   if (!overview) return null;
   const { config, media } = overviewOrDefault(overview);
   if (!config.includeMedia || !media.enabled || media.totals.files <= 0) return null;
-  return tr('ảnh {{v1}}/{{v2}}', { v1: fmtNum(media.totals.uploaded), v2: fmtNum(media.totals.files) });
+  return tr('Ảnh {{v1}}/{{v2}}', { v1: fmtNum(media.totals.uploaded), v2: fmtNum(media.totals.files) });
 }

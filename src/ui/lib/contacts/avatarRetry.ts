@@ -1,5 +1,5 @@
 /**
- * Shared avatar retry logic for Zalo, Facebook and Telegram contacts.
+ * Shared avatar retry logic for Zalo, Facebook, Telegram and Instagram contacts.
  * Handles an avatar that fails to load (403, expired CDN, broken URL, file missing) by
  * calling the refresh API and updating the contact store again.
  *
@@ -7,7 +7,8 @@
  */
 
 import ipc from '../ipc';
-import { CHANNEL, isFacebook, isTelegram } from '@/lib/channels/channelHelper';
+import { CHANNEL, isFacebook, isInstagram, isTelegram, isZalo } from '@/lib/channels/channelHelper';
+import { igIpc } from '@/lib/instagram/igIpc';
 import { useAccountStore } from '@/store/accounts/accountStore';
 
 // ─── Module-level debounce: avoids duplicate refresh calls ─────────────────────
@@ -42,22 +43,34 @@ export async function handleAvatarError(opts: {
   const existing = _pending.get(cacheKey);
   if (existing) return existing;
 
-  const promise = _doRefresh(ownerId, contactId, channel).finally(() => {
+  const promise = _doRefresh(ownerId, contactId, channel).then(({ url, retryLater }) => {
+    // The account was only not connected yet (app start): the next error tries again instead of waiting an hour
+    if (!url && !retryLater) _recentlyFailed.set(cacheKey, Date.now());
+    return url;
+  }).finally(() => {
     _pending.delete(cacheKey);
   });
   _pending.set(cacheKey, promise);
   return promise;
 }
 
-async function _doRefresh(ownerId: string, contactId: string, channel: string): Promise<string | null> {
+async function _doRefresh(ownerId: string, contactId: string, channel: string): Promise<{ url: string | null; retryLater?: boolean }> {
   try {
     let newUrl: string | undefined;
 
     if (isFacebook(channel)) {
-      // Facebook: use refreshContactAvatar (GraphQL re-fetch)
-      const res = await ipc.fb?.refreshContactAvatar({ accountId: ownerId, userId: contactId });
-      if (res?.success && res.avatarUrl) {
-        newUrl = res.avatarUrl;
+      if (contactId === ownerId) {
+        // The account's own picture: main renews the account link (accounts + fb_accounts) with the cookie alone
+        const res = await ipc.fb?.refreshAccountAvatar?.({ accountId: ownerId, force: true });
+        if (res?.success && res.avatarUrl) newUrl = res.avatarUrl;
+      } else {
+        // Facebook contact: use refreshContactAvatar (GraphQL re-fetch)
+        const res = await ipc.fb?.refreshContactAvatar({ accountId: ownerId, userId: contactId });
+        if (res?.success && res.avatarUrl) {
+          newUrl = res.avatarUrl;
+        } else if (res?.reason === 'not_connected') {
+          return { url: null, retryLater: true };
+        }
       }
     } else if (isTelegram(channel)) {
       // Telegram: re-fetch the avatar when its file was deleted (404)
@@ -78,7 +91,16 @@ async function _doRefresh(ownerId: string, contactId: string, channel: string): 
           }
         } catch {}
       }
-      if (!newUrl) return null;
+      // Telegram has never waited out the cooldown: the next error asks again
+      if (!newUrl) return { url: null, retryLater: true };
+    } else if (isInstagram(channel)) {
+      // Instagram: picture links expire; the profile brings a fresh one (main saves it). The account itself: its own id.
+      const res: any = await igIpc.getProfile({ accountId: ownerId, userId: contactId });
+      if (res?.success && res.person?.avatar) newUrl = String(res.person.avatar);
+      else if (res?.code === 'NOT_CONNECTED' || res?.code === 'NOT_LOGGED_IN') return { url: null, retryLater: true };
+    } else if (!isZalo(channel)) {
+      // WhatsApp: pictures are files saved by the main process (no link to renew); never fall back to the Zalo calls
+      return { url: null };
     } else {
       // Zalo: if it is my own account → checkAndRefreshAvatar
       // If it is another contact → getUserInfo to get the new avatar
@@ -86,6 +108,8 @@ async function _doRefresh(ownerId: string, contactId: string, channel: string): 
         const res = await ipc.login?.checkAndRefreshAvatar(ownerId);
         if (res?.success && res.refreshed && res.avatar_url) {
           newUrl = res.avatar_url;
+        } else if (res?.reason === 'not_connected') {
+          return { url: null, retryLater: true };
         }
       } else {
         const auth = _buildAuth(ownerId);
@@ -99,14 +123,9 @@ async function _doRefresh(ownerId: string, contactId: string, channel: string): 
       }
     }
 
-    if (!newUrl) {
-      _recentlyFailed.set(contactId, Date.now());
-      return null;
-    }
-    return newUrl;
+    return { url: newUrl || null };
   } catch {
-    _recentlyFailed.set(contactId, Date.now());
-    return null;
+    return { url: null };
   }
 }
 
@@ -125,8 +144,10 @@ function _buildAuth(ownerId: string) {
 }
 
 /**
- * Clears the cooldown for 1 contact (used when the user refreshes on purpose).
+ * Clears the cooldown for 1 contact on every account (used when the user refreshes on purpose).
  */
 export function clearAvatarCooldown(contactId: string) {
-  _recentlyFailed.delete(contactId);
+  for (const key of Array.from(_recentlyFailed.keys())) {
+    if (key.endsWith(`_${contactId}`)) _recentlyFailed.delete(key);
+  }
 }

@@ -8,7 +8,7 @@ import type { AppTheme } from '@/store/app/appStore';
 export const PLUGIN_THEME_VARS = [
   '--dp-bg', '--dp-surface', '--dp-surface-2', '--dp-border', '--dp-text', '--dp-text-muted',
   '--dp-accent', '--dp-accent-text', '--dp-accent-soft', '--dp-success', '--dp-success-soft',
-  '--dp-warning', '--dp-warning-soft', '--dp-danger', '--dp-danger-soft', '--dp-font', '--dp-radius', '--dp-shadow',
+  '--dp-warning', '--dp-warning-soft', '--dp-danger', '--dp-danger-soft', '--dp-font', '--dp-font-size', '--dp-radius', '--dp-shadow',
 ] as const;
 
 const FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
@@ -30,7 +30,7 @@ const DARK: Record<string, string> = {
   '--dp-danger': '#dc2626',
   '--dp-danger-soft': 'rgba(220, 38, 38, .16)',
   '--dp-font': FONT,
-  '--dp-radius': '10px',
+  '--dp-radius': '10px', // px-ok: plugin page document has its own px root, plugins read this as a fixed radius
   '--dp-shadow': '0 1px 2px rgba(0, 0, 0, .18), 0 6px 20px rgba(0, 0, 0, .14)',
 };
 
@@ -51,10 +51,11 @@ const LIGHT: Record<string, string> = {
   '--dp-danger': '#b91c1c',
   '--dp-danger-soft': 'rgba(185, 28, 28, .1)',
   '--dp-font': FONT,
-  '--dp-radius': '10px',
+  '--dp-radius': '10px', // px-ok: plugin page document has its own px root, plugins read this as a fixed radius
   '--dp-shadow': '0 1px 2px rgba(26, 25, 23, .06), 0 6px 18px rgba(26, 25, 23, .06)',
 };
 
-export function pluginTheme(mode: AppTheme): { mode: AppTheme; vars: Record<string, string> } {
-  return { mode, vars: { ...(mode === 'light' ? LIGHT : DARK) } };
+/** rootPx = the app root font size in px (Cai dat > Co chu), so plugin pages can scale with the app. */
+export function pluginTheme(mode: AppTheme, rootPx = 16): { mode: AppTheme; vars: Record<string, string> } {
+  return { mode, vars: { ...(mode === 'light' ? LIGHT : DARK), '--dp-font-size': `${rootPx}px` } }; // px-ok: plugin page root font size
 }

@@ -176,7 +176,7 @@ export default function ZaloStickerStore({ onSelect, packs = ZALO_STICKER_PACKS,
                         key={sticker.id}
                         type="button"
                         onClick={() => onSelect(sticker)}
-                        className="aspect-square rounded-xl hover:bg-muted flex items-center justify-center overflow-hidden transition-colors p-1"
+                        className="aspect-square rounded-xl hover:bg-muted flex items-center justify-center overflow-hidden transition-colors p-1 press-sm"
                         title={pack.name}
                       >
                         <img
@@ -215,7 +215,7 @@ export default function ZaloStickerStore({ onSelect, packs = ZALO_STICKER_PACKS,
                 data-pack-button={pack.id}
                 onClick={() => jumpTo(pack.id)}
                 title={pack.name}
-                className={cn(
+                className={cn('press-sm', 
                   'flex-shrink-0 w-9 h-9 rounded-lg p-1 transition-colors',
                   activeId === pack.id ? 'bg-muted ring-1 ring-blue-400/60' : 'hover:bg-muted/70',
                 )}
@@ -229,7 +229,7 @@ export default function ZaloStickerStore({ onSelect, packs = ZALO_STICKER_PACKS,
             data-sticker-shop-button=""
             onClick={() => setView('shop')}
             title={tr('Thêm bộ sticker')}
-            className="flex-shrink-0 w-9 h-9 mr-1.5 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors"
+            className="flex-shrink-0 w-9 h-9 mr-1.5 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors press-sm"
           >
             <PlusIcon className="w-5 h-5" />
           </button>

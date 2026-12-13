@@ -1,0 +1,22 @@
+{
+  "name": "thread_mute",
+  "description": "Chat muted (Instagram does not say until when: forever)",
+  "input": {
+    "kind": "delta",
+    "delta": {
+      "__typename": "SlideUQPPChangeMuteSettings",
+      "uq_seq_id": "100123",
+      "thread_fbid": "113546890001",
+      "is_muted_now": true
+    }
+  },
+  "events": [
+    {
+      "type": "threadMute",
+      "data": {
+        "threadId": "100000000000002",
+        "mutedUntil": -1
+      }
+    }
+  ]
+}

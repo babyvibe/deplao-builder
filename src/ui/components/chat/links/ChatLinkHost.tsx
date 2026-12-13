@@ -63,7 +63,7 @@ function ShareDialog({ request }: { request: ShareRequest }) {
 /** Bot alert answer (callback button): a box with an OK button, as in Telegram. */
 function BotAlertDialog({ request }: { request: BotAlertRequest }) {
   return (
-    <Dialog open onOpenChange={(next) => { if (!next) closeBotAlert(); }} size="sm" className="max-w-[400px]">
+    <Dialog open onOpenChange={(next) => { if (!next) closeBotAlert(); }} size="sm" className="max-w-[25rem]">
       <DialogHeader>
         <div className="min-w-0">
           <DialogTitle className="truncate">{request.title}</DialogTitle>
@@ -122,7 +122,7 @@ function BotStartDialog({ request }: { request: BotStartRequest }) {
   };
 
   return (
-    <Dialog open onOpenChange={(next) => { if (!next && !busy) closeBotStart(); }} size="sm" className="max-w-[400px]">
+    <Dialog open onOpenChange={(next) => { if (!next && !busy) closeBotStart(); }} size="sm" className="max-w-[25rem]">
       <DialogHeader>
         <div className="min-w-0">
           <DialogTitle className="truncate">{trx('Bắt đầu với {{name}}?', { name })}</DialogTitle>

@@ -43,7 +43,10 @@ export const PLUGIN_PERMISSIONS: ReadonlyArray<{ id: PluginPermission; label: st
 /** Scopes a plugin may not request (self-granting permissions / machine administration). */
 export const FORBIDDEN_PLUGIN_SCOPES: readonly string[] = ['admin', 'plugins:manage', 'employees:manage', 'settings:write'];
 
-/** Deplao's built-in node prefixes: the last part of the plugin id must not match one (to avoid overriding built-in nodes). */
+/**
+ * Deplao's built-in node prefixes: the last part of the plugin id must not match one (to avoid overriding built-in nodes).
+ * 'ghn' / 'ghtk' stay reserved after those integrations were removed: workflows saved by older versions still hold their steps.
+ */
 export const RESERVED_SHORT_NAMES: readonly string[] = [
     'trigger', 'action', 'logic', 'output', 'data', 'ai', 'notify', 'sheets', 'payment', 'integration', 'crm', 'erp',
     'zalo', 'fb', 'facebook', 'tg', 'tgbot', 'telegram', 'workflow', 'api', 'plugin', 'plugins', 'system', 'deplao',

@@ -6,6 +6,7 @@
 import type { GroupLinkTarget } from '../../../../shared/crm/groupLinks';
 import { groupLinkAccountChannels } from '../../../../shared/crm/groupLinks';
 import { tr } from '../../../../shared/i18n';
+import { getChannelLabel } from '../../../../configs/channels/channelConfig';
 
 export type QuickActionId = 'createGroup' | 'createChannel' | 'joinLink' | 'addFriend' | 'contacts' | 'calls';
 
@@ -30,11 +31,14 @@ export function accountChannel(account: Pick<QuickAccountLike, 'channel'> | null
   return account?.channel || 'zalo';
 }
 
+// Getters, so the names follow the UI language at the time they are read (shared channel names).
 export const CHANNEL_SHORT_LABEL: Record<string, string> = {
-  zalo: 'Zalo',
-  telegram_user: 'Telegram',
-  telegram_bot: 'Bot Telegram',
-  facebook: 'Facebook Messenger',
+  get zalo() { return getChannelLabel('zalo'); },
+  get telegram_user() { return getChannelLabel('telegram_user'); },
+  get telegram_bot() { return getChannelLabel('telegram_bot'); },
+  get facebook() { return getChannelLabel('facebook'); },
+  get whatsapp() { return getChannelLabel('whatsapp'); },
+  get instagram() { return getChannelLabel('instagram'); },
 };
 
 const UNSUPPORTED: Record<QuickActionId, Record<string, string>> = {
@@ -49,10 +53,13 @@ const UNSUPPORTED: Record<QuickActionId, Record<string, string>> = {
   joinLink: {
     facebook: tr('Facebook chưa hỗ trợ tham gia nhóm bằng link'),
     telegram_bot: tr('Bot không tự tham gia nhóm — hãy thêm bot vào nhóm từ Telegram'),
+    instagram: tr('Instagram không có link tham gia nhóm'),
   },
   addFriend: {
     facebook: tr('Facebook không cho kết bạn từ ứng dụng'),
     telegram_bot: tr('Bot Telegram không thêm bạn được'),
+    whatsapp: tr('WhatsApp không có kết bạn: nhắn thẳng theo số điện thoại'),
+    instagram: tr('Instagram không có kết bạn: tìm người rồi nhắn tin'),
   },
   contacts: {
     zalo: tr('Danh bạ Zalo xem ở mục Bạn bè'),
@@ -66,13 +73,23 @@ const UNSUPPORTED: Record<QuickActionId, Record<string, string>> = {
   },
 };
 
+const SUPPORTED_CHANNELS: Record<QuickActionId, readonly string[]> = {
+  createGroup: ['zalo', 'facebook', 'telegram_user', 'whatsapp', 'instagram'],
+  createChannel: ['telegram_user'],
+  joinLink: ['zalo', 'telegram_user', 'whatsapp'],
+  addFriend: ['zalo', 'telegram_user'],
+  contacts: ['telegram_user'],
+  calls: ['telegram_user'],
+};
+
 /**
  * Which actions each channel can do. Employee mode adds no further limits: an employee's Telegram / Facebook actions
  * run on the Boss machine through the proxy (employeeChannelRoutes), Zalo goes through the registry like any other Zalo action.
  */
 export function quickActionSupport(action: QuickActionId, channel: string): QuickActionSupport {
-  const reason = UNSUPPORTED[action][channel];
-  return reason ? { supported: false, reason } : { supported: true };
+  // Explicit support per channel: a channel not listed (unknown) is NOT supported
+  if (SUPPORTED_CHANNELS[action].includes(channel)) return { supported: true };
+  return { supported: false, reason: UNSUPPORTED[action][channel] || tr('Kênh này chưa hỗ trợ') };
 }
 
 /** Actions only one channel has (New channel, Contacts, Calls on Telegram): other channels hide the item instead of showing it locked. */

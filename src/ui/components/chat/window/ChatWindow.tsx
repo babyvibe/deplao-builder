@@ -50,6 +50,7 @@ import { SelectionBar } from './parts/SelectionBar';
 import { TypingIndicatorSlot } from './parts/TypingIndicator';
 import { SeenIndicator } from './parts/SeenIndicator';
 import { ChatWindowModals } from './parts/ChatWindowModals';
+import { addMessagesToConversationNote } from '@/lib/chat/notes/noteActions';
 import { tr } from '../../../../shared/i18n';
 
 export default function ChatWindow() {
@@ -306,7 +307,10 @@ export default function ChatWindow() {
       {isSelecting && (
         <SelectionBar msgs={msgs} selectedMsgIds={selectedMsgIds} setIsSelecting={setIsSelecting}
           setSelectedMsgIds={setSelectedMsgIds} showNotification={showNotification} erpAccess={erpAccess}
-          setErpDraft={setErpDraft} channelCap={channelCap} setForwardMsgs={setForwardMsgs} />
+          setErpDraft={setErpDraft} channelCap={channelCap} setForwardMsgs={setForwardMsgs}
+          onAddToNotes={activeAccountId && activeThreadId ? (selected) => {
+            void addMessagesToConversationNote({ accountId: activeAccountId, threadId: activeThreadId, msgs: selected, sourceOf: erpSourceOf });
+          } : undefined} />
       )}
 
       {/* Typing indicator: shown above the input, does not overlap the content (subscribes to typing itself) */}

@@ -103,7 +103,7 @@ export default function FacebookPeopleResults({ accountId, query, onOpen }: {
             </div>
             {opening === person.id
               ? <Spinner size={3} />
-              : person.hasConversation && <span className="text-[11px] text-muted-foreground flex-shrink-0">{tr('Đã có')}</span>}
+              : person.hasConversation && <span className="text-11 text-muted-foreground flex-shrink-0">{tr('Đã có')}</span>}
           </button>
         );
       })}

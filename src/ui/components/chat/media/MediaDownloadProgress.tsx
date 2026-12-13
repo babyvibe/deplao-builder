@@ -15,13 +15,13 @@ export function DownloadProgressRing({fraction}: { fraction: number | null }) {
     const arc = fraction === null ? RING_LENGTH * 0.25 : RING_LENGTH * Math.max(0.03, fraction);
     return (
         <div className="relative flex h-14 w-14 items-center justify-center rounded-full bg-black/60 shadow-lg backdrop-blur-sm text-white-important">
-            <svg width="48" height="48" viewBox="0 0 48 48" className={`absolute ${fraction === null ? 'animate-spin' : ''}`} aria-hidden>
+            <svg width="3rem" height="3rem" viewBox="0 0 48 48" className={`absolute ${fraction === null ? 'animate-spin' : ''}`} aria-hidden>
                 <circle cx="24" cy="24" r={RING_RADIUS} fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="3"/>
                 <circle cx="24" cy="24" r={RING_RADIUS} fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"
                         strokeDasharray={`${arc} ${RING_LENGTH}`} transform="rotate(-90 24 24)"
                         style={{transition: fraction === null ? undefined : 'stroke-dasharray 0.25s linear'}}/>
             </svg>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4"
+            <svg width="1.25rem" height="1.25rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4"
                  strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                 <path d="M12 5v12"/><polyline points="7 12 12 17 17 12"/>
             </svg>
@@ -39,7 +39,7 @@ export function VideoDownloadOverlay({progress, fallbackTotal = 0}: { progress: 
             <div className="absolute inset-0 flex items-center justify-center">
                 <DownloadProgressRing fraction={transferFraction(progress, fallbackTotal)}/>
             </div>
-            <span className="absolute left-2 top-2 rounded bg-black/55 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-white-important"
+            <span className="absolute left-2 top-2 rounded bg-black/55 px-1.5 py-0.5 text-11 font-medium tabular-nums text-white-important"
                   title={tr('Đang tải video — xem được khi tải xong')}>
                 {label}
             </span>

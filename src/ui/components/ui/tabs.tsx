@@ -14,8 +14,10 @@
  *
  * Keyboard: ←/→ (wrap) and Home/End move between enabled triggers inside a list and activate
  * the focused tab. Only the active `TabsContent` is rendered.
+ * Underline lists that are wider than their container scroll sideways without a scrollbar: a soft fade marks the
+ * edge that still has hidden tabs, and the active tab is scrolled into view (the list only, never the page).
  */
-import React, { createContext, forwardRef, useContext, useId, useMemo } from 'react';
+import React, { createContext, forwardRef, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/cn';
 import { tr } from '../../../shared/i18n';
 
@@ -75,9 +77,57 @@ Tabs.displayName = 'Tabs';
 // ─── TabsList ─────────────────────────────────────────────────────────────────
 const NAV_KEYS = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
 
+type TabsFade = 'none' | 'start' | 'end' | 'both';
+
 export const TabsList = forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
-  function TabsList({ className, onKeyDown, ...rest }, ref) {
-    const { variant } = useTabsContext('TabsList');
+  function TabsList({ className, onKeyDown, onScroll, ...rest }, ref) {
+    const { variant, value } = useTabsContext('TabsList');
+    const scrollable = variant !== 'pills';
+    const listRef = useRef<HTMLDivElement | null>(null);
+    const [fade, setFade] = useState<TabsFade>('none');
+    const setRefs = useCallback((node: HTMLDivElement | null) => {
+      listRef.current = node;
+      if (typeof ref === 'function') ref(node);
+      else if (ref) (ref as React.MutableRefObject<HTMLDivElement | null>).current = node;
+    }, [ref]);
+
+    // Which edge still has hidden tabs (only while the list overflows).
+    const updateFade = useCallback(() => {
+      const el = listRef.current;
+      if (!el) return;
+      const max = el.scrollWidth - el.clientWidth;
+      if (max <= 1) { setFade('none'); return; }
+      const start = el.scrollLeft > 1;
+      const end = el.scrollLeft < max - 1;
+      setFade(start && end ? 'both' : start ? 'start' : end ? 'end' : 'none');
+    }, []);
+
+    useEffect(() => {
+      if (!scrollable) return;
+      updateFade();
+      const el = listRef.current;
+      const observer = typeof ResizeObserver !== 'undefined' && el ? new ResizeObserver(updateFade) : null;
+      if (observer && el) observer.observe(el);
+      window.addEventListener('resize', updateFade);
+      return () => {
+        observer?.disconnect();
+        window.removeEventListener('resize', updateFade);
+      };
+    }, [scrollable, updateFade]);
+
+    // Bring the active tab into view by moving this list only (scrollIntoView could scroll the page too).
+    useEffect(() => {
+      const el = listRef.current;
+      if (!scrollable || !el) return;
+      const tab = el.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+      if (!tab) return;
+      const margin = parseFloat(getComputedStyle(document.documentElement).fontSize) * 2; // clear of the fade
+      const a = tab.getBoundingClientRect();
+      const b = el.getBoundingClientRect();
+      if (a.left < b.left + margin) el.scrollLeft -= b.left + margin - a.left;
+      else if (a.right > b.right - margin) el.scrollLeft += a.right - (b.right - margin);
+      updateFade();
+    }, [value, scrollable, updateFade]);
 
     const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
       onKeyDown?.(e);
@@ -100,16 +150,22 @@ export const TabsList = forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivE
 
     return (
       <div
-        ref={ref}
+        ref={setRefs}
         role="tablist"
         aria-orientation="horizontal"
+        data-fade={scrollable && fade !== 'none' ? fade : undefined}
         className={cn(
           variant === 'pills'
             ? 'inline-flex items-center gap-1 rounded-lg bg-muted p-1'
-            : 'flex items-center gap-1 border-b border-border',
+            // The 1px baseline is an inset shadow (not a border) so the scroll box keeps the active underline.
+            : 'scroll-x-hidden flex items-center gap-1 overflow-x-auto overflow-y-hidden shadow-[inset_0_-1px_0_0_rgb(var(--border))]',
           className,
         )}
         onKeyDown={handleKeyDown}
+        onScroll={(e) => {
+          onScroll?.(e);
+          if (scrollable) updateFade();
+        }}
         {...rest}
       />
     );
@@ -163,12 +219,12 @@ export const TabsTrigger = forwardRef<HTMLButtonElement, TabsTriggerProps>(funct
       )}
       {children}
       {count != null && (
-        <span className="ml-1.5 rounded-full bg-accent px-1.5 text-[11px] leading-4 tabular-nums text-muted-foreground">
+        <span className="ml-1.5 rounded-full bg-accent px-1.5 text-11 leading-4 tabular-nums text-muted-foreground">
           {count}
         </span>
       )}
       {variant === 'underline' && active && (
-        <span aria-hidden="true" className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-primary" />
+        <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-primary" />
       )}
     </button>
   );

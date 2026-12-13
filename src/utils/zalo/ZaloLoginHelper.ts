@@ -18,6 +18,7 @@ import { describeZaloSocketRetry, installZaloListenerRetryGuard } from "./zaloLi
 import { isQrLoginCancelled, qrLoginErrorText } from "../../shared/zalo/zaloQrLogin";
 import { rememberZaloApiVersion, zaloApiVersionOptions } from "./zaloApiVersion";
 import { refreshZaloProfiles } from "../../services/zalo/zaloProfileRefresh";
+import { forgetZaloLiveMark, zaloListenerConnected, zaloListenerDisconnected } from "../../services/zalo/zaloOfflineGaps";
 import { tr } from '../../shared/i18n';
 
 const MAX_RECONNECT_ATTEMPTS = 5;
@@ -282,6 +283,7 @@ class ZaloLoginHelper {
     public static markRemoved(zaloId: string): void {
         ZaloLoginHelper.removedAccounts.add(zaloId);
         ZaloLoginHelper.cancelReconnect(zaloId);
+        forgetZaloLiveMark(zaloId);
     }
 
     /** Unmark (used when the account is added again) */
@@ -1137,6 +1139,8 @@ class ZaloLoginHelper {
             ConnectionManager.setConnected(zaloId, true);
             DatabaseService.getInstance().setListenerActive(zaloId, true);
             EventBroadcaster.broadcastConnected(zaloId, { zaloId, send2meId });
+            // Messages that arrived while the account was offline are not sent again: remind to sync from the phone
+            zaloListenerConnected(zaloId);
         });
 
         // Each listener only cleans up and schedules one re-login ("disconnected" then "closed", or when reconnecting takes too long)
@@ -1155,6 +1159,7 @@ class ZaloLoginHelper {
             tornDown = true;
             ConnectionManager.setConnected(zaloId, false);
             ConnectionManager.setListenerStarted(zaloId, false);
+            if (!ZaloLoginHelper.removedAccounts.has(zaloId)) zaloListenerDisconnected(zaloId);
 
             EventBroadcaster.broadcastDisconnected(zaloId, `${eventType} - ${CloseReason[code] || code}`);
 
@@ -1193,6 +1198,7 @@ class ZaloLoginHelper {
             Logger.warn(`[ZaloLoginHelper] ${zaloId} disconnected - Code: ${code}, Reason: ${reason}`);
             if (tornDown || !isCurrentListener()) return;
             ConnectionManager.setConnected(zaloId, false);
+            zaloListenerDisconnected(zaloId);
             EventBroadcaster.broadcastDisconnected(zaloId, `reconnecting - ${CloseReason[code] || code}`);
             clearRetryWatchdog();
             retryWatchdog = setTimeout(() => {

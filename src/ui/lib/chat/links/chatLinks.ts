@@ -1,6 +1,7 @@
 /**
  * Opens links inside the app (messages, link cards, bot buttons, Mini Apps), like Zalo / Telegram:
  *  - Zalo group link (zalo.me/g/…): already in the group → open the conversation; not yet → preview, then "Tham gia" (Join).
+ *  - WhatsApp: chat.whatsapp.com/<code> → join box (account on WhatsApp); wa.me/<number> → opens the chat when the open account is on WhatsApp.
  *  - Telegram link (shared/telegram/telegramLinks, https://core.telegram.org/api/links): user / bot → open the chat (bot link
  *    ?start → asks "Bắt đầu" (Start)), joined group / channel → open (message link → jumps to the message; forum group → the right topic), not yet →
  *    preview + "Tham gia" (Join); invite links, phone numbers, Mini Apps (?startapp, t.me/<bot>/<app>) open in the app, a sticker set opens the
@@ -22,6 +23,8 @@ import { openTelegramMiniApp, openTelegramUrlAuth } from '../telegram/telegramMi
 import { openTelegramStickerSet } from '../telegram/telegramStickerStore';
 import { openExternalLink } from './externalLink';
 import { parseGroupLink } from '../../../../shared/crm/groupLinks';
+import { parseWaMeLink } from '../../../../services/whatsapp/contacts/waPhoneInput';
+import { waIpc } from '../../whatsapp/waIpc';
 import { parseTelegramLink, type TelegramLink } from '../../../../shared/telegram/telegramLinks';
 import { FORUM_GENERAL_TOPIC_ID, forumTopicHasId, type ForumTopicRow } from '../../../../shared/telegram/forumTopics';
 import { setChatLinkOpener } from '../messages/messageParser';
@@ -138,7 +141,7 @@ function notify(message: string, type: 'error' | 'warning' | 'info' | 'success' 
 }
 
 /** Account used to open the link: the account where it was tapped (same channel) → the account currently open → the first connected account. */
-export function pickLinkAccount(channel: 'zalo' | 'telegram_user', preferredId?: string): AccountInfo | null {
+export function pickLinkAccount(channel: 'zalo' | 'telegram_user' | 'whatsapp', preferredId?: string): AccountInfo | null {
   const sameChannel = visibleAccountsNow().filter((account) => (account.channel || 'zalo') === channel);
   const connected = sameChannel.filter((account) => account.isConnected !== false);
   for (const id of [preferredId, useAccountStore.getState().activeAccountId]) {
@@ -205,6 +208,22 @@ async function openZaloGroupLink(link: string, raw: string, ctx: ChatLinkContext
     }
   } catch { /* preview failed: the join box shows the specific error */ }
   openGroupJoinDialog({ link, accountId: account.zalo_id });
+}
+
+// ── WhatsApp ──
+
+/** Opens a chat with the number of a wa.me link on the open WhatsApp account. */
+async function openWaMeChat(accountId: string, digits: string): Promise<void> {
+  try {
+    const res = await waIpc.startChat({ accountId, phone: digits });
+    if (!res.success || !res.threadId) {
+      notify((res as any).error || tr('Không mở được cuộc trò chuyện'));
+      return;
+    }
+    openThread(accountId, res.threadId, 0, { display_name: res.displayName || `+${digits}`, avatar_url: res.avatarUrl || '', channel: 'whatsapp' });
+  } catch (err: any) {
+    notify(err?.message || tr('Không mở được cuộc trò chuyện'));
+  }
 }
 
 // ── Telegram ──
@@ -367,6 +386,22 @@ export function openChatLink(url: string, ctx: ChatLinkContext = {}): boolean {
   if (group?.channel === 'zalo') {
     void openZaloGroupLink(group.link, raw, ctx);
     return true;
+  }
+  if (group?.channel === 'whatsapp') {
+    const account = pickLinkAccount('whatsapp', ctx.accountId);
+    if (account) {
+      openGroupJoinDialog({ link: group.link, accountId: account.zalo_id });
+      return true;
+    }
+  }
+  const waDigits = parseWaMeLink(raw);
+  if (waDigits) {
+    const current = useAccountStore.getState().activeAccountId;
+    const account = visibleAccountsNow().find((a) => a.zalo_id === (ctx.accountId || current) && (a.channel || 'zalo') === 'whatsapp');
+    if (account) {
+      void openWaMeChat(account.zalo_id, waDigits);
+      return true;
+    }
   }
   const telegram = parseTelegramLink(raw);
   if (telegram) {

@@ -2,6 +2,7 @@
 import React, { useState } from 'react';
 import ipc from '@/lib/ipc';
 import { cn } from '@/lib/cn';
+import { rem } from '@/lib/app/uiScale';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import { CheckIcon, CloseIcon } from '@/components/common/icons';
 import { telegramInitials, telegramPeerColor } from './telegramPeople';
@@ -15,14 +16,14 @@ export function TelegramAvatar({ id, name, src, size = 36, className }: {
   className?: string;
 }) {
   const [failed, setFailed] = useState(false);
-  const style = { width: size, height: size };
+  const style = { width: rem(size), height: rem(size) };
   if (src && !failed) {
     return <img src={toLocalMediaUrl(src)} alt="" onError={() => setFailed(true)} style={style} className={cn('shrink-0 rounded-full object-cover', className)} />;
   }
   return (
     <span
       aria-hidden
-      style={{ ...style, background: telegramPeerColor(id), color: '#fff', fontSize: Math.max(10, Math.round(size * 0.36)) }}
+      style={{ ...style, background: telegramPeerColor(id), color: '#fff', fontSize: rem(Math.max(10, Math.round(size * 0.36))) }}
       className={cn('inline-flex shrink-0 items-center justify-center rounded-full font-semibold', className)}
     >
       {telegramInitials(name)}
@@ -66,7 +67,7 @@ export function TelegramPhotoField({ value, onChange, size = 72, disabled }: {
     }
   };
   return (
-    <div className="relative shrink-0" style={{ width: size, height: size }}>
+    <div className="relative shrink-0" style={{ width: rem(size), height: rem(size) }}>
       <button type="button" onClick={() => void pick()} disabled={disabled}
         aria-label={value ? tr('Đổi ảnh') : tr('Chọn ảnh')} title={value ? tr('Đổi ảnh') : tr('Chọn ảnh')}
         className="group relative flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-primary/10 text-primary ring-1 ring-inset ring-primary/25 transition-colors hover:bg-primary/15 disabled:opacity-60">
@@ -83,7 +84,7 @@ export function TelegramPhotoField({ value, onChange, size = 72, disabled }: {
       </button>
       {value && !disabled && (
         <button type="button" onClick={() => onChange('')} aria-label={tr('Bỏ ảnh')} title={tr('Bỏ ảnh')}
-          className="absolute -right-0.5 -top-0.5 flex h-6 w-6 items-center justify-center rounded-full border border-border bg-popover text-muted-foreground shadow-sm hover:text-foreground">
+          className="absolute -right-0.5 -top-0.5 flex h-6 w-6 items-center justify-center rounded-full border border-border bg-popover text-muted-foreground shadow-sm hover:text-foreground press-sm">
           <CloseIcon className="h-3 w-3" />
         </button>
       )}
@@ -108,7 +109,7 @@ export function StepDots({ step, total }: { step: number; total: number }) {
   return (
     <span className="inline-flex items-center gap-1.5" aria-label={tr('Bước {{step}}/{{total}}', { step, total })}>
       {Array.from({ length: total }, (_, index) => (
-        <span key={index} className={cn('h-1.5 rounded-full transition-all', index + 1 === step ? 'w-4 bg-primary' : index + 1 < step ? 'w-1.5 bg-primary/60' : 'w-1.5 bg-border-strong')} />
+        <span key={index} className={cn('h-1.5 rounded-full transition-[width,background-color] duration-200', index + 1 === step ? 'w-4 bg-primary' : index + 1 < step ? 'w-1.5 bg-primary/60' : 'w-1.5 bg-border-strong')} />
       ))}
     </span>
   );
@@ -118,7 +119,7 @@ export function FieldLabel({ htmlFor, children, hint }: { htmlFor?: string; chil
   return (
     <div className="flex items-baseline justify-between gap-2">
       <label htmlFor={htmlFor} className="text-xs font-medium text-muted-foreground">{children}</label>
-      {hint && <span className="text-[11px] text-subtle-foreground">{hint}</span>}
+      {hint && <span className="text-11 text-subtle-foreground">{hint}</span>}
     </div>
   );
 }

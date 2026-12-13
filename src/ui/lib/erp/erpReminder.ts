@@ -10,7 +10,7 @@
  */
 import type { ErpCalendarEvent, ErpEventType } from '../../../models/erp/CalendarEvent';
 import { erpReminderLeadText } from '../../../shared/erp/erpReminderText';
-import { tr } from '../../../shared/i18n';
+import { tr, appLocale } from '../../../shared/i18n';
 
 /** An event that ended longer ago than this, when its reminder arrives, counts as missed. */
 export const ERP_REMINDER_MISSED_AFTER_MS = 10 * 60_000;
@@ -36,7 +36,8 @@ export function erpReminderHeading(minutesBefore: number): string {
 }
 
 const pad2 = (value: number) => String(value).padStart(2, '0');
-const WEEKDAYS = [tr('chủ nhật'), tr('thứ 2'), tr('thứ 3'), tr('thứ 4'), tr('thứ 5'), tr('thứ 6'), tr('thứ 7')];
+// Built per call so the labels follow the current app language
+const weekdays = () => [tr('chủ nhật'), tr('thứ 2'), tr('thứ 3'), tr('thứ 4'), tr('thứ 5'), tr('thứ 6'), tr('thứ 7')];
 
 /** "hôm nay" (today), "ngày mai" (tomorrow), "hôm qua" (yesterday), "thứ 6, 30/10" (Friday 30/10). */
 export function erpRelativeDay(ts: number, now: Date = new Date()): string {
@@ -48,7 +49,7 @@ export function erpRelativeDay(ts: number, now: Date = new Date()): string {
   return dayDiff === 0 ? tr('hôm nay')
     : dayDiff === 1 ? tr('ngày mai')
       : dayDiff === -1 ? tr('hôm qua')
-        : `${WEEKDAYS[start.getDay()]}, ${pad2(start.getDate())}/${pad2(start.getMonth() + 1)}`;
+        : `${weekdays()[start.getDay()]}, ${new Intl.DateTimeFormat(appLocale(), { day: '2-digit', month: '2-digit' }).format(start).replace(/-/g, '/')}`;
 }
 
 /** "09:00 hôm nay", "09:00 ngày mai", "09:00 thứ 6, 30/10"; all-day: "Cả ngày hôm nay". */

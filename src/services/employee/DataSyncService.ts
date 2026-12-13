@@ -98,7 +98,7 @@ const PRIVACY_FILTERED_ERP_TABLES = new Set([
 ]);
 
 /** Account info to sync (no imei/user_agent/cookies - employee doesn't need login credentials) */
-const ACCOUNT_SAFE_COLUMNS = 'zalo_id, full_name, avatar_url, phone, is_business, is_active, last_seen, listener_active';
+const ACCOUNT_SAFE_COLUMNS = 'zalo_id, full_name, avatar_url, phone, is_business, is_active, last_seen, listener_active, channel';
 
 /**
  * Secret columns never leave the Boss machine: integration credentials (API keys, the Casso / SePay webhook security keys…) and
@@ -338,8 +338,9 @@ class DataSyncService {
         // Import safe account info (create minimal account records)
         for (const acc of payload.accounts || []) {
             try {
-                db.exec(`INSERT OR REPLACE INTO accounts (zalo_id, full_name, avatar_url, phone, is_business, is_active, last_seen, listener_active, imei, user_agent, cookies, created_at)
-                    VALUES ('${this.esc(acc.zalo_id)}', '${this.esc(acc.full_name)}', '${this.esc(acc.avatar_url)}', '${this.esc(acc.phone || '')}', ${acc.is_business || 0}, ${acc.is_active || 1}, '${this.esc(acc.last_seen || '')}', ${acc.listener_active ?? 1}, '', '', '', '${new Date().toISOString()}')`);
+                // channel: without it every non-Zalo account landed on the employee machine as Zalo
+                db.exec(`INSERT OR REPLACE INTO accounts (zalo_id, full_name, avatar_url, phone, is_business, is_active, last_seen, listener_active, imei, user_agent, cookies, created_at, channel)
+                    VALUES ('${this.esc(acc.zalo_id)}', '${this.esc(acc.full_name)}', '${this.esc(acc.avatar_url)}', '${this.esc(acc.phone || '')}', ${acc.is_business || 0}, ${acc.is_active || 1}, '${this.esc(acc.last_seen || '')}', ${acc.listener_active ?? 1}, '', '', '', '${new Date().toISOString()}', '${this.esc(acc.channel || 'zalo')}')`);
             } catch (err: any) {
                 Logger.warn(`[DataSyncService] Import account error: ${err.message}`);
             }

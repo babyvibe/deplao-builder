@@ -18,6 +18,8 @@ export const OVERLAY_WATCH_MAX_MS = 10 * 60_000;
 /** Controls whose click may give the focus back (fields and plain text never do). */
 const RETURN_TARGETS = 'button, a[href], [role="button"], [role="menuitem"], [role="switch"], [role="tab"], img';
 const EDITABLE = 'input, textarea, select, [contenteditable="true"], [contenteditable=""]';
+/** An area with its own composer inside the chat area (the notes panel): its clicks keep the focus where they put it. */
+const KEEP_FOCUS = '[data-composer-focus-keep]';
 /** A modal, a dialog or the image viewer (all of them are full-screen fixed layers). */
 const OVERLAY = '[role="dialog"], [aria-modal="true"], .fixed.inset-0';
 
@@ -76,7 +78,7 @@ export function overlayOpen(doc: Document = document): boolean {
 export function isFocusReturnClick(target: EventTarget | null): boolean {
   const el = target as Element | null;
   if (!el || typeof (el as any).closest !== 'function') return false;
-  if (!el.closest('[data-composer-focus-return]')) return false;
+  if (!el.closest('[data-composer-focus-return]') || el.closest(KEEP_FOCUS)) return false;
   if (el.closest(EDITABLE)) return false;
   return !!el.closest(RETURN_TARGETS);
 }

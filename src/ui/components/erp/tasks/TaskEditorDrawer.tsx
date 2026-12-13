@@ -20,11 +20,11 @@ import type {
   UpdateTaskInput,
 } from '../../../../models/erp';
 import { EmployeeAvatar, PriorityBadge, RichContentPreview, StatusBadge } from '../shared/ErpBadges';
-import TaskMultiSelect from './TaskMultiSelect';
 import { PaperclipIcon } from '@/components/common/icons';
 import { draftsFromPickedFiles } from '@/lib/erp/taskAttachmentDrafts';
 import { tr } from '../../../../shared/i18n';
-import { trx } from '@/lib/i18n/trx';
+import { Button, DateInput, FormField, Input, MultiSelect, Select } from '@/components/ui';
+import { useOverlayMotion } from '@/components/ui/dialog';
 
 
 /** Prefilled when creating a new task (e.g. "Tạo task" (Create task) from a message: lib/chat/erp/messageToErp.taskDraftFromMessages). */
@@ -140,6 +140,11 @@ function isImageAttachment(attachment: TaskAttachmentInput) {
 }
 
 export default function TaskEditorDrawer({ taskId, defaultStatus = 'todo', projectId, initial, onClose, onSaved }: Props) {
+  const motionRef = useOverlayMotion('drawer-right');
+  const panelRef = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLInputElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const quillRef = useRef<ReactQuill | null>(null);
   // Prefill values at open time (the caller may create a new object on every render: must not wipe out the text being typed)
   const initialRef = useRef(initial);
@@ -156,6 +161,22 @@ export default function TaskEditorDrawer({ taskId, defaultStatus = 'todo', proje
   const [saving, setSaving] = useState(false);
   const [comment, setComment] = useState('');
   const [showActivity, setShowActivity] = useState(false);
+  const [titleTouched, setTitleTouched] = useState(false);
+  const titleError = titleTouched && !form.title.trim() ? tr('Nhập tiêu đề task') : '';
+
+  // Escape closes the drawer unless a child popover / menu / dialog is open or already handled the key
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      const panel = panelRef.current;
+      const childOpen = Array.from(document.querySelectorAll('[role="dialog"], [role="listbox"], [role="menu"], [aria-expanded="true"]'))
+        .some(el => el !== panel);
+      if (childOpen) return;
+      onCloseRef.current();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
 
   const assigneeOptions = useMemo(() => {
     const employeeItems = employees.map((employee: any) => ({
@@ -311,7 +332,11 @@ export default function TaskEditorDrawer({ taskId, defaultStatus = 'todo', proje
   };
 
   const saveTask = async () => {
-    if (!form.title.trim()) return;
+    if (!form.title.trim()) {
+      setTitleTouched(true);
+      titleRef.current?.focus();
+      return;
+    }
     setSaving(true);
     try {
       const attachmentPayload: TaskAttachmentInput[] = attachments.map(({ file_name, file_path, mime_type, size }) => ({
@@ -404,31 +429,19 @@ export default function TaskEditorDrawer({ taskId, defaultStatus = 'todo', proje
   }[action] || action);
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/30" onClick={onClose}>
+    <div ref={motionRef} className="fixed inset-0 z-50 flex justify-end bg-black/30" onClick={onClose}>
       <div
-        className="w-full max-w-[980px] bg-card border-l border-border h-full overflow-hidden shadow-2xl flex flex-col"
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={taskId ? tr('Cập nhật task') : tr('Tạo task mới')}
+        data-overlay-panel
+        className="w-full max-w-[min(61.25rem,100vw)] bg-card border-l border-border h-full overflow-hidden shadow-2xl flex flex-col"
         onClick={event => event.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-border/60 flex-shrink-0">
-          <div className="min-w-0">
-            <h3 className="text-base font-semibold text-foreground truncate">{taskId ? tr('Cập nhật task') : tr('Tạo task mới')}</h3>
-            <p className="text-[11px] text-muted-foreground mt-1 truncate">{taskId ? tr('Task ID: {{taskId}}', { taskId }) : tr('Mọi thay đổi của task sẽ được lưu bằng một nút lưu tổng.')}</p>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={onClose}
-              className="px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors"
-            >
-              {tr('Đóng')}
-            </button>
-            <button
-              onClick={saveTask}
-              disabled={!form.title.trim() || saving || loading}
-              className="px-4 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-sm font-medium rounded-xl transition-colors flex items-center gap-2"
-            >
-              {saving ? <><span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" /> {tr('Đang lưu...')}</> : tr('Lưu task')}
-            </button>
-          </div>
+        <div className="px-7 py-5 border-b border-border/60 flex-shrink-0">
+          <h3 className="text-15 font-semibold text-foreground truncate">{taskId ? tr('Cập nhật task') : tr('Tạo task mới')}</h3>
+          <p className="text-13 text-muted-foreground mt-1 truncate">{taskId ? tr('Task ID: {{taskId}}', { taskId }) : tr('Mọi thay đổi của task sẽ được lưu bằng một nút lưu tổng.')}</p>
         </div>
 
         {loading ? (
@@ -438,92 +451,81 @@ export default function TaskEditorDrawer({ taskId, defaultStatus = 'todo', proje
         ) : (
           <div className="flex-1 overflow-hidden">
             <div className="h-full grid grid-cols-1">
-              <div className="overflow-y-auto px-5 py-5 space-y-5 border-r border-border/50">
-                <div>
-                  <label className="text-xs text-muted-foreground mb-1.5 block font-medium">{trx('Tiêu đề <0>*</0>', { 0: <span className="text-red-400" /> })}</label>
-                  <input
+              <div className="overflow-y-auto overflow-x-hidden p-7 space-y-[1.375rem]">
+                <FormField label={tr('Tiêu đề')} required error={titleError} htmlFor="erp-task-title">
+                  <Input
+                    id="erp-task-title"
+                    ref={titleRef}
                     autoFocus={!taskId}
                     value={form.title}
+                    invalid={!!titleError}
                     onChange={event => setForm(current => ({ ...current, title: event.target.value }))}
-                    className="w-full bg-muted border border-input rounded-xl px-4 py-3 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
+                    onBlur={() => setTitleTouched(true)}
                     placeholder={tr('Nhập tiêu đề task...')}
                   />
-                </div>
+                </FormField>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-[1.375rem]">
                   <Field label={tr('Dự án')}>
-                    <select
+                    <Select
                       value={form.project_id}
                       onChange={event => setForm(current => ({ ...current, project_id: event.target.value }))}
-                      className="task-editor-select"
                     >
                       <option value="">{tr('Không thuộc dự án')}</option>
                       {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
-                    </select>
+                    </Select>
                   </Field>
                   <Field label={tr('Trạng thái')}>
-                    <select
+                    <Select
                       value={form.status}
                       onChange={event => setForm(current => ({ ...current, status: event.target.value as ErpTaskStatus }))}
-                      className="task-editor-select"
                     >
                       {STATUS_OPTS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-                    </select>
+                    </Select>
                   </Field>
                   <Field label={tr('Độ ưu tiên')}>
-                    <select
+                    <Select
                       value={form.priority}
                       onChange={event => setForm(current => ({ ...current, priority: event.target.value as ErpTaskPriority }))}
-                      className="task-editor-select"
                     >
                       {PRIORITY_OPTS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-                    </select>
+                    </Select>
                   </Field>
                   <Field label={tr('Hạn hoàn thành')}>
-                    <input
+                    <DateInput
                       type="datetime-local"
                       value={form.due_date}
                       onChange={event => setForm(current => ({ ...current, due_date: event.target.value }))}
-                      className="task-editor-select"
                     />
                   </Field>
                 </div>
 
-                <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-                  <div>
-                    <label className="text-xs text-muted-foreground font-medium block mb-1.5">{tr('Người thực hiện')}</label>
-                    <TaskMultiSelect
-                      options={assigneeOptions.map((employee: any) => ({ value: employee.employee_id, label: employee.display_name }))}
+                <div className="grid grid-cols-1 xl:grid-cols-2 gap-[1.375rem]">
+                  <Field label={tr('Người thực hiện')}>
+                    <MultiSelect
+                      items={assigneeOptions.map((employee: any) => ({ value: employee.employee_id, label: employee.display_name }))}
                       value={form.assignees}
                       placeholder={tr('Chọn người thực hiện')}
                       onChange={next => setForm(current => ({ ...current, assignees: next }))}
                     />
-                  </div>
-                  <div>
-                    <label className="text-xs text-muted-foreground font-medium block mb-1.5">{tr('Người theo dõi')}</label>
-                    <TaskMultiSelect
-                      options={assigneeOptions.map((employee: any) => ({ value: employee.employee_id, label: employee.display_name }))}
+                  </Field>
+                  <Field label={tr('Người theo dõi')}>
+                    <MultiSelect
+                      items={assigneeOptions.map((employee: any) => ({ value: employee.employee_id, label: employee.display_name }))}
                       value={form.watchers}
                       placeholder={tr('Chọn người theo dõi')}
                       onChange={next => setForm(current => ({ ...current, watchers: next }))}
-                      tone="violet"
                     />
-                  </div>
+                  </Field>
                 </div>
 
                 <div>
-                  <div className="flex items-center justify-between gap-2 mb-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                     <div>
                       <label className="text-xs text-muted-foreground font-medium block">{tr('Nội dung task')}</label>
-                      <p className="text-[11px] text-muted-foreground mt-1">{tr('Soạn nội dung với heading, danh sách, màu chữ, code block và chèn ảnh trực tiếp.')}</p>
+                      <p className="text-11 text-muted-foreground mt-1">{tr('Soạn nội dung với heading, danh sách, màu chữ, code block và chèn ảnh trực tiếp.')}</p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={handleEditorImagePick}
-                      className="px-3 py-1.5 rounded-lg text-xs font-medium border border-blue-500/30 bg-blue-500/10 text-blue-300 hover:border-blue-400/50 hover:bg-blue-500/20"
-                    >
-                      {tr('+ Chèn ảnh vào nội dung')}
-                    </button>
+                    <Button type="button" variant="outline" size="sm" onClick={handleEditorImagePick}>{tr('+ Chèn ảnh vào nội dung')}</Button>
                   </div>
                   <div className="task-rich-editor-wrap rounded-xl border border-input overflow-hidden bg-card">
                     <ReactQuill
@@ -540,24 +542,18 @@ export default function TaskEditorDrawer({ taskId, defaultStatus = 'todo', proje
                 </div>
 
                 <div>
-                  <div className="flex items-center justify-between gap-2 mb-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                     <div>
                       <label className="text-xs text-muted-foreground font-medium block">{tr('Tệp đính kèm')}</label>
-                      <p className="text-[11px] text-muted-foreground mt-1">{tr('Đính kèm file tham chiếu riêng. Ảnh có thể chèn trực tiếp vào nội dung hoặc đính kèm ở đây.')}</p>
+                      <p className="text-11 text-muted-foreground mt-1">{tr('Đính kèm file tham chiếu riêng. Ảnh có thể chèn trực tiếp vào nội dung hoặc đính kèm ở đây.')}</p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => attachmentInputRef.current?.click()}
-                      className="px-3 py-1.5 rounded-lg text-xs font-medium border border-input bg-muted/70 text-foreground hover:border-border-strong hover:bg-muted"
-                    >
-                      {tr('+ Thêm tệp')}
-                    </button>
+                    <Button type="button" variant="outline" size="sm" onClick={() => attachmentInputRef.current?.click()}>{tr('+ Thêm tệp')}</Button>
                   </div>
                   <input ref={attachmentInputRef} type="file" multiple className="hidden" onChange={handleAttachmentFiles} />
                   <input ref={editorImageInputRef} type="file" accept="image/*" className="hidden" onChange={handleInlineImageSelected} />
 
                   {attachments.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-border bg-card px-4 py-6 text-center text-sm text-muted-foreground">
+                    <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
                       {tr('Chưa có tệp đính kèm')}
                     </div>
                   ) : (
@@ -572,25 +568,11 @@ export default function TaskEditorDrawer({ taskId, defaultStatus = 'todo', proje
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
                               <div className="text-sm text-foreground font-medium truncate">{attachment.file_name}</div>
-                              <div className="text-[11px] text-muted-foreground mt-1 truncate">{attachment.mime_type || tr('Tệp đính kèm')}{attachment.size ? ` · ${(attachment.size / 1024).toFixed(1)} KB` : ''}</div>
+                              <div className="text-11 text-muted-foreground mt-1 truncate">{attachment.mime_type || tr('Tệp đính kèm')}{attachment.size ? ` · ${(attachment.size / 1024).toFixed(1)} KB` : ''}</div>
                             </div>
                             <div className="flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => openAttachment(attachment)}
-                                className="inline-flex items-center justify-center rounded-lg border border-blue-500/30 bg-blue-500/10 px-2.5 py-1.5 text-[11px] font-medium text-blue-300 hover:border-blue-400/50 hover:bg-blue-500/20 hover:text-foreground"
-                                title={tr('Mở tệp')}
-                              >
-                                {tr('Mở')}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => removeAttachment(attachment.id)}
-                                className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-red-500/30 bg-red-500/10 text-red-300 hover:border-red-400/50 hover:bg-red-500/20 hover:text-foreground"
-                                title={tr('Gỡ tệp')}
-                              >
-                                ✕
-                              </button>
+                              <Button type="button" variant="outline" size="sm" onClick={() => openAttachment(attachment)} title={tr('Mở tệp')}>{tr('Mở')}</Button>
+                              <Button type="button" variant="ghost" size="icon-sm" onClick={() => removeAttachment(attachment.id)} title={tr('Gỡ tệp')} aria-label={tr('Gỡ tệp')}>✕</Button>
                             </div>
                           </div>
                         </div>
@@ -603,6 +585,11 @@ export default function TaskEditorDrawer({ taskId, defaultStatus = 'todo', proje
             </div>
           </div>
         )}
+
+        <div className="flex flex-wrap items-center justify-end gap-3 px-7 py-4 border-t border-border/60 flex-shrink-0">
+          <Button variant="secondary" onClick={onClose}>{tr('Huỷ')}</Button>
+          <Button onClick={saveTask} loading={saving} disabled={loading}>{saving ? tr('Đang lưu...') : tr('Lưu task')}</Button>
+        </div>
       </div>
     </div>
   );
@@ -610,10 +597,7 @@ export default function TaskEditorDrawer({ taskId, defaultStatus = 'todo', proje
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div>
-      <label className="text-xs text-muted-foreground mb-1.5 block font-medium">{label}</label>
-      {children}
-    </div>
+    <FormField label={label}>{children}</FormField>
   );
 }
 

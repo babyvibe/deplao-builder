@@ -1,0 +1,38 @@
+[
+  {
+    "type": "lidMapping",
+    "data": {
+      "lid": "333333333333333@lid",
+      "phoneJid": "14155550123@s.whatsapp.net",
+      "phone": "14155550123"
+    }
+  },
+  {
+    "type": "message",
+    "data": {
+      "id": "3EB0EVENT0000001",
+      "chat": "120363012345678901@g.us",
+      "chatType": "group",
+      "sender": "333333333333333@lid",
+      "senderLid": "333333333333333@lid",
+      "senderPhone": "14155550123",
+      "pushName": "Mike",
+      "fromMe": false,
+      "isGroup": true,
+      "timestamp": 1765500000000,
+      "type": "event",
+      "text": "Livestream xả kho",
+      "event": {
+        "name": "Livestream xả kho",
+        "description": "Giảm 50%",
+        "startTime": 1765900000000,
+        "endTime": 1765907200000,
+        "location": {
+          "latitude": 21,
+          "longitude": 105.8,
+          "name": "Kho"
+        }
+      }
+    }
+  }
+]

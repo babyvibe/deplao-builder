@@ -38,7 +38,7 @@ import {
   FBInitTaskStatus,
   FBInitNeeds,
 } from '@/lib/facebook/fbInitUtils';
-import { CHANNEL, isFacebook, isTelegram } from '@/lib/channels/channelHelper';
+import { CHANNEL, isFacebook, isZalo } from '@/lib/channels/channelHelper';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 
@@ -106,11 +106,12 @@ export default function AccountInitPanel({ accountId, onClose }: Props) {
   const acc = useAccountStore.getState().accounts.find(a => a.zalo_id === accountId);
   const channel = acc?.channel || CHANNEL.ZALO;
   const isFB = isFacebook(channel);
-  const isTG = isTelegram(channel);
-  const taskList = isFB ? FB_TASKS : isTG ? [] : ZALO_TASKS;
+  // Only Zalo runs the Zalo init; WhatsApp / Instagram have no init flow yet
+  const isZaloChannel = isZalo(channel);
+  const taskList = isFB ? FB_TASKS : isZaloChannel ? ZALO_TASKS : [];
   // Hint to sync history with the topbar button: that button is hidden for employees
   const isEmployee = useEmployeeStore(s => s.mode === 'employee');
-  const showMobileSyncHint = !isFB && !isTG && !isEmployee;
+  const showMobileSyncHint = isZaloChannel && !isEmployee;
 
   const [progress, setProgress] = useState<ProgressMap>(() => mkInitialProgress(taskList as string[]));
   const [needs, setNeeds]       = useState<(InitNeeds | FBInitNeeds) | null>(null);
@@ -133,8 +134,8 @@ export default function AccountInitPanel({ accountId, onClose }: Props) {
     if (!acc) { onClose(); return; }
     abortRef.current = { current: false };
 
-    if (isTG) {
-      // Telegram: no init needed, info comes from MTProto/Bot API
+    if (!isFB && !isZaloChannel) {
+      // Telegram: no init needed, info comes from MTProto/Bot API. WhatsApp / Instagram: no init flow yet
       onClose();
       return;
     } else if (isFB) {
@@ -189,7 +190,7 @@ export default function AccountInitPanel({ accountId, onClose }: Props) {
     return (
       <button
         onClick={() => setMinimized(false)}
-        className="fixed bottom-4 right-4 z-[150] flex items-center gap-2 bg-card border border-border rounded-full px-4 py-2 shadow-2xl hover:bg-muted transition-all"
+        className="fixed bottom-4 right-4 z-[150] flex items-center gap-2 bg-card border border-border rounded-full px-4 py-2 shadow-2xl hover:bg-muted transition-[background-color,box-shadow] press"
         title={tr('Mở lại bảng tiến độ')}
       >
         {allDone
@@ -199,14 +200,14 @@ export default function AccountInitPanel({ accountId, onClose }: Props) {
         <span className="text-xs text-foreground font-medium">
           {allDone ? tr('Khởi tạo xong') : tr('Đang khởi tạo... {{overallPct}}%', { overallPct })}
         </span>
-        <span className="text-muted-foreground text-[10px]">▲</span>
+        <span className="text-muted-foreground text-10">▲</span>
       </button>
     );
   }
 
   // ── Full panel ──────────────────────────────────────────────────────────────
   return (
-    <div className="fixed bottom-4 right-4 z-[150] w-[330px] bg-card border border-border rounded-2xl shadow-2xl overflow-hidden select-none">
+    <div className="fixed bottom-4 right-4 z-[150] w-[20.625rem] bg-card border border-border rounded-2xl shadow-2xl overflow-hidden select-none">
 
       {/* ── Header ── */}
       <div className="flex items-center gap-2 px-4 py-3 border-b border-border bg-card/95">
@@ -221,15 +222,15 @@ export default function AccountInitPanel({ accountId, onClose }: Props) {
         </div>
         {/* Minimize */}
         <button onClick={() => setMinimized(true)} title={tr('Thu nhỏ')}
-          className="p-1 rounded text-muted-foreground hover:text-foreground/80 hover:bg-muted transition-colors flex-shrink-0">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          className="p-1 rounded text-muted-foreground hover:text-foreground/80 hover:bg-muted transition-colors flex-shrink-0 press-sm">
+          <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <line x1="5" y1="12" x2="19" y2="12" />
           </svg>
         </button>
         {/* Stop groups + close */}
         <button onClick={() => { abortRef.current.current = true; onClose(); }} title={tr('Dừng và đóng')}
-          className="p-1 rounded text-muted-foreground hover:text-foreground/80 hover:bg-muted transition-colors flex-shrink-0">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          className="p-1 rounded text-muted-foreground hover:text-foreground/80 hover:bg-muted transition-colors flex-shrink-0 press-sm">
+          <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
           </svg>
         </button>
@@ -239,12 +240,12 @@ export default function AccountInitPanel({ accountId, onClose }: Props) {
       {!allDone && tasksNeeded.length > 0 && (
         <div className="px-4 pt-3 pb-1">
           <div className="flex items-center justify-between mb-1.5">
-            <span className="text-[11px] text-muted-foreground">{tr('Tiến độ tổng')}</span>
-            <span className="text-[11px] text-blue-400 font-semibold">{overallPct}%</span>
+            <span className="text-11 text-muted-foreground">{tr('Tiến độ tổng')}</span>
+            <span className="text-11 text-blue-400 font-semibold">{overallPct}%</span>
           </div>
           <div className="h-1.5 bg-muted rounded-full overflow-hidden">
             <div
-              className="h-full bg-blue-500 rounded-full transition-all duration-500"
+              className="h-full bg-blue-500 rounded-full transition-[width] duration-300"
               style={{ width: `${overallPct}%` }}
             />
           </div>
@@ -272,11 +273,11 @@ export default function AccountInitPanel({ accountId, onClose }: Props) {
                 <div className="flex-1 min-w-0">
                   <p className="text-xs font-medium text-foreground leading-tight">{meta.label}</p>
                   {p.detail && (
-                    <p className="text-[11px] text-muted-foreground truncate leading-tight mt-0.5">{p.detail}</p>
+                    <p className="text-11 text-muted-foreground truncate leading-tight mt-0.5">{p.detail}</p>
                   )}
                 </div>
                 {!isSkipped && p.current !== undefined && p.total !== undefined && p.total > 0 && (
-                  <span className="text-[10px] text-muted-foreground flex-shrink-0 tabular-nums">
+                  <span className="text-10 text-muted-foreground flex-shrink-0 tabular-nums">
                     {p.current}/{p.total}
                   </span>
                 )}
@@ -287,19 +288,19 @@ export default function AccountInitPanel({ accountId, onClose }: Props) {
                 <div className="mt-1.5 ml-6 mr-1">
                   <div className="h-1 bg-muted rounded-full overflow-hidden">
                     <div
-                      className="h-full bg-blue-400/60 rounded-full transition-all duration-200"
+                      className="h-full bg-blue-400/60 rounded-full transition-[width] duration-200"
                       style={{ width: `${Math.round(((p.current ?? 0) / (p.total ?? 1)) * 100)}%` }}
                     />
                   </div>
                   {p.groupProgress && (
                     <div className="flex items-center justify-between mt-0.5">
-                      <span className="text-[10px] text-muted-foreground">
+                      <span className="text-10 text-muted-foreground">
                         {p.groupProgress.phase === 'members'
                           ? tr('Thành viên: {{current}}/{{total}}', { current: p.groupProgress.current, total: p.groupProgress.total })
                           : tr('Nhóm: {{current}}/{{total}}', { current: p.groupProgress.current, total: p.groupProgress.total })}
                       </span>
                       {p.groupProgress.phase === 'members' && (p.groupProgress.groupTotal ?? 0) > 0 && (
-                        <span className="text-[10px] text-muted-foreground tabular-nums">
+                        <span className="text-10 text-muted-foreground tabular-nums">
                           {trx('Nhóm {{groupCurrent}}/{{groupTotal}}', { groupCurrent: p.groupProgress.groupCurrent, groupTotal: p.groupProgress.groupTotal })}
                         </span>
                       )}
@@ -316,7 +317,7 @@ export default function AccountInitPanel({ accountId, onClose }: Props) {
       {showMobileSyncHint && (
         <div className="mx-4 mb-3 flex items-start gap-2.5 rounded-xl bg-blue-500/10 border border-blue-500/25 px-3 py-2.5">
           <SmartphoneIcon className="w-4 h-4 text-blue-400 flex-shrink-0 mt-0.5" />
-          <p className="text-[11px] text-foreground/80 leading-relaxed">
+          <p className="text-11 text-foreground/80 leading-relaxed">
             {trx('Muốn có tin nhắn cũ? Bấm nút <0/> <1>Đồng bộ tin nhắn từ điện thoại</1> trên thanh trên cùng, rồi chọn <2>Đồng ý</2> trên Zalo điện thoại.', { 0: <SmartphoneIcon className="w-3 h-3 inline -mt-0.5 text-blue-400" />, 1: <span className="font-semibold text-foreground" />, 2: <span className="font-semibold text-foreground" /> })}
           </p>
         </div>
@@ -324,7 +325,7 @@ export default function AccountInitPanel({ accountId, onClose }: Props) {
 
       {/* ── Footer ── */}
       <div className="px-4 pb-3">
-        <p className="text-[10px] text-muted-foreground leading-relaxed">
+        <p className="text-10 text-muted-foreground leading-relaxed">
           {allDone
             ? tr('Hoàn tất - panel tự đóng sau vài giây.')
             : tr('Bạn có thể tiếp tục dùng ứng dụng trong khi khởi tạo.')}

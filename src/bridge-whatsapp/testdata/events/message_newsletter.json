@@ -1,0 +1,34 @@
+[
+  {
+    "type": "message",
+    "data": {
+      "id": "99",
+      "chat": "120363098765432109@newsletter",
+      "chatType": "newsletter",
+      "sender": "120363098765432109@newsletter",
+      "fromMe": false,
+      "timestamp": 1765500000000,
+      "type": "image",
+      "text": "Bộ sưu tập mới",
+      "attachments": [
+        {
+          "kind": "image",
+          "mimetype": "image/jpeg",
+          "size": 54321,
+          "width": 1080,
+          "height": 1080,
+          "mediaRef": {
+            "mediaType": "image",
+            "directPath": "/o1/v/t24/f2/m233/newsletter-image",
+            "fileSha256": "CQkJCQ==",
+            "fileLength": 54321,
+            "mimetype": "image/jpeg"
+          }
+        }
+      ],
+      "newsletter": {
+        "serverId": 128
+      }
+    }
+  }
+]

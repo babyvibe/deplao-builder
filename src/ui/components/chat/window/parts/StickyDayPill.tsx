@@ -77,7 +77,7 @@ export default function StickyDayPill({ containerRef }: { containerRef: React.Re
       {/* Floats above bubbles / photos → an almost solid background (95%), the same tone as the date marker in the message flow, the theme's standard text color (the old transparent background mixed with
           the content behind it in both themes). Background / border colors are fixed values: the light theme mapping does not change them wrongly. */}
       <span
-        className={`mt-2 text-[11px] font-medium text-foreground bg-[rgb(196_200_207/0.95)] dark:bg-[rgb(52_55_61/0.95)] border border-[rgb(0_0_0/0.06)] dark:border-[rgb(255_255_255/0.08)] shadow-sm px-2.5 py-0.5 rounded-full transition-opacity duration-300 ${visible ? 'opacity-100' : 'opacity-0'}`}
+        className={`mt-2 text-11 font-medium text-foreground bg-[rgb(196_200_207/0.95)] dark:bg-[rgb(52_55_61/0.95)] border border-[rgb(0_0_0/0.06)] dark:border-[rgb(255_255_255/0.08)] shadow-sm px-2.5 py-0.5 rounded-full transition-opacity duration-300 ${visible ? 'opacity-100' : 'opacity-0'}`}
       >
         {label}
       </span>

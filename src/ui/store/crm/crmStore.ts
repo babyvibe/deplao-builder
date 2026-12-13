@@ -9,6 +9,8 @@ export interface CRMNote {
   content: string;
   /** topicId that Zalo returns when a group note is created / edited */
   topic_id?: string | null;
+  /** Images and quoted messages, JSON (shared/crm/noteAttachments). */
+  attachments?: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -75,7 +77,7 @@ export interface CRMContact {
   info_refreshed_at?: number;
 }
 
-export type CRMTabView = 'contacts' | 'campaigns' | 'history' | 'groups' | 'search' | 'requests' | 'scan' | 'scan_history' | 'scan_stats';
+export type CRMTabView = 'contacts' | 'campaigns' | 'history' | 'groups' | 'search' | 'requests';
 
 export type ContactTypeFilter = 'friend' | 'group' | 'non_friend' | 'has_phone' | 'has_notes';
 

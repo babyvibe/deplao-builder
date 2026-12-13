@@ -18,6 +18,8 @@ import { CloseIcon, PlusIcon, SearchIcon, UserIcon, UsersIcon } from '@/componen
 import { CHANNEL_NAME, ChannelMark, NodeChannel } from '../nodes/nodeVisuals';
 import { tr, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { Input } from '@/components/ui';
+import { useOverlayMotion } from '@/components/ui/dialog';
 
 type ContactType = 'user' | 'group' | 'all';
 
@@ -113,6 +115,7 @@ function ContactPickerModal({
   /** Names already resolved by the field (selected chips). */
   knownItems: Record<string, PickerItem>;
 }) {
+  const motionRef = useOverlayMotion('dialog');
   const accounts = useAccountStore(s => s.accounts);
   const { list: candidates, restricted } = React.useMemo(
     () => resolvePickerAccounts(accounts, { channel, accountId, preferredAccountIds }),
@@ -261,16 +264,16 @@ function ContactPickerModal({
   const chipName = (id: string) => (isTemplate(id) ? id : (seen[id] || knownItems[id])?.name || id);
 
   return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+    <div ref={motionRef} className="fixed inset-0 z-[9999] flex items-center justify-center p-4" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="absolute inset-0 bg-black/50 backdrop-blur-sm pointer-events-none" />
-      <div className="relative wf-panel border rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+      <div data-overlay-panel className="relative wf-panel border rounded-2xl shadow-2xl flex flex-col overflow-hidden"
         style={{ width: 'min(46rem, 96vw)', height: 'min(42rem, 88vh)' }}>
         {/* Header */}
         <div className="wf-panel__header flex items-center gap-3 px-5 py-3.5">
           <span className="relative inline-flex w-10 h-10 items-center justify-center rounded-xl flex-shrink-0"
             style={{ background: 'color-mix(in srgb, var(--wf-focus) 12%, var(--wf-card))', color: 'var(--wf-focus)' }}>
             {contactType === 'group' ? <UsersIcon className="w-5 h-5" /> : <UserIcon className="w-5 h-5" />}
-            {channel && ['zalo', 'facebook', 'telegram_user', 'telegram_bot'].includes(channel) && (
+            {channel && ['zalo', 'facebook', 'telegram_user', 'telegram_bot', 'whatsapp', 'instagram'].includes(channel) && (
               <ChannelMark channel={channel as NodeChannel} />
             )}
           </span>
@@ -320,9 +323,9 @@ function ContactPickerModal({
             <div className="px-4 pt-3 pb-2.5 space-y-2.5 border-b border-[color:var(--wf-panel-border)]">
               <div className="relative">
                 <SearchIcon className="w-4 h-4 wf-faint absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input ref={searchRef} value={query} onChange={e => setQuery(e.target.value)}
+                <Input ref={searchRef} value={query} onChange={e => setQuery(e.target.value)}
                   placeholder={tr('Tìm theo tên, biệt danh, SĐT hoặc ID (không cần dấu)…')}
-                  className="wf-input !pl-9" />
+                  className="!pl-9" />
               </div>
               {contactType === 'all' && (
                 <div className="wf-seg w-full" role="tablist">
@@ -330,14 +333,14 @@ function ContactPickerModal({
                     <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
                       className="wf-seg__btn flex-1 !h-7" data-active={String(tab === t.id)}>
                       {t.icon}<span>{t.label}</span>
-                      <span className="text-[10.5px] font-semibold wf-faint tabular-nums">{t.count.toLocaleString(appLocale())}</span>
+                      <span className="text-10.5 font-semibold wf-faint tabular-nums">{t.count.toLocaleString(appLocale())}</span>
                     </button>
                   ))}
                 </div>
               )}
               {selectedChips.length > 0 && (
                 <div className="flex items-start gap-2">
-                  <span className="pt-1 text-[11px] font-semibold wf-muted flex-shrink-0">{trx('Đã chọn {{count}}:', { count: selectedChips.length })}</span>
+                  <span className="pt-1 text-11 font-semibold wf-muted flex-shrink-0">{trx('Đã chọn {{count}}:', { count: selectedChips.length })}</span>
                   <div className="flex-1 min-w-0 flex flex-wrap gap-1 max-h-[3.75rem] overflow-y-auto">
                     {selectedChips.map(id => (
                       <span key={id} className="wf-chip max-w-[12rem]" title={id}>
@@ -393,21 +396,21 @@ function ContactPickerModal({
                         )}
                         <ContactAvatar item={item} accountId={selectedAccountId} />
                         <span className="flex-1 min-w-0">
-                          <span className="block truncate text-[13px] font-semibold wf-text">{item.name}</span>
-                          <span className="flex items-center gap-1.5 min-w-0 text-[11px] wf-muted">
+                          <span className="block truncate text-13 font-semibold wf-text">{item.name}</span>
+                          <span className="flex items-center gap-1.5 min-w-0 text-11 wf-muted">
                             <span className="wf-badge !h-4 flex-shrink-0" data-tone={item.type === 'group' ? 'orange' : item.isFriend ? 'green' : 'gray'}>
                               {item.type === 'group' ? tr('NHÓM') : item.isFriend ? tr('BẠN BÈ') : tr('CÁ NHÂN')}
                             </span>
                             {item.originalName && <span className="truncate">{item.originalName}</span>}
-                            <span className="truncate font-mono text-[10.5px] wf-faint">ID {item.id}</span>
+                            <span className="truncate font-mono text-10.5 wf-faint">ID {item.id}</span>
                           </span>
                         </span>
-                        {item.lastActivity > 0 && <span className="text-[10.5px] wf-faint flex-shrink-0">{relativeTime(item.lastActivity)}</span>}
+                        {item.lastActivity > 0 && <span className="text-10.5 wf-faint flex-shrink-0">{relativeTime(item.lastActivity)}</span>}
                       </button>
                     );
                   })}
                   <div ref={sentinelRef} className="h-px" />
-                  {loadingMore && <p className="py-2 text-center text-[11px] wf-faint">{tr('Đang tải thêm…')}</p>}
+                  {loadingMore && <p className="py-2 text-center text-11 wf-faint">{tr('Đang tải thêm…')}</p>}
                 </div>
               )}
             </div>
@@ -420,9 +423,9 @@ function ContactPickerModal({
             {trx('{{v1}} kết quả{{v2}}', { v1: total.toLocaleString(appLocale()), v2: items.length < total ? tr(' · đang hiện {{v1}}', { v1: items.length.toLocaleString(appLocale()) }) : '' })}
           </span>
           <div className="ml-auto flex items-center gap-1.5">
-            <input value={manualId} onChange={e => setManualId(e.target.value)}
+            <Input controlSize="sm" value={manualId} onChange={e => setManualId(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addManual(); } }}
-              placeholder={tr('Nhập ID thủ công')} className="wf-input wf-input--sm !w-40" />
+              placeholder={tr('Nhập ID thủ công')} className="!w-40" />
             <button type="button" onClick={addManual} disabled={!manualId.trim()} className="wf-btn wf-btn--sm">
               {trx('<0/> Thêm', { 0: <PlusIcon className="w-3.5 h-3.5" /> })}
             </button>
@@ -498,7 +501,7 @@ export function ContactPickerField({
   return (
     <div className="wf-card wf-card--plain overflow-hidden">
       <div className="flex items-center gap-2 p-2">
-        <div className="flex-1 flex flex-wrap gap-1 min-h-[30px] min-w-0 items-center">
+        <div className="flex-1 flex flex-wrap gap-1 min-h-[1.875rem] min-w-0 items-center">
           {selectedIds.length > 0 ? (
             selectedIds.map(id => {
               const item = known[id];
@@ -524,7 +527,7 @@ export function ContactPickerField({
 
       {templateVars && templateVars.length > 0 && (
         <div className="px-3 py-2 border-t border-[color:var(--wf-card-border)]">
-          <div className="mb-1.5 text-[10.5px] font-medium wf-muted">{tr('Hoặc dùng biến:')}</div>
+          <div className="mb-1.5 text-10.5 font-medium wf-muted">{tr('Hoặc dùng biến:')}</div>
           <div className="flex flex-wrap gap-1">
             {templateVars.map(v => (
               <button key={v} type="button" onClick={() => handleChange([`{{ ${v} }}`])}

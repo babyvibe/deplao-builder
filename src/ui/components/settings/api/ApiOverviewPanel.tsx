@@ -13,6 +13,7 @@ import { STOPPED_RELAY_TUNNEL, type RelayTunnelStatus } from '../../../../shared
 import { Badge, btn, CopyField, Section, Toggle } from './apiUi';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { Button } from '@/components/ui';
 
 interface Props {
   status: ApiStatusResult;
@@ -142,9 +143,9 @@ export default function ApiOverviewPanel({ status, onRefresh }: Props) {
         </p>
         <div className="flex flex-wrap gap-2">
           {running
-            ? <button type="button" className={btn.secondary} disabled={busy === 'server'} onClick={stopServer}>{tr('Tắt server')}</button>
-            : <button type="button" className={btn.primary} disabled={busy === 'server'} onClick={() => run('server', () => ipc.api!.startServer(), tr('Đã bật API server'))}>{tr('Bật server')}</button>}
-          <button type="button" className={btn.secondary} disabled={busy === 'docs'} onClick={openDocs}>
+            ? <button type="button" className={`press ${btn.secondary}`} disabled={busy === 'server'} onClick={stopServer}>{tr('Tắt server')}</button>
+            : <button type="button" className={`press ${btn.primary}`} disabled={busy === 'server'} onClick={() => run('server', () => ipc.api!.startServer(), tr('Đã bật API server'))}>{tr('Bật server')}</button>}
+          <button type="button" className={`press ${btn.secondary}`} disabled={busy === 'docs'} onClick={openDocs}>
             {trx('<0/>Mở tài liệu API', { 0: <BookIcon className="w-3.5 h-3.5 inline mr-1" /> })}
           </button>
         </div>
@@ -153,14 +154,14 @@ export default function ApiOverviewPanel({ status, onRefresh }: Props) {
           <div className="flex items-center justify-between gap-3 py-2">
             <div>
               <p className="text-xs font-medium text-foreground">{tr('Cho phép gọi API')}</p>
-              <p className="text-[11px] text-subtle-foreground">{tr('Công tắc khẩn cấp: tắt là mọi lời gọi /api/v1 trả 503 ngay.')}</p>
+              <p className="text-11 text-subtle-foreground">{tr('Công tắc khẩn cấp: tắt là mọi lời gọi /api/v1 trả 503 ngay.')}</p>
             </div>
             <Toggle checked={enabled} busy={busy === 'api_enabled'} onChange={toggleEnabled} />
           </div>
           <div className="flex items-center justify-between gap-3 py-2">
             <div>
               <p className="text-xs font-medium text-foreground">{tr('Tự bật server khi mở app')}</p>
-              <p className="text-[11px] text-subtle-foreground">{tr('Dành cho máy chạy bot/worker 24/7.')}</p>
+              <p className="text-11 text-subtle-foreground">{tr('Dành cho máy chạy bot/worker 24/7.')}</p>
             </div>
             <Toggle checked={autostart} busy={busy === 'api_server_autostart'} onChange={next => setSetting('api_server_autostart', next ? '1' : '0')} />
           </div>
@@ -194,7 +195,7 @@ export default function ApiOverviewPanel({ status, onRefresh }: Props) {
           <p className="text-xs text-warning"><AlertIcon className="w-4 h-4 inline mr-1" />{relayTunnel.warning}</p>
         )}
         <RelayAddressNotice status={relayTunnel} />
-        <p className="text-[11px] text-subtle-foreground leading-relaxed">
+        <p className="text-11 text-subtle-foreground leading-relaxed">
           {tr('Khi mở ra Internet: tạo key riêng cho từng hệ thống, chỉ cấp scope và tài khoản cần thiết, đặt IP được phép nếu server gọi có IP cố định.')}
         </p>
       </Section>
@@ -215,7 +216,7 @@ export default function ApiOverviewPanel({ status, onRefresh }: Props) {
           <p className="text-xs text-subtle-foreground">{tr('Chưa có lời gọi API nào kể từ khi mở app.')}</p>
         )}
         {platform && platform.blocked_ips.length > 0 && (
-          <p className="text-[11px] text-warning">{trx('IP gửi sai key quá nhiều (tạm chặn 10 phút): {{v1}}', { v1: platform.blocked_ips.join(', ') })}</p>
+          <p className="text-11 text-warning">{trx('IP gửi sai key quá nhiều (tạm chặn 10 phút): {{v1}}', { v1: platform.blocked_ips.join(', ') })}</p>
         )}
       </Section>
 
@@ -223,7 +224,7 @@ export default function ApiOverviewPanel({ status, onRefresh }: Props) {
         <p className="text-xs text-muted-foreground leading-relaxed">
           {tr('Nghi lộ key? Thu hồi tất cả rồi tạo lại key cho từng hệ thống. Có thể chặn tạm toàn bộ API bằng công tắc "Cho phép gọi API" ở trên.')}
         </p>
-        <button type="button" className={btn.danger} disabled={busy === 'revokeAll'} onClick={revokeAll}>{tr('Thu hồi tất cả API key')}</button>
+        <Button variant="destructive" disabled={busy === 'revokeAll'} onClick={revokeAll}>{tr('Thu hồi tất cả API key')}</Button>
       </Section>
     </div>
   );
@@ -233,7 +234,7 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: 're
   const color = tone === 'red' ? 'text-destructive' : tone === 'yellow' ? 'text-warning' : 'text-foreground';
   return (
     <div className="bg-muted rounded-lg px-3 py-2">
-      <p className="text-[11px] text-subtle-foreground">{label}</p>
+      <p className="text-11 text-subtle-foreground">{label}</p>
       <p className={`text-sm font-semibold ${color}`}>{value}</p>
     </div>
   );

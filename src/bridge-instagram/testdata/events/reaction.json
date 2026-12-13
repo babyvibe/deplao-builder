@@ -1,0 +1,33 @@
+{
+  "name": "reaction",
+  "description": "Reaction added",
+  "input": {
+    "kind": "delta",
+    "delta": {
+      "__typename": "SlideUQPPCreateReaction",
+      "uq_seq_id": "100123",
+      "thread_fbid": "113546890001",
+      "message_id": "mid.$cAAAimg001",
+      "reaction": {
+        "log_message_id": "mid.$cAAAreact7",
+        "reaction": "😂",
+        "reaction_timestamp_ms": "1796999999000",
+        "sender_fbid": "100000000000002"
+      },
+      "reacted_to_message_sender_fbid": "100000000000001"
+    }
+  },
+  "events": [
+    {
+      "type": "reaction",
+      "data": {
+        "threadId": "100000000000002",
+        "messageId": "mid.$cAAAimg001",
+        "senderId": "100000000000002",
+        "emoji": "😂",
+        "timestamp": 1796999999000,
+        "reactionId": "mid.$cAAAreact7"
+      }
+    }
+  ]
+}

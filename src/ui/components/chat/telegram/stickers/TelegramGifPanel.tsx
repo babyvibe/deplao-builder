@@ -118,7 +118,7 @@ export const TelegramGifPanel = React.memo(function TelegramGifPanel({ accountId
 });
 
 function SectionTitle({ children }: { children: React.ReactNode }) {
-  return <div className="flex h-7 items-center px-1 text-[11px] font-semibold text-muted-foreground">{children}</div>;
+  return <div className="flex h-7 items-center px-1 text-11 font-semibold text-muted-foreground">{children}</div>;
 }
 
 function GifGrid({ accountId, gifs, onPick, onRemove }: {

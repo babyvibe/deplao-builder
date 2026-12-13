@@ -143,7 +143,7 @@ export function ZaloReactionCorner({
           className="flex h-[1.375rem] items-center gap-0.5 rounded-full border border-input bg-card px-1.5 text-xs leading-none shadow-sm transition-colors hover:bg-muted"
         >
           {top.map((emoji) => <span key={emoji}>{displayReactionEmoji(emoji)}</span>)}
-          <span className="ml-0.5 text-[11px] tabular-nums text-foreground/80">{total}</span>
+          <span className="ml-0.5 text-11 tabular-nums text-foreground/80">{total}</span>
         </button>
       )}
       <div className="relative" onMouseEnter={onArm} onMouseLeave={onLeave}>

@@ -28,6 +28,7 @@ import { useAppStore } from '@/store/app/appStore';
 import { StickerThumb, TelegramStickerTile } from './TelegramStickerTile';
 import { tr } from '../../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { Input } from '@/components/ui';
 
 const TILE = 60;
 const COLUMNS = 5;
@@ -138,7 +139,7 @@ export const TelegramStickerPanel = React.memo(function TelegramStickerPanel({ a
       {panel && !empty && (
         <div className="flex h-11 shrink-0 items-center gap-0.5 overflow-x-auto border-t border-border px-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="toolbar" aria-label={tr('Bộ sticker')}>
           <BarButton title={tr('Bộ sticker thịnh hành')} active={featuredOpen} onClick={() => { setQuery(''); setFeaturedOpen((open) => !open); }}>
-            <TrendingUpIcon className="h-[18px] w-[18px]" />
+            <TrendingUpIcon className="h-[1.125rem] w-[1.125rem]" />
           </BarButton>
           {sections.map((section, index) => {
             // Not scrolled yet → the first section is the one being viewed
@@ -146,10 +147,10 @@ export const TelegramStickerPanel = React.memo(function TelegramStickerPanel({ a
             const first = section.stickers?.[0];
             return (
               <BarButton key={section.key} title={section.title} active={active} onClick={() => jumpTo(section.key)}>
-                {section.icon === 'faved' ? <StarIcon className="h-[18px] w-[18px]" />
-                  : section.icon === 'recent' ? <ClockIcon className="h-[18px] w-[18px]" />
+                {section.icon === 'faved' ? <StarIcon className="h-[1.125rem] w-[1.125rem]" />
+                  : section.icon === 'recent' ? <ClockIcon className="h-[1.125rem] w-[1.125rem]" />
                     : first ? <StickerThumb accountId={accountId} item={first} className="h-7 w-7" />
-                      : <span className="text-[13px] font-semibold uppercase leading-none">{section.title.trim().charAt(0) || '?'}</span>}
+                      : <span className="text-13 font-semibold uppercase leading-none">{section.title.trim().charAt(0) || '?'}</span>}
               </BarButton>
             );
           })}
@@ -174,7 +175,7 @@ const StickerSection = React.memo(function StickerSection({ accountId, section, 
   return (
     <section data-section-key={section.key} className="pb-1.5">
       <div className="flex h-7 items-center gap-1 px-1">
-        <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-muted-foreground">{section.title}</span>
+        <span className="min-w-0 flex-1 truncate text-11 font-semibold text-muted-foreground">{section.title}</span>
         {section.set && (
           <button
             type="button"
@@ -231,8 +232,8 @@ function StickerSetSearch({ accountId, query, hint, onPick, onOpenSet }: {
   const title = query ? tr('Kết quả tìm bộ sticker') : tr('Bộ sticker thịnh hành');
   return (
     <div className="pt-1">
-      {hint && <p className="px-1 pb-2 text-[12px] leading-5 text-muted-foreground">{hint}</p>}
-      <div className="px-1 pb-1 text-[11px] font-semibold text-muted-foreground">{title}</div>
+      {hint && <p className="px-1 pb-2 text-12 leading-5 text-muted-foreground">{hint}</p>}
+      <div className="px-1 pb-1 text-11 font-semibold text-muted-foreground">{title}</div>
       {result.loading && result.sets.length === 0 ? (
         <PanelMessage loading>{tr('Đang tìm…')}</PanelMessage>
       ) : result.sets.length === 0 ? (
@@ -245,17 +246,17 @@ function StickerSetSearch({ accountId, query, hint, onPick, onOpenSet }: {
               <div key={set.id} className="rounded-lg px-1 py-1.5 transition-colors hover:bg-muted/60">
                 <div className="flex items-center gap-2">
                   <button type="button" onClick={() => onOpenSet(set)} className="min-w-0 flex-1 text-left" title={tr('Xem bộ sticker')}>
-                    <div className="truncate text-[13px] font-medium text-foreground">{set.title}</div>
-                    <div className="text-[11px] text-muted-foreground">{trx('{{count}} sticker', { count: set.count })}</div>
+                    <div className="truncate text-13 font-medium text-foreground">{set.title}</div>
+                    <div className="text-11 text-muted-foreground">{trx('{{count}} sticker', { count: set.count })}</div>
                   </button>
                   {installed ? (
-                    <span className="flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground">{trx('<0/>Đã thêm', { 0: <CheckIcon className="h-3.5 w-3.5" /> })}</span>
+                    <span className="flex shrink-0 items-center gap-1 text-11 text-muted-foreground">{trx('<0/>Đã thêm', { 0: <CheckIcon className="h-3.5 w-3.5" /> })}</span>
                   ) : (
                     <button
                       type="button"
                       onClick={() => void install(set)}
                       disabled={installing === set.id}
-                      className="h-7 shrink-0 rounded-full bg-primary px-3 text-[12px] font-medium text-primary-foreground transition-colors hover:bg-primary-hover disabled:opacity-60"
+                      className="h-7 shrink-0 rounded-full bg-primary px-3 text-12 font-medium text-primary-foreground transition-colors hover:bg-primary-hover disabled:opacity-60 press"
                     >
                       {installing === set.id ? tr('Đang thêm…') : tr('Thêm')}
                     </button>
@@ -281,15 +282,16 @@ export function SearchField({ value, onChange, placeholder }: { value: string; o
   return (
     <label className="flex h-8 items-center gap-2 rounded-full border border-input bg-muted/50 px-3 text-muted-foreground focus-within:border-primary">
       <SearchIcon className="h-3.5 w-3.5 shrink-0" />
-      <input
+      {/* Borderless kit Input: the pill above is the visible control */}
+      <Input
         value={value}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => { if (event.key === 'Escape' && value) { event.stopPropagation(); onChange(''); } }}
         placeholder={placeholder}
-        className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground placeholder:text-subtle-foreground focus:outline-none"
+        className="h-auto min-w-0 flex-1 border-0 bg-transparent px-0 py-0 text-13 shadow-none hover:border-0 focus-visible:border-0 focus-visible:ring-0"
       />
       {value && (
-        <button type="button" onClick={() => onChange('')} aria-label={tr('Xoá')} className="shrink-0 rounded-full p-0.5 hover:bg-muted hover:text-foreground">
+        <button type="button" onClick={() => onChange('')} aria-label={tr('Xoá')} className="shrink-0 rounded-full p-0.5 hover:bg-muted hover:text-foreground press-sm">
           <CloseIcon className="h-3 w-3" />
         </button>
       )}
@@ -299,7 +301,7 @@ export function SearchField({ value, onChange, placeholder }: { value: string; o
 
 export function PanelMessage({ loading, children }: { loading?: boolean; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-2 px-4 py-10 text-center text-[12px] text-muted-foreground">
+    <div className="flex flex-col items-center justify-center gap-2 px-4 py-10 text-center text-12 text-muted-foreground">
       {loading && <span className="h-5 w-5 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-primary" aria-hidden />}
       <span>{children}</span>
     </div>
@@ -314,7 +316,7 @@ function BarButton({ title, active, onClick, children }: { title: string; active
       aria-label={title}
       aria-pressed={active}
       onClick={onClick}
-      className={cn(
+      className={cn('press-sm', 
         'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground',
         active && 'bg-muted text-primary',
       )}

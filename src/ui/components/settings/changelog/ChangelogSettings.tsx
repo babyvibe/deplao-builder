@@ -18,6 +18,92 @@ interface VersionEntry {
 // ─── Changelog data - add the new entry at the TOP of the array when there is an update ────────
 const CHANGELOG: VersionEntry[] = [
   {
+    version: '26.12.2',
+    date: '12/2026',
+    type: 'major',
+    highlights: [
+      tr('💬 Thêm WhatsApp và Instagram: nhắn tin đủ loại, nhóm, CRM, chiến dịch, workflow và nhân viên như Zalo, Messenger, Telegram.'),
+      tr('🚚 Ship Nhanh ngay trong chat: tạo vận đơn từ hội thoại, theo dõi đơn của mọi page ở Trung tâm Ship Nhanh, báo khách bằng mẫu tin theo trạng thái.'),
+      tr('🔔 Không lỡ tin Zalo: Zalo mất kết nối từ 2 phút là nút đồng bộ chuyển đỏ và chỉ đúng khoảng cần lấy lại từ điện thoại.'),
+      tr('📝 Ghi chú hội thoại: khung ghi chú bên phải, dán ảnh, thêm tin vào ghi chú, bấm trích dẫn là về đúng tin.'),
+      tr('📣 Chiến dịch dễ theo dõi: chi tiết chia 4 tab có biểu đồ và log từng tin, ô soạn hiện ngay chữ đậm, màu như khách nhận.'),
+      tr('🎨 Giao diện mới toàn app: ô nhập, nút, menu thống nhất, ERP làm mới, cỡ chữ và icon tự to theo màn hình.'),
+    ],
+    changes: [
+      {
+        category: 'new',
+        items: [
+          tr('Kênh WhatsApp: đăng nhập bằng quét QR hoặc mã ghép nối, lấy lịch sử từ điện thoại. Gửi đủ loại tin gồm bình chọn, vị trí, danh thiếp, tin thoại, xem 1 lần và tin tự huỷ. Có nhóm, cộng đồng và kênh, thả cảm xúc, sửa tin trong 15 phút, thu hồi trong 48 giờ, hiện đã nhận và đã xem.'),
+          tr('Kênh Instagram: đăng nhập bằng tài khoản, mật khẩu, mã 2FA và cửa sổ xác minh. Nhắn tin có ảnh, video, thoại, chia sẻ bài viết, reel, story và xem 1 lần. Có tin nhắn chờ, nhóm, sửa tin tối đa 5 lần trong 15 phút, hiện đã xem.'),
+          tr('WhatsApp và Instagram dùng được trong CRM (liên hệ, nhãn, chiến dịch cùng nhịp gửi và tự dừng, kiểm tra số có dùng WhatsApp), workflow (trigger và node), nhân viên, API công khai và plugin, thống kê, đồng bộ cloud.'),
+          tr('Nhắn tin mới: WhatsApp nhập số điện thoại (0912 hay 84912 đều nhận), Instagram tìm theo tên hoặc username. Nút + có thêm Tạo nhóm và Vào nhóm bằng link cho WhatsApp, Tạo nhóm cho Instagram.'),
+          tr('Ship Nhanh (Nhanh.vn): kết nối bằng tài khoản Ship của shop ở Công cụ → Tích hợp. Nút Tạo vận đơn nằm cạnh Gợi ý AI trên thanh soạn tin, tên và số điện thoại khách điền sẵn; đơn tạo xong hiện thành thẻ trong hội thoại (khách không thấy) có Gửi cho khách, Chi tiết, Huỷ đơn.'),
+          tr('Trung tâm Ship Nhanh (nút trên thanh trên): vận đơn của mọi page, tạo đơn, tra cước các hãng, khiếu nại, kho lấy hàng (thêm, xem, sửa kho) và gán page vào kho. Trạng thái đơn tự cập nhật, đơn đổi trạng thái thì có thông báo trong app.'),
+          tr('Báo khách cho Ship Nhanh: mẫu tin theo từng trạng thái đơn (chờ lấy hàng, đang giao, giao thành công, giao thất bại, đang hoàn, đã huỷ), dùng cho một hoặc nhiều page, chèn từ khoá như tên khách, mã vận đơn, link tra cứu, tiền thu hộ, xem trước bằng đơn thật.'),
+          tr('Nhắc đồng bộ Zalo: tài khoản Zalo mất kết nối từ 2 phút trở lên (tắt app, máy ngủ, rớt mạng) thì nút đồng bộ trên thanh trên chuyển đỏ, kèm thẻ ghi rõ khoảng thời gian bị lỡ; bấm là đồng bộ đúng khoảng đó từ điện thoại.'),
+          tr('Ghi chú hội thoại mới dạng khung bên phải (nút Ghi chú hoặc Ctrl+N): ghi chú xếp theo thời gian, chia theo ngày như tin nhắn. Dán ảnh bằng Ctrl+V, kéo thả hoặc chọn ảnh; chuột phải vào tin (hoặc chọn nhiều tin) chọn Thêm vào ghi chú hội thoại để lưu cả chữ và ảnh của tin, bấm trích dẫn là về đúng tin. Có tìm kiếm, sao chép, sửa, xoá ngay trong khung.'),
+          tr('Chi tiết chiến dịch chia 4 tab: Tổng quan có biểu đồ, Danh sách gửi, Nội dung gửi, Log gửi tin. Log tìm theo tên, số điện thoại, nội dung, lọc theo trạng thái và loại gửi, xem dữ liệu gửi đi và phản hồi của từng tin, xuất CSV.'),
+          tr('Kho ứng dụng (Ứng dụng, API & Webhook): cài ứng dụng cho Deplao từ GitHub bằng một nút, có báo khi ứng dụng ra bản mới; cài được cả từ link GitHub.'),
+          tr('ERP làm mới: Tổng quan gọn, Công việc dạng bảng Kanban kéo thả giữa các cột, sửa việc ngay trong ngăn bên phải, Lịch và Ghi chú chia 3 khung, Nhân sự và Cài đặt ERP theo giao diện mới.'),
+          tr('Tự sắp xếp thanh công cụ soạn tin: bấm nút ba chấm rồi bánh răng để ẩn, hiện và đổi thứ tự các nút. Nút bị ẩn chuyển vào nút ba chấm, không mất đi; nút ghim từ Tích hợp nhanh và nút của ứng dụng cũng sắp xếp được.'),
+          tr('Danh sách thành viên nhóm Telegram đánh dấu người đã rời nhóm và xếp họ xuống cuối, sau những người còn trong nhóm.'),
+          tr('Cỡ chữ chỉnh từ 75% đến 200%, mặc định Tự động theo màn hình: màn hình lớn tự tăng cỡ chữ và icon (Cài đặt → Giao diện).'),
+          tr('Logo thật của các dịch vụ kết nối (KiotViet, Haravan, Sapo, Nhanh, Ship Nhanh, Casso, SePay, OpenAI, Gemini, Claude, Cloudflare, Google Drive...) thay cho icon chung.'),
+        ],
+      },
+      {
+        category: 'improved',
+        items: [
+          tr('Chiến dịch dừng ngay khi WhatsApp tạm khoá tài khoản hoặc Instagram đòi xác minh, không gửi tiếp cho đến khi bạn xử lý.'),
+          tr('Ô soạn chiến dịch Zalo hiện ngay chữ đậm, nghiêng, màu và cỡ chữ khi soạn, không còn lộ thẻ định dạng; Nội dung gửi, Log gửi tin và Lịch sử cũng hiện đúng định dạng.'),
+          tr('Lọc theo nhãn (CRM → Liên hệ, chiến dịch → Thêm liên hệ theo nhãn) chia tab Tất cả, Deplao, Zalo: nhãn Deplao và nhãn Zalo trùng tên gộp một dòng, chọn một lần là lọc cả hai. Tài khoản không phải Zalo chỉ hiện nhãn Deplao.'),
+          tr('Ô chọn nhiều luôn gọn một dòng: chọn từ 2 mục thì ghi Đã chọn 3 nhãn, Đã chọn 2 tài khoản..., rê chuột để xem đã chọn những gì.'),
+          tr('Ô nhập, ô chọn và nút theo bộ giao diện mới: cao hơn, dễ bấm; ô chọn tự vẽ có tìm kiếm, chọn nhiều có Chọn tất cả.'),
+          tr('Nút có phản hồi khi nhấn; hộp thoại, menu, chú thích và thông báo mở, đóng mượt hơn.'),
+          tr('Form thêm mới mở trong hộp thoại; chọn page áp dụng bằng ô chọn chung.'),
+          tr('Chế độ xem đầy đủ: menu chính chuyển thành thanh ngang phía trên (Công cụ mở menu con), không còn chiếm cột bên trái.'),
+          tr('Báo cáo chuyển sang giao diện phẳng, dễ đọc; lịch chọn ngày và bộ lọc CRM làm mới.'),
+          tr('Cài đặt Internet & Cloud trình bày lại theo tab và thẻ, dễ hiểu, dễ cài hơn và gọn khi cửa sổ nhỏ.'),
+          tr('Workflow hiện logo kênh trên thẻ workflow và trước ô tên workflow; tên kênh thống nhất ở mọi bộ lọc (Zalo cá nhân, Messenger, Telegram, Telegram Bot...).'),
+          tr('Nhóm Telegram đông thành viên mở nhanh hơn: danh sách thành viên tải dần theo trang, không tải hết một lần.'),
+          tr('Bảng Tích hợp nhanh trong chat làm lại cho đủ 8 tích hợp; menu ba chấm của thanh soạn tin dùng icon một màu, gọn hơn.'),
+          tr('Chi tiết chiến dịch tự xếp theo bề rộng khung: cửa sổ hẹp không còn chật, số liệu và danh sách không đè nhau.'),
+          tr('Giao diện sáng: thẻ nổi khối hơn, không chìm vào nền.'),
+        ],
+      },
+      {
+        category: 'fixed',
+        items: [
+          tr('Sửa tin Telegram kèm ảnh, video, tệp hoặc link ảnh bị mất chữ khi chữ là một đoạn JSON hay chỉ là một con số. Nay hiện đủ chữ; link ảnh có khung xem trước bên dưới như Telegram.'),
+          tr('Sửa nút ghim từ Tích hợp nhanh trên thanh soạn tin hiện tên biểu tượng dạng chữ thay vì hình; đổi biểu tượng bằng chuột phải nay hiện đúng hình.'),
+          tr('Sửa ảnh đại diện tài khoản Messenger hết hạn không tự tải lại; nay tự lấy ảnh mới khi ảnh hỏng hoặc sắp hết hạn.'),
+          tr('Sửa lỗi xóa thành viên nhóm Telegram báo USER_ID_INVALID; xóa người đã rời nhóm từ trước nay báo rõ thay vì báo lỗi.'),
+          tr('Tin chia sẻ liên hệ Telegram không còn chỉ hiện tên: nay là thẻ có ảnh, số điện thoại, nút Nhắn tin và Thêm liên hệ.'),
+          tr('Nhóm Telegram đã tắt chủ đề nay tự về khung chat thường, không còn báo lỗi CHANNEL_FORUM_MISSING.'),
+          tr('Sửa icon và chữ nhỏ không to theo cỡ chữ đã chọn, nhìn bé hẳn trên màn hình lớn.'),
+          tr('Sửa form tạo chiến dịch loại Hỗn hợp bị chồng chữ lên nhau khi cửa sổ thấp hoặc cỡ chữ lớn.'),
+        ],
+      },
+      {
+        category: 'security',
+        items: [
+          tr('Ship Nhanh kết nối qua máy chủ deplaoapp.com, khoá kết nối được mã hoá; tiền thu hộ, phí ship và kho là giữa shop và Ship Nhanh, Deplao không giữ tiền và không lưu thông tin ngân hàng.'),
+          tr('Thống kê sử dụng gửi thêm kênh của từng tài khoản và số phiên bản app; Điều khoản 2.2 trên deplaoapp.com đã ghi rõ.'),
+          tr('WhatsApp và Instagram chạy bằng chương trình riêng trên máy bạn, kết nối thẳng tới WhatsApp, Instagram, không qua máy chủ Deplao; dữ liệu đăng nhập WhatsApp lưu mã hoá trên máy.'),
+          tr('Kho ứng dụng chỉ tải từ GitHub, kiểm tra mã băm và dung lượng tệp, vẫn hỏi duyệt quyền trước khi cài; ứng dụng ngoài Kho có cảnh báo.'),
+        ],
+      },
+      {
+        category: 'removed',
+        items: [
+          tr('Gỡ đăng nhập Messenger bằng cookie: đăng nhập bằng tài khoản và mật khẩu.'),
+          tr('Gỡ công cụ quét dữ liệu Facebook: CRM kênh Facebook bỏ 3 tab Quét dữ liệu, Thống kê, Lịch sử quét, còn Chiến dịch và tab Lịch sử mới.'),
+          tr('Gỡ kết nối GHN, GHTK riêng: giao hàng qua Ship Nhanh (có cả GHN). Bước GHN, GHTK trong workflow cũ không chạy nữa.'),
+        ],
+      },
+    ],
+  },
+  {
     version: '26.12.1',
     date: '12/2026',
     type: 'minor',
@@ -2219,12 +2305,12 @@ export default function ChangelogSettings() {
                 <span className="flex-1 text-sm font-semibold text-foreground">
                   v{entry.version}
                   {isLatest && (
-                    <span className="ml-2 rounded-full bg-success/10 px-1.5 py-0.5 align-middle text-[11px] font-medium text-success">
+                    <span className="ml-2 rounded-full bg-success/10 px-1.5 py-0.5 align-middle text-11 font-medium text-success">
                       {tr('Mới nhất')}
                     </span>
                   )}
                 </span>
-                <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${typeStyle.cls}`}>{typeStyle.label}</span>
+                <span className={`rounded-full px-2 py-0.5 text-11 font-medium ${typeStyle.cls}`}>{typeStyle.label}</span>
                 <span className="w-16 text-right text-xs text-muted-foreground">{entry.date}</span>
                 <ChevronDownIcon className={`h-4 w-4 flex-shrink-0 text-muted-foreground transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
               </button>
@@ -2250,7 +2336,7 @@ export default function ChangelogSettings() {
                           <span>{style.icon}</span>
                           {style.label}
                         </p>
-                        <ul className="list-disc space-y-1 pl-5 text-[13px] leading-relaxed text-muted-foreground marker:text-subtle-foreground">
+                        <ul className="list-disc space-y-1 pl-5 text-13 leading-relaxed text-muted-foreground marker:text-subtle-foreground">
                           {group.items.map((item, ii) => (
                             <li key={ii}>{item}</li>
                           ))}

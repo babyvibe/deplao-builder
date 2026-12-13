@@ -1,16 +1,18 @@
 import React, { memo } from 'react';
+import { rem } from '@/lib/app/uiScale';
 import { Handle, Position, NodeProps, useReactFlow, BaseEdge, EdgeLabelRenderer, getBezierPath, EdgeProps } from 'reactflow';
 import { LightningIcon } from '@/components/common/icons';
 import { CHANNEL } from '@/lib/channels/channelHelper';
 import { CHANNEL_NAME, NodeIconTile, VarText, accentStyle, getNodeVisual } from './nodeVisuals';
 import { tr } from '../../../../shared/i18n';
+import { retiredIntegrationOfNode } from '../../../../shared/integrations/retiredIntegrations';
 import { trx } from '@/lib/i18n/trx';
 
 
 // ─── Custom deletable edge ────────────────────────────────────────────────────
 
 const CloseGlyph = ({ size = 8 }: { size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
+  <svg style={{ width: rem(size), height: rem(size) }} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
     <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
   </svg>
 );
@@ -392,6 +394,7 @@ function getOutputSummary(data: any): string {
 
 function getIntegrationSummary(data: any): string {
   const cfg = data.config || {};
+  if (retiredIntegrationOfNode(data.type)) return tr('Không chạy nữa, dùng Ship Nhanh');
   switch (data.type) {
     case 'sheets.appendRow':  return `Ghi → ${truncate(cfg.sheetName || cfg.spreadsheetId, 22) || 'Sheet'}`;
     case 'sheets.readValues': return tr('Đọc {{v1}}', { v1: truncate(cfg.range, 22) || 'range...' });

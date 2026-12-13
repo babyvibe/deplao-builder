@@ -1,0 +1,35 @@
+[
+  {
+    "type": "lidMapping",
+    "data": {
+      "lid": "111111111111111@lid",
+      "phoneJid": "84901234567@s.whatsapp.net",
+      "phone": "84901234567"
+    }
+  },
+  {
+    "type": "lidMapping",
+    "data": {
+      "lid": "222222222222222@lid",
+      "phoneJid": "84912345678@s.whatsapp.net",
+      "phone": "84912345678"
+    }
+  },
+  {
+    "type": "message",
+    "data": {
+      "id": "3EB0OWN000000000001",
+      "chat": "84912345678@s.whatsapp.net",
+      "chatType": "user",
+      "sender": "84901234567@s.whatsapp.net",
+      "senderLid": "111111111111111@lid",
+      "senderPhone": "84901234567",
+      "fromMe": true,
+      "chatLid": "222222222222222@lid",
+      "chatPhone": "84912345678",
+      "timestamp": 1765500000000,
+      "type": "text",
+      "text": "Dạ shop gửi ạ"
+    }
+  }
+]

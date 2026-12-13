@@ -1,0 +1,103 @@
+{
+  "name": "message_text_link_preview",
+  "description": "Typed text with a link preview card (l.facebook.com shim unwrapped)",
+  "input": {
+    "kind": "delta",
+    "delta": {
+      "__typename": "SlideUQPPNewMessage",
+      "uq_seq_id": "100123",
+      "thread_fbid": "113546890001",
+      "thread_read_state_effect": "KEEP_UNREAD",
+      "message": {
+        "id": "mid.$cAAAlink01",
+        "message_id": "mid.$cAAAlink01",
+        "thread_fbid": "113546890001",
+        "sender_fbid": "100000000000002",
+        "timestamp_ms": "1796999995000",
+        "offline_threading_id": "74000000000link01",
+        "content": {
+          "__typename": "SlideMessageXMAContent",
+          "xma": {
+            "__typename": "SlideMessageXMA",
+            "title_text": "Hoa Shop - Áo dài",
+            "subtitle_text": "hoashop.vn",
+            "target_url": "https://l.facebook.com/l.php?u=https%3A%2F%2Fhoashop.vn%2Fao&h=AT0",
+            "target_id": "",
+            "preview_image": {
+              "url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/link_prev.jpg?stp=dst-jpg&_nc_ht=x&oe=6960A1B2&oh=00_AbC",
+              "fallback_url": "",
+              "width": 640,
+              "height": 1136,
+              "preview_image_decoration_type": ""
+            }
+          },
+          "xma_text_body": "Shop mình đây https://hoashop.vn/ao"
+        },
+        "content_type": "",
+        "text_body": "",
+        "sender": {
+          "name": "Hoa Shop",
+          "id": "100000000000002",
+          "igid": "5550002",
+          "user_dict": {
+            "interop_messaging_user_fbid": "100000000000002",
+            "username": "hoa.shop",
+            "full_name": "Hoa Shop",
+            "id": "5550002",
+            "profile_pic_url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550002.jpg?stp=dst-jpg&_nc_ht=x&oe=6960A1B2&oh=00_AbC",
+            "is_verified": false,
+            "pk": "5550002"
+          }
+        }
+      }
+    }
+  },
+  "events": [
+    {
+      "type": "message",
+      "data": {
+        "message": {
+          "id": "mid.$cAAAlink01",
+          "threadId": "100000000000002",
+          "senderId": "100000000000002",
+          "senderIgid": "5550002",
+          "senderName": "Hoa Shop",
+          "isSelf": false,
+          "timestamp": 1796999995000,
+          "otid": "74000000000link01",
+          "kind": "text",
+          "text": "Shop mình đây https://hoashop.vn/ao",
+          "share": {
+            "type": "link",
+            "title": "Hoa Shop - Áo dài",
+            "subtitle": "hoashop.vn",
+            "targetUrl": "https://hoashop.vn/ao",
+            "preview": {
+              "kind": "image",
+              "ref": {
+                "threadId": "100000000000002",
+                "messageId": "mid.$cAAAlink01",
+                "index": 0,
+                "source": "share",
+                "timestamp": 1796999995000
+              },
+              "url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/link_prev.jpg?stp=dst-jpg\u0026_nc_ht=x\u0026oe=6960A1B2\u0026oh=00_AbC",
+              "mime": "image/jpeg",
+              "width": 640,
+              "height": 1136,
+              "urlExpiresAt": 1767940530000
+            }
+          },
+          "sender": {
+            "id": "100000000000002",
+            "igid": "5550002",
+            "username": "hoa.shop",
+            "fullName": "Hoa Shop",
+            "avatarUrl": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550002.jpg?stp=dst-jpg\u0026_nc_ht=x\u0026oe=6960A1B2\u0026oh=00_AbC"
+          }
+        },
+        "source": "live"
+      }
+    }
+  ]
+}

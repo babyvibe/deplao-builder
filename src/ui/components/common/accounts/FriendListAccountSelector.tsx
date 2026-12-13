@@ -59,12 +59,12 @@ export default function FriendListAccountSelector({
               key={key}
               onClick={() => onTabChange(key)}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap
-                ${isActive ? 'bg-blue-600 text-white shadow-sm' : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'}`}
+                ${isActive ? 'bg-blue-600 text-white shadow-sm' : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'} press`}
             >
               <span>{icon}</span>
               <span>{label}</span>
               {badge != null && badge > 0 && (
-                <span className={`inline-flex items-center justify-center min-w-[16px] h-4 px-1 text-[11px] font-bold rounded-full
+                <span className={`inline-flex items-center justify-center min-w-4 h-4 px-1 text-11 font-bold rounded-full
                   ${isActive
                     ? 'bg-white/20 text-white'
                     : key === 'requests'

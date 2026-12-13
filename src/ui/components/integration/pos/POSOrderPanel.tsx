@@ -9,9 +9,13 @@ import {
 import { adaptOrderForPlatform, type AddressModel, type GenericOrderData } from './platformOrderAdapters';
 import { IS_DEV_BUILD } from '../../../../configs/app/BuildConfig';
 import { Spinner } from '@/components/common/PageLoading';
+import PanelBackButton from '../PanelBackButton';
+import NumberInput from '@/components/ui/number-input';
+import SearchSelect from '@/components/ui/search-select';
 import { CheckIcon, CloseIcon, CreditCardIcon, DollarIcon, EditIcon, PackageIcon, SettingsIcon, ShoppingCartIcon, TagIcon, TruckIcon, UserIcon } from '@/components/common/icons';
 import { tr, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { Input, Select, Textarea } from '@/components/ui';
 
 
 /**
@@ -545,12 +549,10 @@ export default function POSOrderPanel({
     return (
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         <div className="flex items-center gap-2 px-4 pt-3 pb-2 flex-shrink-0 border-b border-border/60">
-          <button onClick={onBack} className="text-muted-foreground hover:text-foreground transition-colors p-1 rounded hover:bg-card" title={tr('Quay lại')}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="15 18 9 12 15 6" /></svg>
-          </button>
+          <PanelBackButton onClick={onBack} />
           <div className="min-w-0 flex-1">
-            <span className="text-sm font-semibold text-foreground">{trx('<0/> Tạo đơn hàng', { 0: <EditIcon className="w-4 h-4 inline" /> })}</span>
-            <span className="text-[10px] text-muted-foreground ml-2">({integrationName})</span>
+            <span className="block truncate text-sm font-semibold text-foreground">{trx('<0/> Tạo đơn hàng', { 0: <EditIcon className="w-4 h-4 inline" /> })}</span>
+            <span className="block truncate text-[0.6875rem] text-muted-foreground">{integrationName}</span>
           </div>
         </div>
         <div className="flex-1 overflow-y-auto">
@@ -558,11 +560,11 @@ export default function POSOrderPanel({
             <div className="w-14 h-14 rounded-full bg-green-900/30 flex items-center justify-center text-2xl mb-3 border border-green-700/40"><CheckIcon className="w-6 h-6 text-green-300" /></div>
             <h3 className="text-base font-semibold text-green-300 mb-1">{tr('Tạo đơn thành công!')}</h3>
             <p className="text-sm text-muted-foreground mb-1">{trx('Mã đơn: <0>{{v1}}</0>', { 0: <span className="text-foreground font-mono font-bold" />, v1: orderResult.order?.code || orderResult.order?.id || 'N/A' })}</p>
-            <p className="text-[10px] text-muted-foreground mb-1">{trx('Nền tảng: {{integrationName}} ({{integrationType}})', { integrationName, integrationType })}</p>
-            <p className="text-sm text-blue-300 font-semibold mb-4">{formatVND(grandTotal)}</p>
+            <p className="text-[0.625rem] text-muted-foreground mb-1">{trx('Nền tảng: {{integrationName}} ({{integrationType}})', { integrationName, integrationType })}</p>
+            <p className="text-sm text-blue-400 font-semibold mb-4">{formatVND(grandTotal)}</p>
             <div className="flex gap-2">
-              <button onClick={clearAll} className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium rounded-xl transition-colors">{trx('<0/> Tạo đơn mới', { 0: <EditIcon className="w-4 h-4 inline" /> })}</button>
-              <button onClick={onBack} className="px-4 py-2 bg-muted hover:bg-accent text-foreground/80 text-sm font-medium rounded-xl transition-colors">{tr('← Quay lại')}</button>
+              <button onClick={clearAll} className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium rounded-xl transition-colors press">{trx('<0/> Tạo đơn mới', { 0: <EditIcon className="w-4 h-4 inline" /> })}</button>
+              <button onClick={onBack} className="px-4 py-2 bg-muted hover:bg-accent text-foreground/80 text-sm font-medium rounded-xl transition-colors press">{tr('← Quay lại')}</button>
             </div>
           </div>
         </div>
@@ -573,12 +575,10 @@ export default function POSOrderPanel({
   return (
     <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
       <div className="flex items-center gap-2 px-4 pt-3 pb-2 flex-shrink-0 border-b border-border/60">
-        <button onClick={onBack} className="text-muted-foreground hover:text-foreground transition-colors p-1 rounded hover:bg-card" title={tr('Quay lại')}>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="15 18 9 12 15 6" /></svg>
-        </button>
+        <PanelBackButton onClick={onBack} />
         <div className="min-w-0 flex-1">
-          <span className="text-sm font-semibold text-foreground">{trx('<0/> Tạo đơn hàng', { 0: <EditIcon className="w-4 h-4 inline" /> })}</span>
-          <span className="text-[10px] text-muted-foreground ml-2">({integrationName})</span>
+          <span className="block truncate text-sm font-semibold text-foreground">{trx('<0/> Tạo đơn hàng', { 0: <EditIcon className="w-4 h-4 inline" /> })}</span>
+          <span className="block truncate text-[0.6875rem] text-muted-foreground">{integrationName}</span>
         </div>
       </div>
 
@@ -587,24 +587,24 @@ export default function POSOrderPanel({
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-sm font-semibold text-foreground">{trx('<0/> Thông tin khách hàng & địa chỉ', { 0: <UserIcon className="w-4 h-4 inline" /> })}</p>
-              <p className="text-[11px] text-muted-foreground mt-1">{tr('Tên, số điện thoại và địa chỉ giao hàng là bắt buộc.')}</p>
+              <p className="text-[0.6875rem] text-muted-foreground mt-1">{tr('Tên, số điện thoại và địa chỉ giao hàng là bắt buộc.')}</p>
             </div>
           </div>
 
           {showValidation && missingRequiredFields.length > 0 && (
             <div className="bg-red-900/20 border border-red-700/40 rounded-lg px-3 py-2">
-              <p className="text-[11px] text-red-300">{trx('<0/> Thiếu thông tin: {{v1}}', { 0: <CloseIcon className="w-4 h-4 inline" />, v1: missingRequiredFields.join(', ') })}</p>
+              <p className="text-[0.6875rem] text-red-300">{trx('<0/> Thiếu thông tin: {{v1}}', { 0: <CloseIcon className="w-4 h-4 inline" />, v1: missingRequiredFields.join(', ') })}</p>
             </div>
           )}
 
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className={labelCls}>{trx('Tên khách hàng <0>*</0>', { 0: <span className="text-red-400" /> })}</label>
-              <input value={custName} onChange={e => setCustName(e.target.value)} placeholder={tr('Nguyễn Văn A')} className={inputCls} autoFocus />
+              <Input value={custName} onChange={e => setCustName(e.target.value)} placeholder={tr('Nguyễn Văn A')} autoFocus />
             </div>
             <div>
               <label className={labelCls}>{trx('Số điện thoại <0>*</0>', { 0: <span className="text-red-400" /> })}</label>
-              <input value={custPhone} onChange={e => setCustPhone(e.target.value)} placeholder="0901234567" className={inputCls} type="tel" />
+              <Input value={custPhone} onChange={e => setCustPhone(e.target.value)} placeholder="0901234567" type="tel" />
             </div>
           </div>
 
@@ -621,9 +621,9 @@ export default function POSOrderPanel({
                   title={model === 'new'
                     ? tr('34 tỉnh/thành, không còn quận/huyện (từ 01/07/2025)')
                     : tr('63 tỉnh/thành, có quận/huyện: dùng khi phần mềm bán hàng hoặc hãng vận chuyển chưa nhận địa chỉ mới')}
-                  className={`px-2.5 py-1 rounded-md text-[11px] transition-colors ${addressModel === model
+                  className={`px-2.5 py-1 rounded-md text-[0.6875rem] transition-colors ${addressModel === model
                     ? 'bg-primary/10 text-foreground font-medium'
-                    : 'text-muted-foreground hover:text-foreground'}`}
+                    : 'text-muted-foreground hover:text-foreground'} press`}
                 >
                   {model === 'new' ? tr('Mới (2 cấp)') : tr('Cũ (3 cấp)')}
                 </button>
@@ -633,48 +633,36 @@ export default function POSOrderPanel({
 
           <div>
             <label className={labelCls}>{trx('Tỉnh/Thành phố <0>*</0>', { 0: <span className="text-red-400" /> })}</label>
-            <select value={provinceId} onChange={e => setProvinceId(e.target.value)} className={selectCls}>
-              <option value="">{tr('- Tỉnh/Thành -')}</option>
-              {provinces.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
+            <SearchSelect value={provinceId || null} items={provinces} onChange={id => setProvinceId(String(id))} placeholder={tr('- Tỉnh/Thành -')} />
           </div>
 
           {addressModel === 'new' ? (
             <div>
               <label className={labelCls}>{trx('Phường/Xã <0>*</0>', { 0: <span className="text-red-400" /> })}</label>
-              <select value={wardId} onChange={e => setWardId(e.target.value)} className={selectCls} disabled={!provinceId}>
-                <option value="">{tr('- Phường/Xã -')}</option>
-                {wards.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
-              </select>
+              <SearchSelect value={wardId || null} items={wards} onChange={id => setWardId(String(id))} placeholder={tr('- Phường/Xã -')} disabled={!provinceId} />
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className={labelCls}>{trx('Quận/Huyện <0>*</0>', { 0: <span className="text-red-400" /> })}</label>
-                <select value={districtId} onChange={e => setDistrictId(e.target.value)} className={selectCls} disabled={!provinceId}>
-                  <option value="">{tr('- Quận/Huyện -')}</option>
-                  {districts.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-                </select>
+                <SearchSelect value={districtId || null} items={districts} onChange={id => setDistrictId(String(id))} placeholder={tr('- Quận/Huyện -')} disabled={!provinceId} />
               </div>
               <div>
                 <label className={labelCls}>{trx('Phường/Xã <0>*</0>', { 0: <span className="text-red-400" /> })}</label>
-                <select value={wardId} onChange={e => setWardId(e.target.value)} className={selectCls} disabled={!districtId}>
-                  <option value="">{tr('- Phường/Xã -')}</option>
-                  {wards.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
-                </select>
+                <SearchSelect value={wardId || null} items={wards} onChange={id => setWardId(String(id))} placeholder={tr('- Phường/Xã -')} disabled={!districtId} />
               </div>
             </div>
           )}
 
           <div>
             <label className={labelCls}>{trx('Số nhà, tên đường <0>*</0>', { 0: <span className="text-red-400" /> })}</label>
-            <input value={custAddress} onChange={e => setCustAddress(e.target.value)} placeholder={tr('123 Lê Lợi')} className={inputCls} />
+            <Input value={custAddress} onChange={e => setCustAddress(e.target.value)} placeholder={tr('123 Lê Lợi')} />
           </div>
 
           {displayAddress && (
             <div className="bg-card rounded-lg px-3 py-2 border border-border/40">
-              <p className="text-[10px] text-muted-foreground mb-0.5">{tr('📍 Địa chỉ đầy đủ:')}</p>
-              <p className="text-xs text-blue-300">{displayAddress}</p>
+              <p className="text-[0.625rem] text-muted-foreground mb-0.5">{tr('📍 Địa chỉ đầy đủ:')}</p>
+              <p className="text-xs text-blue-400">{displayAddress}</p>
             </div>
           )}
         </div>
@@ -682,24 +670,24 @@ export default function POSOrderPanel({
         <div className="bg-card rounded-xl border border-border/60 p-4 space-y-3">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="text-sm font-semibold text-foreground">{trx('<0/> Sản phẩm & giỏ hàng<1>{{totalItems}}</1>', { 0: <PackageIcon className="w-4 h-4 inline" />, 1: <span className="text-[10px] px-2 py-1 ml-2 rounded-full bg-blue-500/10 text-blue-300 border border-blue-500/20" />, totalItems })}
+              <p className="text-sm font-semibold text-foreground">{trx('<0/> Sản phẩm & giỏ hàng<1>{{totalItems}}</1>', { 0: <PackageIcon className="w-4 h-4 inline" />, 1: <span className="text-[0.625rem] px-2 py-1 ml-2 rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/20" />, totalItems })}
               </p>
-              <p className="text-[11px] text-muted-foreground mt-1">{tr('Toàn bộ thao tác chọn sản phẩm nằm trên cùng một màn hình.')}</p>
+              <p className="text-[0.6875rem] text-muted-foreground mt-1">{tr('Toàn bộ thao tác chọn sản phẩm nằm trên cùng một màn hình.')}</p>
             </div>
           </div>
 
           <div className="space-y-1.5">
             <div className="relative">
-              <input type="text" value={searchQuery} onChange={e => setSearchQuery(e.target.value)}
+              <Input type="text" value={searchQuery} onChange={e => setSearchQuery(e.target.value)}
                 placeholder={tr('Tìm sản phẩm theo tên hoặc mã...')}
-                className="w-full bg-card border border-border rounded-xl pl-9 pr-3 py-2 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500 transition-colors" />
-              <svg className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                className="w-full pl-9 pr-3" />
+              <svg className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <circle cx="11" cy="11" r="8" /><path d="m21 21-4.35-4.35" /></svg>
               {searching && (
                 <Spinner size={4} className="absolute right-3 top-1/2 -translate-y-1/2" />
               )}
             </div>
-            <p className="text-[10px] text-muted-foreground">
+            <p className="text-[0.625rem] text-muted-foreground">
               {isBrowsingAllProducts
                 ? tr('Đang hiển thị danh sách toàn bộ sản phẩm. Dùng nút phân trang bên dưới để xem thêm.')
                 : tr('Đang lọc theo từ khoá: “{{trimmedSearchQuery}}”', { trimmedSearchQuery })}
@@ -708,7 +696,7 @@ export default function POSOrderPanel({
 
           {searchError && (
             <div className="bg-red-900/30 border border-red-700/50 rounded-xl px-3 py-2">
-              <p className="text-[11px] text-red-300"><CloseIcon className="w-4 h-4 inline" /> {searchError}</p>
+              <p className="text-[0.6875rem] text-red-300"><CloseIcon className="w-4 h-4 inline" /> {searchError}</p>
             </div>
           )}
 
@@ -719,7 +707,7 @@ export default function POSOrderPanel({
               const inCart = cart.find(i => i.product.id === product.id);
               return (
                 <div key={product.id} onClick={() => addToCart(product)}
-                  className={`flex items-center gap-2.5 p-2 rounded-xl border transition-all cursor-pointer group ${
+                  className={`flex items-center gap-2.5 p-2 rounded-xl border transition-colors cursor-pointer group ${
                     inCart ? 'bg-blue-600/10 border-blue-500/30' : 'bg-background border-border/60 hover:border-blue-500/40'}`}>
                   <div className="w-10 h-10 rounded-lg bg-muted flex items-center justify-center text-base flex-shrink-0 overflow-hidden border border-input/40">
                     {product.image
@@ -728,16 +716,16 @@ export default function POSOrderPanel({
                       : <span><PackageIcon className="w-4 h-4" /></span>}
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-xs font-medium text-foreground truncate group-hover:text-blue-300">{product.name}</p>
+                    <p className="text-xs font-medium text-foreground truncate group-hover:text-blue-400">{product.name}</p>
                     <div className="flex items-center gap-1.5 mt-0.5">
-                      <span className="text-[10px] text-muted-foreground">{product.code}</span>
-                      <span className="text-[10px] text-muted-foreground">·</span>
-                      <span className={`text-[10px] ${product.onHand > 0 ? 'text-green-500' : 'text-red-400'}`}>{trx('Kho: {{onHand}}', { onHand: product.onHand })}</span>
+                      <span className="text-[0.625rem] text-muted-foreground">{product.code}</span>
+                      <span className="text-[0.625rem] text-muted-foreground">·</span>
+                      <span className={`text-[0.625rem] ${product.onHand > 0 ? 'text-green-500' : 'text-red-400'}`}>{trx('Kho: {{onHand}}', { onHand: product.onHand })}</span>
                     </div>
                   </div>
                   <div className="text-right flex-shrink-0">
-                    <p className="text-xs font-semibold text-blue-300">{formatVND(product.basePrice)}</p>
-                    {inCart && <span className="text-[10px] font-bold text-blue-400 bg-blue-600/20 px-1 py-0.5 rounded-full">x{inCart.quantity}</span>}
+                    <p className="text-xs font-semibold text-blue-400">{formatVND(product.basePrice)}</p>
+                    {inCart && <span className="text-[0.625rem] font-bold text-blue-400 bg-blue-600/20 px-1 py-0.5 rounded-full">x{inCart.quantity}</span>}
                   </div>
                 </div>
               );
@@ -745,11 +733,11 @@ export default function POSOrderPanel({
           </div>
 
           {searchMeta && (searchPage > 1 || searchMeta.hasNext) && (
-            <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+            <div className="flex items-center justify-between gap-2 text-[0.6875rem] text-muted-foreground">
               <button
                 onClick={() => setSearchPage(p => Math.max(1, p - 1))}
                 disabled={searchPage <= 1 || searching}
-                className="px-3 py-1.5 rounded-lg bg-card border border-border disabled:opacity-40 hover:border-blue-500/40"
+                className="px-3 py-1.5 rounded-lg bg-card border border-border disabled:opacity-40 hover:border-blue-500/40 press"
               >
                 {tr('← Trang trước')}
               </button>
@@ -759,7 +747,7 @@ export default function POSOrderPanel({
               <button
                 onClick={() => setSearchPage(p => p + 1)}
                 disabled={!searchMeta.hasNext || searching}
-                className="px-3 py-1.5 rounded-lg bg-card border border-border disabled:opacity-40 hover:border-blue-500/40"
+                className="px-3 py-1.5 rounded-lg bg-card border border-border disabled:opacity-40 hover:border-blue-500/40 press"
               >
                 {tr('Trang sau →')}
               </button>
@@ -770,7 +758,7 @@ export default function POSOrderPanel({
             <div className="bg-card rounded-xl border border-border overflow-hidden">
               <div className="flex items-center justify-between px-3 py-2 border-b border-border/40">
                 <p className="text-xs font-semibold text-muted-foreground">{trx('<0/> Giỏ hàng ({{totalItems}})', { 0: <ShoppingCartIcon className="w-4 h-4 inline" />, totalItems })}</p>
-                <span className="text-xs font-bold text-blue-300">{formatVND(subtotal)}</span>
+                <span className="text-xs font-bold text-blue-400">{formatVND(subtotal)}</span>
               </div>
               <div className="max-h-56 overflow-y-auto divide-y divide-border/30">
                 {cart.map(item => (
@@ -784,19 +772,19 @@ export default function POSOrderPanel({
                       <p className="text-xs text-foreground truncate">{item.product.name}</p>
                       <div className="flex items-center gap-2 mt-2">
                         <div className="flex items-center bg-card rounded border border-border">
-                          <button onClick={() => updateQuantity(item.product.id, -1)} className="w-5 h-5 flex items-center justify-center text-muted-foreground hover:text-foreground text-[11px] font-bold">−</button>
-                          <span className="w-5 text-center text-[11px] text-foreground font-semibold">{item.quantity}</span>
+                          <button onClick={() => updateQuantity(item.product.id, -1)} className="w-5 h-5 flex items-center justify-center text-muted-foreground hover:text-foreground text-[0.6875rem] font-bold">−</button>
+                          <span className="w-5 text-center text-[0.6875rem] text-foreground font-semibold">{item.quantity}</span>
                           <button onClick={() => updateQuantity(item.product.id, 1)} disabled={item.product.onHand > 0 && item.quantity >= item.product.onHand}
-                            className="w-5 h-5 flex items-center justify-center text-muted-foreground hover:text-foreground text-[11px] font-bold disabled:opacity-30">+</button>
+                            className="w-5 h-5 flex items-center justify-center text-muted-foreground hover:text-foreground text-[0.6875rem] font-bold disabled:opacity-30">+</button>
                         </div>
-                        <span className="text-[10px] text-muted-foreground">×</span>
-                        <input type="number" value={item.price} onChange={e => updateItemPrice(item.product.id, Number(e.target.value))}
-                          className="w-20 bg-card border border-border rounded px-1.5 py-0.5 text-[11px] text-foreground text-right focus:outline-none focus:border-blue-500" />
+                        <span className="text-[0.625rem] text-muted-foreground">×</span>
+                        <NumberInput value={String(item.price)} onChange={digits => updateItemPrice(item.product.id, Number(digits) || 0)}
+                          className="w-20 bg-card border border-border rounded px-1.5 py-0.5 text-[0.6875rem] text-foreground text-right focus:outline-none focus:border-blue-500" />
                       </div>
                     </div>
                     <div className="text-right flex-shrink-0">
-                      <p className="text-xs font-medium text-blue-300">{formatVND(item.price * item.quantity)}</p>
-                      <button onClick={() => removeFromCart(item.product.id)} className="text-[10px] text-muted-foreground hover:text-red-400 transition-colors mt-0.5">✕</button>
+                      <p className="text-xs font-medium text-blue-400">{formatVND(item.price * item.quantity)}</p>
+                      <button onClick={() => removeFromCart(item.product.id)} className="text-[0.625rem] text-muted-foreground hover:text-red-400 transition-colors mt-0.5">✕</button>
                     </div>
                   </div>
                 ))}
@@ -811,21 +799,21 @@ export default function POSOrderPanel({
             <div>
               <label className={labelCls}>{trx('<0/> Phí vận chuyển', { 0: <TruckIcon className="w-4 h-4 inline" /> })}</label>
               <div className="flex items-center gap-1">
-                <input type="number" value={shippingFee || ''} onChange={e => setShippingFee(Math.max(0, Number(e.target.value)))} placeholder="0" className={inputCls + ' text-right'} />
-                <span className="text-[10px] text-muted-foreground">{tr('đ')}</span>
+                <NumberInput value={shippingFee ? String(shippingFee) : ''} onChange={digits => setShippingFee(Math.max(0, Number(digits) || 0))} placeholder="0" className={inputCls + ' text-right'} />
+                <span className="text-[0.625rem] text-muted-foreground">{tr('đ')}</span>
               </div>
             </div>
             <div>
               <label className={labelCls}>{trx('<0/> Giảm giá đơn', { 0: <TagIcon className="w-4 h-4 inline" /> })}</label>
               <div className="flex items-center gap-1">
-                <input type="number" value={orderDiscount || ''} onChange={e => setOrderDiscount(Math.max(0, Number(e.target.value)))} placeholder="0" className={inputCls + ' text-right text-orange-400'} />
-                <span className="text-[10px] text-muted-foreground">{tr('đ')}</span>
+                <NumberInput value={orderDiscount ? String(orderDiscount) : ''} onChange={digits => setOrderDiscount(Math.max(0, Number(digits) || 0))} placeholder="0" className={inputCls + ' text-right text-orange-700 dark:text-orange-400'} />
+                <span className="text-[0.625rem] text-muted-foreground">{tr('đ')}</span>
               </div>
             </div>
           </div>
           <div>
             <label className={labelCls}>{trx('<0/> Phương thức thanh toán', { 0: <CreditCardIcon className="w-4 h-4 inline" /> })}</label>
-            <select value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)} className={selectCls}>
+            <Select value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)}>
               <option value="cod">{tr('COD – Thanh toán khi nhận hàng')}</option>
               <option value="bank_transfer">{tr('Chuyển khoản ngân hàng')}</option>
               <option value="cash">{tr('Tiền mặt tại cửa hàng')}</option>
@@ -833,18 +821,18 @@ export default function POSOrderPanel({
               <option value="momo">{tr('Ví MoMo')}</option>
               <option value="zalopay">ZaloPay</option>
               <option value="vnpay">VNPay</option>
-            </select>
+            </Select>
           </div>
           <div>
             <label className={labelCls}>{trx('<0/> Ghi chú', { 0: <EditIcon className="w-4 h-4 inline" /> })}</label>
-            <textarea value={note} onChange={e => setNote(e.target.value)} placeholder={tr('Ghi chú cho đơn hàng...')} rows={2} className={inputCls + ' resize-none'} />
+            <Textarea value={note} onChange={e => setNote(e.target.value)} placeholder={tr('Ghi chú cho đơn hàng...')} rows={2} className="resize-none" />
           </div>
         </div>
 
         <div className="bg-card rounded-xl border border-border/60 px-4 py-4 space-y-2">
           <div className="flex items-center justify-between">
             <p className="text-sm font-semibold text-foreground">{trx('<0/> Xác nhận đơn hàng', { 0: <CheckIcon className="w-4 h-4 inline" /> })}</p>
-            <span className="text-[10px] px-2 py-1 rounded-full bg-blue-500/10 text-blue-300 border border-blue-500/20">{integrationName}</span>
+            <span className="text-[0.625rem] px-2 py-1 rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/20">{integrationName}</span>
           </div>
           <div className="text-xs text-muted-foreground space-y-1">
             <p><UserIcon className="w-4 h-4 inline" /> {custName || '-'} {custPhone ? `· ${custPhone}` : ''}</p>
@@ -854,9 +842,9 @@ export default function POSOrderPanel({
           <div className="space-y-1 border-t border-border/40 pt-2">
             <div className="flex justify-between text-xs"><span className="text-muted-foreground">{trx('Tạm tính ({{totalItems}} SP):', { totalItems })}</span><span className="text-foreground/80">{formatVND(subtotal)}</span></div>
             {shippingFee > 0 && <div className="flex justify-between text-xs"><span className="text-muted-foreground">{tr('Phí vận chuyển:')}</span><span className="text-foreground/80">+{formatVND(shippingFee)}</span></div>}
-            {orderDiscount > 0 && <div className="flex justify-between text-xs"><span className="text-orange-400">{tr('Giảm giá:')}</span><span className="text-orange-400">-{formatVND(orderDiscount)}</span></div>}
+            {orderDiscount > 0 && <div className="flex justify-between text-xs"><span className="text-orange-700 dark:text-orange-400">{tr('Giảm giá:')}</span><span className="text-orange-700 dark:text-orange-400">-{formatVND(orderDiscount)}</span></div>}
             <div className="flex justify-between text-sm font-semibold pt-1 border-t border-border/40">
-              <span className="text-foreground">{trx('<0/> Tổng thanh toán:', { 0: <DollarIcon className="w-4 h-4 inline" /> })}</span><span className="text-blue-300">{formatVND(grandTotal)}</span>
+              <span className="text-foreground">{trx('<0/> Tổng thanh toán:', { 0: <DollarIcon className="w-4 h-4 inline" /> })}</span><span className="text-blue-400">{formatVND(grandTotal)}</span>
             </div>
           </div>
 
@@ -868,7 +856,7 @@ export default function POSOrderPanel({
 
           <div className="flex gap-2 pt-1">
             <button onClick={handleSubmitOrder} disabled={submitting || !canSubmitOrder}
-              className="flex-1 py-3 bg-green-600 hover:bg-green-500 disabled:opacity-50 text-white text-sm font-bold rounded-xl transition-colors">
+              className="flex-1 py-3 bg-green-600 hover:bg-green-500 disabled:opacity-50 text-white text-sm font-bold rounded-xl transition-colors press">
               {submitting ? (
                 <span className="flex items-center justify-center gap-2">
                   {trx('<0/>Đang tạo đơn...', { 0: <Spinner size={4} /> })}

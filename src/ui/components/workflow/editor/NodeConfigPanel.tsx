@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import ipc, {buildZaloAuth} from '@/lib/ipc';
+import { rem, uiScale } from '@/lib/app/uiScale';
 import DataAccessor from '@/lib/data/DataAccessor';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { useAppStore } from '@/store/app/appStore';
@@ -75,9 +76,26 @@ import { ContactPickerField } from './ContactPicker';
 import { ThreadScopeField } from './ThreadScopeField';
 import { isTriggerType, isVarAvailable, upstreamNodeIds, VarNode } from './templateVars';
 import { pluginFieldsFor } from '../nodes/pluginNodes';
+import { retiredIntegrationOfNode, retiredStepMessage } from '../../../../shared/integrations/retiredIntegrations';
 import { AlertIcon, ArrowDownIcon, BellIcon, BellOffIcon, BookIcon, BotIcon, CalendarIcon, ChatIcon, CheckCircleIcon, CheckIcon, ChevronDownIcon, ClipboardIcon, ClipboardListIcon, ClockIcon, CloseIcon, CopyIcon, DatabaseIcon, DiamondIcon, EditIcon, EyeIcon, FilterIcon, FlagIcon, GlobeIcon, HardDriveIcon, HelpCircleIcon, ImageIcon, InboxIcon, InfoIcon, LightbulbIcon, LightningIcon, LinkIcon, MaximizeIcon, MessageSquareIcon, MinimizeIcon, PaletteIcon, PaperclipIcon, PlusIcon, RefreshIcon, SearchIcon, SendIcon, SettingsIcon, ShieldIcon, ShuffleIcon, SlidersIcon, StarIcon, SunIcon, TagIcon, TargetIcon, TrashIcon, UserIcon, UsersIcon } from '@/components/common/icons';
 import { tr } from '../../../../shared/i18n';
+import { getChannelLabel, getAvailableChannels } from '../../../../configs/channels/channelConfig';
+
+/** Channel choices for cross-channel nodes: only channels that are switched on (WhatsApp / Instagram stay hidden until their phases). */
+const availableChannelOptions = () => getAvailableChannels().map(ch => ({ value: ch as string, label: getChannelLabel(ch) }));
+import { BrandLogo } from '@/components/common/brand/BrandLogo';
+import { aiPlatformBrand } from '@/components/common/brand/brandLogos';
 import { trx } from '@/lib/i18n/trx';
+import {
+  Select,
+  Input,
+  Checkbox,
+  DateInput,
+  Dialog,
+  NumberInput,
+  Textarea,
+} from '@/components/ui';
+import { useOverlayMotion } from '@/components/ui/dialog';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -97,6 +115,8 @@ export interface Field {
   key: string;
   label: string;
   type: FieldType;
+  /** Accepts decimals. NumberInput takes whole numbers only, so these keep a native number input. */
+  decimal?: boolean;
   options?: SelectOption[];
   placeholder?: string;
   isWebhookUrl?: boolean;
@@ -218,14 +238,12 @@ export const CONFIG_SCHEMA: Record<string, Field[]> = {
   'action.forwardCrossChannel': [
     { key: 'sourceChannel', label: tr('Kênh tài khoản nguồn'), type: 'select', options: [
       { value: '', label: tr('Tự lấy từ trigger workflow') },
-      { value: 'zalo', label: 'Zalo' }, { value: 'facebook', label: 'Facebook Messenger' }, { value: 'telegram_user', label: tr('Telegram User') }, { value: 'telegram_bot', label: 'Telegram Bot' },
+      ...availableChannelOptions(),
     ], clearsKeyOnChange: ['sourceAccountId'] },
     { key: 'sourceAccountId', label: tr('Tài khoản nguồn'), type: 'account-picker', channelFromKey: 'sourceChannel', placeholder: tr('Để trống = tài khoản kích hoạt workflow') },
     { key: 'sourceChatId', label: tr('Chat nguồn'), type: 'text', placeholder: '{{ $trigger.chatId }}', templateVars: ['$trigger.chatId'] },
     { key: 'messageId', label: tr('Tin nhắn cần chuyển tiếp'), type: 'text', placeholder: '{{ $trigger.messageId }}', desc: tr('Dùng ID từ trigger để chuyển tiếp đúng tin vừa nhận.'), templateVars: ['$trigger.messageId'] },
-    { key: 'targetChannel', label: tr('Kênh đích'), type: 'select', options: [
-      { value: 'zalo', label: 'Zalo' }, { value: 'facebook', label: 'Facebook Messenger' }, { value: 'telegram_user', label: tr('Telegram User') }, { value: 'telegram_bot', label: 'Telegram Bot' },
-    ], clearsKeyOnChange: ['targetAccountId', 'targetChatId'] },
+    { key: 'targetChannel', label: tr('Kênh đích'), type: 'select', options: availableChannelOptions(), clearsKeyOnChange: ['targetAccountId', 'targetChatId'] },
     { key: 'targetAccountId', label: tr('Tài khoản gửi ở kênh đích'), type: 'account-picker', channelFromKey: 'targetChannel', placeholder: tr('Chọn tài khoản đích') },
     { key: 'targetChatId', label: tr('Chat nhận'), type: 'contact-picker', contactType: 'all', channelFromKey: 'targetChannel', accountIdFromKey: 'targetAccountId', placeholder: tr('Chọn chat thuộc tài khoản đích') },
     { key: 'targetThreadType', label: tr('Loại chat đích'), type: 'select', options: [{ value: '0', label: tr('Cá nhân / chat thường') }, { value: '1', label: tr('Nhóm (Zalo)') }], desc: tr('Chỉ dùng cho Zalo; Telegram và Facebook tự nhận diện chat.'), advanced: true },
@@ -1432,7 +1450,7 @@ export const CONFIG_SCHEMA: Record<string, Field[]> = {
       hideWhenKey: 'aiConfigMode', hideWhenValue: 'assistant',
     },
     {
-      key: 'temperature', label: tr('Mức độ sáng tạo (0.0 – 1.0)'), type: 'number', section: tr('Tùy chọn'),
+      key: 'temperature', label: tr('Mức độ sáng tạo (0.0 – 1.0)'), type: 'number', decimal: true, section: tr('Tùy chọn'),
       placeholder: '0.7',
       desc: tr('0 = trả lời chính xác, ổn định. 1 = sáng tạo, đa dạng hơn. Khuyến nghị 0.7 cho chat bán hàng.'),
       hideWhenKey: 'aiConfigMode', hideWhenValue: 'assistant',
@@ -2043,156 +2061,6 @@ export const CONFIG_SCHEMA: Record<string, Field[]> = {
     {
       key: 'toDate', label: tr('Đến ngày (tùy chọn)'), type: 'text',
       placeholder: '2024-12-31', advanced: true,
-    },
-  ],
-
-  // ─── GHN Express ─────────────────────────────────────────────────────────
-  'ghn.createOrder': [
-    {
-      key: 'toName', label: tr('Tên người nhận'), type: 'text',
-      placeholder: '{{ $trigger.fromName }}',
-      desc: tr('Họ tên người nhận hàng.'),
-      templateVars: ['$trigger.fromName'],
-    },
-    {
-      key: 'toPhone', label: tr('SĐT người nhận'), type: 'text',
-      placeholder: '{{ $trigger.fromPhone }}',
-      templateVars: ['$trigger.fromPhone'],
-    },
-    {
-      key: 'toAddress', label: tr('Địa chỉ giao hàng'), type: 'text',
-      placeholder: tr('72 Lê Thánh Tôn'),
-      desc: tr('Số nhà, tên đường (phường/xã và tỉnh nhập ở hai ô dưới).'),
-    },
-    {
-      key: 'toWardName', label: tr('Phường/Xã nhận'), type: 'text',
-      placeholder: tr('Phường Sài Gòn'),
-      desc: tr('Tên phường/xã theo địa chỉ mới (sau 01/07/2025). Địa chỉ cũ thì nhập thêm Quận/Huyện ở phần nâng cao.'),
-    },
-    {
-      key: 'toProvinceName', label: tr('Tỉnh/Thành phố nhận'), type: 'text',
-      placeholder: tr('Hồ Chí Minh'),
-    },
-    {
-      key: 'toDistrictName', label: tr('Quận/Huyện nhận (chỉ địa chỉ cũ)'), type: 'text',
-      placeholder: tr('Quận 1'),
-      desc: tr('Để trống với địa chỉ mới 2 cấp. Có Quận/Huyện thì GHN hiểu đây là địa chỉ cũ 3 cấp.'),
-      advanced: true,
-    },
-    {
-      key: 'toDistrictId', label: tr('ID Quận/Huyện GHN (cách cũ)'), type: 'number',
-      placeholder: '1442',
-      desc: tr('Chỉ dùng cho workflow cũ, thay bằng tên Phường/Xã + Tỉnh ở trên. Bị bỏ qua khi gửi địa chỉ mới.'),
-      advanced: true,
-    },
-    {
-      key: 'toWardCode', label: tr('Mã Phường/Xã GHN (cách cũ)'), type: 'text',
-      placeholder: '20314',
-      desc: tr('Chỉ dùng cho workflow cũ, thay bằng tên Phường/Xã + Tỉnh ở trên. Bị bỏ qua khi gửi địa chỉ mới.'),
-      advanced: true,
-    },
-    {
-      key: 'content', label: tr('Nội dung hàng hoá'), type: 'text',
-      placeholder: tr('Áo thun x2'),
-      desc: tr('GHN bắt buộc có nội dung hàng hoá hoặc danh sách items (trong JSON nâng cao).'),
-    },
-    {
-      key: 'weight', label: tr('Trọng lượng (gram)'), type: 'number',
-      placeholder: '500',
-      desc: tr('Trọng lượng gói hàng tính bằng gram.'),
-    },
-    {
-      key: 'serviceTypeId', label: tr('Loại dịch vụ'), type: 'select',
-      options: [
-        { value: '2', label: tr('2 - Hàng nhẹ (thường)') },
-        { value: '5', label: tr('5 - Hàng nặng (thường)') },
-      ],
-      desc: tr('Loại dịch vụ GHN.'),
-      advanced: true,
-    },
-    {
-      key: 'codAmount', label: tr('Tiền thu hộ COD (VNĐ)'), type: 'number',
-      placeholder: '0',
-      desc: tr('0 nếu không thu tiền mặt khi giao.'),
-      advanced: true,
-    },
-    {
-      key: 'requiredNote', label: tr('Ghi chú giao hàng'), type: 'select',
-      options: [
-        { value: 'CHOXEMHANGKHONGTHU', label: tr('Cho xem hàng, không cho thử') },
-        { value: 'CHOTHUHANG', label: tr('Cho thử hàng') },
-        { value: 'KHONGCHOXEMHANG', label: tr('Không cho xem hàng') },
-      ],
-      desc: tr('Trường bắt buộc của GHN (required_note).'),
-      advanced: true,
-    },
-    {
-      key: 'paymentTypeId', label: tr('Người trả phí ship'), type: 'select',
-      options: [
-        { value: '1', label: tr('Shop trả') },
-        { value: '2', label: tr('Người nhận trả') },
-      ],
-      desc: tr('Trường bắt buộc của GHN (payment_type_id).'),
-      advanced: true,
-    },
-    {
-      key: 'order', label: tr('Tham số nâng cao (JSON)'), type: 'json',
-      hint: tr('{"insurance_value": 150000, "length": 20, "width": 15, "height": 10, "note": "Giao giờ hành chính"}'),
-      desc: tr('Tham số tuỳ chọn bổ sung theo GHN API v2 (GHN bắt buộc length, width, height). Các ô ở trên ghi đè vào JSON này; riêng Ghi chú giao hàng, Người trả phí ship, Nội dung hàng hoá chỉ dùng khi JSON chưa có.'),
-      advanced: true,
-    },
-  ],
-  'ghn.getTracking': [
-    {
-      key: 'orderCode', label: tr('Mã vận đơn GHN'), type: 'text',
-      placeholder: '{{ $trigger.content }}',
-      desc: tr('Mã đơn GHN (order_code) để tra cứu trạng thái.'),
-      templateVars: ['$trigger.content'],
-    },
-  ],
-  'ghn.getProvinces': [],
-  'ghn.getDistricts': [
-    {
-      key: 'provinceId', label: tr('Province ID'), type: 'number',
-      placeholder: '201',
-      desc: tr('ProvinceID do GHN cung cấp từ API Get Province.'),
-    },
-  ],
-  'ghn.getWards': [
-    {
-      key: 'districtId', label: tr('District ID'), type: 'number',
-      placeholder: '1442',
-      desc: tr('DistrictID do GHN cung cấp từ API Get District.'),
-    },
-  ],
-  'ghn.getServices': [
-    {
-      key: 'fromDistrict', label: tr('From District'), type: 'number',
-      placeholder: '1447',
-      desc: tr('Quận lấy hàng (from_district) theo docs GHN Available Services.'),
-    },
-    {
-      key: 'toDistrict', label: tr('To District'), type: 'number',
-      placeholder: '1442',
-      desc: tr('Quận giao hàng (to_district) theo docs GHN Available Services.'),
-    },
-  ],
-
-  // ─── GHTK ─────────────────────────────────────────────────────────────────
-  'ghtk.createOrder': [
-    {
-      key: 'order', label: tr('Dữ liệu đơn hàng GHTK (JSON)'), type: 'json',
-      hint: tr('{"order":{"id":"DH001","pick_name":"Cửa hàng ABC","pick_address":"123 Lê Lợi","pick_province":"Hồ Chí Minh","pick_ward":"Phường Sài Gòn","pick_tel":"0909123456","name":"Nguyễn Văn A","address":"456 Hàng Bài","province":"Hà Nội","ward":"Phường Hoàn Kiếm","street":"Hàng Bài","tel":"0901234567","value":150000,"transport":"road","pick_money":150000},"products":[{"name":"Áo thun","weight":0.5,"quantity":1,"price":150000}]}'),
-      // "Khác" is the literal value GHTK expects, so it stays out of the translated text
-      desc: tr('Đối tượng đơn hàng GHTK gồm order (thông tin giao) và products (khối lượng tính bằng kg). GHTK bắt buộc phường/xã (pick_ward, ward) và tên đường (street) hoặc thôn/xóm (hamlet, không có thì ghi {{other}}); quận/huyện không bắt buộc. Xem api.ghtk.vn để biết đầy đủ các trường.', { other: '"Khác"' }),
-    },
-  ],
-  'ghtk.getTracking': [
-    {
-      key: 'trackingCode', label: tr('Mã tracking GHTK'), type: 'text',
-      placeholder: '{{ $trigger.content }}',
-      desc: tr('Mã tracking (label) để tra cứu trạng thái vận đơn GHTK.'),
-      templateVars: ['$trigger.content'],
     },
   ],
 
@@ -3075,6 +2943,149 @@ export const CONFIG_SCHEMA: Record<string, Field[]> = {
   ],
 };
 
+// ─── WhatsApp / Instagram (wa.*, ig.*) ──────────────────────────────────────
+// Same fields as the personal Telegram nodes; the contact picker lists the accounts of the node's own channel.
+function channelNodeSchemas(prefix: 'wa' | 'ig', channel: 'whatsapp' | 'instagram'): Record<string, Field[]> {
+  const chat = (label: string, desc?: string): Field => ({
+    key: 'threadId', label, type: 'contact-picker', contactType: 'all', channel,
+    placeholder: '{{ $trigger.chatId }}', desc, templateVars: ['$trigger.chatId', '$trigger.fromId'],
+  });
+  const messageId = (label: string): Field => ({
+    key: 'messageId', label, type: 'text', placeholder: '{{ $trigger.messageId }}', templateVars: ['$trigger.messageId'],
+  });
+  const continueOnError: Field = {
+    key: 'continueOnError', label: tr('Tiếp tục workflow dù gửi thất bại'), type: 'boolean', section: tr('Tùy chọn'),
+    desc: tr('Bật nếu muốn các bước sau vẫn chạy ngay cả khi tin nhắn này gửi lỗi.'), advanced: true,
+  };
+  const text: Field = {
+    key: 'message', label: tr('Nội dung tin nhắn'), type: 'textarea', section: tr('Nội dung'),
+    placeholder: tr('Xin chào! Mình có thể giúp gì?'),
+    desc: tr('Nội dung tin nhắn gửi đi. Dùng {{ }} để chèn dữ liệu động.'),
+    templateVars: ['$trigger.fromName', '$trigger.content', '$trigger.chatId'],
+  };
+  const file = (label: string, fileType: 'image' | 'file'): Field => ({ key: 'filePath', label, type: 'file-picker', fileType, desc: tr('Chọn tệp từ máy tính để gửi.') });
+  const caption: Field = {
+    key: 'caption', label: tr('Chú thích'), type: 'text', placeholder: tr('Để trống nếu không cần chú thích'),
+    desc: tr('Dùng {{ }} để chèn dữ liệu động.'), templateVars: ['$trigger.content'], advanced: true,
+  };
+  const emoji = prefix === 'wa'
+    ? [['👍', 'Like 👍'], ['❤️', 'Heart ❤️'], ['😂', 'Haha 😂'], ['😮', 'Wow 😮'], ['😢', 'Sad 😢'], ['🙏', 'Thanks 🙏']]
+    : [['❤️', 'Heart ❤️'], ['😂', 'Haha 😂'], ['😮', 'Wow 😮'], ['😢', 'Sad 😢'], ['😡', 'Angry 😡'], ['👍', 'Like 👍']];
+  const out: Record<string, Field[]> = {
+    [`${prefix}.trigger.message`]: [
+      {
+        key: 'chatType', label: tr('Nguồn tin nhắn'), type: 'choice', section: tr('Phạm vi'),
+        desc: tr('Workflow sẽ lắng nghe tin nhắn từ đâu?'),
+        options: [
+          { value: 'all', label: tr('Tất cả hội thoại') },
+          { value: 'user', label: tr('Chỉ tin nhắn 1-1 (cá nhân)') },
+          { value: 'group', label: tr('Chỉ tin nhắn nhóm') },
+          ...(prefix === 'wa' ? [{ value: 'channel', label: tr('Chỉ tin nhắn kênh (channel)') }] : []),
+        ],
+      },
+      {
+        key: 'chatId', label: tr('Chỉ nhận từ hội thoại cụ thể'), type: 'contact-picker', section: tr('Phạm vi'),
+        contactType: 'all', channel, placeholder: tr('Để trống = tất cả hội thoại'),
+        desc: tr('Chọn hội thoại muốn lắng nghe. Để trống = nhận từ tất cả.'),
+      },
+      { key: 'includeThreadIds', label: tr('Chat / nhóm áp dụng'), type: 'thread-scope', section: tr('Phạm vi'), contactType: 'all', channel },
+      {
+        key: 'fromId', label: tr('Chỉ nhận từ người gửi cụ thể'), type: 'contact-picker', section: tr('Người gửi'),
+        contactType: 'user', channel, placeholder: tr('Để trống = tất cả'),
+        desc: tr('Chọn người gửi cụ thể. Để trống = nhận từ tất cả.'), advanced: true,
+      },
+      {
+        key: 'excludeSenderIds', label: tr('Loại trừ người gửi'), type: 'contact-picker', section: tr('Người gửi'),
+        contactType: 'user', contactMode: 'multi', channel, placeholder: tr('Để trống = không loại trừ ai'),
+        desc: tr('Tin nhắn từ những người được chọn sẽ không kích hoạt workflow.'),
+      },
+      {
+        key: 'ignoreOwn', label: tr('Bỏ qua tin nhắn do mình gửi'), type: 'boolean', section: tr('Người gửi'),
+        desc: tr('Bật để tránh workflow tự kích hoạt khi tài khoản tự gửi tin.'),
+      },
+      {
+        key: 'keyword', label: tr('Từ khóa kích hoạt'), type: 'text', section: tr('Nội dung'), placeholder: tr('giá, báo giá, order'),
+        desc: tr('Workflow chỉ chạy khi tin nhắn chứa một trong các từ khóa. Nhiều từ khóa cách nhau bằng dấu phẩy. Để trống = mọi tin nhắn.'),
+      },
+      {
+        key: 'keywordMode', label: tr('Cách khớp từ khóa'), type: 'select', section: tr('Nội dung'),
+        desc: tr('Quy tắc áp dụng khi kiểm tra từ khóa trong tin nhắn.'),
+        options: [
+          { value: 'contains_any', label: tr('Chứa ít nhất 1 từ khóa (phổ biến nhất)') },
+          { value: 'contains_all', label: tr('Phải chứa đủ tất cả từ khóa') },
+          { value: 'exact', label: tr('Khớp chính xác nguyên câu') },
+          { value: 'starts_with', label: tr('Bắt đầu bằng từ khóa') },
+        ],
+      },
+      {
+        key: 'activeHours', label: tr('Khung giờ hoạt động'), type: 'time-window', section: tr('Thời gian & tần suất'),
+        desc: tr('Trong khung giờ: chỉ chạy trong giờ đã chọn. Ngoài khung giờ: chỉ chạy ngoài giờ đó, vd. tự động trả lời ngoài giờ làm việc.'),
+      },
+      {
+        key: 'cooldownMinutes', label: tr('Giới hạn tần suất (phút)'), type: 'number', section: tr('Thời gian & tần suất'), placeholder: '0', min: 0,
+        desc: tr('Sau khi workflow chạy cho một hội thoại, các tin nhắn tiếp theo từ hội thoại đó bị bỏ qua trong N phút (vd. 60 = tối đa 1 lần mỗi giờ). 0 = tắt. Bộ đếm được đặt lại khi khởi động lại ứng dụng.'),
+      },
+      {
+        key: 'debounceSeconds', label: tr('Chờ gom tin nhắn (giây)'), type: 'number', section: tr('Thời gian & tần suất'), placeholder: '0',
+        desc: tr('Chờ N giây sau tin nhắn cuối rồi mới chạy. 0 = chạy ngay mỗi tin.'), advanced: true,
+      },
+    ],
+    [`${prefix}.action.sendMessage`]: [text, chat(tr('Gửi đến hội thoại')), continueOnError],
+    [`${prefix}.action.reply`]: [text, chat(tr('Trả lời trong hội thoại')), messageId(tr('ID tin nhắn cần trả lời')), continueOnError],
+    [`${prefix}.action.sendImage`]: [chat(tr('Gửi đến hội thoại')), file(tr('Ảnh cần gửi'), 'image'), caption],
+    [`${prefix}.action.sendVideo`]: [chat(tr('Gửi đến hội thoại')), file(tr('Video cần gửi'), 'file'), caption],
+    [`${prefix}.action.sendAudio`]: [chat(tr('Gửi đến hội thoại')), file(tr('Tệp âm thanh cần gửi'), 'file')],
+    [`${prefix}.action.sendVoice`]: [chat(tr('Gửi đến hội thoại')), file(tr('File ghi âm (m4a)'), 'file')],
+    [`${prefix}.action.react`]: [
+      chat(tr('Trong hội thoại')), messageId(tr('ID tin nhắn')),
+      { key: 'emoji', label: tr('Emoji'), type: 'select', options: emoji.map(([value, label]) => ({ value, label })) },
+    ],
+    [`${prefix}.action.markAsRead`]: [chat(tr('Hội thoại'))],
+    [`${prefix}.action.sendTyping`]: [chat(tr('Hội thoại'))],
+  };
+  if (prefix === 'wa') {
+    out['wa.action.sendFile'] = [chat(tr('Gửi đến hội thoại')), file(tr('File cần gửi'), 'file'), caption];
+    out['wa.action.sendLocation'] = [
+      chat(tr('Gửi đến hội thoại')),
+      { key: 'latitude', label: tr('Vĩ độ'), type: 'text', placeholder: '10.7769', decimal: true },
+      { key: 'longitude', label: tr('Kinh độ'), type: 'text', placeholder: '106.7009', decimal: true },
+      { key: 'name', label: tr('Tên địa điểm'), type: 'text', advanced: true },
+      { key: 'address', label: tr('Địa chỉ'), type: 'text', advanced: true },
+    ];
+    out['wa.action.sendPoll'] = [
+      chat(tr('Tạo trong hội thoại')),
+      { key: 'question', label: tr('Câu hỏi'), type: 'text', placeholder: tr('Bạn thích sản phẩm nào nhất?') },
+      { key: 'options', label: tr('Các lựa chọn'), type: 'textarea', placeholder: tr('Lựa chọn 1\nLựa chọn 2\nLựa chọn 3'), desc: tr('Mỗi dòng 1 lựa chọn. Từ 2 đến 12 lựa chọn.') },
+      { key: 'multiple', label: tr('Cho chọn nhiều đáp án'), type: 'boolean' },
+    ];
+    out['wa.action.sendTyping'].push({
+      key: 'state', label: tr('Trạng thái'), type: 'select',
+      options: [{ value: 'composing', label: tr('Đang gõ') }, { value: 'recording', label: tr('Đang ghi âm') }],
+    });
+    out['wa.action.forward'] = [
+      chat(tr('Từ hội thoại')), messageId(tr('ID tin nhắn')),
+      { key: 'targetThreadIds', label: tr('Chuyển đến'), type: 'contact-picker', contactType: 'all', contactMode: 'multi', channel, desc: tr('Chọn một hoặc nhiều hội thoại nhận tin.') },
+    ];
+    const members = (label: string): Field[] => [
+      chat(tr('Nhóm')),
+      { key: 'userIds', label, type: 'contact-picker', contactType: 'user', contactMode: 'multi', channel, placeholder: '{{ $trigger.fromId }}', templateVars: ['$trigger.fromId'] },
+    ];
+    out['wa.action.addMember'] = members(tr('Thành viên cần thêm'));
+    out['wa.action.removeMember'] = members(tr('Thành viên cần xóa'));
+    out['wa.action.setDisappearing'] = [
+      chat(tr('Hội thoại')),
+      { key: 'seconds', label: tr('Tự huỷ sau'), type: 'select', desc: tr('Tin nhắn mới trong hội thoại sẽ tự biến mất sau thời gian này.'), options: [
+        { value: '0', label: tr('Tắt') }, { value: '86400', label: tr('24 giờ') },
+        { value: '604800', label: tr('7 ngày') }, { value: '7776000', label: tr('90 ngày') },
+      ] },
+    ];
+  } else {
+    out['ig.action.acceptRequest'] = [chat(tr('Tin nhắn chờ'))];
+  }
+  return out;
+}
+Object.assign(CONFIG_SCHEMA, channelNodeSchemas('wa', 'whatsapp'), channelNodeSchemas('ig', 'instagram'));
+
 // The inline arrays above are retained to read old workflow definitions. The
 // editor itself only offers current provider model IDs from the shared catalog.
 const CURRENT_AI_MODEL_OPTIONS = Object.entries(AI_MODEL_OPTIONS)
@@ -3147,6 +3158,34 @@ const SECTION_ICONS: Record<string, SectionIcon> = {
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
 /** `{ }` glyph for template-variable affordances. */
+/** Decimal text field: keeps a draft so "0." can be typed; commits only a finite number. */
+function DecimalInput({ value, min, placeholder, onCommit }: {
+  value: unknown; min?: number; placeholder?: string; onCommit: (v: number) => void;
+}) {
+  const stored = value == null || value === '' ? '' : String(value);
+  const [draft, setDraft] = useState(stored);
+  useEffect(() => { setDraft(stored); }, [stored]);
+  const isNumber = (t: string) => /^\d+(\.\d+)?$/.test(t);
+  return (
+    <Input
+      controlSize="sm"
+      inputMode="decimal"
+      placeholder={placeholder}
+      value={draft}
+      onChange={e => {
+        const t = e.target.value.replace(',', '.');
+        if (!/^\d*\.?\d*$/.test(t)) return;
+        setDraft(t);
+        if (!isNumber(t)) return;
+        let v = Number(t);
+        if (min !== undefined && v < min) { v = min; setDraft(String(min)); }
+        onCommit(v);
+      }}
+      onBlur={() => { if (!isNumber(draft)) setDraft(stored); }}
+    />
+  );
+}
+
 function BracesGlyph({ className = 'w-3 h-3' }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
@@ -3162,7 +3201,7 @@ function ToggleSwitch({ checked, onChange, label, desc }: {
   return (
     <button type="button" role="switch" aria-checked={checked} onClick={() => onChange(!checked)} className="wf-switch-row">
       <span className="flex-1 min-w-0">
-        <span className="block text-[13px] font-medium leading-[1.125rem] wf-text">{label}</span>
+        <span className="block text-13 font-medium leading-[1.125rem] wf-text">{label}</span>
         {desc && <span className={`block ${descCls} !mt-0.5`}>{desc}</span>}
       </span>
       <span className="wf-switch mt-px" data-on={String(checked)} aria-hidden="true" />
@@ -3174,10 +3213,11 @@ function CronField({ value, onChange, placeholder }: { value: string; onChange: 
   const human = value ? cronToHuman(value) : '';
   return (
     <div className="space-y-2">
-      <input
+      <Input
+        controlSize="sm"
         value={value ?? ''} onChange={e => onChange(e.target.value)}
         placeholder={placeholder || '0 8 * * *'}
-        className={`${inputCls} wf-mono`}
+        className="wf-mono"
       />
       {human && (
         <div className="wf-callout" data-tone="success">
@@ -3284,16 +3324,16 @@ function TimeWindowField({ value, onChange }: { value: unknown; onChange: (next:
         <div className="wf-card wf-card--plain p-3 space-y-3">
           <div className="wf-field-grid">
             <label className="block min-w-0">
-              <span className="block mb-1 text-[11px] font-medium wf-muted">{tr('Từ')}</span>
-              <input type="time" value={current.start} onChange={e => emit({ start: e.target.value })} className={inputCls} />
+              <span className="block mb-1 text-11 font-medium wf-muted">{tr('Từ')}</span>
+              <DateInput controlSize="sm" type="time" value={current.start} onChange={e => emit({ start: e.target.value })} />
             </label>
             <label className="block min-w-0">
-              <span className="block mb-1 text-[11px] font-medium wf-muted">{tr('Đến')}</span>
-              <input type="time" value={current.end} onChange={e => emit({ end: e.target.value })} className={inputCls} />
+              <span className="block mb-1 text-11 font-medium wf-muted">{tr('Đến')}</span>
+              <DateInput controlSize="sm" type="time" value={current.end} onChange={e => emit({ end: e.target.value })} />
             </label>
           </div>
           <div>
-            <span className="block mb-1.5 text-[11px] font-medium wf-muted">{tr('Ngày áp dụng')}</span>
+            <span className="block mb-1.5 text-11 font-medium wf-muted">{tr('Ngày áp dụng')}</span>
             <div className="flex flex-wrap gap-1.5">
               {TIME_WINDOW_DAYS.map(d => (
                 <button key={d.value} type="button" aria-pressed={current.days.includes(d.value)}
@@ -3305,7 +3345,7 @@ function TimeWindowField({ value, onChange }: { value: unknown; onChange: (next:
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="mr-0.5 text-[11px] font-medium wf-muted">{tr('Mẫu nhanh:')}</span>
+            <span className="mr-0.5 text-11 font-medium wf-muted">{tr('Mẫu nhanh:')}</span>
             {TIME_WINDOW_PRESETS.map(p => (
               <button key={p.label} type="button" className="wf-chip"
                 onClick={() => emit({ start: p.start, end: p.end, days: [...p.days] })}>
@@ -3392,7 +3432,7 @@ function HtmlEditorField({ value, onChange, placeholder, templateVars }: {
           <div className="flex flex-wrap items-center gap-0.5">
             {TOOLBAR.map(btn => (
               <button key={btn.title} type="button" title={btn.title} onClick={btn.action}
-                className={`wf-icon-btn !w-6 !h-6 text-[11px] ${btn.cls}`}>
+                className={`wf-icon-btn !w-6 !h-6 text-11 ${btn.cls}`}>
                 {btn.icon}
               </button>
             ))}
@@ -3415,12 +3455,12 @@ function HtmlEditorField({ value, onChange, placeholder, templateVars }: {
           {/* Var chips inside editor */}
           {templateVars && templateVars.length > 0 && (
             <div className="flex flex-wrap items-center gap-1 px-2.5 py-2 border-t border-[color:var(--wf-card-border)]">
-              <span className="mr-0.5 text-[10.5px] font-medium wf-faint">{tr('Chèn:')}</span>
+              <span className="mr-0.5 text-10.5 font-medium wf-faint">{tr('Chèn:')}</span>
               {templateVars.map(v => (
                 <button key={v} type="button"
                   onClick={() => { const tag = `{{ ${v} }}`; insertLine(tag); navigator.clipboard.writeText(tag).catch(() => {}); }}
                   title={tr('Chèn + copy: {{ {{v}} }}', { v })}
-                  className="rounded text-[11px] leading-5 transition-opacity hover:opacity-75">
+                  className="rounded text-11 leading-5 transition-opacity hover:opacity-75">
                   <code className="wf-var">{v}</code>
                 </button>
               ))}
@@ -3429,7 +3469,7 @@ function HtmlEditorField({ value, onChange, placeholder, templateVars }: {
         </div>
       ) : (
         /* Preview - always a white "email" canvas, independent of the app theme */
-        <div className="bg-white min-h-[140px] max-h-[360px] overflow-y-auto">
+        <div className="bg-white min-h-[8.75rem] max-h-[22.5rem] overflow-y-auto">
           {value?.trim() ? (
             <div
               className="px-4 py-3 text-sm text-foreground prose prose-sm max-w-none"
@@ -3451,8 +3491,8 @@ function HtmlEditorField({ value, onChange, placeholder, templateVars }: {
 // Helper component for account avatar
 function AccountAvatar({ account, size = 'sm' }: { account: { avatar_url?: string; full_name?: string; display_name?: string; zalo_id: string }; size?: 'sm' | 'md' | 'lg' }) {
   const sizeClasses = {
-    sm: 'w-5 h-5 text-[8px]',
-    md: 'w-8 h-8 text-[10px]',
+    sm: 'w-5 h-5 text-8',
+    md: 'w-8 h-8 text-10',
     lg: 'w-10 h-10 text-xs',
   };
   const sizeClass = sizeClasses[size];
@@ -3603,12 +3643,7 @@ function LabelPickerModal({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center">
-      {/* Backdrop */}
-      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
-
-      {/* Modal */}
-      <div className="relative bg-popover border border-border rounded-2xl shadow-2xl w-[680px] max-w-[95vw] max-h-[80vh] flex flex-col overflow-hidden">
+    <Dialog open onOpenChange={o => { if (!o) onClose(); }} size="lg">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-border bg-card/50">
           <div className="flex items-center gap-3">
@@ -3625,9 +3660,9 @@ function LabelPickerModal({
           </div>
           <button
             onClick={onClose}
-            className="w-8 h-8 rounded-lg bg-muted/50 hover:bg-accent flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors"
+            className="w-8 h-8 rounded-lg bg-muted/50 hover:bg-accent flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors press-sm"
           >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
             </svg>
           </button>
@@ -3638,7 +3673,7 @@ function LabelPickerModal({
           {/* ─── Left: Account Sidebar ─── */}
           <div className="w-60 border-r border-border bg-card/30 flex flex-col">
             <div className="px-3 py-2.5 border-b border-border/50">
-              <span className="text-[10px] text-muted-foreground uppercase tracking-wide font-medium">
+              <span className="text-10 text-muted-foreground uppercase tracking-wide font-medium">
                 {tr('Tài khoản')}
               </span>
             </div>
@@ -3647,7 +3682,7 @@ function LabelPickerModal({
               <button
                 type="button"
                 onClick={() => setSelectedAccountId('all')}
-                className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left transition-all ${
+                className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left transition-colors ${
                   selectedAccountId === 'all'
                     ? 'bg-blue-500/20 border border-blue-500/40 text-blue-300'
                     : 'hover:bg-muted/50 text-muted-foreground hover:text-foreground/80 border border-transparent'
@@ -3656,7 +3691,7 @@ function LabelPickerModal({
                 <div className="w-8 h-8 rounded-full bg-gradient-to-br from-blue-500 to-cyan-500 flex items-center justify-center text-white text-sm"><ClipboardListIcon className="w-4 h-4 inline" /> </div>
                 <div className="flex-1 min-w-0">
                   <div className="text-xs font-medium truncate">{tr('Tất cả')}</div>
-                  <div className="text-[10px] text-muted-foreground">
+                  <div className="text-10 text-muted-foreground">
                     {trx('{{count}} nhãn', { count: (activeTab === 'local' ? localOpts : zaloOpts).length })}
                   </div>
                 </div>
@@ -3670,7 +3705,7 @@ function LabelPickerModal({
                     key={acc.zalo_id}
                     type="button"
                     onClick={() => setSelectedAccountId(acc.zalo_id)}
-                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left transition-all ${
+                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left transition-colors ${
                       isActive
                         ? 'bg-purple-500/20 border border-purple-500/40 text-purple-300'
                         : 'hover:bg-muted/50 text-muted-foreground hover:text-foreground/80 border border-transparent'
@@ -3681,7 +3716,7 @@ function LabelPickerModal({
                       <div className="text-xs font-medium truncate">
                         {acc.full_name || acc.display_name || acc.zalo_id}
                       </div>
-                      <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                      <div className="flex items-center gap-1.5 text-10 text-muted-foreground">
                         {acc.phone && <span>{formatPhoneDisplay(acc.phone)}</span>}
                         <span>•</span>
                         <span>{trx('{{labelCount}} nhãn', { labelCount: acc.labelCount })}</span>
@@ -3709,7 +3744,7 @@ function LabelPickerModal({
               <button
                 type="button"
                 onClick={() => setActiveTab('local')}
-                className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 text-sm font-medium transition-all border-b-2 ${
+                className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 text-sm font-medium transition-colors border-b-2 ${
                   activeTab === 'local'
                     ? 'border-teal-500 text-teal-400 bg-teal-500/5'
                     : 'border-transparent text-muted-foreground hover:text-foreground/80 hover:bg-muted/30'
@@ -3728,7 +3763,7 @@ function LabelPickerModal({
               <button
                 type="button"
                 onClick={() => setActiveTab(CHANNEL.ZALO)}
-                className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 text-sm font-medium transition-all border-b-2 ${
+                className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 text-sm font-medium transition-colors border-b-2 ${
                   activeTab === CHANNEL.ZALO
                     ? 'border-purple-500 text-purple-400 bg-purple-500/5'
                     : 'border-transparent text-muted-foreground hover:text-foreground/80 hover:bg-muted/30'
@@ -3773,7 +3808,7 @@ function LabelPickerModal({
                         key={opt.value}
                         type="button"
                         onClick={() => toggle(opt.value)}
-                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border text-left transition-all ${
+                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border text-left transition-[color,background-color,border-color,box-shadow] ${
                           isSelected
                             ? 'ring-2 ring-offset-1 ring-offset-background'
                             : 'bg-card/40 border-border/40 hover:border-input hover:bg-card/60'
@@ -3786,7 +3821,7 @@ function LabelPickerModal({
                       >
                         {/* Checkbox */}
                         <span
-                          className={`w-5 h-5 ${mode === 'single' ? 'rounded-full' : 'rounded-md'} border-2 flex items-center justify-center flex-shrink-0 transition-all`}
+                          className={`w-5 h-5 ${mode === 'single' ? 'rounded-full' : 'rounded-md'} border-2 flex items-center justify-center flex-shrink-0 transition-colors`}
                           style={isSelected ? {
                             backgroundColor: bgColor,
                             borderColor: bgColor,
@@ -3797,7 +3832,7 @@ function LabelPickerModal({
                             mode === 'single' ? (
                               <span className="w-2 h-2 rounded-full" style={{ backgroundColor: textColor }} />
                             ) : (
-                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
+                              <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
                                 <polyline points="20 6 9 17 4 12"/>
                               </svg>
                             )
@@ -3816,7 +3851,7 @@ function LabelPickerModal({
                         {selectedAccountId === 'all' && acc && (
                           <div className="flex items-center gap-2 ml-auto">
                             <AccountAvatar account={acc} size="sm" />
-                            <span className="text-[11px] text-muted-foreground">
+                            <span className="text-11 text-muted-foreground">
                               {acc.full_name || acc.display_name || acc.zalo_id}
                             </span>
                           </div>
@@ -3851,7 +3886,7 @@ function LabelPickerModal({
               <button
                 type="button"
                 onClick={() => onChange([])}
-                className="px-3 py-2 text-xs font-medium text-red-400 hover:text-red-300 hover:bg-red-500/10 rounded-lg transition-colors"
+                className="px-3 py-2 text-xs font-medium text-red-400 hover:text-red-300 hover:bg-red-500/10 rounded-lg transition-colors press"
               >
                 {tr('Xóa tất cả')}
               </button>
@@ -3859,21 +3894,20 @@ function LabelPickerModal({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-xs font-medium text-foreground/80 hover:text-foreground bg-muted hover:bg-accent rounded-lg transition-colors"
+              className="px-4 py-2 text-xs font-medium text-foreground/80 hover:text-foreground bg-muted hover:bg-accent rounded-lg transition-colors press"
             >
               {tr('Đóng')}
             </button>
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-xs font-medium text-white bg-gradient-to-r from-teal-500 to-purple-600 hover:from-teal-400 hover:to-purple-500 rounded-lg transition-all shadow-lg"
+              className="px-4 py-2 text-xs font-medium text-white bg-gradient-to-r from-teal-500 to-purple-600 hover:from-teal-400 hover:to-purple-500 rounded-lg transition-colors shadow-lg press"
             >
               {tr('Xác nhận')}
             </button>
           </div>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }
 
@@ -3933,7 +3967,7 @@ function LabelPickerField({
       {selected.length > 0 && (
         <div className="px-3 py-2.5 border-b border-[color:var(--wf-card-border)]">
           <div className="flex items-center justify-between gap-2 mb-2">
-            <span className="text-[10.5px] font-semibold uppercase tracking-wide wf-muted">
+            <span className="text-10.5 font-semibold uppercase tracking-wide wf-muted">
               {trx('Đã chọn ({{count}})', { count: selected.length })}
             </span>
             <button
@@ -3954,7 +3988,7 @@ function LabelPickerField({
               return (
                 <span
                   key={v}
-                  className="inline-flex items-center gap-1.5 text-[11px] pl-1.5 pr-1.5 py-1 rounded-lg font-medium shadow-sm"
+                  className="inline-flex items-center gap-1.5 text-11 pl-1.5 pr-1.5 py-1 rounded-lg font-medium shadow-sm"
                   style={{ backgroundColor: bgColor, color: textColor }}
                   title={acc ? `${acc.full_name || acc.display_name || acc.zalo_id}${acc.phone ? ` • ${acc.phone}` : ''}` : undefined}
                 >
@@ -3968,7 +4002,7 @@ function LabelPickerField({
                           onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
                         />
                       ) : (
-                        <span className="w-4 h-4 rounded-full bg-black/20 flex items-center justify-center text-[6px]">
+                        <span className="w-4 h-4 rounded-full bg-black/20 flex items-center justify-center text-6">
                           {(acc.full_name || acc.display_name || acc.zalo_id).slice(0, 1).toUpperCase()}
                         </span>
                       )}
@@ -3979,10 +4013,10 @@ function LabelPickerField({
                   <button
                     type="button"
                     onClick={() => removeLabel(v)}
-                    className="w-4 h-4 flex items-center justify-center rounded hover:bg-black/20 transition-colors"
+                    className="w-4 h-4 flex items-center justify-center rounded hover:bg-black/20 transition-colors press-sm"
                     title={tr('Bỏ chọn')}
                   >
-                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
+                    <svg width="0.625rem" height="0.625rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
                       <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
                     </svg>
                   </button>
@@ -4019,7 +4053,7 @@ function LabelPickerField({
       {/* ── Footer hint ── */}
       {selected.length === 0 && (
         <div className="px-3 py-2 border-t border-[color:var(--wf-card-border)]">
-          <p className="text-[11px] text-center wf-faint">
+          <p className="text-11 text-center wf-faint">
             {mode === 'single' ? tr('Chọn 1 nhãn để áp dụng') : tr('Có thể chọn nhiều nhãn • Để trống = áp dụng với mọi nhãn')}
           </p>
         </div>
@@ -4039,11 +4073,11 @@ function AccountPickerField({ value, onChange, channel, placeholder }: {
   const { accounts } = useAccountStore();
   const available = channel ? accounts.filter(account => account.channel === channel) : accounts;
   return (
-    <select value={value || ''} onChange={event => onChange(event.target.value)} className={selectCls}>
+    <Select controlSize="sm" value={value || ''} onChange={event => onChange(event.target.value)}>
       <option value="">{placeholder || tr('Chọn tài khoản')}</option>
       {available.map(account => <option key={account.zalo_id} value={account.zalo_id}>{account.full_name || account.display_name || account.username || account.zalo_id}</option>)}
       {value && !available.some(account => account.zalo_id === value) && <option value={value}>{value}</option>}
-    </select>
+    </Select>
   );
 }
 
@@ -4118,14 +4152,14 @@ function FilePickerField({
           {isLocalFile ? (
             <>
               <CheckCircleIcon className="w-4 h-4 flex-shrink-0 text-[#16a34a]" />
-              <span className="min-w-0 truncate text-[11px] wf-text-2" title={value}>
+              <span className="min-w-0 truncate text-11 wf-text-2" title={value}>
                 {trx('Đã chọn: {{v1}}', { v1: value.split(/[\\/]/).pop() })}
               </span>
             </>
           ) : isUrl ? (
             <>
               <LinkIcon className="w-4 h-4 flex-shrink-0 text-[color:var(--wf-focus)]" />
-              <span className="min-w-0 truncate text-[11px] wf-muted" title={value}>
+              <span className="min-w-0 truncate text-11 wf-muted" title={value}>
                 {trx('URL cũ: {{value}}', { value })}
               </span>
             </>
@@ -4187,11 +4221,7 @@ function NodePickerModal({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center">
-      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
-      <div className={`relative rounded-2xl shadow-2xl w-[520px] max-w-[95vw] max-h-[80vh] flex flex-col overflow-hidden border ${
-        isLight ? 'bg-white border-gray-200' : 'bg-background border-border'
-      }`}>
+    <Dialog open onOpenChange={o => { if (!o) onClose(); }} size="md">
         {/* Header */}
         <div className={`flex items-center justify-between px-5 py-4 border-b ${isLight ? 'border-gray-200' : 'border-border'}`}>
           <div>
@@ -4200,8 +4230,8 @@ function NodePickerModal({
           </div>
           <button onClick={onClose} className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors ${
             isLight ? 'hover:bg-gray-100 text-muted-foreground' : 'hover:bg-muted text-muted-foreground'
-          }`}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+          } press-sm`}>
+            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
             </svg>
           </button>
@@ -4209,20 +4239,13 @@ function NodePickerModal({
 
         {/* Search */}
         <div className={`px-4 py-3 border-b ${isLight ? 'border-gray-200' : 'border-border/50'}`}>
-          <div className="relative">
-            <svg className={`absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 ${isLight ? 'text-muted-foreground' : 'text-muted-foreground'}`} fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-              <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
-            </svg>
-            <input
-              type="text" placeholder={tr('Tìm theo tên, ID, loại node...')}
-              value={search} onChange={e => setSearch(e.target.value)}
-              className={`w-full pl-10 pr-4 py-2 text-sm rounded-lg border focus:outline-none focus:ring-2 ${
-                isLight
-                  ? 'bg-white border-gray-200 text-gray-900 placeholder-subtle-foreground focus:ring-blue-500/30'
-                  : 'bg-card border-input text-foreground placeholder-subtle-foreground focus:ring-blue-500/30'
-              }`}
-            />
-          </div>
+          <Input
+            controlSize="sm"
+            type="text"
+            leftIcon={<svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>}
+            placeholder={tr('Tìm theo tên, ID, loại node...')}
+            value={search} onChange={e => setSearch(e.target.value)}
+          />
         </div>
 
         {/* Node list */}
@@ -4237,7 +4260,7 @@ function NodePickerModal({
               const isCurrent = n.id === currentId;
               const copied = copiedId === n.id;
               return (
-                <div key={n.id} className={`flex items-center gap-2 px-3 py-2.5 rounded-xl border transition-all ${
+                <div key={n.id} className={`flex items-center gap-2 px-3 py-2.5 rounded-xl border transition-colors ${
                   isCurrent
                     ? isLight ? 'bg-gray-100 border-gray-200' : 'bg-card/60 border-border'
                     : isLight ? 'bg-white border-gray-200 hover:border-gray-300' : 'bg-card/40 border-border/40 hover:border-input'
@@ -4247,12 +4270,12 @@ function NodePickerModal({
                     <div className={`text-sm font-medium truncate flex items-center gap-1.5 ${isLight ? 'text-gray-900' : 'text-foreground'}`}>
                       {n.label}
                       {isCurrent && (
-                        <span className={`text-[9px] px-1.5 py-0.5 rounded font-medium ${
+                        <span className={`text-9 px-1.5 py-0.5 rounded font-medium ${
                           isLight ? 'bg-gray-200 text-muted-foreground' : 'bg-muted text-muted-foreground'
                         }`}>{tr('đang chọn')}</span>
                       )}
                     </div>
-                    <div className={`text-[10px] font-mono truncate mt-0.5 ${isLight ? 'text-muted-foreground' : 'text-muted-foreground'}`}>
+                    <div className={`text-10 font-mono truncate mt-0.5 ${isLight ? 'text-muted-foreground' : 'text-muted-foreground'}`}>
                       {n.id}
                     </div>
                   </div>
@@ -4265,13 +4288,13 @@ function NodePickerModal({
                       onClose();
                     }}
                     title={tr('Copy {{ $node.<ID>.output }}')}
-                    className={`flex-shrink-0 px-2.5 py-1.5 text-[10px] font-medium rounded-lg transition-colors ${
+                    className={`flex-shrink-0 px-2.5 py-1.5 text-10 font-medium rounded-lg transition-colors ${
                       copied
                         ? 'bg-green-500/20 text-green-400 border border-green-500/40'
                         : isLight
                           ? 'bg-cyan-50 text-cyan-700 hover:bg-cyan-100 border border-cyan-200'
                           : 'bg-cyan-500/20 text-cyan-400 hover:bg-cyan-500/30 border border-cyan-500/30'
-                    }`}
+                    } press`}
                   >
                     {copied ? tr('✓ Copied') : tr('Copy output')}
                   </button>
@@ -4283,15 +4306,14 @@ function NodePickerModal({
 
         {/* Footer */}
         <div className={`px-5 py-3 border-t flex items-center justify-between ${isLight ? 'border-gray-200 bg-gray-50' : 'border-border bg-card/50'}`}>
-          <span className={`text-[11px] ${isLight ? 'text-muted-foreground' : 'text-muted-foreground'}`}>
+          <span className={`text-11 ${isLight ? 'text-muted-foreground' : 'text-muted-foreground'}`}>
             {trx('{{count}}/{{count1}} node', { count: filtered.length, count1: allNodes.length })}
           </span>
           <button onClick={onClose} className={`px-4 py-1.5 text-xs font-medium rounded-lg transition-colors ${
             isLight ? 'bg-gray-100 text-gray-700 hover:bg-gray-200' : 'bg-muted text-foreground/80 hover:bg-accent'
-          }`}>{tr('Đóng')}</button>
+          } press`}>{tr('Đóng')}</button>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }
 
@@ -4405,16 +4427,16 @@ function TelegramBotMessageEditor({
   return (
     <div className="space-y-4">
       <div>
-        <p className="text-[13px] font-semibold wf-text">{tr('Tin nhắn Telegram Bot')}</p>
+        <p className="text-13 font-semibold wf-text">{tr('Tin nhắn Telegram Bot')}</p>
         <p className={`${descCls} !mt-1`}>{tr('Để trống phần nút bấm nếu chỉ muốn gửi tin nhắn như workflow hiện tại.')}</p>
       </div>
       <div>
         <label className={`${labelCls} mb-1.5`}>{tr('Bot gửi tin')}</label>
-        <select value={config.accountId || ''} onChange={e => applyConfig({ ...config, accountId: e.target.value })}
-          className={selectCls}>
+        <Select controlSize="sm" value={config.accountId || ''} onChange={e => applyConfig({ ...config, accountId: e.target.value })}
+>
           <option value="">{tr('Chọn Telegram Bot')}</option>
           {bots.map((bot: any) => <option key={bot.zalo_id} value={bot.zalo_id}>{bot.full_name || bot.username || bot.zalo_id}</option>)}
-        </select>
+        </Select>
       </div>
       <div>
         <label className={`${labelCls} mb-1.5`}>{tr('Hội thoại nhận')}</label>
@@ -4434,13 +4456,13 @@ function TelegramBotMessageEditor({
       </div>
       <div>
         <label className={`${labelCls} mb-1.5`}>{tr('Nội dung tin nhắn')}</label>
-        <textarea value={config.message ?? ''} onChange={e => applyConfig({ ...config, message: e.target.value })}
-          rows={4} placeholder={tr('Xin chào! Mình có thể giúp gì?')} className="wf-textarea" />
+        <Textarea value={config.message ?? ''} onChange={e => applyConfig({ ...config, message: e.target.value })}
+          rows={4} placeholder={tr('Xin chào! Mình có thể giúp gì?')} />
       </div>
 
       <div className="wf-card p-3 space-y-3">
         <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0"><p className="text-[13px] font-semibold wf-text">{tr('Thêm nút tương tác')}</p><p className={`${descCls} !mt-0.5`}>{tr('Bật khi cần menu hoặc chuyển người dùng đến một nhánh node trong canvas.')}</p></div>
+          <div className="min-w-0"><p className="text-13 font-semibold wf-text">{tr('Thêm nút tương tác')}</p><p className={`${descCls} !mt-0.5`}>{tr('Bật khi cần menu hoặc chuyển người dùng đến một nhánh node trong canvas.')}</p></div>
           <button type="button" role="switch" aria-checked={keyboard.enabled} onClick={() => setKeyboard({ enabled: !keyboard.enabled })}
             className="wf-switch mt-0.5" data-on={String(!!keyboard.enabled)} title={keyboard.enabled ? tr('Tắt nút tương tác') : tr('Bật nút tương tác')} />
         </div>
@@ -4449,39 +4471,44 @@ function TelegramBotMessageEditor({
             <button type="button" onClick={() => setKeyboard({ type: 'reply' })} className={segBtnCls} data-active={String(keyboard.type === 'reply')}><span className="truncate">{tr('Reply Keyboard')}</span></button>
             <button type="button" onClick={() => setKeyboard({ type: 'inline' })} className={segBtnCls} data-active={String(keyboard.type === 'inline')}><span className="truncate">{tr('Inline Button')}</span></button>
           </div>
-          <p className="text-[11px] leading-4 wf-muted">{keyboard.type === 'reply' ? tr('Reply Keyboard gửi chính text của nút như một tin nhắn mới. Hãy dùng trigger tin nhắn để xử lý.') : tr('Inline Button nhận callback. Nút “Đi đến node” chỉ chạy node đích và các node nối sau nó khi người dùng bấm.')}</p>
+          <p className="text-11 leading-4 wf-muted">{keyboard.type === 'reply' ? tr('Reply Keyboard gửi chính text của nút như một tin nhắn mới. Hãy dùng trigger tin nhắn để xử lý.') : tr('Inline Button nhận callback. Nút “Đi đến node” chỉ chạy node đích và các node nối sau nó khi người dùng bấm.')}</p>
           <div className="space-y-2">
             {rows.map((row, rowIndex) => <div key={rowIndex} className="wf-card wf-card--plain p-2.5 space-y-2">
-              <div className="flex items-center justify-between gap-2"><span className="text-[11px] font-semibold wf-muted">{trx('Hàng {{v1}}', { v1: rowIndex + 1 })}</span><button type="button" onClick={() => mutateRows(current => current.filter((_, i) => i !== rowIndex))} className="wf-btn wf-btn--sm wf-btn--ghost wf-btn--danger">{tr('Xóa hàng')}</button></div>
+              <div className="flex items-center justify-between gap-2"><span className="text-11 font-semibold wf-muted">{trx('Hàng {{v1}}', { v1: rowIndex + 1 })}</span><button type="button" onClick={() => mutateRows(current => current.filter((_, i) => i !== rowIndex))} className="wf-btn wf-btn--sm wf-btn--ghost wf-btn--danger">{tr('Xóa hàng')}</button></div>
               {row.map((button, buttonIndex) => <div key={button.id} className="wf-card p-2 space-y-1.5">
-                <div className="flex items-center gap-1.5"><input value={button.text} onChange={e => mutateRows(current => current.map((r, ri) => ri === rowIndex ? r.map((b, bi) => bi === buttonIndex ? { ...b, text: e.target.value } : b) : r))} placeholder={tr('Tên nút')} className="wf-input wf-input--sm min-w-0 flex-1" />
+                <div className="flex items-center gap-1.5"><Input controlSize="sm" value={button.text} onChange={e => mutateRows(current => current.map((r, ri) => ri === rowIndex ? r.map((b, bi) => bi === buttonIndex ? { ...b, text: e.target.value } : b) : r))} placeholder={tr('Tên nút')} className="min-w-0 flex-1" />
                   <button type="button" onClick={() => mutateRows(current => current.map((r, ri) => ri === rowIndex ? r.filter((_, bi) => bi !== buttonIndex) : r))} className="wf-icon-btn wf-icon-btn--danger" title={tr('Xóa nút')}><CloseIcon className="w-3.5 h-3.5" /></button></div>
                 {keyboard.type === 'inline' && <>
-                  <select value={button.action || 'node'} onChange={e => mutateRows(current => current.map((r, ri) => ri === rowIndex ? r.map((b, bi) => bi === buttonIndex ? { ...b, action: e.target.value as BotKeyboardButton['action'] } : b) : r))} className="wf-select wf-input--sm"><option value="node">{tr('Đi đến node')}</option><option value="callback">{tr('Callback tùy chỉnh')}</option><option value="url">{tr('Mở liên kết')}</option></select>
-                  {(button.action || 'node') === 'node' && <select value={button.targetNodeId || ''} onChange={e => mutateRows(current => current.map((r, ri) => ri === rowIndex ? r.map((b, bi) => bi === buttonIndex ? { ...b, targetNodeId: e.target.value } : b) : r))} className="wf-select wf-input--sm"><option value="">{tr('Chọn node đích')}</option>{targetNodes.map((target: any) => <option key={target.id} value={target.id}>{target.label}</option>)}</select>}
-                  {(button.action || 'node') === 'callback' && <input value={button.callbackData || ''} onChange={e => mutateRows(current => current.map((r, ri) => ri === rowIndex ? r.map((b, bi) => bi === buttonIndex ? { ...b, callbackData: e.target.value } : b) : r))} maxLength={64} placeholder={tr('callback_data (tối đa 64 bytes)')} className="wf-input wf-input--sm" />}
-                  {(button.action || 'node') === 'url' && <input value={button.url || ''} onChange={e => mutateRows(current => current.map((r, ri) => ri === rowIndex ? r.map((b, bi) => bi === buttonIndex ? { ...b, url: e.target.value } : b) : r))} placeholder="https://..." className="wf-input wf-input--sm" />}
+                  <Select controlSize="sm" value={button.action || 'node'} onChange={e => mutateRows(current => current.map((r, ri) => ri === rowIndex ? r.map((b, bi) => bi === buttonIndex ? { ...b, action: e.target.value as BotKeyboardButton['action'] } : b) : r))}><option value="node">{tr('Đi đến node')}</option><option value="callback">{tr('Callback tùy chỉnh')}</option><option value="url">{tr('Mở liên kết')}</option></Select>
+                  {(button.action || 'node') === 'node' && <Select controlSize="sm" value={button.targetNodeId || ''} onChange={e => mutateRows(current => current.map((r, ri) => ri === rowIndex ? r.map((b, bi) => bi === buttonIndex ? { ...b, targetNodeId: e.target.value } : b) : r))}><option value="">{tr('Chọn node đích')}</option>{targetNodes.map((target: any) => <option key={target.id} value={target.id}>{target.label}</option>)}</Select>}
+                  {(button.action || 'node') === 'callback' && <Input controlSize="sm" value={button.callbackData || ''} onChange={e => mutateRows(current => current.map((r, ri) => ri === rowIndex ? r.map((b, bi) => bi === buttonIndex ? { ...b, callbackData: e.target.value } : b) : r))} limit={64} /* Telegram callback_data hard limit: 64 bytes */ maxLength={64} placeholder={tr('callback_data (tối đa 64 bytes)')} />}
+                  {(button.action || 'node') === 'url' && <Input controlSize="sm" value={button.url || ''} onChange={e => mutateRows(current => current.map((r, ri) => ri === rowIndex ? r.map((b, bi) => bi === buttonIndex ? { ...b, url: e.target.value } : b) : r))} placeholder="https://..." />}
                 </>}
               </div>)}
               <button type="button" onClick={() => mutateRows(current => current.map((r, i) => i === rowIndex ? [...r, newBotKeyboardButton()] : r))} className="wf-btn wf-btn--sm wf-btn--ghost">{trx('<0/> Thêm nút cùng hàng', { 0: <PlusIcon className="w-3 h-3" /> })}</button>
             </div>)}
             <button type="button" onClick={() => mutateRows(current => [...current, [newBotKeyboardButton()]])} className="wf-btn wf-btn--dashed wf-btn--block">{trx('<0/> Thêm hàng nút', { 0: <PlusIcon className="w-3.5 h-3.5" /> })}</button>
           </div>
-          {keyboard.type === 'reply' && <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs wf-text-2"><label className="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" className="accent-[var(--wf-focus)]" checked={keyboard.resize !== false} onChange={e => setKeyboard({ resize: e.target.checked })} /> {tr('Tự co chiều cao')}</label><label className="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" className="accent-[var(--wf-focus)]" checked={!!keyboard.oneTime} onChange={e => setKeyboard({ oneTime: e.target.checked })} /> {tr('Ẩn sau một lần bấm')}</label><label className="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" className="accent-[var(--wf-focus)]" checked={!!keyboard.persistent} onChange={e => setKeyboard({ persistent: e.target.checked })} /> {tr('Luôn hiển thị')}</label></div>}
+          {keyboard.type === 'reply' && <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs wf-text-2">
+            <Checkbox checked={keyboard.resize !== false} onCheckedChange={v => setKeyboard({ resize: v })} label={tr('Tự co chiều cao')} />
+            <Checkbox checked={!!keyboard.oneTime} onCheckedChange={v => setKeyboard({ oneTime: v })} label={tr('Ẩn sau một lần bấm')} />
+            <Checkbox checked={!!keyboard.persistent} onCheckedChange={v => setKeyboard({ persistent: v })} label={tr('Luôn hiển thị')} />
+          </div>}
         </>}
       </div>
 
       <div className="wf-card p-3">
         <p className="mb-2 text-xs font-semibold wf-text">{tr('Xem trước')}</p>
         <div className={`rounded-lg p-3 ${isLight ? 'bg-[#eef3f8]' : 'bg-muted'}`}><div className={`ml-auto max-w-[88%] whitespace-pre-wrap rounded-2xl rounded-br-sm px-3 py-2 text-xs ${isLight ? 'bg-[#d8ecff] text-foreground' : 'bg-accent text-foreground'}`}>{config.message || tr('Nội dung tin nhắn')}</div>
-          {keyboard.enabled && rows.length > 0 && <div className={`mt-2 gap-1 ${keyboard.type === 'reply' ? (isLight ? 'rounded-lg bg-white p-2 shadow-sm' : 'rounded-lg bg-muted p-2') : 'flex flex-col'}`}>{rows.map((row, index) => <div key={index} className="flex gap-1">{row.map(button => <span key={button.id} className={`flex-1 rounded px-2 py-1.5 text-center text-[10px] ${isLight ? 'bg-white text-blue-700 border border-blue-200' : 'bg-accent text-[#8fc7ff]'}`}>{button.text || tr('Nút')}</span>)}</div>)}</div>}</div>
+          {keyboard.enabled && rows.length > 0 && <div className={`mt-2 gap-1 ${keyboard.type === 'reply' ? (isLight ? 'rounded-lg bg-white p-2 shadow-sm' : 'rounded-lg bg-muted p-2') : 'flex flex-col'}`}>{rows.map((row, index) => <div key={index} className="flex gap-1">{row.map(button => <span key={button.id} className={`flex-1 rounded px-2 py-1.5 text-center text-10 ${isLight ? 'bg-white text-blue-700 border border-blue-200' : 'bg-accent text-[#8fc7ff]'}`}>{button.text || tr('Nút')}</span>)}</div>)}</div>}</div>
       </div>
-      <div className="wf-card p-3"><p className="text-xs font-semibold wf-text">{tr('Gửi thử an toàn')}</p><p className={`${descCls} !mt-0.5`}>{tr('Chỉ gửi vào Chat thử bên dưới, không dùng hội thoại đang kích hoạt workflow.')}</p><div className="mt-2 flex gap-2"><input value={config.testChatId || ''} onChange={e => applyConfig({ ...config, testChatId: e.target.value })} placeholder={tr('Chat ID thử')} className="wf-input min-w-0 flex-1" /><button type="button" disabled={testing} onClick={testSend} className="wf-btn wf-btn--success !h-auto flex-shrink-0">{testing ? tr('Đang gửi…') : tr('Gửi thử')}</button></div>{testResult && <p className="mt-2 text-[11px]" style={{ color: testResult.startsWith('Đã') ? '#16a34a' : '#d97706' }}>{testResult}</p>}</div>
+      <div className="wf-card p-3"><p className="text-xs font-semibold wf-text">{tr('Gửi thử an toàn')}</p><p className={`${descCls} !mt-0.5`}>{tr('Chỉ gửi vào Chat thử bên dưới, không dùng hội thoại đang kích hoạt workflow.')}</p><div className="mt-2 flex gap-2"><Input value={config.testChatId || ''} onChange={e => applyConfig({ ...config, testChatId: e.target.value })} placeholder={tr('Chat ID thử')} className="min-w-0 flex-1" /><button type="button" disabled={testing} onClick={testSend} className="wf-btn wf-btn--success !h-auto flex-shrink-0">{testing ? tr('Đang gửi…') : tr('Gửi thử')}</button></div>{testResult && <p className="mt-2 text-11" style={{ color: testResult.startsWith('Đã') ? '#16a34a' : '#d97706' }}>{testResult}</p>}</div>
     </div>
   );
 }
 
 export default function NodeConfigPanel({ node, nodes, edges, onConfigChange, onLabelChange, onInlineRoutesChange, onClose, workflowId, workflowChannel, workflowPageIds }: Props) {
+  const motionRef = useOverlayMotion('dialog');
   const { accounts } = useAccountStore();
   const [config, setConfig]             = useState<Record<string, any>>(node.config || {});
   const [label, setLabel]               = useState(node.label || '');
@@ -4754,7 +4781,8 @@ export default function NodeConfigPanel({ node, nodes, edges, onConfigChange, on
     const onMove = (ev: MouseEvent) => {
       if (!isResizingRef.current) return;
       // dragging LEFT increases panel width; dragging RIGHT decreases
-      const delta = resizeStartXRef.current - ev.clientX;
+      // Panel width is stored at the 16 px root; screen pixels are divided by the current scale.
+      const delta = (resizeStartXRef.current - ev.clientX) / uiScale();
       setPanelWidth(Math.max(320, Math.min(760, resizeStartWRef.current + delta)));
     };
     const onUp = () => {
@@ -4852,7 +4880,7 @@ export default function NodeConfigPanel({ node, nodes, edges, onConfigChange, on
           <label className={`${labelCls} min-w-0`}>{field.label}</label>
           {(chipsEmpty || showVarBtn) && (
             <div className="flex items-center gap-2 flex-shrink-0">
-              {chipsEmpty && <span className="text-[11px] wf-faint">{tr('Không chọn = tất cả')}</span>}
+              {chipsEmpty && <span className="text-11 wf-faint">{tr('Không chọn = tất cả')}</span>}
               {showVarBtn && (
                 <button
                   type="button"
@@ -4871,8 +4899,8 @@ export default function NodeConfigPanel({ node, nodes, edges, onConfigChange, on
         </div>
 
         {field.type === 'text' && (
-          <input value={config[field.key] ?? ''} onChange={e => update(field.key, e.target.value)}
-            placeholder={field.placeholder} className={inputCls} />
+          <Input controlSize="sm" value={config[field.key] ?? ''} onChange={e => update(field.key, e.target.value)}
+            placeholder={field.placeholder} />
         )}
         {(field.type === 'textarea' || field.type === 'multiline') && (
           field.htmlToggle && config[field.htmlToggle] ? (
@@ -4883,20 +4911,19 @@ export default function NodeConfigPanel({ node, nodes, edges, onConfigChange, on
               templateVars={availableVars(field.templateVars)}
             />
           ) : (
-            <textarea value={config[field.key] ?? ''} onChange={e => update(field.key, e.target.value)}
-              placeholder={field.placeholder} rows={field.type === 'multiline' ? 5 : 3}
-              className="wf-textarea" />
+            <Textarea value={config[field.key] ?? ''} onChange={e => update(field.key, e.target.value)}
+              placeholder={field.placeholder} rows={field.type === 'multiline' ? 5 : 3} />
           )
         )}
         {field.type === 'select' && (() => {
           const opts = getFieldOptions(field);
           return (
-            <select value={config[field.key] ?? opts[0]?.value ?? ''}
-              onChange={e => selectOption(field, e.target.value)} className={selectCls}>
+            <Select controlSize="sm" value={config[field.key] ?? opts[0]?.value ?? ''}
+              onChange={e => selectOption(field, e.target.value)}>
               {opts.map(opt => (
                 <option key={opt.value} value={opt.value}>{opt.label}</option>
               ))}
-            </select>
+            </Select>
           );
         })()}
         {field.type === 'choice' && (() => {
@@ -4954,20 +4981,24 @@ export default function NodeConfigPanel({ node, nodes, edges, onConfigChange, on
         {field.type === 'time-window' && (
           <TimeWindowField value={config[field.key]} onChange={v => update(field.key, v)} />
         )}
-        {field.type === 'number' && (
-          <input type="number" value={config[field.key] ?? ''}
-            min={field.min} placeholder={field.placeholder}
-            onChange={e => {
-              const v = Number(e.target.value);
+        {field.type === 'number' && (field.decimal ? (
+          <DecimalInput
+            value={config[field.key]} min={field.min} placeholder={field.placeholder}
+            onCommit={v => update(field.key, v)} />
+        ) : (
+          <NumberInput controlSize="sm" value={String(config[field.key] ?? '')} placeholder={field.placeholder}
+            group={!/(Id|Port|District|Province)$/.test(field.key)}
+            onChange={digits => {
+              const v = Number(digits);
               update(field.key, field.min !== undefined && v < field.min ? field.min : v);
-            }} className={inputCls} />
-        )}
+            }} />
+        ))}
         {field.type === 'json' && (
-          <textarea
+          <Textarea
             value={typeof config[field.key] === 'string' ? config[field.key] : JSON.stringify(config[field.key] ?? '', null, 2)}
             onChange={e => { try { update(field.key, JSON.parse(e.target.value)); } catch { update(field.key, e.target.value); } }}
             placeholder={field.hint || field.placeholder} rows={4}
-            className="wf-textarea wf-mono" />
+            className="wf-mono" />
         )}
         {field.type === 'case-list' && (() => {
           const cases: Array<{ match: string; label: string }> = Array.isArray(config[field.key]) ? config[field.key] : [];
@@ -4989,21 +5020,21 @@ export default function NodeConfigPanel({ node, nodes, edges, onConfigChange, on
                   </div>
                   <div className="wf-field-grid">
                     <label className="block min-w-0">
-                      <span className="block mb-1 text-[11px] font-medium wf-muted">{tr('Khi giá trị khớp')}</span>
-                      <input
+                      <span className="block mb-1 text-11 font-medium wf-muted">{tr('Khi giá trị khớp')}</span>
+                      <Input controlSize="sm"
                         value={c.match ?? ''}
                         onChange={e => setCases(cases.map((x, i) => i === idx ? { ...x, match: e.target.value } : x))}
                         placeholder={tr('Giá trị khớp (vd: xin chào)')}
-                        className="wf-input wf-input--sm"
+
                       />
                     </label>
                     <label className="block min-w-0">
-                      <span className="block mb-1 text-[11px] font-medium wf-muted">{tr('Tên nhánh')}</span>
-                      <input
+                      <span className="block mb-1 text-11 font-medium wf-muted">{tr('Tên nhánh')}</span>
+                      <Input controlSize="sm"
                         value={c.label ?? ''}
                         onChange={e => setCases(cases.map((x, i) => i === idx ? { ...x, label: e.target.value } : x))}
                         placeholder={tr('Tên nhánh (vd: case_chao)')}
-                        className="wf-input wf-input--sm"
+
                       />
                     </label>
                   </div>
@@ -5132,7 +5163,7 @@ export default function NodeConfigPanel({ node, nodes, edges, onConfigChange, on
                   <span className="wf-choice__meta block truncate">{tr('Trợ lý đã chọn trước đây không còn / đang tắt')}</span>
                 )}
               </span>
-              {(!selected || !enabledList.some(a => a.id === selected)) && <CheckCircleIcon className="w-[18px] h-[18px] flex-shrink-0 text-[color:var(--wf-focus)]" />}
+              {(!selected || !enabledList.some(a => a.id === selected)) && <CheckCircleIcon className="w-[1.125rem] h-[1.125rem] flex-shrink-0 text-[color:var(--wf-focus)]" />}
             </button>
           ) : null;
 
@@ -5164,9 +5195,13 @@ export default function NodeConfigPanel({ node, nodes, edges, onConfigChange, on
                     data-active={String(isActive)}
                   >
                     {/* Tile inherits --wf-accent: node family colour, focus blue when active */}
-                    <span className="wf-icon-tile" data-size="sm">
-                      <PlatformIcon className="wf-icon-tile__glyph" />
-                    </span>
+                    {aiPlatformBrand(a.platform) ? (
+                      <BrandLogo brand={aiPlatformBrand(a.platform)} size={28} className="rounded-lg" />
+                    ) : (
+                      <span className="wf-icon-tile" data-size="sm">
+                        <PlatformIcon className="wf-icon-tile__glyph" />
+                      </span>
+                    )}
                     <span className="flex-1 min-w-0">
                       <span className="wf-choice__title block truncate">{a.name}</span>
                       <span className="wf-choice__meta block truncate">
@@ -5176,7 +5211,7 @@ export default function NodeConfigPanel({ node, nodes, edges, onConfigChange, on
                           : `${a.platform?.toUpperCase()} • ${a.model}`}
                       </span>
                     </span>
-                    {isActive && <CheckCircleIcon className="w-[18px] h-[18px] flex-shrink-0 text-[color:var(--wf-focus)]" />}
+                    {isActive && <CheckCircleIcon className="w-[1.125rem] h-[1.125rem] flex-shrink-0 text-[color:var(--wf-focus)]" />}
                   </button>
                 );
               })}
@@ -5222,7 +5257,7 @@ export default function NodeConfigPanel({ node, nodes, edges, onConfigChange, on
                       <span className="wf-choice__title block truncate">{i.name}</span>
                       <span className="wf-choice__meta block">Telegram Bot</span>
                     </span>
-                    {isActive && <CheckCircleIcon className="w-[18px] h-[18px] flex-shrink-0 text-[color:var(--wf-focus)]" />}
+                    {isActive && <CheckCircleIcon className="w-[1.125rem] h-[1.125rem] flex-shrink-0 text-[color:var(--wf-focus)]" />}
                   </button>
                 );
               })}
@@ -5284,14 +5319,24 @@ export default function NodeConfigPanel({ node, nodes, edges, onConfigChange, on
   };
 
   // ── Shared inner content ─────────────────────────────────────────────────
+  // Steps of removed integrations (GHN, GHTK) stay in old workflows but no longer run
+  const retiredName = retiredIntegrationOfNode(node.type);
   const formContent = (
     <>
-      {allFields.length === 0 && node.type !== 'tgbot.action.sendMessage' && (
+      {retiredName ? (
+        <div className="wf-empty">
+          <span className="wf-icon-tile" style={accentStyle('#d97706')}>
+            <AlertIcon className="wf-icon-tile__glyph" />
+          </span>
+          <p className="mt-1 text-13 font-semibold wf-text">{tr('Bước này không chạy nữa')}</p>
+          <p className="text-13 wf-muted">{retiredStepMessage(retiredName)}</p>
+        </div>
+      ) : allFields.length === 0 && node.type !== 'tgbot.action.sendMessage' && (
         <div className="wf-empty">
           <span className="wf-icon-tile" style={accentStyle('#16a34a')}>
             <CheckCircleIcon className="wf-icon-tile__glyph" />
           </span>
-          <p className="mt-1 text-[13px] font-semibold wf-text">{tr('Node này không cần cấu hình thêm')}</p>
+          <p className="mt-1 text-13 font-semibold wf-text">{tr('Node này không cần cấu hình thêm')}</p>
           <p className="text-xs wf-muted">{tr('Chỉ cần kết nối với các node khác là đủ.')}</p>
         </div>
       )}
@@ -5341,7 +5386,7 @@ export default function NodeConfigPanel({ node, nodes, edges, onConfigChange, on
             </button>
           </div>
         </div>
-        <p className="text-[11px] leading-4 wf-muted">
+        <p className="text-11 leading-4 wf-muted">
           {trx('Dùng <0>{{ }}</0> để chèn dữ liệu động: trigger, ngày giờ, output node khác.', { 0: <code className="wf-var" /> })}
         </p>
 
@@ -5387,7 +5432,7 @@ export default function NodeConfigPanel({ node, nodes, edges, onConfigChange, on
                     );
                   })}
                 </div>
-                <p className="mt-1.5 px-1.5 text-[10.5px] wf-faint">{trx('Bấm để copy <0>{{ $node.<UUID>.output }}</0>', { 0: <code className="wf-var" /> })}</p>
+                <p className="mt-1.5 px-1.5 text-10.5 wf-faint">{trx('Bấm để copy <0>{{ $node.<UUID>.output }}</0>', { 0: <code className="wf-var" /> })}</p>
               </div>
             )}
           </div>
@@ -5477,16 +5522,16 @@ export default function NodeConfigPanel({ node, nodes, edges, onConfigChange, on
         {headerBtns}
       </div>
       {nodeDescription && <p className="wf-panel__desc mt-2.5">{nodeDescription}</p>}
-      {isRenamed && <p className="mt-1 text-[11px] wf-muted">{trx('Loại: {{defaultLabel}}', { defaultLabel })}</p>}
+      {isRenamed && <p className="mt-1 text-11 wf-muted">{trx('Loại: {{defaultLabel}}', { defaultLabel })}</p>}
     </div>
   );
 
   // ── Fullscreen modal ─────────────────────────────────────────────────────
   if (isFullscreen) {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+      <div key="ncp-fullscreen" ref={motionRef} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
         onClick={e => { if (e.target === e.currentTarget) setIsFullscreen(false); }}>
-        <div className="wf-panel border rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+        <div data-overlay-panel className="wf-panel border rounded-2xl shadow-2xl flex flex-col overflow-hidden"
           style={{ width: 'min(53.75rem, 92vw)', height: 'min(90vh, 56.25rem)', ...accentStyle(visual.accent) }}>
           {header}
           {/* Body */}
@@ -5503,8 +5548,8 @@ export default function NodeConfigPanel({ node, nodes, edges, onConfigChange, on
 
   // ── Normal sidebar panel (resizable) ────────────────────────────────────
   return (
-    <div className="wf-panel relative border-l flex flex-col h-full overflow-hidden flex-shrink-0"
-      style={{ width: panelWidth, ...accentStyle(visual.accent) }}>
+    <div key="ncp-table" className="wf-panel relative border-l flex flex-col h-full overflow-hidden flex-shrink-0"
+      style={{ width: rem(panelWidth), ...accentStyle(visual.accent) }}>
 
       {/* ← Drag-resize handle on left edge: invisible 6px hit area, 2px line on hover */}
       <div

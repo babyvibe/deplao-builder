@@ -176,14 +176,14 @@ export function PendingPanel({ groupId, myAccountId, onBack, onCountChange }: {
     <div className="w-72 h-full flex-shrink-0 bg-card border-l border-border flex flex-col overflow-hidden">
       {/* Header */}
       <div className="flex items-center gap-2 px-3 py-3 border-b border-border flex-shrink-0">
-        <button onClick={onBack} className="p-1 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="15 18 9 12 15 6"/></svg>
+        <button onClick={onBack} className="p-1 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors press-sm">
+          <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="15 18 9 12 15 6"/></svg>
         </button>
         <span className="text-sm font-semibold text-foreground flex-1 text-center">{tr('Chờ duyệt vào nhóm')}</span>
         <button onClick={() => loadPending(true)} disabled={loading || approvingAll}
           title={tr('Tải lại')}
-          className="p-1 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors disabled:opacity-40">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+          className="p-1 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors disabled:opacity-40 press-sm">
+          <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
             className={loading ? 'animate-spin' : ''}>
             <path d="M23 4v6h-6"/><path d="M1 20v-6h6"/>
             <path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/>
@@ -203,7 +203,7 @@ export function PendingPanel({ groupId, myAccountId, onBack, onCountChange }: {
       {!loading && pending.length === 0 && (
         <div className="flex-1 flex flex-col items-center justify-center gap-3 px-6 text-center">
           <div className="w-16 h-16 rounded-full bg-muted/60 flex items-center justify-center">
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-muted-foreground">
+            <svg width="1.75rem" height="1.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-muted-foreground">
               <path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/>
               <circle cx="9" cy="7" r="4"/>
               <line x1="19" y1="8" x2="19" y2="14"/>
@@ -223,7 +223,7 @@ export function PendingPanel({ groupId, myAccountId, onBack, onCountChange }: {
           {/* Stats + approve-all */}
           <div className="flex items-center justify-between px-4 py-2.5 border-b border-border/60 flex-shrink-0 bg-card/80">
             <div className="flex items-center gap-1.5">
-              <span className="w-5 h-5 rounded-full bg-yellow-500/20 text-yellow-400 text-[11px] font-bold flex items-center justify-center">
+              <span className="w-5 h-5 rounded-full bg-yellow-500/20 text-yellow-400 text-11 font-bold flex items-center justify-center">
                 {pending.length}
               </span>
               <span className="text-xs text-muted-foreground">{tr('người đang chờ duyệt')}</span>
@@ -231,11 +231,11 @@ export function PendingPanel({ groupId, myAccountId, onBack, onCountChange }: {
             <button
               onClick={handleApproveAll}
               disabled={approvingAll}
-              className="flex items-center gap-1.5 text-xs font-medium text-green-400 hover:text-green-300 bg-green-500/10 hover:bg-green-500/20 px-2.5 py-1 rounded-full border border-green-500/20 transition-all disabled:opacity-40">
+              className="flex items-center gap-1.5 text-xs font-medium text-green-400 hover:text-green-300 bg-green-500/10 hover:bg-green-500/20 px-2.5 py-1 rounded-full border border-green-500/20 transition-[color,background-color,border-color,opacity] disabled:opacity-40 press">
               {approvingAll ? (
                 <Spinner size={3} />
               ) : (
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
+                <svg width="0.625rem" height="0.625rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
                   <polyline points="20 6 9 17 4 12"/>
                 </svg>
               )}
@@ -269,7 +269,7 @@ export function PendingPanel({ groupId, myAccountId, onBack, onCountChange }: {
                   {/* Info */}
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-foreground truncate leading-tight">{member.displayName}</p>
-                    <p className="text-[11px] text-muted-foreground truncate font-mono mt-0.5">{member.userId}</p>
+                    <p className="text-11 text-muted-foreground truncate font-mono mt-0.5">{member.userId}</p>
                   </div>
 
                   {/* Action buttons */}
@@ -278,11 +278,11 @@ export function PendingPanel({ groupId, myAccountId, onBack, onCountChange }: {
                       onClick={() => handleReview(member.userId, true)}
                       disabled={processing.has(member.userId) || approvingAll}
                       title={tr('Phê duyệt')}
-                      className="w-8 h-8 rounded-lg bg-green-500/15 hover:bg-green-500/30 border border-green-500/25 text-green-400 hover:text-green-300 flex items-center justify-center transition-all disabled:opacity-40">
+                      className="w-8 h-8 rounded-lg bg-green-500/15 hover:bg-green-500/30 border border-green-500/25 text-green-400 hover:text-green-300 flex items-center justify-center transition-[color,background-color,border-color,opacity] disabled:opacity-40 press-sm">
                       {processing.has(member.userId) ? (
                         <Spinner size={3} />
                       ) : (
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                        <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                           <polyline points="20 6 9 17 4 12"/>
                         </svg>
                       )}
@@ -291,8 +291,8 @@ export function PendingPanel({ groupId, myAccountId, onBack, onCountChange }: {
                       onClick={() => handleReview(member.userId, false)}
                       disabled={processing.has(member.userId) || approvingAll}
                       title={tr('Từ chối')}
-                      className="w-8 h-8 rounded-lg bg-red-500/15 hover:bg-red-500/30 border border-red-500/25 text-red-400 hover:text-red-300 flex items-center justify-center transition-all disabled:opacity-40">
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                      className="w-8 h-8 rounded-lg bg-red-500/15 hover:bg-red-500/30 border border-red-500/25 text-red-400 hover:text-red-300 flex items-center justify-center transition-[color,background-color,border-color,opacity] disabled:opacity-40 press-sm">
+                      <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                         <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
                       </svg>
                     </button>
@@ -420,7 +420,7 @@ export function PendingMembersSection({ groupId, isAdmin, channel, accountId }: 
         className="w-full flex items-center justify-between px-4 py-3 hover:bg-muted/40 transition-colors"
       >
         <div className="flex items-center gap-2 text-sm text-foreground">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-yellow-400">
+          <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-yellow-400">
             <path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/>
             <circle cx="9" cy="7" r="4"/>
             <line x1="19" y1="8" x2="19" y2="14"/>
@@ -428,12 +428,12 @@ export function PendingMembersSection({ groupId, isAdmin, channel, accountId }: 
           </svg>
           <span>{tr('Danh sách chờ duyệt')}</span>
           {pending.length > 0 && (
-            <span className="text-[11px] bg-yellow-500/20 text-yellow-400 px-1.5 py-0.5 rounded-full font-semibold">
+            <span className="text-11 bg-yellow-500/20 text-yellow-400 px-1.5 py-0.5 rounded-full font-semibold">
               {pending.length}
             </span>
           )}
         </div>
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+        <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
           className={`text-muted-foreground transition-transform ${expanded ? 'rotate-180' : ''}`}>
           <polyline points="6 9 12 15 18 9"/>
         </svg>
@@ -451,7 +451,7 @@ export function PendingMembersSection({ groupId, isAdmin, channel, accountId }: 
                   {approvingAll ? (
                     <Spinner size={3} />
                   ) : (
-                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
+                    <svg width="0.625rem" height="0.625rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
                       <polyline points="20 6 9 17 4 12"/>
                     </svg>
                   )}
@@ -476,7 +476,7 @@ export function PendingMembersSection({ groupId, isAdmin, channel, accountId }: 
           {!loading && pending.length === 0 && (
             <div className="flex flex-col items-center gap-2 py-6 text-center">
               <div className="w-10 h-10 rounded-full bg-muted/60 flex items-center justify-center">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-muted-foreground">
+                <svg width="1.125rem" height="1.125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-muted-foreground">
                   <path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/>
                   <line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/>
                 </svg>
@@ -506,7 +506,7 @@ export function PendingMembersSection({ groupId, isAdmin, channel, accountId }: 
 
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-foreground truncate leading-tight">{member.displayName}</p>
-                    <p className="text-[11px] text-muted-foreground font-mono truncate">{member.userId}</p>
+                    <p className="text-11 text-muted-foreground font-mono truncate">{member.userId}</p>
                   </div>
 
                   <div className="flex gap-1 flex-shrink-0">
@@ -514,11 +514,11 @@ export function PendingMembersSection({ groupId, isAdmin, channel, accountId }: 
                       onClick={() => handleReview(member.userId, true)}
                       disabled={processing.has(member.userId) || approvingAll}
                       title={tr('Phê duyệt')}
-                      className="w-7 h-7 rounded-lg bg-green-500/15 hover:bg-green-500/30 border border-green-500/20 text-green-400 flex items-center justify-center transition-all disabled:opacity-40">
+                      className="w-7 h-7 rounded-lg bg-green-500/15 hover:bg-green-500/30 border border-green-500/20 text-green-400 flex items-center justify-center transition-[color,background-color,border-color,opacity] disabled:opacity-40 press-sm">
                       {processing.has(member.userId) ? (
                         <Spinner size={3} />
                       ) : (
-                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                        <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                           <polyline points="20 6 9 17 4 12"/>
                         </svg>
                       )}
@@ -527,8 +527,8 @@ export function PendingMembersSection({ groupId, isAdmin, channel, accountId }: 
                       onClick={() => handleReview(member.userId, false)}
                       disabled={processing.has(member.userId) || approvingAll}
                       title={tr('Từ chối')}
-                      className="w-7 h-7 rounded-lg bg-red-500/15 hover:bg-red-500/30 border border-red-500/20 text-red-400 flex items-center justify-center transition-all disabled:opacity-40">
-                      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                      className="w-7 h-7 rounded-lg bg-red-500/15 hover:bg-red-500/30 border border-red-500/20 text-red-400 flex items-center justify-center transition-[color,background-color,border-color,opacity] disabled:opacity-40 press-sm">
+                      <svg width="0.625rem" height="0.625rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                         <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
                       </svg>
                     </button>

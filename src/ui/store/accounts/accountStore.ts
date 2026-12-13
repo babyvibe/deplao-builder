@@ -1,6 +1,7 @@
 import { create } from 'zustand';
-import type { Channel } from '@/../configs/channels/channelConfig';
+import { isKnownChannel, type Channel } from '@/../configs/channels/channelConfig';
 import { CHANNEL } from '@/lib/channels/channelHelper';
+import { moveAccountToFront } from '@/lib/accounts/accountBump';
 
 export interface AccountInfo {
   display_name: string | undefined;
@@ -38,8 +39,25 @@ interface AccountStore {
   setActiveAccount: (zaloId: string | null) => void;
   getActiveAccount: () => AccountInfo | undefined;
   reorderAccounts: (fromIndex: number, toIndex: number) => void;
+  /** Put one account first in the list (a new message arrived). No update when it is missing or already first. */
+  moveAccountToFront: (zaloId: string) => void;
   /** Get all accounts filtered by channel */
   getAccountsByChannel: (channel: Channel | 'all') => AccountInfo[];
+}
+
+/** No channel = an old Zalo account; a channel this version does not know comes from a newer Deplao. */
+const usableAccount = (account: AccountInfo): boolean => !account.channel || isKnownChannel(account.channel);
+
+/**
+ * Leaves out the accounts of channels this version does not know (added by a newer Deplao on the same data folder): every
+ * channel lookup on them (colour, label, capabilities, adapter) fails and took the whole window down. Same array back when
+ * nothing is left out.
+ */
+export function usableAccounts(accounts: AccountInfo[]): AccountInfo[] {
+  if (accounts.every(usableAccount)) return accounts;
+  const skipped = accounts.filter((a) => !usableAccount(a)).map((a) => a.channel);
+  console.warn(`[accounts] Bỏ qua ${skipped.length} tài khoản của kênh bản này chưa hỗ trợ: ${[...new Set(skipped)].join(', ')}`);
+  return accounts.filter(usableAccount);
 }
 
 /** True when the account is missing or already has every given value (the update would change nothing). */
@@ -53,7 +71,8 @@ export const useAccountStore = create<AccountStore>((set, get) => ({
   accounts: [],
   activeAccountId: null,
 
-  setAccounts: (accounts) => {
+  setAccounts: (incoming) => {
+    const accounts = usableAccounts(incoming);
     // Avoid no-op updates that cause infinite render loops
     const current = get().accounts;
     if (current === accounts) return;
@@ -95,7 +114,7 @@ export const useAccountStore = create<AccountStore>((set, get) => ({
   },
 
   addAccount: (account) =>
-    set((state) => ({
+    set((state) => (!usableAccount(account) ? state : {
       accounts: state.accounts.some((a) => a.zalo_id === account.zalo_id)
         ? state.accounts.map((a) => (a.zalo_id === account.zalo_id ? { ...a, ...account } : a))
         : [...state.accounts, account],
@@ -143,6 +162,12 @@ export const useAccountStore = create<AccountStore>((set, get) => ({
       const [moved] = arr.splice(fromIndex, 1);
       arr.splice(toIndex, 0, moved);
       return { accounts: arr };
+    }),
+
+  moveAccountToFront: (zaloId) =>
+    set((state) => {
+      const accounts = moveAccountToFront(state.accounts, zaloId);
+      return accounts === state.accounts ? state : { accounts };
     }),
 
   getAccountsByChannel: (channel) => {

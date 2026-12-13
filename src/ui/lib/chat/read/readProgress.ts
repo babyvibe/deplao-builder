@@ -8,6 +8,7 @@
  *    the unread count used to open a conversation, whether the read mark moved on.
  */
 import { compareMessageOrder, type OrderedMessage } from '../../../../shared/chat/messageOrder';
+import { scalePx } from '@/lib/app/uiScale';
 
 /** The newest message counts as on screen within this distance of the bottom of the list. */
 export const LATEST_ON_SCREEN_PX = 80;
@@ -56,7 +57,7 @@ export function requestReadCheck(request: ReadCheckRequest = {}): void {
 /** The newest message is on screen: the slice reaches it (not detached) and the list is scrolled to (near) its bottom. */
 export function latestOnScreen(
   p: { detached: boolean; scrollHeight: number; scrollTop: number; clientHeight: number },
-  px = LATEST_ON_SCREEN_PX,
+  px = scalePx(LATEST_ON_SCREEN_PX),
 ): boolean {
   return !p.detached && p.scrollHeight - p.scrollTop - p.clientHeight < px;
 }

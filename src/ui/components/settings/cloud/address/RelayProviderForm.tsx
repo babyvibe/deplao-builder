@@ -231,7 +231,7 @@ export function useRelayProviderConfig({ active, relayOn, initial, initialRunnin
   };
 }
 
-const CODE = 'rounded bg-muted px-1 font-mono text-[11px] text-foreground';
+const CODE = 'rounded bg-muted px-1 font-mono text-11 text-foreground';
 
 /** ngrok / manual Cloudflare form + guide, under the address creation mode buttons. */
 export function RelayProviderForm({ mode, config }: { mode: RelayProviderMode; config: RelayProviderConfig }) {

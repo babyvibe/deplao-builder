@@ -32,7 +32,7 @@ export default function ZaloStickerShop({
           type="button"
           onClick={onBack}
           title={tr('Quay lại')}
-          className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+          className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors press-sm"
         >
           <ArrowLeftIcon className="w-4 h-4" />
         </button>
@@ -49,20 +49,20 @@ export default function ZaloStickerShop({
                   <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground/90 min-w-0">
                     <span className="truncate">{pack.name}</span>
                     {pack.isNew && (
-                      <span className="flex-shrink-0 px-1.5 rounded-full bg-red-500 text-white text-[10px] leading-4 font-semibold">
+                      <span className="flex-shrink-0 px-1.5 rounded-full bg-red-500 text-white text-10 leading-4 font-semibold">
                         {tr('Mới')}
                       </span>
                     )}
                   </p>
-                  <p className="text-[11px] text-muted-foreground">{tr('{{count}} sticker', { count: pack.stickerIds.length })}</p>
+                  <p className="text-11 text-muted-foreground">{tr('{{count}} sticker', { count: pack.stickerIds.length })}</p>
                 </div>
                 <button
                   type="button"
                   data-store-action={added ? 'remove' : 'add'}
                   disabled={busyId === pack.id}
                   onClick={() => onToggle(pack, !added)}
-                  className={cn(
-                    'flex-shrink-0 min-w-[4.5rem] px-2.5 py-1 rounded-md border text-[11px] font-semibold transition-colors disabled:opacity-50',
+                  className={cn('press', 
+                    'flex-shrink-0 min-w-[4.5rem] px-2.5 py-1 rounded-md border text-11 font-semibold transition-colors disabled:opacity-50',
                     added
                       ? 'border-border text-muted-foreground hover:text-foreground hover:bg-muted'
                       : 'border-blue-400/70 text-blue-400 hover:bg-blue-500/10',

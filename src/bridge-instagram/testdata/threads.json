@@ -1,0 +1,330 @@
+{
+  "known": [
+    {
+      "id": "113546890001",
+      "thread_key": "100000000000002",
+      "thread_fbid": "113546890001",
+      "thread_id": "340282366841710300949128113546890001",
+      "is_group": false,
+      "thread_subtype": "IG_ONLY_ONE_TO_ONE",
+      "viewer": {
+        "interop_messaging_user_fbid": "100000000000001",
+        "username": "deplao.test",
+        "full_name": "Deplao Test",
+        "id": "5550001",
+        "profile_pic_url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550001.jpg?stp=dst-jpg&_nc_ht=x&oe=6960A1B2&oh=00_AbC",
+        "is_verified": false,
+        "pk": "5550001"
+      },
+      "thread_title": "Hoa Shop",
+      "thread_image_url": "",
+      "users": [
+        {
+          "interop_messaging_user_fbid": "100000000000002",
+          "username": "hoa.shop",
+          "full_name": "Hoa Shop",
+          "id": "5550002",
+          "profile_pic_url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550002.jpg?stp=dst-jpg&_nc_ht=x&oe=6960A1B2&oh=00_AbC",
+          "is_verified": false,
+          "pk": "5550002"
+        }
+      ],
+      "last_activity_timestamp_ms": "1796999995000",
+      "slide_messages": {
+        "edges": [
+          {
+            "node": {
+              "id": "mid.$cAAAh0003",
+              "message_id": "mid.$cAAAh0003",
+              "thread_fbid": "113546890001",
+              "sender_fbid": "100000000000002",
+              "timestamp_ms": "1796999995000",
+              "offline_threading_id": "74000000000Ah0003",
+              "content": {
+                "__typename": "SlideMessageText",
+                "text_body": "Ok shop"
+              },
+              "content_type": "",
+              "text_body": "Ok shop",
+              "sender": {
+                "name": "Hoa Shop",
+                "id": "100000000000002",
+                "igid": "5550002",
+                "user_dict": {
+                  "interop_messaging_user_fbid": "100000000000002",
+                  "username": "hoa.shop",
+                  "full_name": "Hoa Shop",
+                  "id": "5550002",
+                  "profile_pic_url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550002.jpg?stp=dst-jpg&_nc_ht=x&oe=6960A1B2&oh=00_AbC",
+                  "is_verified": false,
+                  "pk": "5550002"
+                }
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "mid.$cAAAh0002",
+              "message_id": "mid.$cAAAh0002",
+              "thread_fbid": "113546890001",
+              "sender_fbid": "100000000000001",
+              "timestamp_ms": "1796999935000",
+              "offline_threading_id": "74000000000Ah0002",
+              "content": {
+                "__typename": "SlideMessageImageContent",
+                "attachments": [
+                  {
+                    "__typename": "SlideMessagingImageAttachment",
+                    "attachment_fbid": "9916574528",
+                    "attachment_type": 2,
+                    "attachment_cdn_url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/h2.jpg?stp=dst-jpg&_nc_ht=x&oe=6960A1B2&oh=00_AbC",
+                    "attachment_cdn_fallback_url": "",
+                    "preview_cdn_url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/prev_h2.jpg.jpg?stp=dst-jpg&_nc_ht=x&oe=6960A1B2&oh=00_AbC",
+                    "preview_width": 1080,
+                    "preview_height": 1350
+                  }
+                ]
+              },
+              "content_type": "",
+              "text_body": "",
+              "sender": {
+                "name": "Deplao Test",
+                "id": "100000000000001",
+                "igid": "5550001",
+                "user_dict": {
+                  "interop_messaging_user_fbid": "100000000000001",
+                  "username": "deplao.test",
+                  "full_name": "Deplao Test",
+                  "id": "5550001",
+                  "profile_pic_url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550001.jpg?stp=dst-jpg&_nc_ht=x&oe=6960A1B2&oh=00_AbC",
+                  "is_verified": false,
+                  "pk": "5550001"
+                }
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "mid.$cAAAh0001",
+              "message_id": "mid.$cAAAh0001",
+              "thread_fbid": "113546890001",
+              "sender_fbid": "100000000000002",
+              "timestamp_ms": "1796999875000",
+              "offline_threading_id": "74000000000Ah0001",
+              "content": {
+                "__typename": "SlideMessageText",
+                "text_body": "Áo này còn size M không?"
+              },
+              "content_type": "",
+              "text_body": "Áo này còn size M không?",
+              "sender": {
+                "name": "Hoa Shop",
+                "id": "100000000000002",
+                "igid": "5550002",
+                "user_dict": {
+                  "interop_messaging_user_fbid": "100000000000002",
+                  "username": "hoa.shop",
+                  "full_name": "Hoa Shop",
+                  "id": "5550002",
+                  "profile_pic_url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550002.jpg?stp=dst-jpg&_nc_ht=x&oe=6960A1B2&oh=00_AbC",
+                  "is_verified": false,
+                  "pk": "5550002"
+                }
+              },
+              "reactions": [
+                {
+                  "log_message_id": "mid.$cAAAreact9",
+                  "reaction": "👍",
+                  "reaction_timestamp_ms": "1796999895000",
+                  "sender_fbid": "100000000000001"
+                }
+              ]
+            }
+          }
+        ],
+        "page_info": {
+          "end_cursor": "cur_113546890001",
+          "has_next_page": true
+        }
+      },
+      "slide_read_receipts": [
+        {
+          "participant_fbid": "100000000000001",
+          "watermark_timestamp_ms": "1796999935000"
+        },
+        {
+          "participant_fbid": "100000000000002",
+          "watermark_timestamp_ms": "1796999935000"
+        }
+      ],
+      "marked_as_unread": false,
+      "system_folder": "INBOX",
+      "is_muted": false,
+      "is_pin": false,
+      "admin_user_ids": []
+    },
+    {
+      "id": "800000000000777",
+      "thread_key": "800000000000777",
+      "thread_fbid": "800000000000777",
+      "thread_id": "340282366841710300949128800000000777",
+      "is_group": true,
+      "thread_subtype": "IGD_GROUP",
+      "viewer": {
+        "interop_messaging_user_fbid": "100000000000001",
+        "username": "deplao.test",
+        "full_name": "Deplao Test",
+        "id": "5550001",
+        "profile_pic_url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550001.jpg?stp=dst-jpg&_nc_ht=x&oe=6960A1B2&oh=00_AbC",
+        "is_verified": false,
+        "pk": "5550001"
+      },
+      "thread_title": "Khách VIP",
+      "thread_image_url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/group.jpg?stp=dst-jpg&_nc_ht=x&oe=6960A1B2&oh=00_AbC",
+      "users": [
+        {
+          "interop_messaging_user_fbid": "100000000000002",
+          "username": "hoa.shop",
+          "full_name": "Hoa Shop",
+          "id": "5550002",
+          "profile_pic_url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550002.jpg?stp=dst-jpg&_nc_ht=x&oe=6960A1B2&oh=00_AbC",
+          "is_verified": false,
+          "pk": "5550002"
+        },
+        {
+          "interop_messaging_user_fbid": "100000000000003",
+          "username": "lan.nguyen",
+          "full_name": "Lan Nguyen",
+          "id": "5550003",
+          "profile_pic_url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550003.jpg?stp=dst-jpg&_nc_ht=x&oe=6960A1B2&oh=00_AbC",
+          "is_verified": false,
+          "pk": "5550003"
+        }
+      ],
+      "last_activity_timestamp_ms": "1796999995000",
+      "slide_messages": {
+        "edges": [
+          {
+            "node": {
+              "id": "mid.$cAAAg0001",
+              "message_id": "mid.$cAAAg0001",
+              "thread_fbid": "800000000000777",
+              "sender_fbid": "100000000000003",
+              "timestamp_ms": "1796999995000",
+              "offline_threading_id": "74000000000Ag0001",
+              "content": {
+                "__typename": "SlideMessageText",
+                "text_body": "Chào cả nhà"
+              },
+              "content_type": "",
+              "text_body": "Chào cả nhà",
+              "sender": {
+                "name": "Lan Nguyen",
+                "id": "100000000000003",
+                "igid": "5550003",
+                "user_dict": {
+                  "interop_messaging_user_fbid": "100000000000003",
+                  "username": "lan.nguyen",
+                  "full_name": "Lan Nguyen",
+                  "id": "5550003",
+                  "profile_pic_url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550003.jpg?stp=dst-jpg&_nc_ht=x&oe=6960A1B2&oh=00_AbC",
+                  "is_verified": false,
+                  "pk": "5550003"
+                }
+              }
+            }
+          }
+        ],
+        "page_info": {
+          "end_cursor": "cur_800000000000777",
+          "has_next_page": true
+        }
+      },
+      "slide_read_receipts": [],
+      "marked_as_unread": false,
+      "system_folder": "INBOX",
+      "is_muted": false,
+      "is_pin": true,
+      "admin_user_ids": [
+        "5550003"
+      ]
+    }
+  ],
+  "remote": [
+    {
+      "id": "113546890009",
+      "thread_key": "100000000000009",
+      "thread_fbid": "113546890009",
+      "thread_id": "340282366841710300949128113546890009",
+      "is_group": false,
+      "thread_subtype": "IG_ONLY_ONE_TO_ONE",
+      "viewer": {
+        "interop_messaging_user_fbid": "100000000000001",
+        "username": "deplao.test",
+        "full_name": "Deplao Test",
+        "id": "5550001",
+        "profile_pic_url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550001.jpg?stp=dst-jpg&_nc_ht=x&oe=6960A1B2&oh=00_AbC",
+        "is_verified": false,
+        "pk": "5550001"
+      },
+      "thread_title": "Khách Mới",
+      "thread_image_url": "",
+      "users": [
+        {
+          "interop_messaging_user_fbid": "100000000000009",
+          "username": "khach.moi",
+          "full_name": "Khách Mới",
+          "id": "5550009",
+          "profile_pic_url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550009.jpg?stp=dst-jpg&_nc_ht=x&oe=6960A1B2&oh=00_AbC",
+          "is_verified": false,
+          "pk": "5550009"
+        }
+      ],
+      "last_activity_timestamp_ms": "1796999995000",
+      "slide_messages": {
+        "edges": [
+          {
+            "node": {
+              "id": "mid.$cAAAnew000",
+              "message_id": "mid.$cAAAnew000",
+              "thread_fbid": "113546890009",
+              "sender_fbid": "100000000000009",
+              "timestamp_ms": "1796999995000",
+              "offline_threading_id": "74000000000new000",
+              "content": {
+                "__typename": "SlideMessageText",
+                "text_body": "Shop ơi"
+              },
+              "content_type": "",
+              "text_body": "Shop ơi",
+              "sender": {
+                "name": "Khách Mới",
+                "id": "100000000000009",
+                "igid": "5550009",
+                "user_dict": {
+                  "interop_messaging_user_fbid": "100000000000009",
+                  "username": "khach.moi",
+                  "full_name": "Khách Mới",
+                  "id": "5550009",
+                  "profile_pic_url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550009.jpg?stp=dst-jpg&_nc_ht=x&oe=6960A1B2&oh=00_AbC",
+                  "is_verified": false,
+                  "pk": "5550009"
+                }
+              }
+            }
+          }
+        ],
+        "page_info": {
+          "end_cursor": "cur_113546890009",
+          "has_next_page": true
+        }
+      },
+      "slide_read_receipts": [],
+      "marked_as_unread": false,
+      "system_folder": "PENDING",
+      "is_muted": false,
+      "is_pin": false,
+      "admin_user_ids": []
+    }
+  ]
+}

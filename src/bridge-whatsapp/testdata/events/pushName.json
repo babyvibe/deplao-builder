@@ -1,0 +1,20 @@
+[
+  {
+    "type": "lidMapping",
+    "data": {
+      "lid": "222222222222222@lid",
+      "phoneJid": "84912345678@s.whatsapp.net",
+      "phone": "84912345678"
+    }
+  },
+  {
+    "type": "pushName",
+    "data": {
+      "jid": "222222222222222@lid",
+      "lid": "222222222222222@lid",
+      "phone": "84912345678",
+      "pushName": "Lan Nguyễn",
+      "oldPushName": "Lan"
+    }
+  }
+]

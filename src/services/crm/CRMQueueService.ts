@@ -4,6 +4,7 @@ import FacebookConnectionManager from '../../utils/connection/FacebookConnection
 import EventBroadcaster from '../event/EventBroadcaster';
 import Logger from '../../utils/Logger';
 import { parseMarkup } from './message-markup';
+import { appendPlain, embedStyled, joinStyled, styledFromMarkup, stylesField, trimStyled, type StyledText } from './sendLogStyles';
 import { sendCampaignBlock } from './campaignBlockSender';
 import { applyCampaignSuccessLabels } from './campaignLabels';
 import {
@@ -17,7 +18,12 @@ import {
 import { DEFAULT_CAMPAIGN_SEND_OPTIONS, readCampaignSendOptions, type CampaignSendOptions } from '../../shared/crm/campaignSendPlan';
 import { CAMPAIGN_MIN_CONTACT_DELAY_SECONDS, effectiveContactDelayRange } from '../../shared/crm/campaignDelay';
 import { summarizeMixedOutcome, type MixedActionOutcome } from '../../shared/crm/campaignOutcome';
-import { campaignAutoResumeAt, campaignAutoStopReason, campaignFlag, shouldAutoStopCampaign } from '../../shared/crm/campaignAutoStop';
+import {
+  campaignAutoResumeAt, campaignAutoStopReason, campaignFatalCode, campaignFatalReason, campaignFlag, shouldAutoStopCampaign,
+} from '../../shared/crm/campaignAutoStop';
+import { whatsappRuntime } from '../whatsapp/whatsappRuntime';
+import { instagramRuntime } from '../instagram/instagramRuntime';
+import { isOnWhatsApp } from '../whatsapp/send';
 import type { CRMCampaign } from '../../models';
 import { automationsPausedAfterRestore } from '../cloudflare/restoreGate';
 import { tr } from '../../shared/i18n';
@@ -250,9 +256,20 @@ class CRMQueueService {
                 return;
             }
         }
-        // Message campaigns only on Facebook: a legacy / hand-edited record must not reach the Zalo-only branches
-        if (channel === 'facebook' && ((campaignData?.campaign_type || 'message') !== 'message')) {
-            const reason = tr('Facebook chỉ hỗ trợ chiến dịch gửi tin nhắn trong CRM');
+        // WhatsApp / Instagram: wait for the bridge to be connected (same as Facebook above)
+        if (channel === 'whatsapp' && !whatsappRuntime.isConnected(zaloId)) {
+            Logger.warn(`[CRMQueue] WhatsApp account ${zaloId} is not connected, skipping`);
+            return;
+        }
+        if (channel === 'instagram' && !instagramRuntime.isConnected(zaloId)) {
+            Logger.warn(`[CRMQueue] Instagram account ${zaloId} is not connected, skipping`);
+            return;
+        }
+        // Message campaigns only on Facebook / WhatsApp / Instagram: a legacy / hand-edited record must not reach the Zalo-only branches
+        if ((channel === 'facebook' || channel === 'whatsapp' || channel === 'instagram') && ((campaignData?.campaign_type || 'message') !== 'message')) {
+            const reason = channel === 'facebook' ? tr('Facebook chỉ hỗ trợ chiến dịch gửi tin nhắn trong CRM')
+                : channel === 'whatsapp' ? tr('WhatsApp chỉ hỗ trợ chiến dịch gửi tin nhắn trong CRM')
+                : tr('Instagram chỉ hỗ trợ chiến dịch gửi tin nhắn trong CRM');
             db.updateCampaignContactStatus(item.id!, 'failed', reason);
             db.save();
             this.broadcastProgress(zaloId, item.campaign_id, item.contact_id, 'failed', reason);
@@ -266,8 +283,10 @@ class CRMQueueService {
         // → friends and groups do not change the consecutive error streak. Other channels have no friend list → every contact counts.
         const strangersOnly = channel === 'zalo' && campaignFlag(campaignData?.stop_strangers_only) === 1;
         let strangerTarget = (item as any).contact_type !== 'group' && Number((item as any).is_friend) !== 1;
+        // Set when a send error says the account itself is restricted (WhatsApp TEMP_BANNED, Instagram CHECKPOINT / RATE_LIMITED)
+        let fatalCode: string | null = null;
         const outcome = (failed: boolean, error?: string): StreakOutcome => ({
-            failed, error, strangersOnly, counted: !strangersOnly || strangerTarget,
+            failed, error, strangersOnly, counted: !strangersOnly || strangerTarget, fatal: failed ? fatalCode ?? undefined : undefined,
         });
 
         // ── Start processing ──────────────────────────────────────────────
@@ -287,6 +306,9 @@ class CRMQueueService {
         let message = '';
         let logBase: any = {};
         let describeBlock: (b: any) => string = () => '';
+        // Zalo style ranges of the logged message (data_request.styles), so the log shows bold / colour / size
+        let describeStyled: (b: any) => StyledText = () => ({ text: '', styles: [] });
+        let firstStyled: StyledText = { text: '', styles: [] };
         let substitute: (tpl: string) => string = (t) => t;
         // Values of the template variables for this recipient ({name}, {userId}, {gender}, {phone}); filled in before the
         // first substitution so the same closure can be reused for every block / friend request message.
@@ -304,7 +326,7 @@ class CRMQueueService {
 
             // ── Only Zalo maps the phone number to an account at send time (findUser). Other channels: a recipient "phone:…" (added in an older version, now
             //    TargetSelector hides "Theo SĐT" (By phone)) cannot be sent → report a clear error at once, without using a send slot
-            if (channel !== 'zalo' && item.contact_id.startsWith('phone:')) {
+            if (channel !== 'zalo' && channel !== 'whatsapp' && item.contact_id.startsWith('phone:')) {
                 const phoneError = tr('Kênh này không tra được SĐT ra tài khoản — hãy thêm người nhận từ danh bạ');
                 db.updateCampaignContactStatus(item.id!, 'failed', phoneError);
                 db.save();
@@ -334,6 +356,32 @@ class CRMQueueService {
                 try { strangerTarget = !db.checkIsFriend(zaloId, resolved.uid); } catch { /* keep: an unknown phone = a stranger */ }
                 try { db.updateCampaignContactId(item.id!, resolved.uid, resolved.name); } catch { /* non-critical */ }
                 Logger.log(`[CRMQueue] Phone ${phone} → UID ${resolved.uid} (${resolved.name})`);
+            }
+
+            // ── WhatsApp: a "phone:…" recipient is checked on WhatsApp now; a number without WhatsApp fails this contact only ──
+            if (channel === 'whatsapp' && item.contact_id.startsWith('phone:')) {
+                const phone = item.contact_id.slice(6);
+                let found: { jid?: string; lid?: string; isIn?: boolean; verifiedName?: string } | undefined;
+                try {
+                    found = (await isOnWhatsApp({ accountId: zaloId, phones: [phone] })).results?.[0];
+                } catch (checkErr: any) {
+                    fatalCode = campaignFatalCode(channel, checkErr);
+                    throw checkErr;
+                }
+                if (!found?.isIn || !(found.jid || found.lid)) {
+                    const notOnWa = tr('Số {{phone}} không có WhatsApp', { phone });
+                    Logger.warn(`[CRMQueue] Phone ${phone} is not on WhatsApp, marking failed`);
+                    db.updateCampaignContactStatus(item.id!, 'failed', notOnWa);
+                    db.save();
+                    this.broadcastProgress(zaloId, item.campaign_id, item.contact_id, 'failed', notOnWa);
+                    // A number that is not on WhatsApp is the contact's problem, not the account's: it does not count toward the error streak
+                    this.finishContact(zaloId, item.campaign_id, campaignData, { ...outcome(true, notOnWa), counted: false });
+                    this.isProcessing.set(zaloId, false);
+                    return;
+                }
+                effectiveContactId = String(found.jid || found.lid);
+                effectiveDisplayName = found.verifiedName || effectiveDisplayName || `+${phone}`;
+                try { db.updateCampaignContactId(item.id!, effectiveContactId, effectiveDisplayName); } catch { /* non-critical */ }
             }
 
             // ── UID resolution at send time ────────────────────────────────
@@ -426,10 +474,7 @@ class CRMQueueService {
 
             // Legacy single-message string for log display
             const firstBlock = blocksToSend[0];
-            const displayText = (raw: string) => {
-                const substituted = substitute(raw);
-                return channel === 'zalo' ? parseMarkup(substituted).text : substituted;
-            };
+            const displayStyled = (raw: string): StyledText => styledFromMarkup(substitute(raw), channel === 'zalo');
             const attachmentSummary = (block: ContentBlock | undefined): string => {
                 if (!block) return '';
                 const counts: string[] = [];
@@ -441,22 +486,28 @@ class CRMQueueService {
                 if (files > 0) counts.push(tr('{{count}} tệp', { count: files }));
                 return counts.join(', ');
             };
-            const firstBlockText = firstBlock ? displayText(firstBlock.text || '') : '';
+            const firstBlockText = firstBlock ? displayStyled(firstBlock.text || '') : { text: '', styles: [] };
             const firstBlockAttachments = attachmentSummary(firstBlock);
-            message = firstBlockText.trim()
-              ? firstBlockText + (firstBlockAttachments ? ` + ${firstBlockAttachments}` : '')
-              : firstBlockAttachments
-                ? `[${firstBlockAttachments}]`
-                : tr('(trống)');
+            firstStyled = firstBlockText.text.trim()
+              ? appendPlain(firstBlockText, firstBlockAttachments ? ` + ${firstBlockAttachments}` : '')
+              : { text: firstBlockAttachments ? `[${firstBlockAttachments}]` : tr('(trống)'), styles: [] };
+            message = firstStyled.text;
 
             // Helper: describe the block content for the log (used in catch)
-            describeBlock = (block: ContentBlock): string => {
-                const txt = displayText(block.text || '').trim();
+            describeStyled = (block: ContentBlock): StyledText => {
+                const txt = trimStyled(displayStyled(block.text || ''));
                 const attachments = attachmentSummary(block);
-                if (txt && attachments) return `${txt} + ${attachments}`;
-                if (txt) return txt;
-                if (attachments) return `[${attachments}]`;
-                return tr('(trống)');
+                if (txt.text && attachments) return appendPlain(txt, ` + ${attachments}`);
+                if (txt.text) return txt;
+                return { text: attachments ? `[${attachments}]` : tr('(trống)'), styles: [] };
+            };
+            describeBlock = (block: ContentBlock): string => describeStyled(block).text;
+            // Log line + style ranges: 'all' mode joins every block; the prefix comes from the translated template
+            const LOG_MARK = '\u0001';
+            const buildLogMessage = (allTpl: (body: string) => string, oneTpl: (body: string) => string): StyledText => {
+                const all = sendMode === 'all';
+                const body = all ? joinStyled(blocksToSend.map(describeStyled), ' | ') : firstStyled;
+                return embedStyled((all ? allTpl : oneTpl)(LOG_MARK), LOG_MARK, body);
             };
 
             // Common log base fields
@@ -495,7 +546,10 @@ class CRMQueueService {
                         sent++;
                     } catch (blockErr: any) {
                         const errMsg = blockErr?.message || String(blockErr);
+                        fatalCode ??= campaignFatalCode(channel, blockErr);
                         errors.push(errMsg);
+                        // The account is restricted: the rest of the blocks would fail the same way
+                        if (fatalCode) break;
                         Logger.error(`[CRMQueue] Block ${bi + 1}/${blocks.length} failed for ${threadId}: ${errMsg}`);
                     }
                 }
@@ -507,15 +561,15 @@ class CRMQueueService {
                 // ── Send to a group ─────────────────────────────────────────────────
                 const threadType = 1;
                 const result = await sendBlocks(blocksToSend, effectiveContactId, threadType);
-                const logMsg = sendMode === 'all'
-                    ? tr('[Nhóm] {{sent}}/{{count}} nội dung: {{v1}}', { sent: result.sent, count: blocksToSend.length, v1: blocksToSend.map(describeBlock).join(' | ') })
-                    : tr('[Nhóm] {{message}}', { message });
+                const logMsg = buildLogMessage(
+                    v1 => tr('[Nhóm] {{sent}}/{{count}} nội dung: {{v1}}', { sent: result.sent, count: blocksToSend.length, v1 }),
+                    message => tr('[Nhóm] {{message}}', { message }));
                 outcomeStatus = result.errors.length > 0 ? 'failed' : 'sent';
                 outcomeError = result.errors.join('; ') || undefined;
                 db.updateCampaignContactStatus(item.id!, outcomeStatus, outcomeError);
-                db.saveSendLog({ ...logBase, message: logMsg, status: result.errors.length > 0 ? 'failed' : 'sent',
+                db.saveSendLog({ ...logBase, message: logMsg.text, status: result.errors.length > 0 ? 'failed' : 'sent',
                     error: result.errors.join('; ') || '', send_type: 'message',
-                    data_request: JSON.stringify({ type: 'sendMessage', threadId: effectiveContactId, threadType, blocks: blocksToSend.length, sent: result.sent }),
+                    data_request: JSON.stringify({ type: 'sendMessage', threadId: effectiveContactId, threadType, blocks: blocksToSend.length, sent: result.sent, ...stylesField(logMsg) }),
                     data_response: result.responses.length > 0 ? JSON.stringify(result.responses.length === 1 ? result.responses[0] : result.responses) : '' });
 
             } else if (campaignType === 'mixed' && mixedActions.length > 0) {
@@ -526,12 +580,12 @@ class CRMQueueService {
                         if (action === 'message') {
                             const threadType = 0;
                             const result = await sendBlocks(blocksToSend, effectiveContactId, threadType);
-                            const logMsg = sendMode === 'all'
-                                ? tr('[Hỗn hợp/Tin nhắn] {{sent}}/{{count}} nội dung: {{v1}}', { sent: result.sent, count: blocksToSend.length, v1: blocksToSend.map(describeBlock).join(' | ') })
-                                : tr('[Hỗn hợp/Tin nhắn] {{message}}', { message });
-                            db.saveSendLog({ ...logBase, message: logMsg, status: result.errors.length > 0 ? 'failed' : 'sent',
+                            const logMsg = buildLogMessage(
+                                v1 => tr('[Hỗn hợp/Tin nhắn] {{sent}}/{{count}} nội dung: {{v1}}', { sent: result.sent, count: blocksToSend.length, v1 }),
+                                message => tr('[Hỗn hợp/Tin nhắn] {{message}}', { message }));
+                            db.saveSendLog({ ...logBase, message: logMsg.text, status: result.errors.length > 0 ? 'failed' : 'sent',
                                 error: result.errors.join('; ') || '', send_type: 'message',
-                                data_request: JSON.stringify({ type: 'sendMessage', threadId: effectiveContactId, threadType, blocks: blocksToSend.length, sent: result.sent }),
+                                data_request: JSON.stringify({ type: 'sendMessage', threadId: effectiveContactId, threadType, blocks: blocksToSend.length, sent: result.sent, ...stylesField(logMsg) }),
                                 data_response: result.responses.length > 0 ? JSON.stringify(result.responses.length === 1 ? result.responses[0] : result.responses) : '' });
                             outcomes.push({ action, ok: result.errors.length === 0, error: result.errors.join('; ') || undefined });
                             Logger.log(`[CRMQueue] Mixed/message ${result.errors.length > 0 ? '❌' : '✅'} → ${effectiveContactId} (${result.sent}/${blocksToSend.length} blocks)`);
@@ -623,15 +677,15 @@ class CRMQueueService {
                 // ── Message only (default) ───────────────────────────────────────
                 const threadType = 0;
                 const result = await sendBlocks(blocksToSend, effectiveContactId, threadType);
-                const logMsg = sendMode === 'all'
-                    ? tr('[{{sent}}/{{count}} nội dung] {{v1}}', { sent: result.sent, count: blocksToSend.length, v1: blocksToSend.map(describeBlock).join(' | ') })
-                    : message;
+                const logMsg = buildLogMessage(
+                    v1 => tr('[{{sent}}/{{count}} nội dung] {{v1}}', { sent: result.sent, count: blocksToSend.length, v1 }),
+                    body => body);
                 outcomeStatus = result.errors.length > 0 ? 'failed' : 'sent';
                 outcomeError = result.errors.join('; ') || undefined;
                 db.updateCampaignContactStatus(item.id!, outcomeStatus, outcomeError);
-                db.saveSendLog({ ...logBase, message: logMsg, status: outcomeStatus,
+                db.saveSendLog({ ...logBase, message: logMsg.text, status: outcomeStatus,
                     error: result.errors.join('; ') || '',
-                    data_request: JSON.stringify({ type: 'sendMessage', threadId: effectiveContactId, threadType, blocks: blocksToSend.length, sent: result.sent }),
+                    data_request: JSON.stringify({ type: 'sendMessage', threadId: effectiveContactId, threadType, blocks: blocksToSend.length, sent: result.sent, ...stylesField(logMsg) }),
                     data_response: result.responses.length > 0 ? JSON.stringify(result.responses.length === 1 ? result.responses[0] : result.responses) : '' });
             }
 
@@ -660,11 +714,14 @@ class CRMQueueService {
 
         } catch (err: any) {
             const errMsg = err?.message || String(err);
+            fatalCode ??= campaignFatalCode(channel, err);
             Logger.error(`[CRMQueue] ❌ Failed to send to ${effectiveContactId}: ${errMsg}`);
             // Always save log on failure - use describeBlock for human-readable message
-            const fallbackLogMsg = blocksToSend.length > 0
-                ? blocksToSend.map(describeBlock).join(' | ')
-                : (item.template_message || '(unknown)');
+            const fallbackStyled: StyledText = blocksToSend.length > 0
+                ? joinStyled(blocksToSend.map(describeStyled), ' | ')
+                : { text: item.template_message || '(unknown)', styles: [] };
+            const fallbackLogMsg = fallbackStyled.text;
+            const errLog = embedStyled(tr('[Lỗi] {{errMsg}} - {{fallbackLogMsg}}', { errMsg, fallbackLogMsg: '\u0001' }), '\u0001', fallbackStyled);
             try {
                 db.updateCampaignContactStatus(item.id!, 'failed', errMsg);
                 // Capture error response details if available
@@ -674,10 +731,10 @@ class CRMQueueService {
                     errorCode: err?.errorCode ?? err?.code ?? err?.error_code ?? undefined,
                 };
                 db.saveSendLog({ ...logBase,
-                    message: tr('[Lỗi] {{errMsg}} - {{fallbackLogMsg}}', { errMsg, fallbackLogMsg }),
+                    message: errLog.text,
                     status: 'failed', error: errMsg,
                     send_type: campaignType === 'friend_request' ? 'friend_request' : campaignType === 'mixed' ? 'mixed' : 'message',
-                    data_request: JSON.stringify({ type: campaignType, contact_id: effectiveContactId }),
+                    data_request: JSON.stringify({ type: campaignType, contact_id: effectiveContactId, ...stylesField(errLog) }),
                     data_response: JSON.stringify(errResponse) });
                 db.save();
             } catch (logErr: any) {
@@ -730,12 +787,15 @@ class CRMQueueService {
      * "Mai gửi tiếp" (Resume tomorrow) → schedule a re-run at the Daily start time the next day (scheduleAutoResume).
      */
     private trackFailureStreak(zaloId: string, campaignId: number, campaign: CRMCampaign | null, outcome: StreakOutcome): void {
-        if (!outcome.counted) return; // "Chỉ tính người lạ" (Count strangers only): friends / groups do not change the streak
+        // A restricted account (fatal code) stops the campaign whatever the threshold is, also for a friend / group contact
+        if (!outcome.counted && !outcome.fatal) return; // "Chỉ tính người lạ" (Count strangers only): friends / groups do not change the streak
         try {
             const db = DatabaseService.getInstance();
             const failures = db.recordCampaignOutcome(campaignId, outcome.failed);
-            if (!outcome.failed || !shouldAutoStopCampaign(failures, campaign?.stop_after_failures)) return;
-            const reason = campaignAutoStopReason(failures, outcome.error, { strangersOnly: outcome.strangersOnly });
+            if (!outcome.failed || (!outcome.fatal && !shouldAutoStopCampaign(failures, campaign?.stop_after_failures))) return;
+            const reason = outcome.fatal
+                ? campaignFatalReason(outcome.fatal, outcome.error)
+                : campaignAutoStopReason(failures, outcome.error, { strangersOnly: outcome.strangersOnly });
             const resumeAt = campaignFlag(campaign?.stop_resume_next_day) ? campaignAutoResumeAt(Date.now(), campaign?.daily_start_time) : 0;
             // Only stop a campaign that is still running (paused by hand / deleted while sending → leave it as is)
             if (!db.autoStopCRMCampaign(campaignId, reason, resumeAt)) return;
@@ -744,6 +804,7 @@ class CRMQueueService {
             EventBroadcaster.emit('crm:campaignChanged', { action: 'status', ownerZaloId: zaloId, campaignId, status: 'paused' });
             EventBroadcaster.emit('crm:campaignAutoStopped', {
                 zaloId, campaignId, name: campaign?.name || '', failures, reason, strangersOnly: outcome.strangersOnly, resumeAt,
+                ...(outcome.fatal ? { fatalCode: outcome.fatal } : {}),
             });
             this.checkAndStopIfIdle(zaloId);
             if (resumeAt) this.scheduleAutoResume();
@@ -808,7 +869,7 @@ class CRMQueueService {
 }
 
 /** Result of one contact for the consecutive error streak. `counted` = false: the streak is not changed ("Chỉ tính người lạ" (Count strangers only), and this is a friend / group). */
-type StreakOutcome = { failed: boolean; error?: string; counted: boolean; strangersOnly: boolean };
+type StreakOutcome = { failed: boolean; error?: string; counted: boolean; strangersOnly: boolean; fatal?: string };
 
 export default CRMQueueService;
 

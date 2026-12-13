@@ -3,7 +3,9 @@
  * Used by the UI to decide which features to show/hide, and by the IPC facade to route API calls.
  */
 
-export type Channel = 'zalo' | 'facebook' | 'telegram_bot' | 'telegram_user';
+import { tr } from '../../shared/i18n';
+
+export type Channel = 'zalo' | 'facebook' | 'telegram_bot' | 'telegram_user' | 'whatsapp' | 'instagram';
 
 export interface ChannelCapability {
   // ─── Channel info ─────────────────────────────────────────
@@ -11,6 +13,8 @@ export interface ChannelCapability {
   label: string;
   icon: string;
   color: string;
+  /** Hidden from channel pickers and add-account until its phase turns it on. */
+  available: boolean;
 
   // ─── Conversation type ──────────────────────────────────────
   supportsDM: boolean;
@@ -66,7 +70,6 @@ export interface ChannelCapability {
   supportsCRMHistory: boolean;
   supportsCRMPhoneImport: boolean;
   supportsCRMGroups: boolean;
-  supportsScanData: boolean;
 
   // ─── Additional capabilities ───────────────────────────────
   supportsChangeGroupAvatar: boolean;
@@ -79,7 +82,7 @@ export interface ChannelCapability {
   supportsCampaigns: boolean;
 
   // ─── Sign in ─────────────────────────────────────────────
-  loginMethods: ('qr' | 'cookie' | 'auth_json' | 'credentials' | 'phone_otp')[];
+  loginMethods: ('qr' | 'cookie' | 'auth_json' | 'credentials' | 'phone_otp' | 'pair_code')[];
 
   // ─── Template message sync mode ──────────────────────────
   quickMessageSyncMode: 'remote' | 'local';  // remote = synced from the server, local = local only
@@ -88,9 +91,10 @@ export interface ChannelCapability {
 export const CHANNEL_CONFIG: Record<Channel, ChannelCapability> = {
   zalo: {
     id: 'zalo',
-    label: 'Zalo',
+    label: 'Zalo cá nhân',
     icon: 'zalo',
     color: '#0068FF',
+    available: true,
 
     supportsDM: true,
     supportsGroup: true,
@@ -140,7 +144,6 @@ export const CHANNEL_CONFIG: Record<Channel, ChannelCapability> = {
     supportsCRMHistory: true,
     supportsCRMPhoneImport: true,
     supportsCRMGroups: true,
-    supportsScanData: false,
 
     loginMethods: ['qr', 'cookie', 'auth_json'],
 
@@ -157,9 +160,10 @@ export const CHANNEL_CONFIG: Record<Channel, ChannelCapability> = {
 
   facebook: {
     id: 'facebook',
-    label: 'Facebook Messenger',
+    label: 'Messenger',
     icon: 'facebook',
     color: '#1877F2',
+    available: true,
 
     supportsDM: true,
     supportsGroup: true,
@@ -206,19 +210,18 @@ export const CHANNEL_CONFIG: Record<Channel, ChannelCapability> = {
     supportsSeenStatus: true,
     supportsTypingIndicator: true,
     supportsCRMSearch: false,
-    supportsCRMHistory: false,
+    supportsCRMHistory: true,
     supportsCRMPhoneImport: false,
     supportsCRMGroups: false,
-    supportsScanData: true,
 
-    loginMethods: ['cookie', 'credentials'],
+    loginMethods: ['credentials'],
 
     supportsChangeGroupAvatar: true,
     supportsGroupManage: false,
     supportsPendingApproval: false,
     supportsLeaveGroup: true,
-    supportsGroupReload: false,
-    supportsQuickMessages: false,
+    supportsGroupReload: true,
+    supportsQuickMessages: true,     // Local-only feature (the quick message button shows on Messenger today)
     supportsInviteToGroup: false,
     // Message campaigns only (CRMQueueService): the Facebook API here has no friend request / group invite campaign action.
     supportsCampaigns: true,
@@ -230,6 +233,7 @@ export const CHANNEL_CONFIG: Record<Channel, ChannelCapability> = {
     label: 'Telegram Bot',
     icon: 'telegram',
     color: '#0088CC',
+    available: true,
 
     supportsDM: true,
     supportsGroup: true,
@@ -280,13 +284,12 @@ export const CHANNEL_CONFIG: Record<Channel, ChannelCapability> = {
     supportsCRMPhoneImport: false,
     // Only show the groups the Bot has received updates from / knows about.
     supportsCRMGroups: true,
-    supportsScanData: false,
 
     supportsChangeGroupAvatar: true, // Bot API: setChatPhoto
     supportsGroupManage: true,       // Bot API: banChatMember, etc.
     supportsPendingApproval: false,
     supportsLeaveGroup: true,        // Bot API: leaveChat
-    supportsGroupReload: false,
+    supportsGroupReload: true,
     supportsQuickMessages: true,     // Local-only feature
     supportsInviteToGroup: true,     // Bot API: invite link
     // Only run message campaigns to the chats the Bot knows.
@@ -301,6 +304,7 @@ export const CHANNEL_CONFIG: Record<Channel, ChannelCapability> = {
     label: 'Telegram',
     icon: 'telegram',
     color: '#0088CC',
+    available: true,
 
     supportsDM: true,
     supportsGroup: true,
@@ -350,19 +354,140 @@ export const CHANNEL_CONFIG: Record<Channel, ChannelCapability> = {
     supportsCRMHistory: true,
     supportsCRMPhoneImport: false,
     supportsCRMGroups: true,
-    supportsScanData: false,
 
     supportsChangeGroupAvatar: true,
     supportsGroupManage: true,
     supportsPendingApproval: false,
     supportsLeaveGroup: true,
-    supportsGroupReload: false,
+    supportsGroupReload: true,
     supportsQuickMessages: true,     // Local-only feature
     supportsInviteToGroup: true,
     supportsCampaigns: true,
     quickMessageSyncMode: 'local',
 
     loginMethods: ['phone_otp'],
+  },
+  whatsapp: {
+    id: 'whatsapp',
+    label: 'WhatsApp',
+    icon: 'whatsapp',
+    color: '#25D366',
+    available: true,
+    supportsDM: true,
+    supportsGroup: true,
+    supportsText: true,
+    supportsImage: true,
+    supportsVideo: true,
+    supportsFile: true,
+    supportsAudio: true,
+    supportsGif: true,
+    supportsSticker: false,          // Received stickers show; no sticker picker for WhatsApp (the catalog is Zalo's)
+    supportsPoll: true,
+    supportsReminder: false,
+    supportsReply: true,
+    supportsReaction: true,
+    supportsUnsend: true,            // Delete for everyone: own message 48 h, others' only as group admin (canRevokeWaMessage)
+    supportsForward: true,
+    supportsPin: true,
+    supportsEdit: true,              // Text only, 15 minutes after sending (whatsapp/waMessageView canEditWaMessage)
+    supportsBusinessCard: false,
+    supportsBankCard: false,
+    supportsProductCatalog: false,
+    supportsTextStyle: true,
+    supportsAlias: false,
+    supportsMuteSync: true,
+    supportsPinConversation: true,
+    supportsCreateGroup: true,
+    supportsMutualGroups: false,
+    supportsBlock: true,
+    supportsReport: false,
+    supportsRemoveFriend: false,
+    supportsGroupRename: true,
+    supportsGroupEmoji: false,
+    supportsGroupNickname: false,
+    supportsGroupLink: true,
+    supportsGroupAdmin: true,
+    supportsGroupBoard: false,
+    supportsGroupLock: true,
+    supportsFriendRequest: false,
+    supportsLabel: false,
+    supportsSeenStatus: true,
+    supportsTypingIndicator: true,
+    supportsCRMSearch: true,
+    supportsCRMHistory: true,
+    supportsCRMPhoneImport: true,
+    supportsCRMGroups: true,
+    supportsChangeGroupAvatar: true,
+    supportsGroupManage: true,
+    supportsPendingApproval: true,
+    supportsLeaveGroup: true,
+    supportsGroupReload: true,
+    supportsQuickMessages: true,
+    supportsInviteToGroup: true,
+    supportsCampaigns: true,
+    loginMethods: ['qr', 'pair_code'],
+    quickMessageSyncMode: 'local',
+  },
+  instagram: {
+    id: 'instagram',
+    label: 'Instagram',
+    icon: 'instagram',
+    color: '#E4405F',
+    available: true,
+    supportsDM: true,
+    supportsGroup: true,
+    supportsText: true,
+    supportsImage: true,
+    supportsVideo: true,
+    supportsFile: false,
+    supportsAudio: true,
+    supportsGif: true,
+    supportsSticker: false, // received stickers are drawn; there is no sticker catalog to send from
+    supportsPoll: false,
+    supportsReminder: false,
+    supportsReply: true,
+    supportsReaction: true,
+    supportsUnsend: true,
+    supportsForward: true,           // no native forward: Deplao re-sends the text / files (forwardSend.ts)
+    supportsPin: true,
+    supportsEdit: true,
+    supportsBusinessCard: false,
+    supportsBankCard: false,
+    supportsProductCatalog: false,
+    supportsTextStyle: true,
+    supportsAlias: false,
+    supportsMuteSync: true,
+    supportsPinConversation: true,
+    supportsCreateGroup: true,
+    supportsMutualGroups: false,
+    supportsBlock: true,
+    supportsReport: false,
+    supportsRemoveFriend: false,
+    supportsGroupRename: true,
+    supportsGroupEmoji: false,
+    supportsGroupNickname: false,
+    supportsGroupLink: false,
+    supportsGroupAdmin: true,
+    supportsGroupBoard: false,
+    supportsGroupLock: false,
+    supportsFriendRequest: false,
+    supportsLabel: false,
+    supportsSeenStatus: true,
+    supportsTypingIndicator: true,
+    supportsCRMSearch: true,
+    supportsCRMHistory: true,
+    supportsCRMPhoneImport: false,
+    supportsCRMGroups: true,
+    supportsChangeGroupAvatar: true,
+    supportsGroupManage: true,
+    supportsPendingApproval: false,
+    supportsLeaveGroup: true,
+    supportsGroupReload: true,
+    supportsQuickMessages: true,
+    supportsInviteToGroup: true,
+    supportsCampaigns: true,
+    loginMethods: ['credentials'],
+    quickMessageSyncMode: 'local',
   },
 };
 
@@ -380,12 +505,41 @@ export function getAllChannels(): Channel[] {
   return Object.keys(CHANNEL_CONFIG) as Channel[];
 }
 
+/** Channels the user can pick and add right now (config order). */
+export function getAvailableChannels(): Channel[] {
+  return getAllChannels().filter(ch => CHANNEL_CONFIG[ch].available);
+}
+
+/** Display name of a channel from the config, untranslated (use this in AI prompts and data). */
+export function getChannelLabelRaw(channel: Channel): string {
+  return CHANNEL_CONFIG[channel]?.label ?? String(channel);
+}
+
+/** Display name of a channel for the UI. Brand names stay as they are; only 'Zalo cá nhân' is translated. */
+const CHANNEL_DISPLAY: Record<Channel, () => string> = {
+  zalo: () => tr('Zalo cá nhân'),
+  facebook: () => 'Messenger',
+  telegram_user: () => 'Telegram',
+  telegram_bot: () => 'Telegram Bot',
+  whatsapp: () => 'WhatsApp',
+  instagram: () => 'Instagram',
+};
+
 export function getChannelLabel(channel: Channel): string {
-  return CHANNEL_CONFIG[channel].label;
+  const fn = CHANNEL_DISPLAY[channel];
+  return fn ? fn() : getChannelLabelRaw(channel);
 }
 
 export function getChannelColor(channel: Channel): string {
-  return CHANNEL_CONFIG[channel].color;
+  return CHANNEL_CONFIG[channel]?.color ?? '#888888';
+}
+
+/**
+ * A channel this version of Deplao knows. A newer Deplao on the same data folder can add accounts of a channel this one has
+ * never heard of (26.12.1 crashed on the WhatsApp / Instagram accounts of 26.12.2). Own keys only: `'toString' in` is true.
+ */
+export function isKnownChannel(ch: unknown): ch is Channel {
+  return typeof ch === 'string' && Object.prototype.hasOwnProperty.call(CHANNEL_CONFIG, ch);
 }
 
 /**
@@ -393,7 +547,7 @@ export function getChannelColor(channel: Channel): string {
  * Used for workflows, DB records, imported data.
  */
 export function normalizeChannel(ch?: string): Channel {
-  if (ch && ch in CHANNEL_CONFIG) return ch as Channel;
+  if (isKnownChannel(ch)) return ch;
   return 'zalo'; // default legacy
 }
 

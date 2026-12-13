@@ -8,12 +8,18 @@ import { useWorkspaceStore } from '@/store/app/workspaceStore';
 import PublicAddressCard, { usePublicAddresses } from '@/components/common/cloud/PublicAddressCard';
 import { navigateSettings } from '@/components/settings/cloud/cloudUi';
 import IntegrationDetailPage, { type IntegrationWebhookInfo } from './IntegrationDetailPage';
+import NhanhShipPage from './nhanhship/NhanhShipPage';
 import AIAssistantPage from './ai/AIAssistantPage';
+import { useNhanhShipStore } from '@/store/integrations/nhanhShipStore';
+import { NHANH_SHIP_TYPE } from '../../../shared/integrations/nhanhship/constants';
+import type { NhanhShipStatus } from '../../../shared/integrations/nhanhship/types';
 import type { CredentialAlternative } from './credentialRules';
 import { AlertIcon, BotIcon, ChatIcon, CheckCircleIcon, CreditCardIcon, DollarIcon, GlobeIcon, LightningIcon, MenuIcon, PackageIcon, PinIcon, PluginIcon, RefreshIcon, RocketIcon, ShoppingCartIcon, StoreIcon, TruckIcon } from '@/components/common/icons';
 import { AI_PLATFORM_META, aiAssistantSubtitle, getAIPlatformMeta } from './ai/aiPlatformMeta';
 import { usePluginAiProviderLabels } from '@/hooks/plugins/usePluginAiProviders';
 import { AI_MODEL_OPTIONS, type AIModelPlatform } from '../../../shared/ai/aiModelCatalog';
+import { BrandLogo } from '@/components/common/brand/BrandLogo';
+import { aiPlatformBrand, integrationBrand } from '@/components/common/brand/brandLogos';
 import { tr } from '../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 
@@ -160,29 +166,11 @@ const CATALOG: Record<string, CatalogItem[]> = {
   ],
   shipping: [
     {
-      type: 'ghn', name: 'GHN Express', priority: 'p0',
-      icon: <PackageIcon className="w-4 h-4" />, color: 'bg-red-500',
-      desc: tr('Tạo đơn, tra cứu vận đơn GHN. Khách hỏi tracking → tự động reply.'),
-      credentialFields: [
-        { key: 'token',  label: tr('Token GHN'), secret: true, placeholder: tr('GHN Token') },
-        { key: 'shopId', label: tr('Shop ID'),   placeholder: tr('GHN Shop ID') },
-      ],
-      settingFields: [
-        { key: 'environment', label: tr('Môi trường'), type: 'select', options: [
-          { value: 'production', label: tr('Production') },
-          { value: 'sandbox',    label: tr('Sandbox (test)') },
-        ]},
-      ],
-    },
-    {
-      type: 'ghtk', name: 'GHTK', priority: 'p0',
-      icon: <TruckIcon className="w-4 h-4" />, color: 'bg-blue-500',
-      desc: tr('Tạo đơn, tra cứu vận đơn GHTK. Khách hỏi mã vận đơn → workflow trả lời trạng thái.'),
-      credentialFields: [
-        { key: 'token', label: tr('Token GHTK'), secret: true, placeholder: tr('GHTK API Token') },
-        // Sent as X-Client-Source (GHTKAdapter.getHeaders)
-        { key: 'partnerCode', label: tr('Mã shop (X-Client-Source)'), optional: true, placeholder: tr('Mã shop GHTK, vd S308157 (không bắt buộc)') },
-      ],
+      // Ship Nhanh has no key field: the shop connects with its Nhanh Ship account through Deplao (OAuth).
+      type: NHANH_SHIP_TYPE, name: 'Ship Nhanh', priority: 'p0',
+      icon: <TruckIcon className="w-4 h-4" />, color: 'bg-sky-600',
+      desc: tr('Giao hàng nhiều hãng, tạo vận đơn ngay trong hội thoại. Kết nối bằng tài khoản Ship Nhanh, không cần dán khoá.'),
+      credentialFields: [],
     },
   ],
   messaging: [
@@ -247,7 +235,7 @@ function AISection({ onNavigateAi }: { onNavigateAi: () => void }) {
       {/* 🚀 9Router FREE Banner */}
       <div className="mb-4 bg-card border-l-4 border-l-blue-500 border border-border/60 rounded-xl p-3.5">
         <div className="flex items-start gap-3">
-          <div className="w-8 h-8 rounded-lg bg-blue-600/20 flex items-center justify-center text-lg flex-shrink-0 border border-blue-500/30"><RocketIcon className="w-4 h-4 inline" /> </div>
+          <BrandLogo brand="9router" size={32} className="flex-shrink-0" fallback={<RocketIcon className="w-4 h-4 inline" />} fallbackClassName="bg-blue-600/20 border border-blue-500/30" />
           <div className="flex-1 min-w-0">
             <p className="text-foreground/80 text-xs font-semibold mb-1.5">
               {trx('Cài đặt <0>9Router</0> để dùng AI <1>FREE</1> cho:', { 0: <strong className="text-foreground" />, 1: <strong className="text-green-400" /> })}
@@ -259,7 +247,7 @@ function AISection({ onNavigateAi }: { onNavigateAi: () => void }) {
                 tr('Dùng AI tạo workflow bằng câu lệnh'),
                 tr('Node AI trả lời - tạo chatbot 24/7'),
               ].map((text, i) => (
-                <p key={i} className="text-foreground/80 text-[11px] flex items-center gap-1.5">
+                <p key={i} className="text-foreground/80 text-11 flex items-center gap-1.5">
                   <span className="text-blue-500/70">▸</span>
                   {text}
                 </p>
@@ -273,7 +261,7 @@ function AISection({ onNavigateAi }: { onNavigateAi: () => void }) {
                 detail: { tab: 'introduction', subtab: 'ai-assistant' },
               })), 80);
             }}
-            className="flex-shrink-0 px-3 py-1.5 text-[11px] rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-400 border border-blue-600/40 hover:border-blue-500/60 transition-colors font-medium"
+            className="flex-shrink-0 px-3 py-1.5 text-11 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-400 border border-blue-600/40 hover:border-blue-500/60 transition-colors font-medium press"
           >
             {tr('Hướng dẫn →')}
           </button>
@@ -287,16 +275,16 @@ function AISection({ onNavigateAi }: { onNavigateAi: () => void }) {
           <div className="flex items-center gap-2">
             <h2 className="text-sm font-semibold text-foreground">{tr('Trợ lý AI')}</h2>
             {hasAssistants && (
-              <span className="text-[10px] text-muted-foreground ml-1">{trx('({{count}} trợ lý)', { count: assistants.length })}</span>
+              <span className="text-10 text-muted-foreground ml-1">{trx('({{count}} trợ lý)', { count: assistants.length })}</span>
             )}
           </div>
-          <p className="text-[10px] text-muted-foreground">
+          <p className="text-10 text-muted-foreground">
             {tr('Nhiều nền tảng AI · Tự động gợi ý trả lời, chat với AI, knowledge base')}
           </p>
         </div>
         <button
           onClick={onNavigateAi}
-          className="flex-shrink-0 px-3 py-1.5 text-[11px] rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-400 border border-blue-600/30 hover:border-blue-500/50 transition-colors font-medium"
+          className="flex-shrink-0 px-3 py-1.5 text-11 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-400 border border-blue-600/30 hover:border-blue-500/50 transition-colors font-medium press"
         >
           {tr('Quản lý →')}
         </button>
@@ -313,17 +301,15 @@ function AISection({ onNavigateAi }: { onNavigateAi: () => void }) {
               <button
                 key={a.id}
                 onClick={onNavigateAi}
-                className="text-left p-4 rounded-xl border border-border hover:border-blue-500 bg-card hover:bg-muted transition-all group"
+                className="text-left p-4 rounded-xl border border-border hover:border-blue-500 bg-card hover:bg-muted transition-colors group press-lg"
               >
                 <div className="flex items-start gap-3">
-                  <div className={`w-10 h-10 rounded-lg ${meta.color} flex items-center justify-center text-lg flex-shrink-0 text-white-important`}>
-                    {meta.icon}
-                  </div>
+                  <BrandLogo brand={aiPlatformBrand(a.platform)} size={40} className="flex-shrink-0" fallback={meta.icon} fallbackClassName={`${meta.color} text-white-important`} />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-1">
                       <span className="font-medium text-foreground text-sm truncate">{a.name}</span>
                       {a.isDefault && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-900/50 text-blue-400 font-bold flex-shrink-0">{tr('MẶC ĐỊNH')}</span>
+                        <span className="text-10 px-1.5 py-0.5 rounded bg-blue-900/50 text-blue-400 font-bold flex-shrink-0">{tr('MẶC ĐỊNH')}</span>
                       )}
                     </div>
                     <p className="text-xs text-muted-foreground">{aiAssistantSubtitle(a, providerLabels)}</p>
@@ -347,12 +333,10 @@ function AISection({ onNavigateAi }: { onNavigateAi: () => void }) {
             <button
               key={platform.key}
               onClick={onNavigateAi}
-              className="p-4 rounded-xl border border-border hover:border-blue-500 bg-card hover:bg-muted transition-all group text-left"
+              className="p-4 rounded-xl border border-border hover:border-blue-500 bg-card hover:bg-muted transition-colors group text-left press-lg"
             >
               <div className="flex items-start gap-3">
-                <div className={`w-10 h-10 rounded-lg ${platform.color} flex items-center justify-center text-xl flex-shrink-0 text-white-important`}>
-                  {platform.icon}
-                </div>
+                <BrandLogo brand={aiPlatformBrand(platform.key)} size={40} className="flex-shrink-0" fallback={platform.icon} fallbackClassName={`${platform.color} text-white-important`} />
                 <div className="flex-1 min-w-0">
                   <div className="font-medium text-foreground text-sm mb-1">{platform.label}</div>
                   <p className="text-xs text-muted-foreground leading-snug">{platform.desc}</p>
@@ -410,7 +394,7 @@ function WebhookAddressCard({ webhookPort, tunnelUrl, savedList }: {
 
       <PublicAddressCard service="payments" title={tr('Thanh toán, tích hợp')} pathSuffix={tr('/webhook/<loại>')} anyMode compact />
 
-      <p className="text-[11px] leading-relaxed text-subtle-foreground">
+      <p className="text-11 leading-relaxed text-subtle-foreground">
         {trx('Trên máy này (chỉ dùng nội bộ): <0>http://127.0.0.1:{{webhookPort}}/webhook/<loại></0>. Đường dẫn đầy đủ để dán vào từng nền tảng nằm trong trang tích hợp của nền tảng đó.', { 0: <code className="font-mono" />, webhookPort })}
       </p>
 
@@ -419,7 +403,7 @@ function WebhookAddressCard({ webhookPort, tunnelUrl, savedList }: {
           <p className="text-xs font-medium text-foreground">
             {trx('<0/> Đã kết nối {{v1}} nhưng chưa bật địa chỉ nhận', { 0: <AlertIcon className="inline h-4 w-4 text-warning" />, v1: receivers.join(', ') })}
           </p>
-          <p className="mt-0.5 text-[11px] text-muted-foreground">
+          <p className="mt-0.5 text-11 text-muted-foreground">
             {tr('Webhook chưa vào được Deplao (thanh toán tự động, workflow theo webhook chưa chạy). Bật ở Cài đặt → Internet & Cloud → Địa chỉ Internet.')}
           </p>
         </div>
@@ -428,12 +412,12 @@ function WebhookAddressCard({ webhookPort, tunnelUrl, savedList }: {
       {(unsecured.length > 0 || rejecting.length > 0) && (
         <div role="alert" className="space-y-0.5 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3">
           {unsecured.length > 0 && (
-            <p className="text-[11px] text-foreground">
+            <p className="text-11 text-foreground">
               {trx('<0/> {{v1}} chưa đặt khoá bảo mật webhook — ai biết địa chỉ cũng gửi được giao dịch giả. Mở trang tích hợp để đặt khoá.', { 0: <AlertIcon className="inline h-4 w-4 text-warning" />, v1: unsecured.join(', ') })}
             </p>
           )}
           {rejecting.length > 0 && (
-            <p className="text-[11px] text-foreground">
+            <p className="text-11 text-foreground">
               {trx('<0/> {{v1}} đang từ chối webhook (chưa đặt khoá hoặc thiếu / sai chữ ký) — xem mục Bảo mật webhook trong trang tích hợp.', { 0: <AlertIcon className="inline h-4 w-4 text-warning" />, v1: rejecting.join(', ') })}
             </p>
           )}
@@ -445,16 +429,28 @@ function WebhookAddressCard({ webhookPort, tunnelUrl, savedList }: {
 
 // ─── Section Component ────────────────────────────────────────────────────────
 
-function IntegrationSection({ sectionKey, catalog, savedList, onSelect }: {
+function shipCardStatus(status: NhanhShipStatus | null | undefined): { connected: boolean; label: string } {
+  if (status === 'connected') return { connected: true, label: tr('Đã kết nối') };
+  if (status === 'connecting') return { connected: false, label: tr('Đang chờ xác nhận') };
+  if (status === 'needs_reconnect' || status === 'revoked') return { connected: false, label: tr('Cần kết nối lại') };
+  if (status === 'locked') return { connected: false, label: tr('Bị khoá') };
+  return { connected: false, label: tr('Chưa kết nối') };
+}
+
+function IntegrationSection({ sectionKey, catalog, savedList, shipStatus, onSelect }: {
   sectionKey: string;
   catalog: CatalogItem[];
   savedList: SavedIntegration[];
+  /** Ship Nhanh is not a key-based integration: its card follows the connection state, not the saved list. */
+  shipStatus?: NhanhShipStatus | null;
   onSelect: (item: CatalogItem, saved?: SavedIntegration) => void;
 }) {
   const meta = SECTION_META[sectionKey];
   if (!meta || !catalog.length) return null;
 
-  const connectedCount = catalog.filter(c => savedList.some(s => s.type === c.type && s.connectedAt)).length;
+  const connectedCount = catalog.filter(c => (
+    c.type === NHANH_SHIP_TYPE ? shipStatus === 'connected' : savedList.some(s => s.type === c.type && s.connectedAt)
+  )).length;
 
   return (
     <div id={`section-${sectionKey}`} className="scroll-mt-20">
@@ -465,7 +461,7 @@ function IntegrationSection({ sectionKey, catalog, savedList, onSelect }: {
         </div>
         <div>
           <h2 className="text-sm font-semibold text-foreground">{meta.label}</h2>
-          <p className="text-[10px] text-muted-foreground">
+          <p className="text-10 text-muted-foreground">
             {trx('{{count}} nền tảng', { count: catalog.length })}
             {connectedCount > 0 && <span className="text-green-500"> {trx('· {{connectedCount}} đã kết nối', { connectedCount })}</span>}
           </p>
@@ -476,17 +472,20 @@ function IntegrationSection({ sectionKey, catalog, savedList, onSelect }: {
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 mb-8">
         {catalog.map(item => {
           const saved = savedList.find(s => s.type === item.type);
-          const connected = !!saved?.connectedAt;
+          const isShipNhanh = item.type === NHANH_SHIP_TYPE;
+          const ship = isShipNhanh ? shipCardStatus(shipStatus) : null;
+          const connected = isShipNhanh ? !!ship?.connected : !!saved?.connectedAt;
+          const statusLabel = isShipNhanh
+            ? ship!.label
+            : connected ? tr('Đã kết nối') : saved ? tr('Chưa xác nhận') : tr('Chưa kết nối');
           return (
             <button
               key={item.type}
               onClick={() => onSelect(item, saved)}
-              className="text-left p-4 rounded-xl border border-border hover:border-blue-500 bg-card hover:bg-muted transition-all group"
+              className="text-left p-4 rounded-xl border border-border hover:border-blue-500 bg-card hover:bg-muted transition-colors group press-lg"
             >
               <div className="flex items-start gap-3">
-                <div className={`w-10 h-10 rounded-lg ${item.color} flex items-center justify-center text-xl flex-shrink-0 text-white-important`}>
-                  {item.icon}
-                </div>
+                <BrandLogo brand={integrationBrand(item.type)} size={40} className="flex-shrink-0" fallback={item.icon} fallbackClassName={`${item.color} text-white-important`} />
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 mb-1">
                     <span className="font-medium text-foreground text-sm">{item.name}</span>
@@ -497,10 +496,10 @@ function IntegrationSection({ sectionKey, catalog, savedList, onSelect }: {
               <div className="mt-3 flex items-center justify-between">
                 <span className={`text-xs flex items-center gap-1 ${connected ? 'text-green-400' : 'text-muted-foreground'}`}>
                   <span className={`w-1.5 h-1.5 rounded-full ${connected ? 'bg-green-400' : 'bg-accent'}`}/>
-                  {connected ? tr('Đã kết nối') : saved ? tr('Chưa xác nhận') : tr('Chưa kết nối')}
+                  {statusLabel}
                 </span>
                 <span className="text-xs text-blue-400 opacity-0 group-hover:opacity-100 transition-opacity">
-                  {saved ? tr('Cấu hình →') : tr('Kết nối →')}
+                  {saved || connected ? tr('Cấu hình →') : tr('Kết nối →')}
                 </span>
               </div>
             </button>
@@ -520,6 +519,10 @@ export default function IntegrationPage() {
   const [savedList, setSavedList] = useState<SavedIntegration[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedDetail, setSelectedDetail] = useState<{ catalogItem: CatalogItem; saved?: SavedIntegration } | null>(null);
+  const [showNhanhShip, setShowNhanhShip] = useState(false);
+  // Ship Nhanh card state (no key-based row, no saved record until connected): follow the connection store.
+  const shipStatus = useNhanhShipStore(s => s.state?.status ?? null);
+  const refreshShipState = useNhanhShipStore(s => s.refresh);
   const [activeTab, setActiveTab] = useState<TabKey>('all');
   const [webhookPort, setWebhookPort] = useState<number>(9888);
   // Webhook receiving address currently running (read only): turn it on / off in Settings → Internet & Cloud → Internet address
@@ -557,6 +560,8 @@ export default function IntegrationPage() {
 
   useEffect(() => { loadList(); }, [loadList]);
 
+  useEffect(() => { void refreshShipState(); }, [refreshShipState]);
+
   useEffect(() => {
     const unsub = ipc.on?.('tunnel:changed', (data: { url: string | null }) => {
       setTunnelUrl(data?.url ?? null);
@@ -578,8 +583,21 @@ export default function IntegrationPage() {
   };
 
   const handleSelectItem = (item: CatalogItem, saved?: SavedIntegration) => {
+    // Ship Nhanh never opens the key-based detail page: it has its own connection page.
+    if (item.type === NHANH_SHIP_TYPE) {
+      setShowNhanhShip(true);
+      return;
+    }
     setSelectedDetail({ catalogItem: item, saved });
   };
+
+  if (showNhanhShip) {
+    return (
+      <NhanhShipPage
+        onBack={() => { setShowNhanhShip(false); void loadList(); }}
+      />
+    );
+  }
 
   if (selectedDetail) {
     return (
@@ -615,7 +633,7 @@ export default function IntegrationPage() {
 
           {isOfflineEmployee ? (
             <div className="flex flex-col items-center justify-center h-full py-20 text-center text-muted-foreground">
-              <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1" className="text-muted-foreground mb-4">
+              <svg width="3rem" height="3rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1" className="text-muted-foreground mb-4">
                 <rect x="2" y="2" width="20" height="20" rx="3" />
                 <path d="M9 12h6M12 9v6" />
               </svg>
@@ -635,6 +653,7 @@ export default function IntegrationPage() {
                   sectionKey={key}
                   catalog={items}
                   savedList={savedList}
+                  shipStatus={shipStatus}
                   onSelect={handleSelectItem}
                 />
               ))}
@@ -651,6 +670,7 @@ export default function IntegrationPage() {
                 sectionKey={activeTab}
                 catalog={CATALOG[activeTab] || []}
                 savedList={savedList}
+                shipStatus={shipStatus}
                 onSelect={handleSelectItem}
               />
 
@@ -681,7 +701,7 @@ function WebhookStatusPill({ tunnelUrl }: { tunnelUrl: string | null }) {
   // App build without the Cloudflare module: follows tunnel:status (an address only when running)
   const url = payments ? (payments.enabled && payments.state === 'active' ? payments.url : null) : tunnelUrl;
   const pending = !url && !!payments?.enabled;
-  const className = 'flex flex-shrink-0 items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-[11px] font-medium text-muted-foreground';
+  const className = 'flex flex-shrink-0 items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-11 font-medium text-muted-foreground';
   const content = (
     <>
       <span className={cn('h-2 w-2 rounded-full', url ? 'bg-success' : pending ? 'bg-warning' : 'bg-accent')} aria-hidden="true" />
@@ -713,7 +733,7 @@ function TopBar({ activeTab, onTabChange, tunnelUrl }: {
         <div className="flex items-center justify-between py-3">
           <div className="flex items-center gap-3">
             <h1 className="text-base font-semibold text-foreground">{trx('<0/> Tích hợp', { 0: <PluginIcon className="w-4 h-4 inline" /> })}</h1>
-            <p className="text-[11px] text-muted-foreground">{tr('Kết nối nền tảng bên ngoài')}</p>
+            <p className="text-11 text-muted-foreground">{tr('Kết nối nền tảng bên ngoài')}</p>
           </div>
           {/* Webhook receiving address: view only, turn it on / off in Settings → Internet & Cloud */}
           <WebhookStatusPill tunnelUrl={tunnelUrl} />

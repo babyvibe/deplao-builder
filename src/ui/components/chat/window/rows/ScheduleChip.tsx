@@ -38,7 +38,7 @@ export default function ScheduleChip({ msgId, timestamp, text, onCreate, childre
         onClick={e => { e.stopPropagation(); onCreate(); }}
         onDoubleClick={e => e.stopPropagation()}
         title={tr('Tạo lịch hẹn {{when}}', { when })}
-        className="inline-flex min-w-0 items-center gap-1 rounded-full bg-foreground/[0.06] px-2 py-0.5 text-[11px] font-medium text-foreground/80 transition-colors hover:bg-foreground/[0.12] hover:text-foreground select-none"
+        className="inline-flex min-w-0 items-center gap-1 rounded-full bg-foreground/[0.06] px-2 py-0.5 text-11 font-medium text-foreground/80 transition-colors hover:bg-foreground/[0.12] hover:text-foreground select-none"
       >
         <CalendarIcon className="h-3 w-3 flex-shrink-0 text-primary" />
         <span className="truncate">{trx('Tạo lịch hẹn <0>· {{when}}</0>', { 0: <span className="font-normal opacity-70" />, when })}</span>

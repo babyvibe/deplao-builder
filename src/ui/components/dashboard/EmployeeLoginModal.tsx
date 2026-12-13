@@ -2,9 +2,20 @@ import React, { useState } from 'react';
 import ipc from '@/lib/ipc';
 import { useAppStore } from '@/store/app/appStore';
 import { useWorkspaceStore } from '@/store/app/workspaceStore';
-import { Spinner } from '@/components/common/PageLoading';import { UserIcon } from '@/components/common/icons';
+import { UserIcon } from '@/components/common/icons';
 import { tr } from '../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import {
+  Button,
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  FormField,
+  Input,
+} from '@/components/ui';
 
 
 /** Build normalized Boss URL - handles both IP:Port and full tunnel URL */
@@ -104,99 +115,91 @@ export default function EmployeeLoginModal({ onClose }: Props) {
     : step === 'switching' ? tr('Đang chuyển workspace...')
     : tr('Đăng nhập');
 
+  const dirty = !!(name || ip || username || password);
+
   return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50" onClick={onClose}>
-      <div className="bg-card rounded-2xl w-full max-w-md shadow-2xl border border-border" onClick={e => e.stopPropagation()}>
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-border">
-          <h2 className="text-foreground font-semibold">{trx('<0/> Đăng nhập nhân viên', { 0: <UserIcon className="w-4 h-4 inline" /> })}</h2>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground">
-            <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor">
-              <path d="M6.28 5.22a.75.75 0 00-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 101.06 1.06L10 11.06l3.72 3.72a.75.75 0 101.06-1.06L11.06 10l3.72-3.72a.75.75 0 00-1.06-1.06L10 8.94 6.28 5.22z"/>
-            </svg>
-          </button>
-        </div>
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }} size="md" dirty={dirty}>
+      <DialogHeader>
+        <DialogTitle>{trx('<0/> Đăng nhập nhân viên', { 0: <UserIcon className="size-4 inline" /> })}</DialogTitle>
+        <DialogClose />
+      </DialogHeader>
 
-        {/* Body */}
-        <div className="px-6 py-5 space-y-4">
-          <p className="text-muted-foreground text-sm">
-            {tr('Nhập thông tin kết nối tới máy Boss để đăng nhập dưới vai trò nhân viên.')}
-          </p>
+      <DialogBody className="space-y-4">
+        <p className="text-muted-foreground text-sm">
+          {tr('Nhập thông tin kết nối tới máy Boss để đăng nhập dưới vai trò nhân viên.')}
+        </p>
 
-          <div>
-            <label className="text-xs text-muted-foreground font-medium mb-1 block">{tr('Tên workspace (tùy chọn)')}</label>
-            <input
-              value={name}
-              onChange={e => setName(e.target.value)}
-              placeholder={tr('VD: NV Công ty ABC')}
-              className="w-full text-sm bg-muted border border-input rounded-lg px-3 py-2 text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500"
-            />
-          </div>
+        <FormField label={tr('Tên workspace (tùy chọn)')} htmlFor="employee-workspace-name">
+          <Input
+            id="employee-workspace-name"
+            value={name}
+            onChange={e => setName(e.target.value)}
+            placeholder={tr('VD: NV Công ty ABC')}
+          />
+        </FormField>
 
-          <div className="flex gap-2">
-            <div className="flex-1">
-              <label className="text-xs text-muted-foreground font-medium mb-1 block">{tr('Địa chỉ BOSS')}</label>
-              <input
+        <div className="flex gap-2">
+          <div className="min-w-0 flex-1">
+            <FormField label={tr('Địa chỉ BOSS')} htmlFor="employee-boss-address">
+              <Input
+                id="employee-boss-address"
                 value={ip}
                 onChange={e => setIp(e.target.value)}
                 placeholder={tr('192.168.1.100 hoặc https://xxxx.loca.lt')}
-                className="w-full text-sm bg-muted border border-input rounded-lg px-3 py-2 text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500"
               />
-            </div>
-            {!ip.startsWith('http') && (
-            <div className="w-20">
-              <label className="text-xs text-muted-foreground font-medium mb-1 block">{tr('Port')}</label>
-              <input
+            </FormField>
+          </div>
+          {!ip.startsWith('http') && (
+          <div className="w-20 flex-shrink-0">
+            <FormField label={tr('Port')} htmlFor="employee-boss-port">
+              <Input
+                id="employee-boss-port"
                 value={port}
                 onChange={e => setPort(e.target.value)}
                 placeholder="9900"
-                className="w-full text-sm bg-muted border border-input rounded-lg px-3 py-2 text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500"
               />
-            </div>
-            )}
+            </FormField>
           </div>
-
-          <div>
-            <label className="text-xs text-muted-foreground font-medium mb-1 block">{tr('Tên đăng nhập')}</label>
-            <input
-              value={username}
-              onChange={e => setUsername(e.target.value)}
-              placeholder={tr('username')}
-              className="w-full text-sm bg-muted border border-input rounded-lg px-3 py-2 text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500"
-            />
-          </div>
-
-          <div>
-            <label className="text-xs text-muted-foreground font-medium mb-1 block">{tr('Mật khẩu')}</label>
-            <input
-              value={password}
-              onChange={e => setPassword(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter') handleLogin(); }}
-              placeholder="••••••••"
-              type="password"
-              className="w-full text-sm bg-muted border border-input rounded-lg px-3 py-2 text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500"
-            />
-          </div>
-
-          {error && (
-            <div className="bg-red-900/30 border border-red-700 rounded-lg p-2.5 text-red-400 text-xs">
-              {error}
-            </div>
           )}
-
-          <button
-            onClick={handleLogin}
-            disabled={loading || !ip.trim() || !username.trim() || !password.trim()}
-            className="w-full text-sm font-medium text-white bg-blue-600 hover:bg-blue-500 px-4 py-2.5 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-          >
-            {loading && (
-              <Spinner size={4} />
-            )}
-            {stepLabel}
-          </button>
         </div>
-      </div>
-    </div>
+
+        <FormField label={tr('Tên đăng nhập')} htmlFor="employee-username">
+          <Input
+            id="employee-username"
+            value={username}
+            onChange={e => setUsername(e.target.value)}
+            placeholder={tr('username')}
+            spellCheck={false}
+          />
+        </FormField>
+
+        <FormField label={tr('Mật khẩu')} htmlFor="employee-password">
+          <Input
+            id="employee-password"
+            value={password}
+            onChange={e => setPassword(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter') handleLogin(); }}
+            placeholder="••••••••"
+            type="password"
+          />
+        </FormField>
+
+        {error && (
+          <div className="bg-red-900/30 border border-red-700 rounded-lg p-2.5 text-red-400 text-xs">
+            {error}
+          </div>
+        )}
+      </DialogBody>
+
+      <DialogFooter>
+        <Button
+          onClick={handleLogin}
+          loading={loading}
+          className="w-full"
+        >
+          {stepLabel}
+        </Button>
+      </DialogFooter>
+    </Dialog>
   );
 }
-

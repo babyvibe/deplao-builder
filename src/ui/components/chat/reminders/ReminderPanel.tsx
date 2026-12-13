@@ -1,4 +1,3 @@
-import DateInputVN from '@/components/common/inputs/DateInputVN';
 import React, { useEffect, useRef, useState } from 'react';
 import ipc, { buildZaloAuth } from '@/lib/ipc';
 import { useAccountStore } from '@/store/accounts/accountStore';
@@ -7,6 +6,8 @@ import { Spinner } from '@/components/common/PageLoading';
 import { BellIcon, CalendarIcon, CheckIcon, ClockIcon, CloseIcon, LightbulbIcon, PinIcon, StarIcon, TargetIcon } from '@/components/common/icons';
 import { tr, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { scalePx } from '@/lib/app/uiScale';
+import { Select, Input, Button, DateInput, Dialog, DialogHeader, DialogTitle, DialogBody, DialogFooter } from '@/components/ui';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -143,25 +144,28 @@ export default function ReminderPanel({ threadId, threadType, onClose, anchorRef
   const notifTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // ── Popup positioning (anchor to toolbar button or default bottom-right) ──
-  const POPUP_WIDTH = 380;
+  const POPUP_WIDTH = 380; // design width at the 16px root, rendered via scalePx (JS math) and rem (style)
   const [popupStyle, setPopupStyle] = useState<React.CSSProperties>({
-    position: 'fixed', opacity: 0, transform: 'translateY(8px)', pointerEvents: 'none',
+    position: 'fixed', opacity: 0, transform: 'translateY(0.5rem)', pointerEvents: 'none',
   });
 
   useEffect(() => {
     const btn = anchorRef?.current;
     const rect = btn?.getBoundingClientRect();
     let base: React.CSSProperties;
+    // Measured DOM values and JS math are real px: scale the design px constants first.
+    const width = scalePx(POPUP_WIDTH);
+    const gap = scalePx(8);
     if (rect) {
-      let left = rect.left + rect.width / 2 - POPUP_WIDTH / 2;
-      left = Math.max(8, Math.min(left, window.innerWidth - POPUP_WIDTH - 8));
-      const bottom = window.innerHeight - rect.top + 8;
-      const maxH = Math.min(540, rect.top - 16);
-      base = { position: 'fixed', bottom, left, width: POPUP_WIDTH, maxHeight: maxH, zIndex: 9999 };
+      let left = rect.left + rect.width / 2 - width / 2;
+      left = Math.max(gap, Math.min(left, window.innerWidth - width - gap));
+      const bottom = window.innerHeight - rect.top + gap;
+      const maxH = Math.min(scalePx(540), rect.top - scalePx(16));
+      base = { position: 'fixed', bottom, left, width, maxHeight: maxH, zIndex: 9999 };
     } else {
-      base = { position: 'fixed', bottom: 80, right: 16, width: POPUP_WIDTH, maxHeight: 520, zIndex: 9999 };
+      base = { position: 'fixed', bottom: scalePx(80), right: scalePx(16), width, maxHeight: scalePx(520), zIndex: 9999 };
     }
-    setPopupStyle({ ...base, opacity: 0, transform: 'translateY(10px)', pointerEvents: 'none', transition: 'opacity 0.18s ease, transform 0.18s ease' });
+    setPopupStyle({ ...base, opacity: 0, transform: 'translateY(0.625rem)', pointerEvents: 'none', transition: 'opacity 0.18s ease, transform 0.18s ease' });
     requestAnimationFrame(() => requestAnimationFrame(() => {
       setPopupStyle({ ...base, opacity: 1, transform: 'translateY(0)', pointerEvents: 'auto', transition: 'opacity 0.18s ease, transform 0.18s ease' });
     }));
@@ -171,6 +175,8 @@ export default function ReminderPanel({ threadId, threadType, onClose, anchorRef
   useEffect(() => {
     const handler = (e: MouseEvent) => {
       if (panelRef.current && panelRef.current.contains(e.target as Node)) return;
+      // The create / edit form is a Dialog rendered in a portal: clicks inside it are not outside clicks
+      if ((e.target as Element | null)?.closest?.('[data-reminder-form]')) return;
       onClose();
     };
     const t = setTimeout(() => document.addEventListener('mousedown', handler), 150);
@@ -382,24 +388,24 @@ export default function ReminderPanel({ threadId, threadType, onClose, anchorRef
       <div className="flex items-center gap-2 px-4 py-3 border-b border-border flex-shrink-0">
         <span className="flex-1 text-sm font-semibold text-foreground">{trx('<0/> Nhắc hẹn', { 0: <ClockIcon className="w-4 h-4 inline" /> })}</span>
         <button onClick={openCreate}
-          className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-blue-600 bg-blue-600/20 text-blue-400 hover:text-white transition-colors"
-          title={tr('Tạo nhắc hẹn mới')}>
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+          className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-blue-600 bg-blue-600/20 text-blue-400 hover:text-white transition-colors press-sm"
+          title={tr('Tạo nhắc hẹn mới…')}>
+          <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
             <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
           </svg>
         </button>
         <button onClick={loadReminders} disabled={loading}
-          className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-muted text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
+          className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-muted text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50 press-sm"
           title={tr('Tải lại')}>
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={loading ? 'animate-spin' : ''}>
+          <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={loading ? 'animate-spin' : ''}>
             <path d="M23 4v6h-6"/><path d="M1 20v-6h6"/>
             <path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/>
           </svg>
         </button>
         <button onClick={onClose}
-          className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+          className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-muted text-muted-foreground hover:text-foreground transition-colors press-sm"
           title={tr('Đóng')}>
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
           </svg>
         </button>
@@ -421,7 +427,7 @@ export default function ReminderPanel({ threadId, threadType, onClose, anchorRef
               activeTab === 'upcoming'
                 ? 'bg-blue-600 text-white'
                 : 'text-muted-foreground hover:text-foreground hover:bg-muted'
-            }`}
+            } press`}
           >
             {trx('Sắp tới {{v1}}', { v1: tabCounts.upcoming > 0 && `(${tabCounts.upcoming})` })}
           </button>
@@ -431,7 +437,7 @@ export default function ReminderPanel({ threadId, threadType, onClose, anchorRef
               activeTab === 'past'
                 ? 'bg-blue-600 text-white'
                 : 'text-muted-foreground hover:text-foreground hover:bg-muted'
-            }`}
+            } press`}
           >
             {trx('Đã qua {{v1}}', { v1: tabCounts.past > 0 && `(${tabCounts.past})` })}
           </button>
@@ -441,7 +447,7 @@ export default function ReminderPanel({ threadId, threadType, onClose, anchorRef
               activeTab === 'cancelled'
                 ? 'bg-blue-600 text-white'
                 : 'text-muted-foreground hover:text-foreground hover:bg-muted'
-            }`}
+            } press`}
           >
             {trx('Đã huỷ {{v1}}', { v1: tabCounts.cancelled > 0 && `(${tabCounts.cancelled})` })}
           </button>
@@ -449,15 +455,19 @@ export default function ReminderPanel({ threadId, threadType, onClose, anchorRef
       )}
 
       {/* Form */}
-      {formOpen && (
-        <div className="mx-3 my-2 bg-muted border border-input rounded-xl p-3 flex-shrink-0 space-y-3">
-          <p className="text-xs font-semibold text-foreground">{editingId ? tr('Chỉnh sửa nhắc hẹn') : tr('Tạo nhắc hẹn mới')}</p>
+      <Dialog open={formOpen} onOpenChange={next => { if (!next && !saving) setFormOpen(false); }} size="sm"
+        data-reminder-form dirty={!editingId && form.title.trim() !== ''}>
+        <DialogHeader>
+          <DialogTitle>{editingId ? tr('Chỉnh sửa nhắc hẹn') : tr('Tạo nhắc hẹn mới')}</DialogTitle>
+        </DialogHeader>
+        <DialogBody className="gap-3 pb-5 pt-5">
+
           <div>
             <label className="block text-xs text-muted-foreground mb-1">{tr('Tiêu đề')}</label>
-            <input value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value }))}
+            <Input value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value }))}
               placeholder={tr('Nhập tiêu đề nhắc hẹn...')}
               autoFocus
-              className="w-full bg-muted border border-input rounded-lg px-3 py-1.5 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500 transition-colors"
+              className="w-full"
             />
           </div>
           <div>
@@ -465,7 +475,7 @@ export default function ReminderPanel({ threadId, threadType, onClose, anchorRef
             <div className="flex gap-1 flex-wrap">
               {EMOJI_OPTIONS.map(opt => (
                 <button key={opt.icon} onClick={() => setForm(f => ({ ...f, emoji: opt.icon }))}
-                  className={`w-8 h-8 rounded-lg text-base flex items-center justify-center transition-colors ${form.emoji === opt.icon ? 'bg-primary text-primary-foreground' : 'hover:bg-accent'}`}>
+                  className={`w-8 h-8 rounded-lg text-base flex items-center justify-center transition-colors ${form.emoji === opt.icon ? 'bg-primary text-primary-foreground' : 'hover:bg-accent'} press-sm`}>
                   {opt.component}
                 </button>
               ))}
@@ -476,38 +486,30 @@ export default function ReminderPanel({ threadId, threadType, onClose, anchorRef
             <div className="flex gap-1.5 flex-wrap">
               {COLOR_OPTIONS.map(c => (
                 <button key={c.value} onClick={() => setForm(f => ({ ...f, color: c.value }))} title={c.label}
-                  className={`w-6 h-6 rounded-full border-2 transition-all ${form.color === c.value ? 'border-white scale-110' : 'border-transparent hover:scale-105'}`}
+                  className={`w-6 h-6 rounded-full border-2 transition-[color,background-color,border-color,transform] ${form.color === c.value ? 'border-white scale-110' : 'border-transparent hover:scale-105'}`}
                   style={{ backgroundColor: c.hex }} />
               ))}
             </div>
           </div>
           <div>
             <label className="block text-xs text-muted-foreground mb-1">{tr('Thời gian')}</label>
-            <DateInputVN type="datetime-local" value={toDatetimeLocal(form.startTime)}
+            <DateInput type="datetime-local" value={toDatetimeLocal(form.startTime)}
               onChange={e => setForm(f => ({ ...f, startTime: fromDatetimeLocal(e.target.value) }))}
-              className="w-full bg-muted border border-input rounded-lg px-3 py-1.5 text-sm text-foreground focus:outline-none focus:border-blue-500 transition-colors"
             />
           </div>
           <div>
             <label className="block text-xs text-muted-foreground mb-1">{tr('Lặp lại')}</label>
-            <select value={form.repeat} onChange={e => setForm(f => ({ ...f, repeat: Number(e.target.value) as ReminderRepeatMode }))}
-              className="w-full bg-muted border border-input rounded-lg px-3 py-1.5 text-sm text-foreground focus:outline-none focus:border-blue-500 transition-colors">
+            <Select value={form.repeat} onChange={e => setForm(f => ({ ...f, repeat: Number(e.target.value) as ReminderRepeatMode }))}
+ wrapperClassName="w-full">
               {Object.entries(REPEAT_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            </select>
+            </Select>
           </div>
-          <div className="flex gap-2">
-            <button onClick={() => setFormOpen(false)} disabled={saving}
-              className="flex-1 py-1.5 rounded-lg border border-input text-foreground/80 text-sm hover:bg-muted transition-colors disabled:opacity-50">
-              {tr('Huỷ')}
-            </button>
-            <button onClick={handleSave} disabled={saving}
-              className="flex-1 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium transition-colors disabled:opacity-50 flex items-center justify-center gap-1">
-              {saving && <Spinner size={3} />}
-              {editingId ? tr('Cập nhật') : tr('Tạo')}
-            </button>
-          </div>
-        </div>
-      )}
+        </DialogBody>
+        <DialogFooter>
+          <Button variant="secondary" onClick={() => setFormOpen(false)} disabled={saving}>{tr('Huỷ')}</Button>
+          <Button onClick={handleSave} loading={saving}>{editingId ? tr('Cập nhật') : tr('Tạo')}</Button>
+        </DialogFooter>
+      </Dialog>
 
       {/* List */}
       <div className="flex-1 overflow-y-auto px-3 pb-3 min-h-0">
@@ -545,18 +547,18 @@ export default function ReminderPanel({ threadId, threadType, onClose, anchorRef
                       </div>
                       <div className="flex gap-1 flex-shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
                         <button onClick={() => openEdit(r)} title={tr('Chỉnh sửa')}
-                          className="w-6 h-6 rounded flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-accent transition-colors">
-                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                          className="w-6 h-6 rounded flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-accent transition-colors press-sm">
+                          <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                             <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/>
                             <path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/>
                           </svg>
                         </button>
                         <button onClick={() => handleDelete(r)} disabled={deletingId === r.id} title={tr('Xoá')}
-                          className="w-6 h-6 rounded flex items-center justify-center text-muted-foreground hover:text-red-400 hover:bg-accent transition-colors disabled:opacity-40">
+                          className="w-6 h-6 rounded flex items-center justify-center text-muted-foreground hover:text-red-400 hover:bg-accent transition-colors disabled:opacity-40 press-sm">
                           {deletingId === r.id ? (
                             <Spinner size={3} />
                           ) : (
-                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                            <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                               <polyline points="3 6 5 6 21 6"/>
                               <path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/>
                               <path d="M10 11v6M14 11v6"/>
@@ -567,15 +569,15 @@ export default function ReminderPanel({ threadId, threadType, onClose, anchorRef
                       </div>
                     </div>
                     <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
-                      <span className={`inline-flex items-center gap-1 text-[11px] ${isPast ? 'text-muted-foreground' : 'text-blue-400'}`}>
-                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <span className={`inline-flex items-center gap-1 text-11 ${isPast ? 'text-muted-foreground' : 'text-blue-400'}`}>
+                        <svg width="0.625rem" height="0.625rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                           <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
                         </svg>
                         {displayTime ? formatReminderTime(displayTime) : tr('Chưa đặt giờ')}
                       </span>
                       {r.repeat !== ReminderRepeatMode.None && (
-                        <span className="inline-flex items-center gap-0.5 text-[11px] text-orange-400 bg-orange-900/30 px-1.5 py-0.5 rounded-full">
-                          <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                        <span className="inline-flex items-center gap-0.5 text-11 text-orange-400 bg-orange-900/30 px-1.5 py-0.5 rounded-full">
+                          <svg width="0.5rem" height="0.5rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                             <path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 014-4h14"/>
                             <path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 01-4 4H3"/>
                           </svg>

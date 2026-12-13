@@ -9,6 +9,7 @@ import ipc from '@/lib/ipc';
 import { useAppStore } from '@/store/app/appStore';
 import { showConfirm } from '@/components/common/ConfirmDialog';
 import { AlertIcon, CheckIcon, RefreshIcon, TrashIcon, WebhookIcon } from '@/components/common/icons';
+import { Checkbox } from '@/components/ui';
 import {
   WEBHOOK_EVENT_OPTIONS, defaultWebhookEvents, webhookEventLabel,
   type PosWebhookListResponse, type PosWebhookView, type WebhookOwnership, type WebhookRegistrationType,
@@ -117,43 +118,40 @@ export default function WebhookRegistrationCard({ type, name, integrationId, onC
       <div className="mb-3 flex items-center justify-between">
         <h2 className="text-sm font-semibold text-foreground/80">{trx('<0/> Đăng ký webhook tự động', { 0: <WebhookIcon className="w-4 h-4 inline" /> })}</h2>
         {integrationId && (
-          <button type="button" onClick={() => { void load(); }} className="text-[11px] text-muted-foreground hover:text-foreground">
+          <button type="button" onClick={() => { void load(); }} className="text-11 text-muted-foreground hover:text-foreground">
             {trx('<0/> Làm mới', { 0: <RefreshIcon className="w-3.5 h-3.5 inline" /> })}
           </button>
         )}
       </div>
       <div className="bg-card rounded-xl p-4 space-y-3">
-        <p className="text-[11px] leading-relaxed text-muted-foreground">{INTRO[type]}</p>
+        <p className="text-11 leading-relaxed text-muted-foreground">{INTRO[type]}</p>
 
         {!integrationId ? (
-          <p className="text-[11px] text-subtle-foreground">{trx('Bấm <0>Kết nối</0> để lưu kết nối trước, rồi quay lại đăng ký webhook.', { 0: <strong className="text-foreground" /> })}</p>
+          <p className="text-11 text-subtle-foreground">{trx('Bấm <0>Kết nối</0> để lưu kết nối trước, rồi quay lại đăng ký webhook.', { 0: <strong className="text-foreground" /> })}</p>
         ) : (
           <>
             {state && !address && (
-              <div role="alert" className="rounded-xl border border-warning/40 bg-warning/10 px-4 py-2.5 text-[11px] text-foreground">
+              <div role="alert" className="rounded-xl border border-warning/40 bg-warning/10 px-4 py-2.5 text-11 text-foreground">
                 {trx('<0/> Chưa bật địa chỉ nhận webhook — bật <1>Thanh toán, tích hợp</1> ở Cài đặt → Internet & Cloud → Địa chỉ Internet rồi bấm Làm mới.', { 0: <AlertIcon className="w-4 h-4 inline text-warning" />, 1: <strong /> })}
               </div>
             )}
             {address && state?.temporary && (
-              <div role="alert" className="rounded-xl border border-warning/40 bg-warning/10 px-4 py-2.5 text-[11px] text-foreground">
+              <div role="alert" className="rounded-xl border border-warning/40 bg-warning/10 px-4 py-2.5 text-11 text-foreground">
                 {trx('<0/> Đang dùng địa chỉ tạm (đổi mỗi lần khởi động lại Deplao) — sau mỗi lần mở lại phải bấm Đăng ký webhook để {{name}} gửi tới địa chỉ mới. Dùng Cloudflare tự động để có địa chỉ cố định.', { 0: <AlertIcon className="w-4 h-4 inline text-warning" />, name })}
               </div>
             )}
 
             <div>
-              <p className="mb-1.5 text-[11px] font-medium text-foreground">{tr('Sự kiện gửi về Deplao')}</p>
+              <p className="mb-1.5 text-11 font-medium text-foreground">{tr('Sự kiện gửi về Deplao')}</p>
               <div className="grid gap-1 sm:grid-cols-2">
                 {WEBHOOK_EVENT_OPTIONS[type].map(option => (
-                  <label key={option.value} className="flex cursor-pointer items-center gap-2 text-[11px] text-muted-foreground">
-                    <input
-                      type="checkbox"
-                      checked={events.includes(option.value)}
-                      onChange={() => toggleEvent(option.value)}
-                      className="h-3.5 w-3.5 accent-blue-600"
-                    />
-                    <span className="text-foreground">{option.label}</span>
-                    <span className="font-mono text-[10px] text-subtle-foreground">{option.value}</span>
-                  </label>
+                  <Checkbox
+                    key={option.value}
+                    checked={events.includes(option.value)}
+                    onCheckedChange={() => toggleEvent(option.value)}
+                    label={option.label}
+                    description={<span className="font-mono text-10 text-subtle-foreground">{option.value}</span>}
+                  />
                 ))}
               </div>
             </div>
@@ -163,36 +161,36 @@ export default function WebhookRegistrationCard({ type, name, integrationId, onC
                 type="button"
                 onClick={() => { void register(); }}
                 disabled={busy || events.length === 0 || !address}
-                className="px-4 py-2 text-sm rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition-colors disabled:opacity-50"
+                className="px-4 py-2 text-sm rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition-colors disabled:opacity-50 press"
               >
                 {busy ? tr('Đang xử lý...') : tr('Đăng ký webhook')}
               </button>
               {message && (
-                <p className={`text-[11px] ${message.ok ? 'text-success' : 'text-destructive'}`}>
+                <p className={`text-11 ${message.ok ? 'text-success' : 'text-destructive'}`}>
                   {message.ok ? <CheckIcon className="w-3.5 h-3.5 inline" /> : <AlertIcon className="w-3.5 h-3.5 inline" />} {message.text}
                 </p>
               )}
             </div>
 
             {state?.success === false && state.error && !message && (
-              <p className="text-[11px] text-destructive"><AlertIcon className="w-3.5 h-3.5 inline" /> {state.error}</p>
+              <p className="text-11 text-destructive"><AlertIcon className="w-3.5 h-3.5 inline" /> {state.error}</p>
             )}
 
             <div className="space-y-1.5">
-              <p className="text-[11px] font-medium text-foreground">{trx('Webhook đang có trên {{name}}', { name })}</p>
+              <p className="text-11 font-medium text-foreground">{trx('Webhook đang có trên {{name}}', { name })}</p>
               {loading ? (
-                <p className="text-[11px] text-subtle-foreground">{tr('Đang tải...')}</p>
+                <p className="text-11 text-subtle-foreground">{tr('Đang tải...')}</p>
               ) : webhooks.length === 0 ? (
-                <p className="text-[11px] text-subtle-foreground">{tr('Chưa có webhook nào.')}</p>
+                <p className="text-11 text-subtle-foreground">{tr('Chưa có webhook nào.')}</p>
               ) : webhooks.map(webhook => (
                 <div key={webhook.id} className="flex items-center gap-2 rounded-lg bg-muted/50 px-3 py-2">
                   <div className="min-w-0 flex-1">
-                    <p className="text-[11px] text-foreground">
-                      {webhookEventLabel(type, webhook.event)} <span className="font-mono text-[10px] text-subtle-foreground">{webhook.event}</span>
+                    <p className="text-11 text-foreground">
+                      {webhookEventLabel(type, webhook.event)} <span className="font-mono text-10 text-subtle-foreground">{webhook.event}</span>
                     </p>
-                    <p className="truncate font-mono text-[10px] text-subtle-foreground" title={webhook.url}>{webhook.url}</p>
+                    <p className="truncate font-mono text-10 text-subtle-foreground" title={webhook.url}>{webhook.url}</p>
                   </div>
-                  <span className={`flex-shrink-0 rounded px-1.5 py-0.5 text-[10px] ${OWNERSHIP[webhook.ownership].className}`}>
+                  <span className={`flex-shrink-0 rounded px-1.5 py-0.5 text-10 ${OWNERSHIP[webhook.ownership].className}`}>
                     {OWNERSHIP[webhook.ownership].label}
                   </span>
                   <button

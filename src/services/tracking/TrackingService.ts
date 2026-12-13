@@ -3,11 +3,12 @@
  *
  * - Only runs in the production build (GitHub Actions / NODE_ENV=production).
  * - Local cache: pushes once per day. If a new integrated page appears → track again the same day.
- * - Sends pageId (Zalo UID / Facebook UID / telegram:<id>), machineId, lastTrackedAt to Google Sheets.
+ * - Sends pageId (Zalo UID / Facebook UID / telegram:<id> / whatsapp:<digits> / instagram:<digits>), channel, machineId and
+ *   lastTrackedAt, appVersion (the running app version; a version change re-sends once). The channel lets the backend classify each page (Zalo and Facebook are both bare numeric UIDs).
  * - Does not send other sensitive fields (name, phone, ...).
  * - The purpose is to support renewing premium features; no personal information is collected.
  *
- * Only sends integrated pages with a real UID (trackedPageIds): the accounts in use across the workspaces on this machine (does not
+ * Only sends integrated pages with a real UID (trackedPages): the accounts in use across the workspaces on this machine (does not
  * read employee workspaces, those pages belong to the Boss). No page → nothing is sent. Before 23/10/2026 the machine had no
  * page (or only Telegram, which was filtered wrongly) and sent "machine:<id>", and the machineId was regenerated at each use, so a new machine
  * created 2 junk rows on the same day.
@@ -28,8 +29,18 @@ import axios from 'axios';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
+/** App channel of a tracked page. A legacy accounts row with channel 'telegram' is sent as 'telegram'. */
+export type TrackedChannel = 'zalo' | 'facebook' | 'telegram_user' | 'telegram_bot' | 'telegram' | 'whatsapp' | 'instagram';
+
+export interface TrackedPage {
+  pageId: string;
+  channel: TrackedChannel;
+}
+
 interface TrackingPayload {
   pageId: string;
+  channel: TrackedChannel;
+  appVersion: string;
   machineId: string;
   lastTrackedAt: string;
 }
@@ -38,7 +49,9 @@ interface TrackingCache {
   machineId: string;
   lastTrackedDate: string;       // ISO date string "YYYY-MM-DD"
   lastTrackedAt: string;         // ISO datetime string
-  trackedPageIds: string[];      // List of pageIds tracked most recently
+  trackedPageKeys?: string[];    // "channel|pageId" keys tracked most recently (sorted)
+  trackedAppVersion?: string;    // App version sent with the last tracking (missing in old caches → counts as different)
+  trackedPageIds?: string[];     // Legacy (before channels were sent): ignored, counts as different
 }
 
 interface TrackingApiResponse {
@@ -73,26 +86,38 @@ const DEFAULT_DB_NAME = 'deplao-tool.db';
 const PLATFORM_UID = /^\d{5,20}$/;
 
 /**
- * Pages sent to tracking: the accounts in use (accounts.is_active = 1) with a real UID: Zalo / Facebook: the UID;
- * personal Telegram + bot: "telegram:<id>"; plus the connected Facebook accounts in fb_accounts (an older version may lack the accounts
- * row). Unknown channels / IDs that are not UIDs are dropped. No page → [] (nothing is sent).
+ * Pages sent to tracking: the accounts in use (accounts.is_active = 1) with a real UID, each with its channel. pageId formats
+ * (the backend keys licence rows by them, never change): Zalo / Facebook: the bare UID; personal Telegram + bot: "telegram:<id>";
+ * WhatsApp / Instagram: "whatsapp:<digits>" / "instagram:<digits>". Plus the connected Facebook accounts in fb_accounts (an older
+ * version may lack the accounts row; the accounts row wins). Unknown channels / IDs that are not UIDs are dropped.
+ * Sorted by pageId; no page → [] (nothing is sent).
  */
-export function trackedPageIds(accounts: TrackedAccountRow[], facebookAccounts: TrackedFacebookRow[]): string[] {
-  const ids = new Set<string>();
+export function trackedPages(accounts: TrackedAccountRow[], facebookAccounts: TrackedFacebookRow[]): TrackedPage[] {
+  const pages = new Map<string, TrackedPage>();
+  const add = (pageId: string, channel: TrackedChannel) => { if (!pages.has(pageId)) pages.set(pageId, { pageId, channel }); };
   for (const acc of accounts) {
     if (acc.is_active !== undefined && acc.is_active !== null && Number(acc.is_active) !== 1) continue;
-    const uid = String(acc.zalo_id ?? '').trim();
-    if (!PLATFORM_UID.test(uid)) continue;
+    const rawId = String(acc.zalo_id ?? '').trim();
     const channel = String(acc.channel || 'zalo');
-    if (channel === 'zalo' || channel === 'facebook') ids.add(uid);
-    else if (channel === 'telegram_user' || channel === 'telegram_bot' || channel === 'telegram') ids.add(`telegram:${uid}`);
+    // WhatsApp / Instagram accounts are stored as wa_<digits> / ig_<digits>: tracked as "whatsapp:<digits>" / "instagram:<digits>".
+    const prefixed = /^(wa|ig)_(\d+)$/.exec(rawId);
+    if ((channel === 'whatsapp' || channel === 'instagram') && prefixed) {
+      if (PLATFORM_UID.test(prefixed[2])) add(`${channel}:${prefixed[2]}`, channel);
+      continue;
+    }
+    const uid = rawId;
+    if (!PLATFORM_UID.test(uid)) continue;
+    if (channel === 'zalo' || channel === 'facebook') add(uid, channel);
+    else if (channel === 'telegram_user' || channel === 'telegram_bot' || channel === 'telegram') add(`telegram:${uid}`, channel);
   }
   for (const fb of facebookAccounts) {
     const uid = String(fb.facebook_id ?? '').trim();
-    if (PLATFORM_UID.test(uid) && fb.status !== 'disconnected') ids.add(uid);
+    if (PLATFORM_UID.test(uid) && fb.status !== 'disconnected') add(uid, 'facebook');
   }
-  return Array.from(ids).sort();
+  return Array.from(pages.values()).sort((a, b) => (a.pageId < b.pageId ? -1 : a.pageId > b.pageId ? 1 : 0));
 }
+
+const pageKey = (p: TrackedPage): string => `${p.channel}|${p.pageId}`;
 
 // ─── TrackingService ────────────────────────────────────────────────────────
 
@@ -165,9 +190,9 @@ class TrackingService {
    * Pages integrated on this machine: every local workspace (the default one + other local workspaces), excluding employee
    * workspaces (remote: a copy of the Boss's pages, which the Boss's machine sends itself). Shared for comparing with the cache and the outgoing payload.
    */
-  private collectCurrentPageIds(): string[] {
+  private collectCurrentPages(): TrackedPage[] {
     const db = DatabaseService.getInstance();
-    const read = () => trackedPageIds(db.getAccounts() || [], db.getFBAccounts() || []);
+    const read = () => trackedPages(db.getAccounts() || [], db.getFBAccounts() || []);
     let localDbPaths: string[] = [];
     try {
       const wm = WorkspaceManager.getInstance();
@@ -177,19 +202,19 @@ class TrackingService {
     } catch { /* WorkspaceManager not ready → only read the DB that is open */ }
     if (localDbPaths.length === 0) return read();
 
-    const ids = new Set<string>();
+    const merged = new Map<string, TrackedPage>();
     for (const dbPath of localDbPaths) {
       try {
-        for (const id of db.withDbPath(dbPath, read)) ids.add(id);
+        for (const p of db.withDbPath(dbPath, read)) if (!merged.has(p.pageId)) merged.set(p.pageId, p);
       } catch (err: any) {
         Logger.warn(`[TrackingService] ⚠️ Không đọc được tài khoản của một workspace: ${err.message}`);
       }
     }
-    return Array.from(ids).sort();
+    return Array.from(merged.values()).sort((a, b) => (a.pageId < b.pageId ? -1 : a.pageId > b.pageId ? 1 : 0));
   }
 
   /**
-   * Compare two pageId lists (sorted order).
+   * Compare two key lists (sorted order).
    */
   private areSameIds(a: string[] | undefined, b: string[]): boolean {
     if (!a || a.length !== b.length) return false;
@@ -202,30 +227,33 @@ class TrackingService {
   private async tick(): Promise<void> {
     try {
       const today = new Date().toISOString().slice(0, 10); // "YYYY-MM-DD"
-      const currentIds = this.collectCurrentPageIds();
+      const currentPages = this.collectCurrentPages();
+      const currentKeys = currentPages.map(pageKey).sort();
 
       // No integrated page has a UID → send nothing (no more "machine:<id>" rows)
-      if (currentIds.length === 0) {
+      if (currentPages.length === 0) {
         if (!this.loggedNoPages) Logger.log('[TrackingService] ℹ️ Chưa có trang tích hợp có UID - không gửi tracking');
         this.loggedNoPages = true;
         return;
       }
       this.loggedNoPages = false;
 
-      // If already tracked today and the page list has not changed → skip
+      const appVersion = app.getVersion();
+
+      // If already tracked today, the page list has not changed and the app version is the same → skip
       if (this.cache?.lastTrackedDate === today) {
-        const sameIds = this.areSameIds(this.cache.trackedPageIds, currentIds);
-        if (sameIds) {
-          return; // Already tracked, no new page
+        const sameIds = this.areSameIds(this.cache.trackedPageKeys, currentKeys);
+        if (sameIds && this.cache.trackedAppVersion === appVersion) {
+          return; // Already tracked, nothing new
         }
-        Logger.log('[TrackingService] 🔄 Phát hiện page mới tích hợp - track lại ngay');
+        Logger.log('[TrackingService] 🔄 Page hoặc phiên bản app thay đổi - track lại ngay');
       } else {
         Logger.log('[TrackingService] 📡 Bắt đầu gửi tracking hôm nay...');
       }
 
       const machineId = this.ensureMachineId();
       const lastTrackedAt = this.formatDate(new Date());
-      const payload: TrackingPayload[] = currentIds.map((pageId) => ({ pageId, machineId, lastTrackedAt }));
+      const payload: TrackingPayload[] = currentPages.map((p) => ({ pageId: p.pageId, channel: p.channel, appVersion, machineId, lastTrackedAt }));
       Logger.log(`[TrackingService] 📤 Gửi ${payload.length} page(s) lên API...`);
       await this.postTracking(payload);
 
@@ -234,7 +262,8 @@ class TrackingService {
         machineId,
         lastTrackedDate: today,
         lastTrackedAt: new Date().toISOString(),
-        trackedPageIds: currentIds,
+        trackedPageKeys: currentKeys,
+        trackedAppVersion: appVersion,
       };
       this.saveCache();
 
@@ -279,12 +308,12 @@ class TrackingService {
       if (fs.existsSync(this.cachePath)) {
         const raw = fs.readFileSync(this.cachePath, 'utf-8');
         const parsed = JSON.parse(raw);
-        // Migrate: an old cache without trackedPageIds → reset so it tracks again
-        if (!Array.isArray(parsed.trackedPageIds)) {
-          parsed.trackedPageIds = [];
+        // Migrate: an old cache without trackedPageKeys → empty list, so the next tick sends once with channels
+        if (!Array.isArray(parsed.trackedPageKeys)) {
+          parsed.trackedPageKeys = [];
         }
         this.cache = parsed as TrackingCache;
-        Logger.log(`[TrackingService] 📂 Đã load cache: lastTrackedDate=${this.cache.lastTrackedDate}, trackedPages=${this.cache.trackedPageIds.length}`);
+        Logger.log(`[TrackingService] 📂 Đã load cache: lastTrackedDate=${this.cache.lastTrackedDate}, trackedPages=${this.cache.trackedPageKeys?.length ?? 0}`);
       }
     } catch (err: any) {
       Logger.warn(`[TrackingService] ⚠️ Lỗi đọc cache: ${err.message} - sẽ tạo mới`);
@@ -310,7 +339,7 @@ class TrackingService {
   private ensureMachineId(): string {
     if (this.cache?.machineId) return this.cache.machineId;
     const id = uuidv4();
-    this.cache = { lastTrackedDate: '', lastTrackedAt: '', trackedPageIds: [], ...(this.cache || {}), machineId: id };
+    this.cache = { lastTrackedDate: '', lastTrackedAt: '', trackedPageKeys: [], ...(this.cache || {}), machineId: id };
     Logger.log(`[TrackingService] 🆔 Đã tạo machineId mới: ${id.slice(0, 8)}...`);
     if (this.cachePath) this.saveCache();
     return id;

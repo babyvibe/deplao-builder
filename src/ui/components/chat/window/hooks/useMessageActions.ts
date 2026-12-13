@@ -9,7 +9,7 @@ import { buildStarredSnapshot, starKey } from '@/lib/chat/messages/starredMessag
 import { myDocumentsThreadId } from '@/lib/chat/zalo/myDocuments';
 import { buildPinFromMsg } from '../../messages/PinnedMessages';
 import * as channelIpc from '../../../../lib/channels/channelIpc';
-import { CHANNEL, isFacebook, isNonZalo, isZalo } from '@/lib/channels/channelHelper';
+import { CHANNEL, isFacebook, isInstagram, isNonZalo, isWhatsApp, isZalo } from '@/lib/channels/channelHelper';
 import { EMOJI_TO_REACTION } from '@/lib/chat/messages/emojiUtils';
 import { markLocalReaction } from '@/lib/chat/reactions/localReactionRegistry';
 import DataAccessor from '@/lib/data/DataAccessor';
@@ -102,7 +102,8 @@ export function useMessageActions(deps: {
         if (!activeAccountId) return;
         const res = await ipc.fb?.deleteMessageForMe({ accountId: activeAccountId, threadId: msg.thread_id, messageId: msg.msg_id });
         if (res && res.success === false) throw new Error(res.error || tr('Messenger từ chối'));
-      } else if (!isNonZalo(ch)) {
+      } else if (isZalo(ch)) {
+      // Other channels (Telegram / WhatsApp / Instagram): hidden in Deplao only, never sent through the Zalo API
       const auth = getAuth();
       if (!auth) return;
       const messagePayload = JSON.stringify({
@@ -175,10 +176,11 @@ export function useMessageActions(deps: {
       // with the same ID in another conversation → "1 đống icon" (a pile of icons)).
       const isTelegramUserMsg = ch === 'telegram_user';
       // Telegram (user and bot), Messenger: one reaction per person, a new one REPLACES it; Zalo: every tap adds +1
-      const replacesOwn = isTelegramUserMsg || ch === 'telegram_bot' || isFacebook(ch);
+      const replacesOwn = isTelegramUserMsg || ch === 'telegram_bot' || isFacebook(ch) || isInstagram(ch);
       useChatStore.getState().updateMessageReaction(accId, msg.thread_id, msg.msg_id, accId, emoji, replacesOwn ? 'set' : 'accumulate');
 
-      if (!isTelegramUserMsg) {
+      // Instagram: the main process saves it (one per person, the removal needs the stored reaction) and sends the result back
+      if (!isTelegramUserMsg && !isInstagram(ch)) {
         // Persist the reaction to the DB immediately (so it survives a conversation switch); the Zalo echo of this click is ignored
         markLocalReaction(accId, msg.msg_id, emoji);
         const save = (value: string) =>
@@ -223,8 +225,8 @@ export function useMessageActions(deps: {
       const previousOwn = isFacebook(ch) ? ownReactionOf(msg, accId) : '';
       useChatStore.getState().updateMessageReaction(accId, msg.thread_id, msg.msg_id, accId, '');
       // Always save the removal (it used to be skipped, so reopening the conversation brought the reaction back). A repeated removal with the Zalo echo is harmless.
-      // Telegram: the main process saves the official counts from the send result.
-      if (ch !== 'telegram_user') {
+      // Telegram: the main process saves the official counts from the send result. Instagram: the main process saves it too.
+      if (ch !== 'telegram_user' && !isInstagram(ch)) {
         DataAccessor.updateReaction?.({ zaloId: accId, msgId: msg.msg_id, threadId: msg.thread_id, userId: accId, emoji: '' }).catch(() => {});
       }
 
@@ -347,6 +349,8 @@ export function useMessageActions(deps: {
     const overLimit = isZalo(ch) && !alreadyPinned && pins.length >= 3;
     // Messenger accepts no pin from Deplao (its pin mutation is refused): the pin is kept in Deplao only
     const facebookLocalOnly = isFacebook(ch);
+    // WhatsApp / Instagram: no server pin wired yet, kept in Deplao only
+    const localOnlyPinChannel = isWhatsApp(ch) || isInstagram(ch);
 
     try {
       // Server-side pin for Telegram
@@ -359,7 +363,7 @@ export function useMessageActions(deps: {
       }
 
       // Zalo: the main process pins on Zalo too (the phone sees it); over Zalo's limit the pin stays in the app only
-      const pinRes: any = await ipc.db?.pinMessage({ zaloId: activeAccountId, threadId: activeThreadId, pin, localOnly: overLimit });
+      const pinRes: any = await ipc.db?.pinMessage({ zaloId: activeAccountId, threadId: activeThreadId, pin, localOnly: overLimit || localOnlyPinChannel });
       // Employee: pin waits for Boss to confirm; if Boss refuses or the connection drops, show an error (it used to always show "Đã ghim" (Pinned))
       if (pinRes?.success === false) {
         showNotification(tr('Ghim thất bại: {{v1}}', { v1: (pinRes.error || tr('lỗi không xác định')) }), 'error');

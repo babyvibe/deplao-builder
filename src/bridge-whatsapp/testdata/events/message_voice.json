@@ -1,0 +1,45 @@
+[
+  {
+    "type": "lidMapping",
+    "data": {
+      "lid": "222222222222222@lid",
+      "phoneJid": "84912345678@s.whatsapp.net",
+      "phone": "84912345678"
+    }
+  },
+  {
+    "type": "message",
+    "data": {
+      "id": "3EB0VOICE0000001",
+      "chat": "222222222222222@lid",
+      "chatType": "lid",
+      "sender": "222222222222222@lid",
+      "senderLid": "222222222222222@lid",
+      "senderPhone": "84912345678",
+      "pushName": "Lan Nguyễn",
+      "fromMe": false,
+      "chatLid": "222222222222222@lid",
+      "chatPhone": "84912345678",
+      "timestamp": 1765500000000,
+      "type": "voice",
+      "attachments": [
+        {
+          "kind": "voice",
+          "mimetype": "audio/ogg; codecs=opus",
+          "size": 23456,
+          "durationSec": 7,
+          "waveform": "ABkyS2RLMhkAGTJLZEsyGQAZMktkSzIZABkyS2RLMhkAGTJLZEsyGQAZMktkSzIZABkyS2RLMhkAGTJLZEsyGQ==",
+          "mediaRef": {
+            "mediaType": "audio",
+            "directPath": "/v/t62.7118-24/11111111_222222222_333333333_n.enc?ccb=11-4",
+            "mediaKey": "AQIDBAUGBwg=",
+            "fileSha256": "CQkJCQ==",
+            "fileEncSha256": "CAgICA==",
+            "fileLength": 23456,
+            "mimetype": "audio/ogg; codecs=opus"
+          }
+        }
+      ]
+    }
+  }
+]

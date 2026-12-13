@@ -23,7 +23,7 @@ export function TelegramForwardHeader({ name, sourceId, avatarUrl, postAuthor, c
   const [avatarFailed, setAvatarFailed] = useState(false);
   const peer = peerColorIndex(sourceId, name) ?? 5;
   return (
-    <div className={`chat-forward min-w-0 max-w-full text-[12px] leading-5 ${className}`}
+    <div className={`chat-forward min-w-0 max-w-full text-12 leading-5 ${className}`}
       title={tr('Chuyển tiếp từ {{name}}{{v1}}', { name, v1: postAuthor ? ` (${postAuthor})` : '' })}>
       <span className="chat-forward-label whitespace-nowrap">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"
@@ -39,9 +39,9 @@ export function TelegramForwardHeader({ name, sourceId, avatarUrl, postAuthor, c
         {avatarUrl && !avatarFailed ? (
           <img src={avatarUrl} alt="" className="w-4 h-4 shrink-0 rounded-full object-cover" onError={() => setAvatarFailed(true)} />
         ) : (
-          <PeerInitials id={sourceId} name={name} single className="w-4 h-4 text-[8px]" />
+          <PeerInitials id={sourceId} name={name} single className="w-4 h-4 text-8" />
         )}
-        <span className={`chat-peer-${peer} chat-forward-name min-w-0 truncate text-[13px] font-semibold`}>{name}</span>
+        <span className={`chat-peer-${peer} chat-forward-name min-w-0 truncate text-13 font-semibold`}>{name}</span>
         {postAuthor && <span className="chat-forward-label min-w-0 truncate">({postAuthor})</span>}
       </span>
     </div>

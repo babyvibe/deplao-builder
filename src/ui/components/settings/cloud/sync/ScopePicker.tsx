@@ -8,7 +8,7 @@
  */
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { useAccountStore } from '@/store/accounts/accountStore';
-import { Button, Checkbox, Input } from '@/components/ui';
+import { Button, Checkbox, DateInput, Input } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { QuickAccountAvatar } from '@/components/chat/quick/QuickAccountPicker';
 import { getChannelLabel, normalizeChannel } from '../../../../../configs/channels/channelConfig';
@@ -177,9 +177,8 @@ export function DateField({ value, onChange, label, disabled = false, id, classN
 
   return (
     <span className={cn('inline-flex flex-col gap-1', className)}>
-      <Input
+      <DateInput
         id={id}
-        type="date"
         aria-label={label}
         className="h-8 w-44"
         value={draft ?? toDateInput(value)}

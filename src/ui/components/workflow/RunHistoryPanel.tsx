@@ -48,9 +48,9 @@ function NodeResultDetail({ nr, isLight }: { nr: any; isLight: boolean }) {
         <span className={isLight ? 'text-gray-700' : 'text-foreground/80'}>{nr.label || nr.nodeType}</span>
         {nr.iteration ? <span className="text-muted-foreground">{trx('(lượt {{iteration}})', { iteration: nr.iteration })}</span> : null}
         <span className={isLight ? 'text-muted-foreground' : 'text-muted-foreground'}>{nr.durationMs}ms</span>
-        {hasError && <span className="text-red-500 text-[10px] truncate max-w-[200px]">{nr.error || nr.output?._errorMessage}</span>}
+        {hasError && <span className="text-red-500 text-10 truncate max-w-[12.5rem]">{nr.error || nr.output?._errorMessage}</span>}
         {(hasInput || hasOutput || hasError) && (
-          <span className={`ml-auto text-[10px] ${isLight ? 'text-muted-foreground' : 'text-muted-foreground'}`}>
+          <span className={`ml-auto text-10 ${isLight ? 'text-muted-foreground' : 'text-muted-foreground'}`}>
             {trx('{{v1}} chi tiết', { v1: showDetails ? '▲' : '▼' })}
           </span>
         )}
@@ -58,7 +58,7 @@ function NodeResultDetail({ nr, isLight }: { nr: any; isLight: boolean }) {
 
       {/* Expanded details */}
       {showDetails && (
-        <div className={`ml-5 mt-0.5 p-2 rounded text-[10px] font-mono leading-relaxed ${bg}`}>
+        <div className={`ml-5 mt-0.5 p-2 rounded text-10 font-mono leading-relaxed ${bg}`}>
           {/* Error details */}
           {nr.output?._errorType && (
             <div className="mb-2 border-l-2 border-red-500 pl-2">
@@ -76,7 +76,7 @@ function NodeResultDetail({ nr, isLight }: { nr: any; isLight: boolean }) {
               {nr.output._stackTrace && (
                 <details className="mt-1">
                   <summary className="cursor-pointer text-muted-foreground">{tr('Stack trace')}</summary>
-                  <pre className="mt-0.5 whitespace-pre-wrap text-[9px] text-muted-foreground">{nr.output._stackTrace}</pre>
+                  <pre className="mt-0.5 whitespace-pre-wrap text-9 text-muted-foreground">{nr.output._stackTrace}</pre>
                 </details>
               )}
             </div>
@@ -140,7 +140,7 @@ export default function RunHistoryPanel({ workflowId }: Props) {
   if (!workflowId) return null;
 
   return (
-    <div className={`border-t flex flex-col overflow-hidden transition-all duration-200 ${
+    <div className={`border-t flex flex-col overflow-hidden transition-[height] duration-200 ${
       isLight ? 'border-gray-200 bg-gray-50' : 'border-border bg-background'
     } ${isCollapsed ? 'h-9' : 'h-48'}`}>
       {/* Header - always visible */}
@@ -159,7 +159,7 @@ export default function RunHistoryPanel({ workflowId }: Props) {
           <span className={`text-xs font-semibold ${isLight ? 'text-gray-700' : 'text-foreground/80'}`}>{trx('<0/> Lịch sử chạy', { 0: <ClipboardListIcon className="w-4 h-4 inline" /> })}
           </span>
           {logs.length > 0 && (
-            <span className={`text-[10px] px-1.5 py-0.5 rounded ${
+            <span className={`text-10 px-1.5 py-0.5 rounded ${
               isLight ? 'bg-gray-200 text-muted-foreground' : 'bg-muted text-muted-foreground'
             }`}>
               {logs.length}
@@ -180,7 +180,7 @@ export default function RunHistoryPanel({ workflowId }: Props) {
               {loading ? '...' : tr('↻ Refresh')}
             </button>
           )}
-          <span className={`text-[10px] ${isLight ? 'text-muted-foreground' : 'text-muted-foreground'}`}>
+          <span className={`text-10 ${isLight ? 'text-muted-foreground' : 'text-muted-foreground'}`}>
             {isCollapsed ? tr('Click để mở rộng') : tr('Click để thu nhỏ')}
           </span>
         </div>
@@ -188,7 +188,7 @@ export default function RunHistoryPanel({ workflowId }: Props) {
       
       {/* Content - only visible when expanded */}
       {!isCollapsed && (
-        <div className="flex-1 overflow-y-auto text-[11px]">
+        <div className="flex-1 overflow-y-auto text-11">
           {logs.length === 0 && (
             <p className={`text-center py-4 ${isLight ? 'text-muted-foreground' : 'text-muted-foreground'}`}>
               {tr('Chưa có lần chạy nào')}
@@ -222,7 +222,7 @@ export default function RunHistoryPanel({ workflowId }: Props) {
               {expanded.has(log.id) && (
                 <div className="px-6 pb-2 space-y-0.5">
                   {log.errorMessage && (
-                    <p className="text-red-500 text-[11px] mb-1"><AlertIcon className="w-3 h-3 inline" /> {log.errorMessage}</p>
+                    <p className="text-red-500 text-11 mb-1"><AlertIcon className="w-3 h-3 inline" /> {log.errorMessage}</p>
                   )}
                   {/* A node in "Lặp qua danh sách" (loop over list) has one row per iteration → key by position */}
                   {(log.nodeResults || []).map((nr: any, i: number) => (

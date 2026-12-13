@@ -73,7 +73,7 @@ export default function AccountSwitcherOverlay() {
         <div
           key="__all__"
           data-switcher-index={virtualIdx}
-          className={`flex flex-col items-center gap-2 p-4 rounded-2xl transition-all duration-150 min-w-[160px] ${
+          className={`flex flex-col items-center gap-2 p-4 rounded-2xl transition-[background-color,border-color,box-shadow,opacity,transform] duration-150 min-w-40 ${
             sel
               ? isLight
                 ? 'bg-white/90 border-2 border-blue-500 shadow-xl shadow-blue-500/20 scale-105'
@@ -85,7 +85,7 @@ export default function AccountSwitcherOverlay() {
         >
           {/* All-accounts icon */}
           <div className="w-14 h-14 rounded-full flex items-center justify-center bg-gradient-to-br from-blue-400 to-purple-500">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <svg width="1.375rem" height="1.375rem" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
               <circle cx="9" cy="7" r="4"/>
               <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
@@ -94,21 +94,21 @@ export default function AccountSwitcherOverlay() {
           </div>
 
           {/* Title */}
-          <p className={`text-sm font-semibold text-center truncate w-full max-w-[140px] ${
+          <p className={`text-sm font-semibold text-center truncate w-full max-w-[8.75rem] ${
             isLight ? 'text-gray-800' : 'text-foreground'
           }`}>
             {tr('Tất cả tài khoản')}
           </p>
 
           {/* Hint */}
-          <p className={`text-[10px] text-center truncate w-full max-w-[140px] ${
+          <p className={`text-10 text-center truncate w-full max-w-[8.75rem] ${
             isLight ? 'text-muted-foreground' : 'text-muted-foreground'
           }`}>
             {mergedInboxMode ? tr('Hiện tất cả hội thoại') : tr('{{count}} tài khoản', { count: accounts.length })}
           </p>
 
           {/* Empty spacing to align with account cards */}
-          <div className="h-[14px]" />
+          <div className="h-3.5" />
         </div>
       );
     }
@@ -133,7 +133,7 @@ export default function AccountSwitcherOverlay() {
       <div
         key={acc.zalo_id}
         data-switcher-index={virtualIdx}
-        className={`flex flex-col items-center gap-2 p-4 rounded-2xl transition-all duration-150 min-w-[160px] ${cardBg}`}
+        className={`flex flex-col items-center gap-2 p-4 rounded-2xl transition-[background-color,border-color,box-shadow,opacity,transform] duration-150 min-w-40 ${cardBg}`}
       >
         {/* Avatar */}
         <div className="relative">
@@ -150,7 +150,7 @@ export default function AccountSwitcherOverlay() {
           )}
           {/* Channel badge */}
           <span
-            className="absolute -bottom-1 -right-1 text-[9px] px-1.5 py-0.5 rounded-full font-semibold border leading-none"
+            className="absolute -bottom-1 -right-1 text-9 px-1.5 py-0.5 rounded-full font-semibold border leading-none"
             style={{ backgroundColor: channelColor, color: '#fff', borderColor: isLight ? '#e5e7eb' : '#1f2937' }}
           >
             {channelLabel}
@@ -158,14 +158,14 @@ export default function AccountSwitcherOverlay() {
         </div>
 
         {/* Name */}
-        <p className={`text-sm font-semibold text-center truncate w-full max-w-[140px] ${
+        <p className={`text-sm font-semibold text-center truncate w-full max-w-[8.75rem] ${
           isLight ? 'text-gray-800' : 'text-foreground'
         }`}>
           {acc.full_name}
         </p>
 
         {/* UID */}
-        <p className={`text-[10px] font-mono truncate w-full max-w-[140px] text-center ${
+        <p className={`text-10 font-mono truncate w-full max-w-[8.75rem] text-center ${
           isLight ? 'text-muted-foreground' : 'text-muted-foreground'
         }`}>
           {trx('ID: {{zalo_id}}', { zalo_id: acc.zalo_id })}
@@ -173,7 +173,7 @@ export default function AccountSwitcherOverlay() {
 
         {/* Phone */}
         {acc.phone && (
-          <p className={`text-[10px] truncate w-full max-w-[140px] text-center ${
+          <p className={`text-10 truncate w-full max-w-[8.75rem] text-center ${
             isLight ? 'text-muted-foreground' : 'text-muted-foreground'
           }`}>
             <PhoneIcon className="w-3 h-3 inline" /> {acc.phone}

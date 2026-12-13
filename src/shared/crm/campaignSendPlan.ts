@@ -23,6 +23,8 @@ export const DEFAULT_CAMPAIGN_SEND_OPTIONS: CampaignSendOptions = { order: 'text
 
 /** Telegram caption limit (Bot API + MTProto, non-premium). */
 export const TELEGRAM_CAPTION_LIMIT = 1024;
+/** WhatsApp media caption limit. */
+export const WHATSAPP_CAPTION_LIMIT = 1024;
 
 /** Zalo shows a caption ("mô tả" (description)) only on a single jpg / png / webp photo. */
 const ZALO_CAPTION_IMAGE = /\.(jpe?g|png|webp)$/i;
@@ -39,7 +41,8 @@ export type CampaignSendStep =
   | { kind: 'files'; files: string[] };
 
 /** Why "combine" fell back to separate messages. */
-export type CombineFallback = 'zalo_multi_image' | 'zalo_not_photo' | 'facebook_multi_image' | 'caption_too_long';
+export type CombineFallback = 'zalo_multi_image' | 'zalo_not_photo' | 'facebook_multi_image' | 'caption_too_long'
+  | 'whatsapp_caption_too_long' | 'instagram_no_caption';
 
 export interface BlockSendPlan {
   steps: CampaignSendStep[];
@@ -87,9 +90,21 @@ export function planBlockSend(input: {
   if (images.length === 0) return { steps: [{ kind: 'text' }, ...trailer], fallback: null };
   if (!hasText) return { steps: [{ kind: 'images', images }, ...trailer], fallback: null };
 
+  // Instagram media has no caption: the images always go first, the text follows as its own message (order and combine do not apply)
+  if (input.channel === 'instagram') {
+    return {
+      steps: [{ kind: 'images', images }, { kind: 'text' }, ...trailer],
+      fallback: input.options.combine ? 'instagram_no_caption' : null,
+    };
+  }
+
   let fallback: CombineFallback | null = null;
   if (input.options.combine) {
-    if (isTelegramChannel(input.channel)) {
+    if (input.channel === 'whatsapp') {
+      // WhatsApp: the text is the caption of the first image (the rest of the images follow plain)
+      if (input.text.length <= WHATSAPP_CAPTION_LIMIT) return { steps: [{ kind: 'captioned', images }, ...trailer], fallback: null };
+      fallback = 'whatsapp_caption_too_long';
+    } else if (isTelegramChannel(input.channel)) {
       if (input.text.length <= TELEGRAM_CAPTION_LIMIT) {
         return { steps: [{ kind: 'captioned', images }, ...trailer], fallback: null };
       }
@@ -116,4 +131,6 @@ export const COMBINE_FALLBACK_LABEL: Record<CombineFallback, string> = {
   zalo_not_photo: tr('Zalo chỉ gắn chữ vào ảnh jpg / png / webp'),
   facebook_multi_image: tr('Facebook chỉ gắn chữ vào 1 ảnh — nhiều ảnh sẽ gửi chữ riêng'),
   caption_too_long: tr('Chữ dài hơn {{TELEGRAM_CAPTION_LIMIT}} ký tự — Telegram không cho làm chú thích ảnh', { TELEGRAM_CAPTION_LIMIT }),
+  whatsapp_caption_too_long: tr('Chữ dài hơn {{WHATSAPP_CAPTION_LIMIT}} ký tự — WhatsApp không cho làm chú thích ảnh', { WHATSAPP_CAPTION_LIMIT }),
+  instagram_no_caption: tr('Instagram không có chú thích ảnh — ảnh gửi trước, chữ gửi sau'),
 };

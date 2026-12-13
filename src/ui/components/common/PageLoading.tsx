@@ -103,7 +103,7 @@ export default function PageLoading({
 }: PageLoadingProps) {
   // ── inline variant ──────────────────────────────────────────────────
   if (variant === 'inline') {
-    const sizeClasses = { sm: 'gap-2 min-h-[60px]', md: 'gap-3 min-h-[100px]', lg: 'gap-4 min-h-[150px]' };
+    const sizeClasses = { sm: 'gap-2 min-h-[3.75rem]', md: 'gap-3 min-h-[6.25rem]', lg: 'gap-4 min-h-[9.375rem]' };
     const textSizes = { sm: 'text-xs', md: 'text-sm', lg: 'text-base' };
     const spinnerSizes = { sm: 4, md: 5, lg: 6 };
     return (
@@ -117,7 +117,7 @@ export default function PageLoading({
   // ── skeleton variant ────────────────────────────────────────────────
   if (variant === 'skeleton') {
     return (
-      <div className="flex flex-col items-center justify-center w-full min-h-[100px] px-4 py-4">
+      <div className="flex flex-col items-center justify-center w-full min-h-[6.25rem] px-4 py-4">
         <SkeletonBars variant={skeletonVariant} />
       </div>
     );
@@ -137,7 +137,7 @@ export default function PageLoading({
 
   // ── full variant (default) ──────────────────────────────────────────
   return (
-    <div className="flex flex-col items-center justify-center h-full w-full min-h-[200px] gap-4 px-4">
+    <div className="flex flex-col items-center justify-center h-full w-full min-h-[12.5rem] gap-4 px-4">
       <Spinner size={6} />
       <p className="text-sm text-muted-foreground">{text}</p>
       <SkeletonBars variant={skeletonVariant} />

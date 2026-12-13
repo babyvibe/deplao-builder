@@ -14,6 +14,8 @@
  * and the customer did not see "đã xem"; Zalo reported based on the newest message even if it was the user's own / a system message, so Zalo did not receive it.
  */
 import ipc, { buildZaloAuth } from '@/lib/ipc';
+import { waIpc } from '@/lib/whatsapp/waIpc';
+import { igIpc } from '@/lib/instagram/igIpc';
 import DataAccessor from '@/lib/data/DataAccessor';
 import { isTelegramForumGeneral } from '@/lib/channels/channelHelper';
 import { MOBILE_BREAKPOINT } from '@/hooks/layout/useIsMobile';
@@ -48,6 +50,10 @@ export interface LiveReadEnv {
   telegramRead(ref: ReadThreadRef, opts: { historyOnly: boolean; maxId?: number }): Promise<IpcResult>;
   telegramTopicRead(ref: ReadThreadRef, readMaxId?: string): Promise<IpcResult>;
   facebookRead(ref: ReadThreadRef): Promise<IpcResult>;
+  /** WhatsApp: read receipt for the whole chat (wa:markRead). */
+  whatsappRead?(ref: ReadThreadRef): Promise<IpcResult>;
+  /** Instagram: "seen" for the whole chat (ig:markRead). */
+  instagramRead?(ref: ReadThreadRef): Promise<IpcResult>;
   /** Cài đặt → Hội thoại → Ẩn "Đã xem": nothing is reported (and nothing remembered, so turning it off reports again). */
   seenHidden?(): boolean;
 }
@@ -136,8 +142,16 @@ export function createLiveReadSync(env: LiveReadEnv) {
         result = ref.topicId
           ? await env.telegramTopicRead(ref, target?.msgId)
           : await env.telegramRead(ref, { historyOnly: !read.full });
-      } else {
+      } else if (channel === 'facebook') {
         result = await env.facebookRead(ref);
+      } else if (channel === 'whatsapp') {
+        if (!env.whatsappRead) return;
+        result = await env.whatsappRead(ref);
+      } else if (channel === 'instagram') {
+        if (!env.instagramRead) return;
+        result = await env.instagramRead(ref);
+      } else {
+        return; // no read API wired for this channel yet (never fall back to Facebook)
       }
       if (!result || result.success !== false) remember(key, marker);
     } catch {
@@ -328,6 +342,12 @@ const browserEnv: LiveReadEnv = {
   },
   facebookRead(ref) {
     return ipc.fb?.markAsRead({ accountId: ref.accountId, threadId: ref.threadId }) ?? notConnected();
+  },
+  whatsappRead(ref) {
+    return waIpc.markRead({ accountId: ref.accountId, threadId: ref.threadId }) as Promise<IpcResult>;
+  },
+  instagramRead(ref) {
+    return igIpc.markRead({ accountId: ref.accountId, threadId: ref.threadId }) as Promise<IpcResult>;
   },
   seenHidden: () => useChatDisplayStore.getState().hideSeen,
 };

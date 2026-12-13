@@ -32,6 +32,7 @@ import {
 import TelegramUrlAuthDialog from './TelegramUrlAuthDialog';
 import { tr } from '../../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { rem } from '@/lib/app/uiScale';
 
 export function TelegramMiniAppHost() {
   const miniApp = useTelegramMiniAppRequest();
@@ -391,8 +392,8 @@ function TelegramMiniApp({ request, onClose }: { request: MiniAppRequest; onClos
       <div
         className="relative flex flex-col overflow-hidden rounded-2xl border border-border shadow-2xl transition-[width,height] duration-150"
         style={{
-          width: large ? 'min(1100px, 94vw)' : 'min(420px, 94vw)',
-          height: large ? '92vh' : 'min(86vh, 760px)',
+          width: large ? `min(${rem(1100)}, 94vw)` : `min(${rem(420)}, 94vw)`,
+          height: large ? '92vh' : `min(86vh, ${rem(760)})`,
           background: bgColor || theme.bg_color,
         }}
       >
@@ -430,7 +431,7 @@ function TelegramMiniApp({ request, onClose }: { request: MiniAppRequest; onClos
           )}
           {appConfirm && !webView && (
             <div className="absolute inset-0 flex items-center justify-center p-6" style={{ background: bgColor || theme.bg_color }}>
-              <div className="w-full max-w-[340px] rounded-xl border border-border bg-popover p-4 shadow-xl">
+              <div className="w-full max-w-[21.25rem] rounded-xl border border-border bg-popover p-4 shadow-xl">
                 <p className="text-sm font-semibold text-foreground">{trx('Mở {{title}}?', { title: appConfirm.app.title })}</p>
                 <p className="mt-1 text-xs text-muted-foreground">{trx('Mini App của {{title}}', { title })}</p>
                 {appConfirm.app.description && (
@@ -479,7 +480,7 @@ function TelegramMiniApp({ request, onClose }: { request: MiniAppRequest; onClos
       </div>
     </div>
     {minimized && (
-      <div className="fixed bottom-4 right-4 z-50 flex max-w-[280px] items-center gap-1 rounded-full border border-border bg-popover py-1 pl-3 pr-1 text-foreground shadow-xl">
+      <div className="fixed bottom-4 right-4 z-50 flex max-w-[17.5rem] items-center gap-1 rounded-full border border-border bg-popover py-1 pl-3 pr-1 text-foreground shadow-xl">
         <button
           type="button"
           className="min-w-0 flex-1 truncate text-left text-sm font-medium hover:underline"
@@ -506,7 +507,7 @@ function HeaderButton({ label, onClick, disabled, children }: {
       aria-label={label}
       onClick={onClick}
       disabled={disabled}
-      className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg opacity-80 transition hover:bg-foreground/10 hover:opacity-100 disabled:opacity-40"
+      className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg opacity-80 transition hover:bg-foreground/10 hover:opacity-100 disabled:opacity-40 press-sm"
     >
       {children}
     </button>
@@ -546,7 +547,7 @@ function MiniAppActionButton({ button, background, color, onClick, outline }: {
       type="button"
       disabled={!button.active || button.progress}
       onClick={onClick}
-      className={`flex h-10 min-w-0 flex-1 items-center justify-center rounded-xl px-4 text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-60${outline ? ' border border-border' : ''}`}
+      className={`flex h-10 min-w-0 flex-1 items-center justify-center rounded-xl px-4 text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-60${outline ? ' border border-border' : ''} press-sm`}
       style={{ background, color }}
     >
       {button.progress
@@ -583,7 +584,7 @@ function MiniAppPrompt({ prompt, botName, onAnswer }: {
       <div
         role="alertdialog"
         aria-label={content.title || botName}
-        className="w-full max-w-[320px] rounded-xl border border-border bg-popover p-4 shadow-xl"
+        className="w-full max-w-80 rounded-xl border border-border bg-popover p-4 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         {content.title && <p className="mb-1 text-sm font-semibold text-foreground">{content.title}</p>}

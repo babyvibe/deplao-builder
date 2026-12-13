@@ -20,6 +20,7 @@ export function useCampaignAutoStopNotice(isWindowFocusedRef: MutableRefObject<b
       const account = useAccountStore.getState().accounts.find(a => a.zalo_id === accountId);
       const notice = campaignAutoStopNotice({
         name: data.name, failures: data.failures, accountName: account?.full_name, strangersOnly: data.strangersOnly, resumeAt: data.resumeAt,
+        reason: data.reason, fatalCode: data.fatalCode,
       });
       if (isWindowFocusedRef.current) {
         useAppStore.getState().showNotification(notice.toast, 'warning');

@@ -263,6 +263,24 @@ class FileStorageService {
         return dir;
     }
 
+    /** Images saved in the conversation notes of an account: media/<account>/notes (crm/noteImages). */
+    public static getNoteImageDir(zaloId: string): string {
+        const dir = path.join(this.getBaseDir(), zaloId, 'notes');
+        if (!fs.existsSync(dir)) {
+            fs.mkdirSync(dir, { recursive: true });
+        }
+        return dir;
+    }
+
+    /** Writes a note image (queued for the cloud backup like other media) and returns its path relative to the data folder. */
+    public static async saveNoteImage(zaloId: string, buffer: Buffer, ext: string): Promise<string> {
+        const dir = this.getNoteImageDir(zaloId);
+        const filePath = path.join(dir, `note_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`);
+        await writeMediaFile(filePath, buffer);
+        this.noteCloudMediaWrite(filePath);
+        return this.toRelativePath(filePath).replace(/\\/g, '/');
+    }
+
     public static getTaskAttachmentDir(taskId: string): string {
         const dir = path.join(this.getBaseDir(), 'erp', 'tasks', taskId);
         if (!fs.existsSync(dir)) {

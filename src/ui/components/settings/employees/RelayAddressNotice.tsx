@@ -95,7 +95,7 @@ export default function RelayAddressNotice({ status, onSetupFixed, className }: 
       </div>
 
       {status.previousUrl && (
-        <p className="text-[11px] text-subtle-foreground truncate" title={status.previousUrl}>
+        <p className="text-11 text-subtle-foreground truncate" title={status.previousUrl}>
           {trx('Địa chỉ cũ (không dùng được nữa): <0>{{previousUrl}}</0>', { 0: <span className="font-mono line-through" />, previousUrl: status.previousUrl })}
         </p>
       )}

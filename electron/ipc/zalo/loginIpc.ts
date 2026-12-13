@@ -3,14 +3,13 @@ import { ipcMain, BrowserWindow } from 'electron';
 import LoginService from '../../../src/services/login/LoginService';
 import DatabaseService from '../../../src/services/database/DatabaseService';
 import ConnectionManager from '../../../src/utils/connection/ConnectionManager';
-import FacebookConnectionManager from '../../../src/utils/connection/FacebookConnectionManager';
 import EventBroadcaster from '../../../src/services/event/EventBroadcaster';
 import Logger from '../../../src/utils/Logger';
 import ZaloLoginHelper from '../../../src/utils/zalo/ZaloLoginHelper';
 import * as TelegramUserListener from '../../../src/services/telegram/TelegramUserListener';
-import * as TelegramBotChannelService from '../../../src/services/telegram/bot/TelegramBotChannelService';
 import { applyZaloBusinessFlag } from '../../../src/utils/zalo/zaloBusinessFlag';
-import { signOutFacebookAccount } from '../facebook/facebookIpc';
+import { channelAccountStatus, disconnectChannelAccount, removeChannelAccount } from '../../../src/services/accounts/channelRuntime';
+import { registerDefaultChannelRuntimes } from '../../app/channelRuntimes';
 import { tr } from '../../../src/shared/i18n';
 function postLoginSetup(_zaloId: string, _mainWindow: BrowserWindow | null, _name?: string, _phone?: string) {
     // No-op in open-source build.
@@ -18,6 +17,8 @@ function postLoginSetup(_zaloId: string, _mainWindow: BrowserWindow | null, _nam
 
 export function registerLoginIpc(mainWindow: BrowserWindow | null) {
     const loginService = new LoginService();
+    // Per-channel actions below go through the channel runtime registry
+    registerDefaultChannelRuntimes();
 
     // Keep the callback so the helper's internal contract does not change, but do nothing more.
     ZaloLoginHelper.setQRSuccessCallback((zaloId, _isNewAccount) => {
@@ -191,13 +192,9 @@ export function registerLoginIpc(mainWindow: BrowserWindow | null) {
     // ─── Disconnect account ───────────────────────────────────────────────
     ipcMain.handle('login:disconnect', async (_event, { zaloId }) => {
         try {
-            const account = DatabaseService.getInstance().getAccounts().find((item: any) => item.zalo_id === zaloId);
-            if (account?.channel === 'telegram_user') {
-                TelegramUserListener.stopListener(zaloId);
-            } else {
-                await loginService.disconnectUser(zaloId);
-            }
-            return { success: true };
+            const account: any = DatabaseService.getInstance().getAccounts().find((item: any) => item.zalo_id === zaloId);
+            // Dispatch by the account's channel; a channel without a runtime is refused, never treated as Zalo
+            return await disconnectChannelAccount(account?.channel, zaloId);
         } catch (error: any) {
             Logger.error(`[loginIpc] disconnect error: ${error.message}`);
             return { success: false, error: error.message };
@@ -222,42 +219,17 @@ export function registerLoginIpc(mainWindow: BrowserWindow | null) {
     ipcMain.handle('login:getAccounts', async () => {
         try {
             const accounts = DatabaseService.getInstance().getAccounts();
-            // Build FB account lookup (fbId → uuid) for connection status checks
-            let fbIdToUuid: Record<string, string> = {};
-            try {
-                const fbAccounts = DatabaseService.getInstance().getFBAccounts();
-                for (const fb of fbAccounts) {
-                    if (fb.facebook_id && fb.id) fbIdToUuid[fb.facebook_id] = fb.id;
-                }
-            } catch {}
-            // Add the online/offline status
+            // Add the online/offline status (by the channel column; a channel without a runtime is offline)
             const accountsWithStatus = accounts.map((acc) => {
                 const isFB = (acc as any).channel === 'facebook';
-                const isTelegramUser = (acc as any).channel === 'telegram_user';
-                const isTelegramBot = (acc as any).channel === 'telegram_bot';
-                // For FB: zalo_id = fbId, need UUID for connection manager lookup
-                const fbUuid = isFB ? fbIdToUuid[acc.zalo_id] : undefined;
-                const isTelegramConnected = isTelegramUser && TelegramUserListener.isConnected(acc.zalo_id);
-                const isBotConnected = isTelegramBot && TelegramBotChannelService.isBotPolling(acc.zalo_id);
+                const status = channelAccountStatus((acc as any).channel, acc.zalo_id);
                 return {
                     ...acc,
                     send2me_id: DatabaseService.getInstance().resolveMyDocumentsId(acc),
                     proxy_id: (acc as any).proxy_id ?? null,
                     listenerActive: !!(acc as any).listener_active,
-                    isOnline: isFB
-                        ? !!(fbUuid && FacebookConnectionManager.get(fbUuid)?.isConnected())
-                        : isTelegramUser
-                            ? isTelegramConnected
-                            : isTelegramBot
-                                ? isBotConnected
-                                : ConnectionManager.isConnected(acc.zalo_id),
-                    isConnected: isFB
-                        ? !!(fbUuid && FacebookConnectionManager.get(fbUuid)?.isConnected())
-                        : isTelegramUser
-                            ? isTelegramConnected
-                            : isTelegramBot
-                                ? isBotConnected
-                                : ConnectionManager.getConnection(acc.zalo_id) !== undefined,
+                    isOnline: status.isOnline,
+                    isConnected: status.isConnected,
                     // For FB accounts, zalo_id IS the facebook_id now - expose for display
                     ...(isFB ? { facebook_id: acc.zalo_id } : {}),
                 };
@@ -271,34 +243,12 @@ export function registerLoginIpc(mainWindow: BrowserWindow | null) {
     // ─── Delete account (optionally delete all data) ─────────────────────────
     ipcMain.handle('login:removeAccount', async (_event, { zaloId, deleteData }) => {
         try {
-            // Check if it is a Facebook account → clean up through FacebookConnectionManager
+            // Stop the account's connection the way its channel needs (channel runtime registry). A channel without a runtime is
+            // refused before any data is touched, never treated as Zalo.
             const accounts = DatabaseService.getInstance().getAccounts();
-            const account = accounts.find((a: any) => a.zalo_id === zaloId);
-            const isFB = account?.channel === 'facebook';
-            const isTelegramUser = account?.channel === 'telegram_user';
-            const isTelegramBot = account?.channel === 'telegram_bot';
-
-            if (isFB) {
-                // Facebook: find the fb_account UUID → sign out (disconnect, delete the cookie + session in fb_accounts; a raw cookie still
-                // left behind would reconnect the removed account by itself the next time the app opens). The FB table is handled by deleteAccountData when all data is deleted.
-                const fbAcc = DatabaseService.getInstance().getFBAccountByFacebookId(zaloId);
-                if (fbAcc?.id) await signOutFacebookAccount(fbAcc.id);
-            } else if (isTelegramUser) {
-                // MTProto is independent from ConnectionManager. Stop the
-                // live GramJS client before removing its local session.
-                TelegramUserListener.stopListener(zaloId);
-            } else if (isTelegramBot) {
-                // The Bot API is not in ConnectionManager either: stop receiving messages for the bot before removing it. Before, the bot fell into
-                // the Zalo branch, so messages kept being pulled for the deleted account until the next app launch.
-                TelegramBotChannelService.stopBot(zaloId);
-            } else {
-                // Zalo cleanup
-                const ZaloLoginHelper = require('../../../src/utils/zalo/ZaloLoginHelper').default;
-                ZaloLoginHelper.markRemoved(zaloId);
-                if (ConnectionManager.getConnection(zaloId)) {
-                    await loginService.disconnectUser(zaloId);
-                }
-            }
+            const account: any = accounts.find((a: any) => a.zalo_id === zaloId);
+            const stopped = await removeChannelAccount(account?.channel, zaloId, { deleteData: !!deleteData });
+            if (!stopped.success) return stopped;
 
             if (deleteData) {
                 // Delete all DB + media data

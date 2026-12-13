@@ -1,0 +1,29 @@
+{
+  "name": "message_edit",
+  "description": "Edited text",
+  "input": {
+    "kind": "delta",
+    "delta": {
+      "__typename": "SlideUQPPEditMessage",
+      "uq_seq_id": "100123",
+      "thread_fbid": "113546890001",
+      "message_id": "mid.$cAAAtext09",
+      "text_body": "Giá 450k nha",
+      "igd_snippet": "Giá 450k nha",
+      "slide_edit_history_entry": {
+        "timestamp_ms": "1796999998000"
+      }
+    }
+  },
+  "events": [
+    {
+      "type": "messageEdit",
+      "data": {
+        "threadId": "100000000000002",
+        "messageId": "mid.$cAAAtext09",
+        "text": "Giá 450k nha",
+        "timestamp": 1796999998000
+      }
+    }
+  ]
+}

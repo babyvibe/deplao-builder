@@ -7,10 +7,11 @@ import React, {useState,} from 'react';
 import {useChatStore} from '@/store/chat/chatStore';
 import {useAccountStore} from '@/store/accounts/accountStore';
 import {useAppStore} from '@/store/app/appStore';
+import { rem } from '@/lib/app/uiScale';
 import {useEmployeeStore} from '@/store/employee/employeeStore';
 import ipc, { buildZaloAuth } from '@/lib/ipc';
-import { getFileMetadata, getLocalMediaPath, getStatusDisplay, extractAttachments, getTelegramStickerMedia, getTelegramPostMeta } from '@/lib/media/mediaResolver';
-import { isFacebook, isTelegram, isTelegramUser, isNonZalo, isZalo } from '@/lib/channels/channelHelper';
+import { getFileMetadata, getLocalMediaPath, getStatusDisplay, extractAttachments, getTelegramStickerMedia, getTelegramPostMeta, usesBridgeAttachments } from '@/lib/media/mediaResolver';
+import { isFacebook, isInstagram, isTelegram, isTelegramUser, isNonZalo, isWhatsApp, isZalo } from '@/lib/channels/channelHelper';
 import DataAccessor from '@/lib/data/DataAccessor';
 import {appendUrlParam, toLocalMediaUrl, withCloudWaitHint} from '@/lib/media/localMedia';
 import {fileOnThisMachine} from '@/lib/media/employeeMediaSync';
@@ -22,7 +23,7 @@ import {COLOR_EMOJI_TEXT_FONT, convertZaloEmojis} from '@/lib/chat/messages/emoj
 import {findLinkRanges, findUrlRanges, getMentionRanges, linkifyText, type MentionRange} from '@/lib/chat/messages/messageParser';
 import { openChatLink } from '@/lib/chat/links/chatLinks';
 import {isMediaType, isOaListType} from '@/lib/chat/messages/messageTypeUtils';
-import {albumCaption, photoCaption, telegramFileCaption, zaloLinkText} from '@/lib/chat/messages/messageCaption';
+import {albumCaption, photoCaption, telegramFileCaption, videoCaption as messageVideoCaption, zaloLinkText} from '@/lib/chat/messages/messageCaption';
 import {MessageTranslationBlock} from '../window/rows/MessageTranslationBlock';
 import {StickerRetryButton, TgsBubble} from './MessageBubbles';
 import OaListBubble from '../zalo/messages/OaListBubble';
@@ -42,6 +43,7 @@ import {
     type MediaDims,
 } from '@/lib/chat/media/mediaDims';
 import {getTelegramWebpageMeta, TelegramLinkPreviewCard} from '../telegram/messages/TelegramLinkPreview';
+import TelegramContactCard from '../telegram/messages/TelegramContactCard';
 import {requestTelegramPreviewRefresh} from '@/lib/chat/telegram/telegramPreviewRefresh';
 import {fitVideoBox} from '../media/FBVideoThumb';
 import {TelegramPostLayoutContext, telegramPostMediaAspect} from '../telegram/posts/telegramPostLayout';
@@ -54,8 +56,15 @@ import {getGroupLayoutId} from '@/lib/chat/messages/messageGrouping';
 import {useInView} from '@/lib/media/inView';
 import {repairFacebookMessageMedia} from '@/lib/media/facebookMediaRepair';
 import {useFacebookSticker} from '@/lib/media/facebookSticker';
+import {isMetaStickerChannel, useMetaSticker} from '@/lib/media/metaSticker';
+import {downloadWaMessageFile} from '@/lib/media/waMediaDownload';
 import Logger from '../../../../utils/Logger';
 import { tr } from '../../../../shared/i18n';
+import WaFormattedText from '../whatsapp/WaFormattedText';
+import { getWaMedia, waWaveformBars } from '../whatsapp/waMessageView';
+import { waIpc } from '@/lib/whatsapp/waIpc';
+import { igIpc } from '@/lib/instagram/igIpc';
+import { igWaveformBars } from '../instagram/igMessageView';
 
 type TelegramMediaRepairResult = {
     success: boolean;
@@ -121,6 +130,8 @@ export function useTelegramMediaRepair(msg: any, shouldAutoRepair: boolean) {
     const [repairing, setRepairing] = React.useState(false);
     /** Time of the last successful repair: the file is rewritten under the same path, so <img> needs a new src. */
     const [repairedAt, setRepairedAt] = React.useState(0);
+    /** WhatsApp: the server no longer had the file and the phone was asked to upload it again (it comes via event:localPath). */
+    const [waitingPhone, setWaitingPhone] = React.useState(false);
     const attemptedKeyRef = React.useRef('');
     const accountId = String(msg?.owner_zalo_id || msg?.zaloId || '');
     const threadId = String(msg?.thread_id || msg?.threadId || '');
@@ -135,13 +146,53 @@ export function useTelegramMediaRepair(msg: any, shouldAutoRepair: boolean) {
 
     React.useEffect(() => {
         attemptedKeyRef.current = '';
+        setWaitingPhone(false);
     }, [repairKey]);
+    // The phone answered (file saved) or never will: stop showing "waiting for the phone" after the main-process window
+    React.useEffect(() => {
+        if (!waitingPhone) return undefined;
+        const timer = window.setTimeout(() => setWaitingPhone(false), WA_PHONE_WAIT_MS);
+        return () => window.clearTimeout(timer);
+    }, [waitingPhone]);
+    React.useEffect(() => {
+        setWaitingPhone(false);
+    }, [localPathsValue]);
+    // The phone had nothing to upload: main flags the media expired again
+    const mediaExpiredFlag = Number(msg?.media_expired) === 1;
+    React.useEffect(() => {
+        if (mediaExpiredFlag) setWaitingPhone(false);
+    }, [mediaExpiredFlag]);
 
     const requestRepair = React.useCallback(async (
         reason: 'missing_source' | 'image_load_error' | 'manual_retry',
         force = false,
     ): Promise<Record<string, string> | null> => {
         if (!accountId || !threadId || !messageId) return null;
+        // WhatsApp keeps only a media key: main downloads the file. When WhatsApp's server no longer has it, main asks the
+        // phone to upload it again and the file arrives later (event:localPath updates the store).
+        if (isWhatsApp(msg?.channel)) {
+            const expired = Number(msg?.media_expired) === 1;
+            if (reason !== 'manual_retry' && expired) return null;
+            if (!force && attemptedKeyRef.current === repairKey) return null;
+            attemptedKeyRef.current = repairKey;
+            setRepairing(true);
+            try {
+                const result = await downloadWaMessageFile(msg);
+                if (result && 'localPaths' in result) {
+                    if (expired) setMediaExpiredInStore(msg, false);
+                    setWaitingPhone(false);
+                    setRepairedAt(Date.now());
+                    return result.localPaths;
+                }
+                const pending = !!result && 'pending' in result;
+                // Asked the phone again: show "waiting for the phone" instead of "expired" (main flags it again on failure)
+                if (pending && expired) setMediaExpiredInStore(msg, false);
+                setWaitingPhone(pending);
+            } finally {
+                setRepairing(false);
+            }
+            return null;
+        }
         // Facebook: download the message's files again; dead Facebook links are fetched again from Messenger (main process)
         if (isFacebook(msg?.channel)) {
             // Messenger no longer serves the file (flagged by the main process): only the retry button asks again
@@ -255,8 +306,15 @@ export function useTelegramMediaRepair(msg: any, shouldAutoRepair: boolean) {
         if (shouldAutoRepair) void requestRepair('missing_source');
     }, [requestRepair, shouldAutoRepair]);
 
-    return {repairing, requestRepair, repairedAt};
+    return {repairing, requestRepair, repairedAt, waitingPhone};
 }
+
+/** How long a WhatsApp bubble says "waiting for the phone" (main asks the phone again after the same time). */
+const WA_PHONE_WAIT_MS = 2 * 60_000;
+
+/** Media bubbles whose channel can download a missing file on request (the placeholder is clickable). */
+const canRepairMedia = (channel: unknown): boolean =>
+    isTelegramUser(channel as any) || isFacebook(channel as any) || isWhatsApp(channel as any);
 
 // ─── EmployeeAvatar ────────────────────────────────────────────────
 // Show the employee's avatar in the chat bubble (right side).
@@ -266,7 +324,7 @@ export function EmployeeAvatar({name, avatarUrl}: { name: string; avatarUrl?: st
     if (!avatarUrl || imgError) {
         return (
             <div
-                className="w-6 h-6 rounded-full bg-purple-600/30 flex items-center justify-center text-purple-300 text-[10px] font-bold ring-1 ring-purple-500/40 flex-shrink-0 self-end mb-0.5"
+                className="w-6 h-6 rounded-full bg-purple-600/30 flex items-center justify-center text-purple-300 text-10 font-bold ring-1 ring-purple-500/40 flex-shrink-0 self-end mb-0.5"
                 title={tr('Gửi bởi: {{name}}', { name })}>
                 {(name || 'N').charAt(0).toUpperCase()}
             </div>
@@ -324,18 +382,22 @@ export function FileBubble({msg, isSent, onOpenImage}: { msg: any; isSent: boole
     let fileExt = '';
     let fileMimeType = '';
     let telegramFileAttachment: any = null;
-    try {
-        const parsed = JSON.parse(msg.content || '{}');
-        const params = typeof parsed.params === 'string' ? JSON.parse(parsed.params || '{}') : (parsed.params || {});
-        fileTitle = parsed.title || 'File';
-        fileHref = parsed.href || '';
-        fileSize = params.fileSize || '';
-        fileExt = (params.fileExt || fileTitle.split('.').pop() || '').toLowerCase();
-    } catch {
+    // Zalo keeps the file details as JSON in the content. Telegram keeps the caption there, as typed: a JSON caption with a
+    // `title` must not rename the file (its details come from the attachment below).
+    if (!isTelegram(msg.channel)) {
+        try {
+            const parsed = JSON.parse(msg.content || '{}');
+            const params = typeof parsed.params === 'string' ? JSON.parse(parsed.params || '{}') : (parsed.params || {});
+            fileTitle = parsed.title || 'File';
+            fileHref = parsed.href || '';
+            fileSize = params.fileSize || '';
+            fileExt = (params.fileExt || fileTitle.split('.').pop() || '').toLowerCase();
+        } catch {
+        }
     }
 
     // Facebook: extract metadata from attachments via MediaResolver
-    if (isFacebook(msg.channel) && (!fileTitle || fileTitle === 'File')) {
+    if (usesBridgeAttachments(msg.channel) && (!fileTitle || fileTitle === 'File')) {
         const fbMeta = getFileMetadata(msg);
         if (fbMeta.title && fbMeta.title !== 'File') fileTitle = fbMeta.title;
         if (fbMeta.href && !fileHref) fileHref = fbMeta.href;
@@ -368,7 +430,7 @@ export function FileBubble({msg, isSent, onOpenImage}: { msg: any; isSent: boole
     }
 
     // Facebook: also check localPath inside attachments via MediaResolver
-    if (isFacebook(msg.channel) && !localFilePath) {
+    if (usesBridgeAttachments(msg.channel) && !localFilePath) {
         localFilePath = getLocalMediaPath(msg, 'file');
     }
 
@@ -477,7 +539,7 @@ export function FileBubble({msg, isSent, onOpenImage}: { msg: any; isSent: boole
     const fileTime = ownTimestamp(msg);
 
     const fileCard = (
-        <div className={`flex flex-col px-3 py-2.5 rounded-lg min-w-[200px] max-w-xs ${surface}`}>
+        <div className={`flex flex-col px-3 py-2.5 rounded-lg min-w-[12.5rem] max-w-xs ${surface}`}>
             <div className="flex items-center gap-3">
                 {/* Image documents retain the file card, but use the downloaded image as Telegram does. */}
                 {previewUrl ? (
@@ -499,7 +561,7 @@ export function FileBubble({msg, isSent, onOpenImage}: { msg: any; isSent: boole
                     <button
                         onClick={handleOpen}
                         disabled={opening || !canOpen}
-                        className={`w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 font-bold text-[11px] ${bg} ${text} ${canOpen ? 'hover:opacity-80 cursor-pointer' : 'cursor-default opacity-60'} transition-opacity`}
+                        className={`w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 font-bold text-11 ${bg} ${text} ${canOpen ? 'hover:opacity-80 cursor-pointer' : 'cursor-default opacity-60'} transition-opacity`}
                         title={canOpen ? tr('Nhấn để mở') : ''}
                     >
                         {icon}
@@ -519,7 +581,7 @@ export function FileBubble({msg, isSent, onOpenImage}: { msg: any; isSent: boole
                         {sizeText && hasLocal && <span>•</span>}
                         {opening ? <span>{tr('Đang mở...')}</span>
                             : hasLocal ? <>
-                                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                    <svg width="0.625rem" height="0.625rem" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                          strokeWidth="2.5">
                                         <polyline points="20 6 9 17 4 12"/>
                                     </svg>
@@ -535,7 +597,7 @@ export function FileBubble({msg, isSent, onOpenImage}: { msg: any; isSent: boole
                     {hasLocal && (
                         <button onClick={handleOpenFolder} title={tr('Mở thư mục')}
                                 className="w-7 h-7 rounded-lg flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground hover:bg-foreground/10">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                  strokeWidth="2">
                                 <path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/>
                             </svg>
@@ -545,13 +607,13 @@ export function FileBubble({msg, isSent, onOpenImage}: { msg: any; isSent: boole
                             title={hasLocal ? (viewerImage ? tr('Mở bằng app bên ngoài') : tr('Mở file')) : tr('Tải xuống')}
                             className="w-7 h-7 rounded-lg flex items-center justify-center transition-colors disabled:opacity-40 text-muted-foreground hover:text-foreground hover:bg-foreground/10">
                         {hasLocal
-                            ? <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            ? <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                    strokeWidth="2">
                                 <path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/>
                                 <polyline points="15 3 21 3 21 9"/>
                                 <line x1="10" y1="14" x2="21" y2="3"/>
                             </svg>
-                            : <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            : <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                    strokeWidth="2">
                                 <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
                                 <polyline points="7 10 12 15 17 10"/>
@@ -665,10 +727,11 @@ export function MediaBubble({msg, onView, isSent, allContacts, groupMembersList,
         if (!localUrl && fbLocalUrls.length > 0) localUrl = fbLocalUrls[0];
     }
 
-    // Parse remote URL
+    // Parse remote URL (Zalo's JSON content). Telegram content is the caption as typed, even when it is JSON (a pasted payload with
+    // `href` / `thumb` must not become the image).
     let remoteUrl = '';
     try {
-        const parsed = JSON.parse(msg.content || '{}');
+        const parsed = (isTelegram(msg.channel) || isWhatsApp(msg.channel) || isInstagram(msg.channel)) ? null : JSON.parse(msg.content || '{}');
         if (parsed && typeof parsed === 'object') {
             let paramsObj: any = parsed.params;
             if (typeof paramsObj === 'string') {
@@ -933,7 +996,7 @@ export function MediaBubble({msg, onView, isSent, allContacts, groupMembersList,
     if (mediaExpired && (loadFailed || !displayUrl)) {
         const expiredNode = (
             <ExpiredMediaPlaceholder kind="image" channel={msg.channel}
-                onRetry={() => void (isFacebook(msg.channel) ? telegramRepair.requestRepair('manual_retry', true) : requestZaloRepair(true))}
+                onRetry={() => void ((isFacebook(msg.channel) || isWhatsApp(msg.channel)) ? telegramRepair.requestRepair('manual_retry', true) : requestZaloRepair(true))}
                 retrying={zaloRepairing || telegramRepair.repairing}/>
         );
         if (!caption) {
@@ -957,6 +1020,9 @@ export function MediaBubble({msg, onView, isSent, allContacts, groupMembersList,
     }
 
     const webpageMeta = linkPreview ? getTelegramWebpageMeta(msg) : null;
+    // A link preview without a site name, title or description (a direct image link) is still drawn as Telegram does: the text on
+    // top, the image in the preview card under it (not as a photo with the text as its caption)
+    const webpageCard = webpageMeta || (linkPreview && caption ? getTelegramWebpageMeta(msg, {allowEmpty: true}) : null);
     if (linkPreview && (caption || webpageMeta) && (previewBroken || loadFailed || !displayUrl)) {
         return (
             <div className={postLayout ? 'px-3 pt-2 text-sm break-words' : `rounded-lg px-3 py-2 text-sm break-words ${surface}`}>
@@ -973,7 +1039,7 @@ export function MediaBubble({msg, onView, isSent, allContacts, groupMembersList,
             <div
                 className="relative flex flex-col items-center justify-center gap-1.5 max-w-xs w-full h-32 rounded-xl bg-muted/40 text-muted-foreground select-none">
                 {!caption && <MediaTimeBadge timestamp={mediaTime}/>}
-                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"
+                <svg width="1.75rem" height="1.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"
                      className="opacity-40">
                     <rect x="3" y="3" width="18" height="18" rx="2"/>
                     <circle cx="8.5" cy="8.5" r="1.5"/>
@@ -981,7 +1047,7 @@ export function MediaBubble({msg, onView, isSent, allContacts, groupMembersList,
                     <line x1="2" y1="2" x2="22" y2="22" strokeWidth="1.5"/>
                 </svg>
                 <span className="text-xs opacity-60">{tr('Không tải được ảnh')}</span>
-                {isTelegramUser(msg.channel) && (
+                {(isTelegramUser(msg.channel) || isWhatsApp(msg.channel)) && (
                     <button
                         onClick={() => {
                             retryCountRef.current = 0;
@@ -990,19 +1056,19 @@ export function MediaBubble({msg, onView, isSent, allContacts, groupMembersList,
                             });
                         }}
                         disabled={telegramRepair.repairing}
-                        className="text-[11px] text-blue-400 hover:text-blue-300 hover:underline transition-colors disabled:opacity-50">
+                        className="text-11 text-blue-400 hover:text-blue-300 hover:underline transition-colors disabled:opacity-50">
                         {telegramRepair.repairing ? tr('Đang tải lại...') : tr('Thử tải lại')}
                     </button>
                 )}
                 {isZalo(msg.channel) && (
                     <button onClick={() => void requestZaloRepair(true)} disabled={zaloRepairing}
-                            className="text-[11px] text-blue-400 hover:text-blue-300 hover:underline transition-colors disabled:opacity-50">
+                            className="text-11 text-blue-400 hover:text-blue-300 hover:underline transition-colors disabled:opacity-50">
                         {zaloRepairing ? tr('Đang tải lại...') : tr('Thử tải lại')}
                     </button>
                 )}
                 {remoteUrl && (
                     <button onClick={() => ipc.shell?.openExternal(remoteUrl)}
-                            className="text-[11px] text-blue-400 hover:text-blue-300 hover:underline transition-colors">
+                            className="text-11 text-blue-400 hover:text-blue-300 hover:underline transition-colors">
                         {tr('Mở link Zalo')}
                     </button>
                 )}
@@ -1027,7 +1093,7 @@ export function MediaBubble({msg, onView, isSent, allContacts, groupMembersList,
         const cols = fbLocalUrls.length <= 2 ? 2 : fbLocalUrls.length <= 4 ? 2 : 3;
         return (
             <div className="relative grid gap-1 rounded-xl overflow-hidden"
-                 style={{gridTemplateColumns: `repeat(${cols}, 1fr)`, maxWidth: 260}}>
+                 style={{gridTemplateColumns: `repeat(${cols}, 1fr)`, maxWidth: rem(260)}}>
                 {fbLocalUrls.map((src, i) => (
                     <img key={i} src={src} alt="" onClick={() => onView(src)}
                          className="w-full aspect-square object-cover cursor-pointer hover:opacity-90 transition-opacity bg-muted/30"/>
@@ -1043,19 +1109,21 @@ export function MediaBubble({msg, onView, isSent, allContacts, groupMembersList,
             <button
                 type="button"
                 onClick={() => {
-                    if (isTelegramUser(msg.channel) || isFacebook(msg.channel)) void telegramRepair.requestRepair('manual_retry', true);
+                    if (canRepairMedia(msg.channel)) void telegramRepair.requestRepair('manual_retry', true);
                     else if (isZalo(msg.channel)) void requestZaloRepair(true);
                 }}
-                disabled={(!isTelegramUser(msg.channel) && !isZalo(msg.channel) && !isFacebook(msg.channel)) || telegramRepair.repairing || zaloRepairing}
-                title={isTelegramUser(msg.channel) ? tr('Tải lại ảnh Telegram này') : isZalo(msg.channel) ? tr('Tải lại ảnh Zalo này') : undefined}
+                disabled={(!canRepairMedia(msg.channel) && !isZalo(msg.channel)) || telegramRepair.repairing || zaloRepairing}
+                title={isTelegramUser(msg.channel) ? tr('Tải lại ảnh Telegram này') : isZalo(msg.channel) ? tr('Tải lại ảnh Zalo này') : isWhatsApp(msg.channel) ? tr('Tải ảnh') : undefined}
                 className="relative flex flex-col gap-1 items-center justify-center max-w-xs w-full h-32 rounded-xl bg-muted/40 text-muted-foreground select-none disabled:cursor-default">
-                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"
+                <svg width="1.75rem" height="1.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"
                      className="opacity-30">
                     <rect x="3" y="3" width="18" height="18" rx="2"/>
                     <circle cx="8.5" cy="8.5" r="1.5"/>
                     <polyline points="21 15 16 10 5 21"/>
                 </svg>
-                {(telegramRepair.repairing || zaloRepairing) && <span className="text-[10px] opacity-60">{tr('Đang tải lại...')}</span>}
+                {(telegramRepair.repairing || zaloRepairing) ? <span className="text-10 opacity-60">{tr('Đang tải lại...')}</span>
+                    : telegramRepair.waitingPhone ? <span className="px-3 text-center text-10 opacity-60">{tr('Đang lấy ảnh từ điện thoại…')}</span>
+                        : null}
                 <MediaTimeBadge timestamp={mediaTime}/>
             </button>
         );
@@ -1067,14 +1135,14 @@ export function MediaBubble({msg, onView, isSent, allContacts, groupMembersList,
             {localFilePath && (
                 <button onClick={handleShowInFolder} title={tr('Mở trong thư mục')}
                         className="w-7 h-7 bg-black/60 hover:bg-black/80 rounded-lg flex items-center justify-center text-white-important transition-colors backdrop-blur-sm">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                         <path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/>
                     </svg>
                 </button>
             )}
             <button onClick={handleSaveAs} disabled={saving} title={tr('Lưu về máy')}
                     className="w-7 h-7 bg-black/60 hover:bg-black/80 rounded-lg flex items-center justify-center text-white-important transition-colors backdrop-blur-sm disabled:opacity-40">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
                     <polyline points="7 10 12 15 17 10"/>
                     <line x1="12" y1="15" x2="12" y2="3"/>
@@ -1116,14 +1184,14 @@ export function MediaBubble({msg, onView, isSent, allContacts, groupMembersList,
     }
 
     // Image frame at the true ratio (as in Telegram). Size unknown → temporary 4:3 frame, measured when loaded, then remembered.
-    const box = mediaDims ? fitMediaBox(mediaDims) : {width: 240, height: 180};
+    const box = mediaDims ? fitMediaBox(mediaDims) : {width: 240, height: 180}; // Ratio fallback at the 16 px root; the style uses rem()
     // With a caption: the bubble is at least 200px wide (as in Telegram)
     const shellWidth = caption ? Math.max(box.width, CAPTION_BUBBLE_MIN_WIDTH) : box.width;
     const letterboxed = shellWidth > box.width;
     const standalone = !caption && !embedded;
     const imgNode = (
         <div className={`relative group/media overflow-hidden${standalone ? ' rounded-xl' : ''}`}
-             style={caption ? undefined : {width: shellWidth, maxWidth: '100%'}}>
+             style={caption ? undefined : {width: rem(shellWidth), maxWidth: '100%'}}>
             <div className="w-full bg-foreground/5" style={{aspectRatio: `${shellWidth} / ${box.height}`}}>
                 <img
                     src={imgSrc}
@@ -1144,13 +1212,13 @@ export function MediaBubble({msg, onView, isSent, allContacts, groupMembersList,
         </div>
     );
 
-    if (webpageMeta) {
+    if (webpageCard) {
         // Link preview as in Telegram: the link text on top, the site name / title / description card wrapping the image below
         return (
             <div className={postLayout ? 'flex flex-col px-3 pt-2 text-sm break-words' : `flex flex-col rounded-lg px-3 py-2 text-sm break-words ${surface}`}
-                 style={postLayout ? undefined : {width: Math.max(shellWidth, 220) + 44, maxWidth: '100%'}}>
+                 style={postLayout ? undefined : {width: rem(Math.max(shellWidth, 220) + 44), maxWidth: '100%'}}>
                 {captionNode}
-                <TelegramLinkPreviewCard meta={webpageMeta} className={caption ? 'mt-1.5' : ''}>{imgNode}</TelegramLinkPreviewCard>
+                <TelegramLinkPreviewCard meta={webpageCard} className={caption ? 'mt-1.5' : ''}>{imgNode}</TelegramLinkPreviewCard>
                 <BubbleTime timestamp={mediaTime}/>
             </div>
         );
@@ -1167,7 +1235,7 @@ export function MediaBubble({msg, onView, isSent, allContacts, groupMembersList,
         <div className={`flex flex-col rounded-lg overflow-hidden ${surface}`} style={{width: 'fit-content', maxWidth: '100%'}}>
             {/* containerType: inside the image frame, 100cqw = bubble width */}
             <div className="relative group/media overflow-hidden"
-                 style={{width: shellWidth, minWidth: '100%', maxWidth: '100%', containerType: 'inline-size'}}>
+                 style={{width: rem(shellWidth), minWidth: '100%', maxWidth: '100%', containerType: 'inline-size'}}>
                 <div className="relative flex justify-center overflow-hidden bg-foreground/5 cursor-pointer"
                      style={{height: layout.areaHeight}} onClick={() => onView(viewUrl)}>
                     <div aria-hidden className="pointer-events-none absolute inset-y-0 left-0 overflow-hidden bg-black"
@@ -1188,7 +1256,7 @@ export function MediaBubble({msg, onView, isSent, allContacts, groupMembersList,
                 </div>
                 {mediaActions}
             </div>
-            <div className="px-3 py-2 text-sm break-words" style={{maxWidth: `max(${CAPTION_BUBBLE_MAX_WIDTH}, ${shellWidth}px)`}}>
+            <div className="px-3 py-2 text-sm break-words" style={{maxWidth: `max(${CAPTION_BUBBLE_MAX_WIDTH}, ${rem(shellWidth)})`}}>
                 <TextWithInlineTime timestamp={mediaTime}>
                     {captionNode}
                 </TextWithInlineTime>
@@ -1261,7 +1329,7 @@ export function TelegramVideoPending({msg, onPlay}: { msg: any; onPlay: (downloa
         <div
             onClick={download}
             className={`relative overflow-hidden ${postBox ? '' : 'rounded-xl '}bg-black select-none ${busy ? 'cursor-progress' : 'cursor-pointer'}`}
-            style={postBox ? {width: '100%', aspectRatio: String(postBox.box)} : {width: box.width, height: box.height, maxWidth: '100%'}}
+            style={postBox ? {width: '100%', aspectRatio: String(postBox.box)} : {width: rem(box.width), height: rem(box.height), maxWidth: '100%'}}
             title={busy ? tr('Đang tải video — xem được khi tải xong') : tr('Tải và phát video')}
         >
             {thumb && <img src={thumb} alt="" className="absolute inset-0 h-full w-full scale-110 object-cover blur-md"/>}
@@ -1275,7 +1343,7 @@ export function TelegramVideoPending({msg, onPlay}: { msg: any; onPlay: (downloa
                             <DownloadProgressRing fraction={null}/>
                         ) : (
                             <div className="flex h-14 w-14 items-center justify-center rounded-full bg-black/60 shadow-lg backdrop-blur-sm text-white-important">
-                                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                                <svg width="1.5rem" height="1.5rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                                     <path d="M12 4v11"/><polyline points="7 10 12 15 17 10"/><path d="M5 20h14"/>
                                 </svg>
                             </div>
@@ -1283,7 +1351,7 @@ export function TelegramVideoPending({msg, onPlay}: { msg: any; onPlay: (downloa
                     </div>
                 </>
             )}
-            <div className="absolute bottom-2 left-2 flex items-center gap-1.5 text-[11px] font-medium text-white-important">
+            <div className="absolute bottom-2 left-2 flex items-center gap-1.5 text-11 font-medium text-white-important">
                 {duration > 0 && <span className="rounded bg-black/55 px-1.5 py-0.5">{formatVideoDuration(duration)}</span>}
                 {!transferring && (
                     <span className="rounded bg-black/55 px-1.5 py-0.5">
@@ -1292,7 +1360,7 @@ export function TelegramVideoPending({msg, onPlay}: { msg: any; onPlay: (downloa
                 )}
             </div>
             {(failed || progress?.state === 'failed') && !busy && (
-                <div className="absolute left-2 right-2 top-2 rounded bg-black/65 px-2 py-1 text-center text-[11px] text-white-important">
+                <div className="absolute left-2 right-2 top-2 rounded bg-black/65 px-2 py-1 text-center text-11 text-white-important">
                     {tr('Không tải được video — bấm để thử lại')}
                 </div>
             )}
@@ -1413,7 +1481,7 @@ export function VideoBubble({msg, isSent}: { msg: any; isSent: boolean }) {
                 />
             ) : (
                 <div className="w-full h-full bg-card flex items-center justify-center">
-                    <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"
+                    <svg width="2.5rem" height="2.5rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"
                          className="text-muted-foreground">
                         <polygon points="23 7 16 12 23 17 23 7"/>
                         <rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
@@ -1428,7 +1496,7 @@ export function VideoBubble({msg, isSent}: { msg: any; isSent: boolean }) {
             <div className="absolute inset-0 flex items-center justify-center">
                 <div
                     className="w-14 h-14 bg-black/60 backdrop-blur-sm rounded-full flex items-center justify-center group-hover/video:bg-black/80 transition-colors shadow-lg">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="white">
+                    <svg width="1.375rem" height="1.375rem" viewBox="0 0 24 24" fill="white">
                         <polygon points="5 3 19 12 5 21 5 3"/>
                     </svg>
                 </div>
@@ -1437,15 +1505,15 @@ export function VideoBubble({msg, isSent}: { msg: any; isSent: boolean }) {
             {/* Duration + HD badge - bottom left */}
             <div className="absolute bottom-2 left-2 flex items-center gap-1.5">
                 {duration > 0 && (
-                    <span className="text-[11px] text-white font-medium bg-black/50 px-1.5 py-0.5 rounded">
+                    <span className="text-11 text-white font-medium bg-black/50 px-1.5 py-0.5 rounded">
             {formatDuration(duration)}
           </span>
                 )}
                 {isHD && (
-                    <span className="text-[11px] text-white font-bold bg-blue-600/70 px-1.5 py-0.5 rounded">HD</span>
+                    <span className="text-11 text-white font-bold bg-blue-600/70 px-1.5 py-0.5 rounded">HD</span>
                 )}
                 {!videoLocalPath && (
-                    <span className="text-[11px] text-yellow-300 bg-black/50 px-1.5 py-0.5 rounded">{tr('Đang tải...')}</span>
+                    <span className="text-11 text-yellow-300 bg-black/50 px-1.5 py-0.5 rounded">{tr('Đang tải...')}</span>
                 )}
             </div>
 
@@ -1455,7 +1523,7 @@ export function VideoBubble({msg, isSent}: { msg: any; isSent: boolean }) {
                 {videoLocalPath && !employeeView && (
                     <button onClick={handleOpenFolder} title={tr('Mở thư mục')}
                             className="w-7 h-7 bg-black/60 hover:bg-black/80 rounded-lg flex items-center justify-center text-white-important transition-colors">
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                              strokeWidth="2">
                             <path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/>
                         </svg>
@@ -1463,7 +1531,7 @@ export function VideoBubble({msg, isSent}: { msg: any; isSent: boolean }) {
                 )}
                 <button onClick={handleSaveAs} disabled={saving} title={tr('Lưu về máy')}
                         className="w-7 h-7 bg-black/60 hover:bg-black/80 rounded-lg flex items-center justify-center text-white-important transition-colors disabled:opacity-40">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                         <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
                         <polyline points="7 10 12 15 17 10"/>
                         <line x1="12" y1="15" x2="12" y2="3"/>
@@ -1531,7 +1599,12 @@ export function VoiceBubble({msg, isSent}: { msg: any; isSent: boolean }) {
         }
     }, [paramsDurationSec]);
 
-    const audioSrc = localPath ? toLocalMediaUrl(localPath) : voiceUrl;
+    // WhatsApp keeps only a media reference: the file is downloaded on the first play. The waveform comes with the message.
+    const isWa = isWhatsApp(msg.channel);
+    const [waLocal, setWaLocal] = React.useState('');
+    const isIg = isInstagram(msg.channel);
+    const waWave = React.useMemo(() => (isWa ? waWaveformBars(getWaMedia(msg)?.waveform) : isIg ? igWaveformBars(msg) : null), [isWa, isIg, msg.attachments]);
+    const audioSrc = localPath ? toLocalMediaUrl(localPath) : (waLocal || voiceUrl);
 
     const formatDur = (s: number) => {
         if (!s || !isFinite(s)) return '0:00';
@@ -1558,9 +1631,22 @@ export function VoiceBubble({msg, isSent}: { msg: any; isSent: boolean }) {
         return () => cancelAnimationFrame(animRef.current);
     }, [isPlaying, tick]);
 
-    const togglePlay = () => {
+    const togglePlay = async () => {
         const audio = audioRef.current;
         if (!audio) return;
+        if (isIg && !audioSrc) {
+            // Instagram voice with an expired or missing link: the service downloads it (and refreshes the link) first
+            const res: any = await igIpc.downloadMedia({accountId: msg.owner_zalo_id, threadId: msg.thread_id, msgId: String(msg.msg_id)});
+            if (!res?.success) return;
+            audio.src = toLocalMediaUrl(res.localPath || res.path);
+            setWaLocal(audio.src);
+        }
+        if (isWa && !audioSrc) {
+            const res: any = await waIpc.downloadMedia({accountId: msg.owner_zalo_id, threadId: msg.thread_id, msgId: String(msg.msg_id)});
+            if (!res?.success) return;
+            audio.src = toLocalMediaUrl(res.localPath || res.path);
+            setWaLocal(audio.src);
+        }
         if (isPlaying) {
             audio.pause();
             setIsPlaying(false);
@@ -1583,7 +1669,7 @@ export function VoiceBubble({msg, isSent}: { msg: any; isSent: boolean }) {
     // ChatWindow already wraps voice messages in a bubble (background + time) → do not draw another background frame inside;
     // the play button / waveform use the primary color so they stand out on both the white (received) and light blue (sent) bubbles.
     return (
-        <div className="flex items-center gap-2.5 px-3 py-2 rounded-2xl min-w-[200px] max-w-[280px]">
+        <div className="flex items-center gap-2.5 px-3 py-2 rounded-2xl min-w-[12.5rem] max-w-[17.5rem]">
             <audio
                 ref={audioRef}
                 src={audioSrc}
@@ -1603,12 +1689,12 @@ export function VoiceBubble({msg, isSent}: { msg: any; isSent: boolean }) {
             <button onClick={togglePlay}
                     className="w-9 h-9 rounded-full bg-primary hover:bg-primary-hover text-primary-foreground flex items-center justify-center flex-shrink-0 transition-colors">
                 {isPlaying ? (
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                    <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="currentColor">
                         <rect x="6" y="4" width="4" height="16" rx="1"/>
                         <rect x="14" y="4" width="4" height="16" rx="1"/>
                     </svg>
                 ) : (
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                    <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="currentColor">
                         <polygon points="5 3 19 12 5 21 5 3"/>
                     </svg>
                 )}
@@ -1617,9 +1703,9 @@ export function VoiceBubble({msg, isSent}: { msg: any; isSent: boolean }) {
             {/* Waveform / progress */}
             <div className="flex-1 flex flex-col gap-1">
                 <div className="relative h-6 flex items-center cursor-pointer" onClick={handleSeek}>
-                    <div className="flex items-center gap-[2px] w-full h-full">
+                    <div className="flex items-center gap-0.5 w-full h-full">
                         {Array.from({length: 24}, (_, i) => {
-                            const h = [3, 5, 8, 4, 10, 6, 12, 5, 9, 4, 11, 7, 6, 10, 5, 8, 4, 12, 6, 9, 5, 7, 4, 6][i] || 5;
+                            const h = waWave ? 3 + waWave[i] * 9 : ([3, 5, 8, 4, 10, 6, 12, 5, 9, 4, 11, 7, 6, 10, 5, 8, 4, 12, 6, 9, 5, 7, 4, 6][i] || 5);
                             const filled = i / 24 < progress;
                             return (
                                 <div
@@ -1631,13 +1717,13 @@ export function VoiceBubble({msg, isSent}: { msg: any; isSent: boolean }) {
                         })}
                     </div>
                 </div>
-                <span className="text-[10px] text-foreground/70 font-mono tabular-nums leading-none">
+                <span className="text-10 text-foreground/70 font-mono tabular-nums leading-none">
           {isPlaying ? formatDur(currentTime) : formatDur(duration)}
         </span>
             </div>
 
             {/* Mic icon */}
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
                  className="text-foreground/50 flex-shrink-0">
                 <path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/>
                 <path d="M19 10v2a7 7 0 01-14 0v-2"/>
@@ -1910,7 +1996,8 @@ export function SingleImageInGroup({msg, onView, isSent, isSelecting: isSelectin
 
     let remoteUrl = '';
     try {
-        const parsed = JSON.parse(msg.content || '{}');
+        // Telegram content is the caption as typed, never Zalo's media JSON (see MediaBubble)
+        const parsed = (isTelegram(msg.channel) || isWhatsApp(msg.channel) || isInstagram(msg.channel)) ? null : JSON.parse(msg.content || '{}');
         if (parsed && typeof parsed === 'object') {
             const params = typeof parsed.params === 'string' ? JSON.parse(parsed.params) : (parsed.params || {});
             // JPEG XL image (message saved before the fix) → the JPG version on the CDN
@@ -1919,7 +2006,7 @@ export function SingleImageInGroup({msg, onView, isSent, isSelecting: isSelectin
     } catch {
     }
     // FB fallback: get the URL from attachments via MediaResolver
-    if (!remoteUrl && isFacebook(msg.channel)) {
+    if (!remoteUrl && usesBridgeAttachments(msg.channel)) {
         const att = extractAttachments(msg)[0];
         remoteUrl = att?.url || att?.href || att?.thumb || '';
     }
@@ -1985,7 +2072,7 @@ export function SingleImageInGroup({msg, onView, isSent, isSelecting: isSelectin
                         onToggleSelect?.(msg.msg_id);
                         return;
                     }
-                    if (isFacebook(msg.channel)) {
+                    if (isFacebook(msg.channel) || isWhatsApp(msg.channel)) {
                         void telegramRepair.requestRepair('manual_retry', true);
                         return;
                     }
@@ -2006,17 +2093,19 @@ export function SingleImageInGroup({msg, onView, isSent, isSelecting: isSelectin
             <button
                 type="button"
                 onClick={() => void telegramRepair.requestRepair('manual_retry', true)}
-                disabled={!isTelegramUser(msg.channel) || telegramRepair.repairing}
-                title={isTelegramUser(msg.channel) ? tr('Tải lại ảnh Telegram này') : undefined}
+                disabled={!(isTelegramUser(msg.channel) || isWhatsApp(msg.channel)) || telegramRepair.repairing}
+                title={isTelegramUser(msg.channel) ? tr('Tải lại ảnh Telegram này') : isWhatsApp(msg.channel) ? tr('Tải ảnh') : undefined}
                 className={`${tileHeightClass} flex-1 min-w-0 bg-foreground/5 flex flex-col gap-1 items-center justify-center text-muted-foreground select-none disabled:cursor-default`}>
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"
+                <svg width="1.375rem" height="1.375rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"
                      className="opacity-30">
                     <rect x="3" y="3" width="18" height="18" rx="2"/>
                     <circle cx="8.5" cy="8.5" r="1.5"/>
                     <polyline points="21 15 16 10 5 21"/>
                     {loadFailed && <line x1="2" y1="2" x2="22" y2="22"/>}
                 </svg>
-                {telegramRepair.repairing && <span className="text-[10px] opacity-60">{tr('Đang tải lại...')}</span>}
+                {telegramRepair.repairing ? <span className="text-10 opacity-60">{tr('Đang tải lại...')}</span>
+                    : telegramRepair.waitingPhone ? <span className="px-2 text-center text-10 opacity-60">{tr('Đang lấy ảnh từ điện thoại…')}</span>
+                        : null}
             </button>
         );
     }
@@ -2044,13 +2133,8 @@ export function SingleImageInGroup({msg, onView, isSent, isSelecting: isSelectin
                 }
             }
         };
-        // Extract caption from content (Telegram video + text)
-        let videoCaption = '';
-        try {
-            const parsed = JSON.parse(msg.content || '{}');
-            videoCaption = typeof parsed === 'string' ? parsed : (parsed.title || parsed.text || parsed.caption || '');
-        } catch { videoCaption = ''; }
-        if (!videoCaption && msg.content && !msg.content.startsWith('{')) videoCaption = msg.content;
+        // Caption of the video (Telegram video + text, as typed: lib/chat/messages/messageCaption)
+        const videoCaption = messageVideoCaption(msg);
 
         const videoNode = (
             <div
@@ -2073,7 +2157,7 @@ export function SingleImageInGroup({msg, onView, isSent, isSelecting: isSelectin
                 {isSelectingProp && isSelected && (
                     <div className="absolute inset-0 bg-blue-500/30 flex items-center justify-center pointer-events-none">
                         <div className="w-7 h-7 rounded-full bg-blue-500 flex items-center justify-center">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3">
+                            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3">
                                 <polyline points="20 6 9 17 4 12"/>
                             </svg>
                         </div>
@@ -2118,7 +2202,7 @@ export function SingleImageInGroup({msg, onView, isSent, isSelecting: isSelectin
             {isSelectingProp && isSelected && (
                 <div className="absolute inset-0 bg-blue-500/30 flex items-center justify-center pointer-events-none">
                     <div className="w-7 h-7 rounded-full bg-blue-500 flex items-center justify-center">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3">
+                        <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3">
                             <polyline points="20 6 9 17 4 12"/>
                         </svg>
                     </div>
@@ -2137,7 +2221,7 @@ export function SingleImageInGroup({msg, onView, isSent, isSelecting: isSelectin
                         }}
                                 title={tr('Mở trong thư mục')}
                                 className="w-6 h-6 bg-black/60 hover:bg-black/80 rounded-md flex items-center justify-center text-white-important transition-colors">
-                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                  strokeWidth="2">
                                 <path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/>
                             </svg>
@@ -2145,7 +2229,7 @@ export function SingleImageInGroup({msg, onView, isSent, isSelecting: isSelectin
                     )}
                     <button onClick={handleSaveAs} disabled={saving} title={tr('Lưu về máy')}
                             className="w-6 h-6 bg-black/60 hover:bg-black/80 rounded-md flex items-center justify-center text-white-important transition-colors disabled:opacity-40">
-                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                              strokeWidth="2">
                             <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
                             <polyline points="7 10 12 15 17 10"/>
@@ -2232,6 +2316,8 @@ export function StickerBubble({msg, onOpenSet}: { msg: any; onOpenSet?: () => vo
     const telegramRepair = useTelegramMediaRepair(msg, false);
     // Facebook: the saved copy, else the Messenger link while the main process downloads the file (history pages are saved without it)
     const facebookSticker = useFacebookSticker(msg, isFacebook(msg.channel));
+    // WhatsApp / Instagram: the saved copy, else one download through the channel
+    const metaSticker = useMetaSticker(msg, isMetaStickerChannel(msg.channel));
     const telegramFile = isTelegram(msg.channel) ? telegramStickerFile(msg, realtimeLocalPaths) : '';
     const needsTelegramFile = isTelegramUser(msg.channel) && !telegramFile;
     const autoRepairKeyRef = React.useRef('');
@@ -2366,6 +2452,8 @@ export function StickerBubble({msg, onOpenSet}: { msg: any; onOpenSet?: () => vo
 
         // ── Facebook sticker: useFacebookSticker ────────────────────────────
         if (isFacebook(msg.channel)) return;
+        // WhatsApp / Instagram stickers are not Zalo catalog stickers: never query the Zalo sticker API for them
+        if (isWhatsApp(msg.channel) || isInstagram(msg.channel)) return;
 
         // ── Zalo sticker ────────────────────────────────────────────────────
         const load = async () => {
@@ -2476,12 +2564,30 @@ export function StickerBubble({msg, onOpenSet}: { msg: any; onOpenSet?: () => vo
         ));
     }
 
+    if (isMetaStickerChannel(msg.channel)) {
+        if (metaSticker.state === 'failed') {
+            return (
+                <StickerRetryButton onRetry={metaSticker.retry}>
+                    <MediaTimeBadge timestamp={stickerTime}/>
+                </StickerRetryButton>
+            );
+        }
+        return withTime(metaSticker.src ? (
+            <img key={metaSticker.src} src={metaSticker.src} alt={tr('sticker')}
+                 className="w-28 h-28 object-contain rounded-xl" onError={metaSticker.onError}/>
+        ) : (
+            <div className="w-28 h-28 rounded-xl bg-muted/50 flex items-center justify-center animate-pulse">
+                <span className="text-2xl">🎭</span>
+            </div>
+        ));
+    }
+
     if (unsupported || isFacebook(msg.channel)) {
         return withTime(
             <div
                 className="w-28 h-28 rounded-xl bg-muted/30 border border-input/30 flex flex-col items-center justify-center gap-1">
                 <span className="text-2xl opacity-40">🎭</span>
-                <span className="text-[10px] text-muted-foreground text-center px-1 leading-tight">{tr('Sticker chưa hỗ trợ')}</span>
+                <span className="text-10 text-muted-foreground text-center px-1 leading-tight">{tr('Sticker chưa hỗ trợ')}</span>
             </div>
         );
     }
@@ -2586,7 +2692,7 @@ export function EcardBubble({msg, onManage}: { msg: any; onManage?: () => void }
     return (
         <div className="flex justify-center w-full my-1">
             <div
-                className="bg-bubble-in rounded-2xl overflow-hidden max-w-[280px] w-full shadow-sm">
+                className="bg-bubble-in rounded-2xl overflow-hidden max-w-[17.5rem] w-full shadow-sm">
                 {/* Header image */}
                 {imageHref && (
                     <div className="w-full h-28 overflow-hidden bg-muted">
@@ -2637,7 +2743,13 @@ export function CardBubble({msg, isSent, onOpenProfile, allContacts, groupMember
 }) {
     // ChatWindow does not wrap or print the time for card messages → each card prints its own time at the bottom of the frame
     const cardTime = ownTimestamp(msg);
+    const surface = useBubbleSurface(isSent);
     if (isOaListType(msg.msg_type)) return <OaListBubble msg={msg} timestamp={cardTime}/>;
+    // Telegram shared contact (MessageMediaContact): its own card, the content is plain text (not JSON)
+    if (msg.msg_type === 'telegram.contact') {
+        return <TelegramContactCard msg={msg} isSent={isSent} timestamp={cardTime} surfaceClass={surface}
+                                   onOpenProfile={onOpenProfile}/>;
+    }
     let parsed: any = {};
     try {
         parsed = JSON.parse(msg.content || '{}');
@@ -2722,7 +2834,7 @@ export function LinkBubble({
 
     return (
         <div
-            className={`flex flex-col overflow-hidden rounded-lg min-w-[260px] max-w-sm text-left ${surface}`}
+            className={`flex flex-col overflow-hidden rounded-lg min-w-[16.25rem] max-w-sm text-left ${surface}`}
         >
             {/* Message content: text + link: shown normally, the link does not open on click */}
             <div className="px-3 py-2.5 space-y-1.5 select-text cursor-text">
@@ -2760,7 +2872,7 @@ export function LinkBubble({
             {/* Preview section: ONLY clicking here opens the link (the box inside the bubble: bg-foreground/5 works on both white and blue backgrounds) */}
             <button
                 onClick={() => href && openChatLink(href)}
-                className="mx-2 mb-2 border border-foreground/10 rounded-xl overflow-hidden bg-foreground/5 text-left cursor-pointer hover:opacity-90 active:scale-[0.98] transition-all"
+                className="mx-2 mb-2 border border-foreground/10 rounded-xl overflow-hidden bg-foreground/5 text-left cursor-pointer hover:opacity-90 active:scale-[0.98] transition-[opacity,transform]"
                 title={href}
             >
                 {thumb && (
@@ -2781,7 +2893,7 @@ export function LinkBubble({
                         <p className="text-xs text-foreground leading-snug line-clamp-2">{previewTitle}</p>
                     )}
                     {derivedDomain && (
-                        <p className="text-[11px] text-muted-foreground truncate">{derivedDomain}</p>
+                        <p className="text-11 text-muted-foreground truncate">{derivedDomain}</p>
                     )}
                 </div>
             </button>
@@ -2838,18 +2950,18 @@ export function CallBubble({parsed, isSent, timestamp}: {
 
     return (
         <div
-            className={`flex flex-col px-3 py-2.5 rounded-lg min-w-[200px] max-w-xs ${surface}`}>
+            className={`flex flex-col px-3 py-2.5 rounded-lg min-w-[12.5rem] max-w-xs ${surface}`}>
             <div className="flex items-center gap-3">
                 <div
                     className="w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 bg-foreground/5">
                     {isVideo ? (
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        <svg width="1.125rem" height="1.125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                              strokeWidth="2">
                             <polygon points="23 7 16 12 23 17 23 7"/>
                             <rect x="1" y="5" width="15" height="14" rx="2"/>
                         </svg>
                     ) : (
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        <svg width="1.125rem" height="1.125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                              strokeWidth="2">
                             <path
                                 d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07A19.5 19.5 0 013.07 9.63 19.79 19.79 0 01.01 1a2 2 0 012-2h3a2 2 0 012 1.72 12.84 12.84 0 00.7 2.81 2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45 12.84 12.84 0 002.81.7A2 2 0 0122 16.92z"/>
@@ -3000,7 +3112,7 @@ export function ContactCardBubble({parsed, isSent, onOpenProfile, timestamp}: {
 
     return (
         <div
-            className={`rounded-lg max-w-[340px] ${surface}`}
+            className={`rounded-lg max-w-[21.25rem] ${surface}`}
         >
             <div className="flex items-center gap-3.5 px-4 py-3.5 select-text">
                 {/* Avatar: click opens the profile */}
@@ -3044,7 +3156,7 @@ export function ContactCardBubble({parsed, isSent, onOpenProfile, timestamp}: {
                         }`}
                         title={tr('Gửi tin nhắn')}
                     >
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                              strokeWidth="2.2">
                             <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
                         </svg>
@@ -3068,7 +3180,7 @@ export function ContactCardBubble({parsed, isSent, onOpenProfile, timestamp}: {
                                             strokeDasharray="31.4 31.4" strokeLinecap="round"/>
                                 </svg>
                             ) : (
-                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                <svg width="0.9375rem" height="0.9375rem" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                      strokeWidth="2">
                                     <path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/>
                                     <circle cx="9" cy="7" r="4"/>
@@ -3220,6 +3332,11 @@ export function TextWithMentions({
     highlight?: string;
 }) {
     if (!text) return null;
+    // WhatsApp: *bold* / _italic_ / ~strike~ and @mentions by name (shared/whatsapp/formatting)
+    if (isWhatsApp(channel)) {
+        return <WaFormattedText text={text} allContacts={allContacts} groupMembersList={groupMembersList}
+                                onMentionClick={onMentionClick} highlight={highlight}/>;
+    }
     // Telegram already sends Unicode (including a fallback glyph for custom
     // emoji entities). Zalo's text-code converter must not rewrite it.
     const converted = isTelegram(channel) ? text : convertZaloEmojis(text);
@@ -3458,7 +3575,7 @@ export function ActionRow({icon, label, onClick, textColor = 'text-foreground/80
                 className={`w-full flex items-center gap-3 px-4 py-2.5 hover:bg-muted/50 transition-colors text-left ${textColor}`}>
             <span className="flex-shrink-0 text-muted-foreground">{icon}</span>
             <span className="text-sm">{label}</span>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
                  className="ml-auto text-muted-foreground flex-shrink-0">
                 <polyline points="9 18 15 12 9 6"/>
             </svg>

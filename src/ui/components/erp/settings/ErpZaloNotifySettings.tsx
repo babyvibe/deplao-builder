@@ -3,9 +3,11 @@
  * (phone numbers from HR profiles, edited in place, send test) and recent messages sent. All changes are saved immediately.
  * Main: ErpNotificationService (getZaloStatus / setZaloSettings / sendZaloTest); employees go over REST to the owner.
  */
-import React, { useCallback, useEffect, useState } from 'react';
-import { Badge, Button, Checkbox, Input, Select, Switch, type BadgeVariant } from '@/components/ui';
-import { MessageCircleIcon, RefreshIcon, SendIcon } from '@/components/common/icons';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Badge, Button, Checkbox, EmptyState, FormField, Input, Switch, type BadgeVariant } from '@/components/ui';
+import AccountSelect from '@/components/common/accounts/AccountSelect';
+import { SettingsRow, SettingsSection } from '@/components/settings/settingsUi';
+import { RefreshIcon, SendIcon, UsersIcon } from '@/components/common/icons';
 import DataAccessor from '@/lib/data/DataAccessor';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { useAppStore } from '@/store/app/appStore';
@@ -42,6 +44,17 @@ export default function ErpZaloNotifySettings() {
   const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
   const [testingId, setTestingId] = useState<string | null>(null);
+  // "Đã lưu" (Saved) note: grey, gone after 2 seconds
+  const [savedNote, setSavedNote] = useState(false);
+  const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => { if (savedTimer.current) clearTimeout(savedTimer.current); }, []);
+
+  const flashSaved = () => {
+    setSavedNote(true);
+    if (savedTimer.current) clearTimeout(savedTimer.current);
+    savedTimer.current = setTimeout(() => setSavedNote(false), 2000);
+  };
 
   const load = useCallback(async () => {
     const res: any = await DataAccessor.erpZaloNotifyStatus();
@@ -70,7 +83,8 @@ export default function ErpZaloNotifySettings() {
     setStatus({ ...status, settings: { ...status.settings, ...patch } }); // show immediately; on error, reload below
     const res: any = withErpDeniedNotice(await DataAccessor.erpSetZaloNotifySettings(patch));
     setSaving(false);
-    if (!res?.success && res?.code !== 'permission_denied') showNotification(res?.error || tr('Không lưu được'), 'error');
+    if (res?.success) flashSaved();
+    else if (res?.code !== 'permission_denied') showNotification(res?.error || tr('Không lưu được'), 'error');
     await load();
   };
 
@@ -86,22 +100,24 @@ export default function ErpZaloNotifySettings() {
   const savePhone = async (employeeId: string, phone: string): Promise<boolean> => {
     const res = await upsertProfile(employeeId, { phone: phone.trim() });
     if (!res.success && res.error) showNotification(res.error, 'error');
-    if (res.success) await load();
+    if (res.success) { flashSaved(); await load(); }
     return res.success;
   };
 
   if (!status) {
     return (
-      <Card>
-        {loadError ? (
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-sm text-destructive">{loadError}</p>
-            <Button size="sm" variant="outline" onClick={() => { void load(); }}>{tr('Thử lại')}</Button>
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">{tr('Đang tải...')}</p>
-        )}
-      </Card>
+      <SettingsSection title={tr('Thông báo qua Zalo')}>
+        <div className="py-4">
+          {loadError ? (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-destructive">{loadError}</p>
+              <Button size="sm" variant="secondary" onClick={() => { void load(); }}>{tr('Thử lại')}</Button>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">{tr('Đang tải...')}</p>
+          )}
+        </div>
+      </SettingsSection>
     );
   }
 
@@ -109,9 +125,12 @@ export default function ErpZaloNotifySettings() {
   const zaloAccounts = accounts.filter(item => resolveAccountChannel(item) === 'zalo');
   // The selected account is not in the list (deleted, or not assigned to this employee) → still show its name
   const currentMissing = !!settings.accountId && !zaloAccounts.some(item => item.zalo_id === settings.accountId);
+  const pickerAccounts = currentMissing
+    ? [...zaloAccounts, { zalo_id: settings.accountId, full_name: account?.name || settings.accountId, avatar_url: '', channel: 'zalo', phone: '' } as any]
+    : zaloAccounts;
   const badge = account ? accountBadge(account) : null;
 
-  const pickAccount = (accountId: string) => {
+  const pickAccount = (accountId: string | null) => {
     if (!accountId || accountId === settings.accountId) return;
     // Choosing an account the first time means you want to use it: turn it on right away
     void save(settings.accountId ? { accountId } : { accountId, enabled: true });
@@ -123,107 +142,88 @@ export default function ErpZaloNotifySettings() {
   };
 
   return (
-    <Card>
-      <div className="flex items-start gap-3">
-        <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-          <MessageCircleIcon className="h-4 w-4" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-foreground">{tr('Thông báo qua Zalo')}</p>
-          <p className="text-xs text-muted-foreground">{tr('Gửi kèm thông báo công việc vào Zalo nhân viên.')}</p>
-        </div>
-        <Switch
-          checked={settings.enabled}
-          disabled={saving || !settings.accountId}
-          onCheckedChange={(enabled) => { void save({ enabled }); }}
-          aria-label={tr('Bật thông báo qua Zalo')}
-          title={settings.accountId ? undefined : tr('Chọn tài khoản gửi trước')}
-        />
-      </div>
-
-      <div className="space-y-1.5">
-        <p className="text-xs font-medium text-foreground">{tr('Tài khoản gửi')}</p>
-        <div className="flex flex-wrap items-center gap-2">
-          <Select
-            value={settings.accountId}
-            onChange={(event) => pickAccount(event.target.value)}
-            disabled={saving}
-            wrapperClassName="w-72 max-w-full"
-            aria-label={tr('Tài khoản Zalo gửi')}
-          >
-            <option value="" disabled>{tr('Chọn tài khoản Zalo')}</option>
-            {currentMissing && <option value={settings.accountId} disabled>{account?.name || settings.accountId}</option>}
-            {zaloAccounts.map(item => (
-              <option key={item.zalo_id} value={item.zalo_id}>
-                {item.full_name || item.zalo_id}{item.phone ? ` (${item.phone})` : ''}
-              </option>
-            ))}
-          </Select>
-          {badge && <Badge variant={badge.variant} size="sm" dot>{badge.text}</Badge>}
-        </div>
-        {!zaloAccounts.length && <p className="text-[11px] text-warning">{tr('Chưa có tài khoản Zalo nào trong app.')}</p>}
-        {!settings.accountId && zaloAccounts.length > 0 && <p className="text-[11px] text-primary">{tr('Chọn tài khoản để bật.')}</p>}
-        <p className="text-[11px] text-muted-foreground">
-          {trx('Gửi lần lượt, cách nhau {{min}} - {{max}} giây. Mỗi người tối đa {{dailyCap}} tin/ngày.', { min: gapSeconds.min, max: gapSeconds.max, dailyCap })}
-        </p>
-      </div>
-
-      <div className="space-y-2">
-        <p className="text-xs font-medium text-foreground">{tr('Gửi khi có')}</p>
-        {/* By column: tasks on the left, calendar / leave / notes on the right */}
-        <div className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-flow-col sm:grid-cols-2 sm:grid-rows-4">
-          {ERP_ZALO_NOTIFY_TYPES.map(option => (
-            <Checkbox
-              key={option.type}
-              checked={settings.types.includes(option.type)}
-              onCheckedChange={(on) => toggleType(option.type, on)}
-              disabled={saving}
-              label={option.label}
-              description={option.hint}
+    <div className="space-y-6">
+      <SettingsSection
+        title={tr('Thông báo qua Zalo')}
+        description={tr('Gửi kèm thông báo công việc vào Zalo nhân viên.')}
+        action={savedNote ? <span className="text-13 text-muted-foreground" role="status">{tr('Đã lưu')}</span> : undefined}
+        footer={trx('Gửi lần lượt, cách nhau {{min}} - {{max}} giây. Mỗi người tối đa {{dailyCap}} tin/ngày.', { min: gapSeconds.min, max: gapSeconds.max, dailyCap })}
+      >
+        <SettingsRow
+          title={tr('Bật thông báo qua Zalo')}
+          description={settings.accountId ? undefined : tr('Chọn tài khoản để bật.')}
+          control={(
+            <Switch
+              checked={settings.enabled}
+              disabled={saving || !settings.accountId}
+              onCheckedChange={(enabled) => { void save({ enabled }); }}
+              aria-label={tr('Bật thông báo qua Zalo')}
             />
-          ))}
-        </div>
-      </div>
-
-      <div className="space-y-1.5">
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-xs font-medium text-foreground">
-            {trx('Người nhận <0>(SĐT trong Nhân sự)</0>', { 0: <span className="font-normal text-muted-foreground" /> })}
-          </p>
-          <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" leftIcon={<RefreshIcon className="h-3.5 w-3.5" />} onClick={() => { void load(); }}>
-            {tr('Làm mới')}
-          </Button>
-        </div>
-        {recipients.length ? (
-          <div className="divide-y divide-border/60 rounded-lg border border-border/60">
-            {recipients.map(recipient => (
-              <RecipientRow
-                key={recipient.employeeId}
-                recipient={recipient}
-                canTest={!!settings.accountId && !testingId}
-                testing={testingId === recipient.employeeId}
-                onTest={() => { void sendTest(recipient); }}
-                onSavePhone={(phone) => savePhone(recipient.employeeId, phone)}
+          )}
+        />
+        <SettingsRow title={tr('Tài khoản gửi')} description={!zaloAccounts.length ? tr('Chưa có tài khoản Zalo nào trong app.') : undefined}>
+          <div className="flex flex-wrap items-center gap-2">
+            <AccountSelect
+              accounts={pickerAccounts}
+              value={settings.accountId || null}
+              onChange={pickAccount}
+              placeholder={tr('Chọn tài khoản Zalo')}
+              disabled={saving}
+              triggerClassName="w-72 max-w-full"
+              aria-label={tr('Tài khoản Zalo gửi')}
+            />
+            {badge && <Badge variant={badge.variant} size="sm" dot>{badge.text}</Badge>}
+          </div>
+        </SettingsRow>
+        <SettingsRow title={tr('Gửi khi có')}>
+          {/* By column: tasks on the left, calendar / leave / notes on the right */}
+          <div className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-flow-col sm:grid-cols-2 sm:grid-rows-4">
+            {ERP_ZALO_NOTIFY_TYPES.map(option => (
+              <Checkbox
+                key={option.type}
+                checked={settings.types.includes(option.type)}
+                onCheckedChange={(on) => toggleType(option.type, on)}
+                disabled={saving}
+                label={option.label}
+                description={option.hint}
               />
             ))}
           </div>
-        ) : (
-          <p className="text-xs text-muted-foreground">{tr('Chưa có nhân viên.')}</p>
+        </SettingsRow>
+      </SettingsSection>
+
+      <SettingsSection
+        title={trx('Người nhận <0>(SĐT trong Nhân sự)</0>', { 0: <span className="font-normal text-muted-foreground" /> })}
+        action={<Button size="sm" variant="ghost" leftIcon={<RefreshIcon className="size-3.5" />} onClick={() => { void load(); }}>{tr('Làm mới')}</Button>}
+        footer={tr('Nên kết bạn Zalo giữa nhân viên và tài khoản gửi để tin không bị chặn.')}
+        flush
+        bodyClassName="divide-y divide-border/60"
+      >
+        {recipients.length ? recipients.map(recipient => (
+          <RecipientRow
+            key={recipient.employeeId}
+            recipient={recipient}
+            canTest={!!settings.accountId && !testingId}
+            testing={testingId === recipient.employeeId}
+            onTest={() => { void sendTest(recipient); }}
+            onSavePhone={(phone) => savePhone(recipient.employeeId, phone)}
+          />
+        )) : (
+          <EmptyState compact icon={<UsersIcon className="size-6" />} title={tr('Chưa có nhân viên.')} />
         )}
-        <p className="text-[11px] text-muted-foreground">{tr('Nên kết bạn Zalo giữa nhân viên và tài khoản gửi để tin không bị chặn.')}</p>
-      </div>
+      </SettingsSection>
 
       {(recent.length > 0 || pending > 0) && (
-        <div className="space-y-1.5">
-          <p className="text-xs font-medium text-foreground">
-            {tr('Gửi gần đây')}
-            {pending > 0 && <span className="font-normal text-muted-foreground"> {trx('· {{pending}} tin đang chờ', { pending })}</span>}
-          </p>
+        <SettingsSection
+          title={tr('Gửi gần đây')}
+          description={pending > 0 ? trx('{{pending}} tin đang chờ', { pending }) : undefined}
+          flush
+        >
           {recent.length > 0 && (
-            <div className="max-h-64 divide-y divide-border/60 overflow-auto rounded-lg border border-border/60">
+            <div className="max-h-64 divide-y divide-border/60 overflow-auto">
               {recent.map((entry, index) => (
-                <div key={`${entry.at}-${entry.employeeId}-${index}`} className="flex items-start gap-2 px-3 py-1.5 text-xs">
-                  <span className="w-20 flex-shrink-0 tabular-nums text-muted-foreground">{erpWhenText(entry.at, false, Date.now())}</span>
+                <div key={`${entry.at}-${entry.employeeId}-${index}`} className="flex flex-wrap items-start gap-x-3 gap-y-1 px-4 py-3 text-13">
+                  <span className="w-24 shrink-0 tabular-nums text-muted-foreground">{erpWhenText(entry.at, false, Date.now())}</span>
                   <span className="min-w-0 flex-1">
                     <span className="text-foreground">{entry.name}</span>
                     <span className="text-muted-foreground"> · {entry.title}</span>
@@ -236,14 +236,10 @@ export default function ErpZaloNotifySettings() {
               ))}
             </div>
           )}
-        </div>
+        </SettingsSection>
       )}
-    </Card>
+    </div>
   );
-}
-
-function Card({ children }: { children: React.ReactNode }) {
-  return <div className="space-y-4 rounded-xl border border-border/60 bg-card p-4">{children}</div>;
 }
 
 /** One recipient: name, phone number (add / edit in place), Zalo lookup status, last send time, "Gửi thử" (Send test). */
@@ -256,11 +252,17 @@ function RecipientRow({ recipient, canTest, testing, onTest, onSavePhone }: {
 }) {
   const [editing, setEditing] = useState(false);
   const [phone, setPhone] = useState(recipient.phone);
+  const [error, setError] = useState('');
   const [savingPhone, setSavingPhone] = useState(false);
   const hasPhone = !!zaloPhoneDigits(recipient.phone);
+  const inputId = `erp-zalo-phone-${recipient.employeeId}`;
 
-  const startEdit = () => { setPhone(recipient.phone); setEditing(true); };
+  const startEdit = () => { setPhone(recipient.phone); setError(''); setEditing(true); };
+  const validate = () => (phone.trim() && !zaloPhoneDigits(phone) ? tr('Số điện thoại chưa đúng.') : '');
   const submit = async () => {
+    const message = validate();
+    setError(message);
+    if (message) { document.getElementById(inputId)?.focus(); return; }
     if (phone.trim() === recipient.phone) { setEditing(false); return; }
     setSavingPhone(true);
     const ok = await onSavePhone(phone);
@@ -269,28 +271,34 @@ function RecipientRow({ recipient, canTest, testing, onTest, onSavePhone }: {
   };
 
   return (
-    <div className="flex items-center gap-3 px-3 py-2">
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-[13px] font-medium text-foreground">{recipient.name}</p>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
+      <div className="min-w-0 flex-1 basis-56">
+        <p className="truncate text-sm font-medium text-foreground">{recipient.name}</p>
         {editing ? (
-          <div className="mt-1 flex items-center gap-1.5">
-            <Input
-              value={phone}
-              onChange={(event) => setPhone(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') void submit();
-                if (event.key === 'Escape') setEditing(false);
-              }}
-              placeholder={tr('Số điện thoại')}
-              inputMode="tel"
-              autoFocus
-              className="h-7 w-40 px-2 text-xs"
-            />
-            <Button size="sm" className="h-7 px-2 text-xs" loading={savingPhone} onClick={() => { void submit(); }}>{tr('Lưu')}</Button>
-            <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setEditing(false)}>{tr('Huỷ')}</Button>
+          <div className="mt-2 flex flex-wrap items-start gap-2">
+            <FormField label="" error={error} htmlFor={inputId} className="w-48 max-w-full">
+              <Input
+                id={inputId}
+                controlSize="sm"
+                invalid={!!error}
+                value={phone}
+                onChange={(event) => setPhone(event.target.value)}
+                onBlur={() => setError(validate())}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') void submit();
+                  if (event.key === 'Escape') setEditing(false);
+                }}
+                placeholder={tr('Số điện thoại')}
+                aria-label={tr('Số điện thoại')}
+                inputMode="tel"
+                autoFocus
+              />
+            </FormField>
+            <Button size="sm" variant="secondary" onClick={() => setEditing(false)}>{tr('Huỷ')}</Button>
+            <Button size="sm" loading={savingPhone} onClick={() => { void submit(); }}>{tr('Lưu')}</Button>
           </div>
         ) : (
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-13 text-muted-foreground">
             {recipient.phone || tr('Chưa có SĐT')}
             {' · '}
             <button type="button" className="text-primary hover:underline" onClick={startEdit}>
@@ -304,12 +312,11 @@ function RecipientRow({ recipient, canTest, testing, onTest, onSavePhone }: {
           </p>
         )}
       </div>
-      <Badge size="sm" variant={STATE_VARIANT[recipient.state]}>{ERP_ZALO_RECIPIENT_STATE_LABELS[recipient.state]}</Badge>
+      <Badge size="sm" variant={STATE_VARIANT[recipient.state]} dot>{ERP_ZALO_RECIPIENT_STATE_LABELS[recipient.state]}</Badge>
       <Button
         size="sm"
-        variant="outline"
-        className="h-7 px-2.5 text-xs"
-        leftIcon={<SendIcon className="h-3.5 w-3.5" />}
+        variant="secondary"
+        leftIcon={<SendIcon className="size-3.5" />}
         disabled={!hasPhone || !canTest}
         loading={testing}
         onClick={onTest}

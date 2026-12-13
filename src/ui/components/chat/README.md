@@ -21,4 +21,4 @@ Mỗi thư mục là một vùng / tính năng của màn chat. Phần riêng m�
 | `facebook/` | Riêng Facebook: thẻ tin mẫu của Page |
 
 Thêm tính năng: đặt file vào thư mục của vùng / tính năng đó; chỉ một kênh dùng thì vào thư mục của kênh.
-Thêm kênh chat mới: xem `window/README.md` (mục "Thêm kênh chat mới").
+Thêm kênh chat mới: xem `window/README.md` (mục "Thêm kênh chat mới"). Quy tắc: không có nhánh "mặc định Zalo"; kênh chưa hỗ trợ một việc thì ẩn nút bằng cờ khả năng, không gọi nhầm API kênh khác.

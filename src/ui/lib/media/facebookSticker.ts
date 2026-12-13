@@ -1,6 +1,6 @@
 /**
  * Facebook stickers in the chat: the copy saved on this machine, else the Messenger link while the main process downloads the file
- * (lib/media/facebookMediaRepair). History pages (the catch-up of missed messages, Đồng bộ tin nhắn Facebook) are saved without their
+ * (lib/media/facebookMediaRepair). History pages (the catch-up of missed messages, "Tải tin nhắn cũ") are saved without their
  * files, and the bubble used to show "[Sticker]" for them. An encrypted sticker (directPath + mediaKey) has no link that can be shown:
  * it waits for the bridge download. A sticker that still cannot be shown offers a retry button.
  */

@@ -4,7 +4,9 @@ import { useAppStore } from '@/store/app/appStore';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import DataAccessor, { isReadFailure, readFailureMessage } from '@/lib/data/DataAccessor';
 import { useEmployeeResync } from '@/hooks/accounts/useEmployeeResync';
-import { Button } from '@/components/ui';
+import {
+  Button, Dialog, DialogClose, DialogDescription, DialogHeader, DialogTitle, Input, Textarea,
+} from '@/components/ui';
 import { CloudIcon, RefreshIcon } from '@/components/common/icons';
 import { MY_DOCUMENTS_NAME, isMyDocumentsContact, isSavedMessagesAccount } from '@/lib/chat/zalo/myDocuments';
 import GroupAvatar from '../../common/avatars/GroupAvatar';
@@ -337,10 +339,10 @@ export default function ForwardMessageModal({ messages, onClose, onForward, mode
   const previewText = singlePreview ? singlePreview.text : tr('[{{msgCount}} tin nhắn]', { msgCount });
 
   const TABS: { key: TabKey; label: string; icon: React.ReactNode }[] = [
-    { key: 'recent', label: tr('Gần nhất'), icon: <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> },
-    { key: 'friends', label: tr('Bạn bè'), icon: <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> },
-    { key: 'groups', label: tr('Nhóm'), icon: <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg> },
-    { key: 'categories', label: tr('Nhãn'), icon: <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 01-2.83 0L2 12V2h10l8.59 8.59a2 2 0 010 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg> },
+    { key: 'recent', label: tr('Gần nhất'), icon: <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> },
+    { key: 'friends', label: tr('Bạn bè'), icon: <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> },
+    { key: 'groups', label: tr('Nhóm'), icon: <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg> },
+    { key: 'categories', label: tr('Nhãn'), icon: <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 01-2.83 0L2 12V2h10l8.59 8.59a2 2 0 010 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg> },
   ];
 
   const grpCache = useMemo(() => groupInfoCache[selectedAccountId] || {}, [selectedAccountId, groupInfoCache]);
@@ -360,12 +362,14 @@ export default function ForwardMessageModal({ messages, onClose, onForward, mode
   const accountName = (account: any) => account?.full_name || account?.display_name || account?.username || account?.zalo_id || '';
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70" onClick={onClose}>
-      <div className="bg-card rounded-2xl shadow-2xl w-[480px] max-h-[85vh] flex flex-col border border-border overflow-hidden"
-        onClick={e => e.stopPropagation()}>
-
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-border">
+    <Dialog
+      open
+      onOpenChange={open => { if (!open) onClose(); }}
+      size="md"
+      dirty={composeText.trim() !== ''}
+      className="w-[30rem] max-h-[85vh]"
+    >
+        <DialogHeader className="border-b border-border pb-4 pl-5">
           <div className="flex items-center gap-3 min-w-0">
           {mode !== 'share' && singlePreview?.thumb && (
             <div className="relative w-10 h-10 flex-shrink-0 overflow-hidden rounded-lg border border-input bg-muted">
@@ -375,34 +379,32 @@ export default function ForwardMessageModal({ messages, onClose, onForward, mode
             </div>
           )}
           <div className="min-w-0">
-            <h2 className="text-foreground font-semibold text-base">
+            <DialogTitle className="text-base">
               {mode === 'share' ? tr('Chia sẻ tới') : tr('Chuyển tiếp {{v1}}', { v1: msgCount > 1 ? tr('{{msgCount}} tin nhắn', { msgCount }) : tr('tin nhắn') })}
-            </h2>
-            <p className="text-xs text-muted-foreground mt-0.5 truncate max-w-[350px]">
+            </DialogTitle>
+            <DialogDescription className="mt-0.5 truncate max-w-[21.875rem] text-xs">
               {mode === 'share' ? tr('Điền sẵn vào ô soạn tin, chưa gửi') : previewText}
-            </p>
+            </DialogDescription>
           </div>
           </div>
-          <button onClick={onClose} className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-muted text-muted-foreground hover:text-foreground transition-colors">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-          </button>
-        </div>
+          <DialogClose />
+        </DialogHeader>
 
         {/* Compose text */}
         <div className="px-4 py-2.5 border-b border-border flex-shrink-0">
-          <textarea
+          <Textarea
             value={composeText}
             onChange={e => setComposeText(e.target.value)}
             placeholder={tr('Nhập nội dung kèm...')}
-            rows={2}
-            className="w-full bg-muted border border-input rounded-lg px-3 py-2 text-sm text-foreground placeholder-subtle-foreground resize-none focus:outline-none focus:border-blue-500"
+            rows={1}
+            className="w-full resize-none"
           />
         </div>
 
         {/* Sender account selector */}
         {accounts.length > 0 && (
           <div className="px-4 py-2 border-b border-border flex-shrink-0 relative" ref={accountDropdownRef}>
-            <p className="text-[11px] text-muted-foreground mb-1.5 font-medium">{tr('Tài khoản gửi:')}</p>
+            <p className="text-11 text-muted-foreground mb-1.5 font-medium">{tr('Tài khoản gửi:')}</p>
             {/* Trigger */}
             <button
               onClick={() => setShowAccountDropdown(!showAccountDropdown)}
@@ -418,7 +420,7 @@ export default function ForwardMessageModal({ messages, onClose, onForward, mode
                         <img src={selectedAccount.avatar_url} alt="" className="w-full h-full object-cover"
                           onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
                       ) : (
-                        <div className="w-full h-full bg-blue-600 flex items-center justify-center text-white font-bold text-[10px]">
+                        <div className="w-full h-full bg-blue-600 flex items-center justify-center text-white font-bold text-10">
                           {accountName(selectedAccount).charAt(0).toUpperCase()}
                         </div>
                       )}
@@ -430,13 +432,13 @@ export default function ForwardMessageModal({ messages, onClose, onForward, mode
                   <span className="text-foreground truncate">{accountName(selectedAccount)}</span>
                 </>
               )}
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={`ml-auto flex-shrink-0 text-muted-foreground transition-transform ${showAccountDropdown ? 'rotate-180' : ''}`}>
+              <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={`ml-auto flex-shrink-0 text-muted-foreground transition-transform ${showAccountDropdown ? 'rotate-180' : ''}`}>
                 <polyline points="6 9 12 15 18 9"/>
               </svg>
             </button>
             {/* Dropdown */}
             {showAccountDropdown && (
-              <div className="absolute left-4 right-4 top-full mt-1 bg-muted border border-input rounded-xl shadow-2xl z-50 overflow-hidden max-h-[240px] overflow-y-auto">
+              <div className="absolute left-4 right-4 top-full mt-1 bg-muted border border-input rounded-xl shadow-2xl z-50 overflow-hidden max-h-60 overflow-y-auto">
                 {accounts.map(acc => {
                   const isChecked = selectedAccountId === acc.zalo_id;
                   return (
@@ -462,11 +464,11 @@ export default function ForwardMessageModal({ messages, onClose, onForward, mode
                       </div>
                       <div className="flex-1 min-w-0 text-left">
                         <span className="text-xs text-foreground truncate block">{accountName(acc)}</span>
-                        <span className="text-[10px] text-muted-foreground truncate block">{acc.zalo_id}</span>
-                        <span className="text-[10px] text-blue-300 truncate block">{acc.phone}</span>
+                        <span className="text-10 text-muted-foreground truncate block">{acc.zalo_id}</span>
+                        <span className="text-10 text-blue-300 truncate block">{acc.phone}</span>
                       </div>
                       {isChecked && (
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" strokeWidth="2.5" className="flex-shrink-0"><polyline points="20 6 9 17 4 12"/></svg>
+                        <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" strokeWidth="2.5" className="flex-shrink-0"><polyline points="20 6 9 17 4 12"/></svg>
                       )}
                     </button>
                   );
@@ -496,10 +498,10 @@ export default function ForwardMessageModal({ messages, onClose, onForward, mode
             {isSelectedAccountZalo && (
               <div className="flex items-center gap-1 px-3 pt-2 pb-1">
                 <button onClick={() => { setLabelSource('local'); setSelectedLabelId(null); }}
-                  className={`text-[11px] px-3 py-1 rounded-full border transition-colors ${labelSource === 'local' ? 'bg-blue-600 border-blue-500 text-white' : 'border-input text-muted-foreground hover:border-border-strong'}`}>
+                  className={`text-11 px-3 py-1 rounded-full border transition-colors ${labelSource === 'local' ? 'bg-blue-600 border-blue-500 text-white' : 'border-input text-muted-foreground hover:border-border-strong'}`}>
                   {tr('Local')}</button>
                 <button onClick={() => { setLabelSource('zalo'); setSelectedLabelId(null); }}
-                  className={`text-[11px] px-3 py-1 rounded-full border transition-colors ${labelSource === 'zalo' ? 'bg-blue-600 border-blue-500 text-white' : 'border-input text-muted-foreground hover:border-border-strong'}`}>
+                  className={`text-11 px-3 py-1 rounded-full border transition-colors ${labelSource === 'zalo' ? 'bg-blue-600 border-blue-500 text-white' : 'border-input text-muted-foreground hover:border-border-strong'}`}>
                   Zalo</button>
               </div>
             )}
@@ -535,13 +537,13 @@ export default function ForwardMessageModal({ messages, onClose, onForward, mode
         {/* Search */}
         <div className="px-4 py-2.5 border-b border-border flex-shrink-0">
           <div className="relative">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            <input
+            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <Input
               value={search}
               onChange={e => handleSearch(e.target.value)}
               autoFocus
               placeholder={tr('Tìm theo tên, SĐT, ID...')}
-              className="w-full bg-muted border border-input rounded-full pl-9 pr-3 py-1.5 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500"
+              className="w-full pl-9 pr-3"
             />
           </div>
         </div>
@@ -550,7 +552,7 @@ export default function ForwardMessageModal({ messages, onClose, onForward, mode
         <div ref={listRef} className="flex-1 overflow-y-auto" onScroll={handleScroll}>
           {loading && contacts.length === 0 && (
             <div className="flex items-center justify-center py-12 text-muted-foreground text-sm gap-2">
-              <svg className="animate-spin" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+              <svg className="animate-spin" width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
               {tr('Đang tải...')}
             </div>
           )}
@@ -562,7 +564,7 @@ export default function ForwardMessageModal({ messages, onClose, onForward, mode
               </div>
             ) : (
               <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
-                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="mb-2 opacity-40"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <svg width="2rem" height="2rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="mb-2 opacity-40"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                 <p className="text-sm">{tr('Không tìm thấy')}</p>
               </div>
             )
@@ -577,7 +579,7 @@ export default function ForwardMessageModal({ messages, onClose, onForward, mode
                 onClick={() => toggleSelect(c.contact_id)}
                 className={`w-full flex items-center gap-3 px-4 py-2.5 transition-colors text-left ${isSelected ? 'bg-blue-600/20' : 'hover:bg-muted'}`}>
                 <div className={`w-5 h-5 rounded border flex-shrink-0 flex items-center justify-center transition-colors ${isSelected ? 'bg-blue-500 border-blue-500' : 'border-border-strong'}`}>
-                  {isSelected && <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3"><polyline points="20 6 9 17 4 12"/></svg>}
+                  {isSelected && <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3"><polyline points="20 6 9 17 4 12"/></svg>}
                 </div>
                 {savedMessages ? (
                   <div className="w-10 h-10 rounded-full flex-shrink-0 flex items-center justify-center bg-gradient-to-br from-sky-400 to-blue-600" style={{ color: '#fff' }}>
@@ -612,7 +614,7 @@ export default function ForwardMessageModal({ messages, onClose, onForward, mode
           {/* Load more indicator */}
           {loading && contacts.length > 0 && (
             <div className="flex items-center justify-center py-3 text-muted-foreground text-xs gap-2">
-              <svg className="animate-spin" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+              <svg className="animate-spin" width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
               {tr('Đang tải thêm...')}
             </div>
           )}
@@ -633,13 +635,11 @@ export default function ForwardMessageModal({ messages, onClose, onForward, mode
             <button onClick={() => setSelected(new Set())} className="text-xs text-muted-foreground hover:text-foreground transition-colors">
               {tr('Bỏ chọn tất cả')}
             </button>
-            <button onClick={handleForward}
-              className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium rounded-lg transition-colors">
+            <Button onClick={handleForward}>
               {mode === 'share' ? tr('Chia sẻ') : tr('Chuyển tiếp')} ({selected.size})
-            </button>
+            </Button>
           </div>
         )}
-      </div>
-    </div>
+    </Dialog>
   );
 }

@@ -14,7 +14,7 @@ import { useEmployeeStore } from '@/store/employee/employeeStore';
 import { showConfirm } from '../../common/ConfirmDialog';
 import { extractApiError } from '@/lib/app/apiError';
 import { EyeOffIcon, FolderIcon, SearchIcon, ShieldIcon, TrashIcon } from '@/components/common/icons';
-import { Button, Input, Switch } from '@/components/ui';
+import { Button, ChoiceCard, ChoiceCardGroup, Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle, Input, NumberInput, Switch } from '@/components/ui';
 import { matchAccountSearch } from '@/lib/accounts/accountSearch';
 import { getChannelLabel, resolveAccountChannel } from '../../../../configs/channels/channelConfig';
 import { isZalo } from '@/lib/channels/channelHelper';
@@ -131,7 +131,7 @@ function AccountCard({ acc, proxies, onDelete }: {
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
             <p className="text-sm text-foreground truncate font-medium">{acc.full_name || acc.zalo_id}</p>
-            <span className="flex-shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+            <span className="flex-shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-10 font-medium text-muted-foreground">
               {getChannelLabel(resolveAccountChannel(acc))}
             </span>
           </div>
@@ -166,20 +166,19 @@ function AccountCard({ acc, proxies, onDelete }: {
                 label={tr('Bật tự động xoá')} description={tr('Xoá ảnh, video, file trên máy cũ hơn số ngày dưới đây (tin nhắn vẫn giữ)')} />
               <div className="flex items-center gap-2">
                 <label htmlFor={`${baseId}-days`} className="text-xs text-muted-foreground">{tr('Xoá sau')}</label>
-                <input
+                <NumberInput
                   id={`${baseId}-days`}
-                  type="number"
-                  min={1}
-                  max={365}
+                  group={false}
+                  controlSize="sm"
                   value={draft.days}
                   disabled={!draft.enabled || saving}
-                  onChange={(e) => setDraft((d) => ({ ...d, days: e.target.value }))}
+                  onChange={(digits) => setDraft((d) => ({ ...d, days: digits }))}
                   onBlur={() => setDraft((d) => ({ ...d, days: String(clampDays(d.days, saved.days)) }))}
-                  className="w-20 rounded-lg border border-input bg-muted px-2.5 py-1.5 text-sm text-foreground transition-colors disabled:opacity-60"
+                  className="w-20"
                 />
                 <span className="text-xs text-muted-foreground">{tr('ngày')}</span>
               </div>
-              <p className="text-[11px] leading-relaxed text-muted-foreground">
+              <p className="text-11 leading-relaxed text-muted-foreground">
                 {tr('Tự dọn mỗi ngày lúc 3:00. Lưu khi đang bật thì dọn ngay.')}
               </p>
               <div className="flex justify-end gap-2">
@@ -271,27 +270,6 @@ export default function AccountSettings() {
     }
   };
 
-  const deleteOption = (withData: boolean, title: string, description: string) => {
-    const active = deleteWithData === withData;
-    return (
-      <label className={`flex cursor-pointer items-start gap-3 rounded-xl border-2 p-3.5 transition-colors ${
-        active ? (withData ? 'border-destructive bg-destructive/5' : 'border-primary bg-primary/5') : 'border-border hover:bg-muted'
-      }`}>
-        <input
-          type="radio"
-          name="deleteMode"
-          checked={active}
-          onChange={() => setDeleteWithData(withData)}
-          className={`mt-0.5 ${withData ? 'accent-destructive' : 'accent-primary'}`}
-        />
-        <div className="min-w-0">
-          <p className={`text-sm font-semibold ${withData ? 'text-destructive' : 'text-foreground'}`}>{title}</p>
-          <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{description}</p>
-        </div>
-      </label>
-    );
-  };
-
   return (
     <SettingsPage
       title={tr('Tài khoản')}
@@ -321,33 +299,42 @@ export default function AccountSettings() {
       </div>
 
       {/* ── Delete account confirmation dialog ── */}
-      {deleteModalAcc && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setDeleteModalAcc(null)}>
-          <div role="dialog" aria-modal="true" aria-labelledby="delete-account-title"
-            className="w-full max-w-md overflow-hidden rounded-2xl border border-border bg-popover shadow-2xl" onClick={e => e.stopPropagation()}>
-            <div className="border-b border-border px-5 pb-3 pt-5">
-              <h3 id="delete-account-title" className="flex items-center gap-2 text-base font-semibold text-foreground">
-                {trx('<0/> Xoá tài khoản', { 0: <TrashIcon className="h-4 w-4 text-destructive" /> })}
-              </h3>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {accounts.find(a => a.zalo_id === deleteModalAcc)?.full_name || deleteModalAcc}
-              </p>
-            </div>
-
-            <div className="space-y-2.5 p-4">
-              {deleteOption(false, tr('Chỉ xoá tài khoản'), tr('Gỡ khỏi danh sách đăng nhập. Tin nhắn, danh bạ, CRM và file vẫn giữ trên máy.'))}
-              {deleteOption(true, tr('Xoá tất cả dữ liệu'), tr('Xoá vĩnh viễn tin nhắn, hội thoại, danh bạ, khách hàng, nhãn, ghi chú, chiến dịch, workflow và mọi file của tài khoản. Không thể khôi phục.'))}
-            </div>
-
-            <div className="flex gap-2 px-4 pb-4">
-              <Button variant="ghost" className="flex-1" onClick={() => setDeleteModalAcc(null)}>{tr('Huỷ')}</Button>
-              <Button variant="destructive" className="flex-1" onClick={() => handleDeleteAccount(deleteModalAcc)}>
-                {deleteWithData ? tr('Xoá tất cả') : tr('Xoá tài khoản')}
-              </Button>
-            </div>
+      <Dialog open={deleteModalAcc !== null} onOpenChange={(open) => { if (!open) setDeleteModalAcc(null); }} size="md">
+        <DialogHeader>
+          <div className="min-w-0">
+            <DialogTitle className="flex items-center gap-2">
+              {trx('<0/> Xoá tài khoản', { 0: <TrashIcon className="h-4 w-4 text-destructive" /> })}
+            </DialogTitle>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {accounts.find(a => a.zalo_id === deleteModalAcc)?.full_name || deleteModalAcc}
+            </p>
           </div>
-        </div>
-      )}
+        </DialogHeader>
+
+        <DialogBody>
+          <ChoiceCardGroup aria-label={tr('Cách xoá')} className="space-y-2.5">
+            <ChoiceCard
+              selected={!deleteWithData}
+              onSelect={() => setDeleteWithData(false)}
+              title={tr('Chỉ xoá tài khoản')}
+              description={tr('Gỡ khỏi danh sách đăng nhập. Tin nhắn, danh bạ, CRM và file vẫn giữ trên máy.')}
+            />
+            <ChoiceCard
+              selected={deleteWithData}
+              onSelect={() => setDeleteWithData(true)}
+              title={tr('Xoá tất cả dữ liệu')}
+              description={tr('Xoá vĩnh viễn tin nhắn, hội thoại, danh bạ, khách hàng, nhãn, ghi chú, chiến dịch, workflow và mọi file của tài khoản. Không thể khôi phục.')}
+            />
+          </ChoiceCardGroup>
+        </DialogBody>
+
+        <DialogFooter>
+          <Button variant="secondary" onClick={() => setDeleteModalAcc(null)}>{tr('Huỷ')}</Button>
+          <Button variant="destructive" onClick={() => { if (deleteModalAcc) void handleDeleteAccount(deleteModalAcc); }}>
+            {deleteWithData ? tr('Xoá tất cả') : tr('Xoá tài khoản')}
+          </Button>
+        </DialogFooter>
+      </Dialog>
     </SettingsPage>
   );
 }

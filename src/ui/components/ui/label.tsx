@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { createContext, useId } from 'react';
 import { cn } from '@/lib/cn';
 
 export interface LabelProps extends React.LabelHTMLAttributes<HTMLLabelElement> {
@@ -9,7 +9,7 @@ export interface LabelProps extends React.LabelHTMLAttributes<HTMLLabelElement> 
 /** Form label: `text-sm font-medium text-foreground`. */
 export const Label = React.forwardRef<HTMLLabelElement, LabelProps>(
   ({ className, required = false, children, ...props }, ref) => (
-    <label ref={ref} className={cn('text-sm font-medium leading-none text-foreground', className)} {...props}>
+    <label ref={ref} className={cn('text-sm font-medium text-foreground', className)} {...props}>
       {children}
       {required && (
         <span className="ml-0.5 text-destructive" aria-hidden="true">
@@ -20,6 +20,19 @@ export const Label = React.forwardRef<HTMLLabelElement, LabelProps>(
   ),
 );
 Label.displayName = 'Label';
+
+/**
+ * State that `FormField` shares with the controls inside it. `Input` and `Textarea`
+ * read it to set `aria-invalid` and `aria-describedby` without any extra prop.
+ */
+export interface FormFieldContextValue {
+  /** True while the field shows an error. */
+  invalid: boolean;
+  /** `id` of the hint or error line, when one is shown. */
+  describedById?: string;
+}
+
+export const FormFieldContext = createContext<FormFieldContextValue | null>(null);
 
 export interface FormFieldProps extends Omit<React.HTMLAttributes<HTMLDivElement>, 'children'> {
   /** Label text rendered above the control. */
@@ -37,26 +50,38 @@ export interface FormFieldProps extends Omit<React.HTMLAttributes<HTMLDivElement
 }
 
 /**
- * Vertical stack: label, control, then error or hint (`gap-1.5`).
+ * Vertical stack: label (gap 0.5rem), control, then the error or the hint (text-13).
  * Pass `htmlFor` matching the control's `id` so the label focuses it.
  */
 export const FormField = React.forwardRef<HTMLDivElement, FormFieldProps>(
-  ({ label, hint, error, required = false, htmlFor, className, children, ...props }, ref) => (
-    <div ref={ref} className={cn('flex flex-col gap-1.5', className)} {...props}>
-      {label != null && (
-        <Label htmlFor={htmlFor} required={required}>
-          {label}
-        </Label>
-      )}
-      {children}
-      {error != null && error !== false ? (
-        <p className="text-xs text-destructive" role="alert">
-          {error}
-        </p>
-      ) : hint != null && hint !== false ? (
-        <p className="text-xs text-muted-foreground">{hint}</p>
-      ) : null}
-    </div>
-  ),
+  ({ label, hint, error, required = false, htmlFor, className, children, ...props }, ref) => {
+    const messageId = useId();
+    const hasError = error != null && error !== false;
+    const hasHint = !hasError && hint != null && hint !== false;
+
+    return (
+      <div ref={ref} className={cn('flex flex-col gap-2', className)} {...props}>
+        {label != null && (
+          <Label htmlFor={htmlFor} required={required}>
+            {label}
+          </Label>
+        )}
+        <FormFieldContext.Provider
+          value={{ invalid: hasError, describedById: hasError || hasHint ? messageId : undefined }}
+        >
+          {children}
+        </FormFieldContext.Provider>
+        {hasError ? (
+          <p id={messageId} className="text-13 text-destructive" role="alert">
+            {error}
+          </p>
+        ) : hasHint ? (
+          <p id={messageId} className="text-13 text-muted-foreground">
+            {hint}
+          </p>
+        ) : null}
+      </div>
+    );
+  },
 );
 FormField.displayName = 'FormField';

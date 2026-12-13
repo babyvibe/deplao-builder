@@ -1,0 +1,72 @@
+{
+  "name": "message_raven_video_replay",
+  "description": "Replayable video already viewed (no media left = expired)",
+  "input": {
+    "kind": "delta",
+    "delta": {
+      "__typename": "SlideUQPPNewMessage",
+      "uq_seq_id": "100123",
+      "thread_fbid": "113546890001",
+      "thread_read_state_effect": "KEEP_UNREAD",
+      "message": {
+        "id": "mid.$cAAArav002",
+        "message_id": "mid.$cAAArav002",
+        "thread_fbid": "113546890001",
+        "sender_fbid": "100000000000002",
+        "timestamp_ms": "1796999995000",
+        "offline_threading_id": "74000000000rav002",
+        "content": {
+          "__typename": "SlideMessageRavenVideoContent",
+          "view_mode": 1,
+          "attachment": null
+        },
+        "content_type": "",
+        "text_body": "",
+        "sender": {
+          "name": "Hoa Shop",
+          "id": "100000000000002",
+          "igid": "5550002",
+          "user_dict": {
+            "interop_messaging_user_fbid": "100000000000002",
+            "username": "hoa.shop",
+            "full_name": "Hoa Shop",
+            "id": "5550002",
+            "profile_pic_url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550002.jpg?stp=dst-jpg&_nc_ht=x&oe=6960A1B2&oh=00_AbC",
+            "is_verified": false,
+            "pk": "5550002"
+          }
+        }
+      }
+    }
+  },
+  "events": [
+    {
+      "type": "message",
+      "data": {
+        "message": {
+          "id": "mid.$cAAArav002",
+          "threadId": "100000000000002",
+          "senderId": "100000000000002",
+          "senderIgid": "5550002",
+          "senderName": "Hoa Shop",
+          "isSelf": false,
+          "timestamp": 1796999995000,
+          "otid": "74000000000rav002",
+          "kind": "raven_video",
+          "raven": {
+            "viewMode": "view_twice",
+            "expired": true
+          },
+          "sender": {
+            "id": "100000000000002",
+            "igid": "5550002",
+            "username": "hoa.shop",
+            "fullName": "Hoa Shop",
+            "avatarUrl": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550002.jpg?stp=dst-jpg\u0026_nc_ht=x\u0026oe=6960A1B2\u0026oh=00_AbC"
+          }
+        },
+        "source": "live"
+      }
+    }
+  ]
+}

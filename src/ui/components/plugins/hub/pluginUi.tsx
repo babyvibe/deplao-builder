@@ -8,10 +8,11 @@ import { useAppStore } from '@/store/app/appStore';
 import { showConfirm } from '@/components/common/ConfirmDialog';
 import { Spinner } from '@/components/common/PageLoading';
 import { AlertIcon, PluginIcon } from '@/components/common/icons';
-import { AccountPicker, Badge, btn, ErrorBox, Field, fmtTime, inputCls, Section, Toggle } from '@/components/settings/api/apiUi';
+import { AccountPicker, Badge, btn, ErrorBox, Field, fmtTime, Section, Toggle } from '@/components/settings/api/apiUi';
 import { useAccountOptions } from '@/components/settings/api/ApiKeysPanel';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { Button, Input, NumberInput, Select, Textarea } from '@/components/ui';
 
 export const STATUS: Record<PluginInfo['status'], { label: string; tone: 'green' | 'gray' | 'red' | 'yellow'; hint: string }> = {
   enabled: { label: tr('Đang bật'), tone: 'green', hint: tr('Ứng dụng đang chạy và hiện trong Deplao.') },
@@ -55,7 +56,7 @@ export function RuntimeLine({ stats }: { stats: NonNullable<PluginInfo['stats']>
   const r = stats.remote;
   if (r) {
     return (
-      <p className="text-[11px] text-subtle-foreground break-all">
+      <p className="text-11 text-subtle-foreground break-all">
         {trx('Server <0>{{v1}}</0> · ', { 0: <span className="font-mono text-muted-foreground" />, v1: r.baseUrl || '—' })}
         {r.connected === true && <span className="text-success">{tr('kết nối tốt')}</span>}
         {r.connected === false && <span className="text-destructive">{trx('không kết nối được{{v1}}', { v1: stats.lastError ? ` (${stats.lastError})` : '' })}</span>}
@@ -65,7 +66,7 @@ export function RuntimeLine({ stats }: { stats: NonNullable<PluginInfo['stats']>
     );
   }
   return (
-    <p className="text-[11px] text-subtle-foreground">
+    <p className="text-11 text-subtle-foreground">
       {stats.running ? (stats.pid ? tr('Đang chạy (PID {{pid}})', { pid: stats.pid }) : tr('Đang chạy')) : tr('Không chạy')}
       {stats.memoryMb ? ` · ${stats.memoryMb} MB RAM` : ''}
       {stats.restarts ? tr(' · khởi động lại {{restarts}} lần', { restarts: stats.restarts }) : ''}
@@ -107,8 +108,16 @@ export function InstallDialog({ preview, onCancel, onDone }: {
         {m.author && <Badge>{m.author}</Badge>}
       </div>
       {m.description && <p className="text-xs text-muted-foreground leading-relaxed">{m.description}</p>}
+      {preview.origin && (
+        <p className="text-11 text-muted-foreground break-all">{tr('Nguồn: github.com/{{repo}} · bản {{version}}', { repo: preview.origin.repo, version: preview.origin.version })}</p>
+      )}
+      {preview.origin && !preview.origin.catalog && (
+        <div className="bg-warning/10 border border-warning/30 rounded-lg px-3 py-2">
+          <p className="text-xs text-warning">{trx('<0/> Ứng dụng ngoài Kho. Chỉ cài khi bạn tin người làm ra nó.', { 0: <AlertIcon className="w-4 h-4 inline" /> })}</p>
+        </div>
+      )}
       {m.runtime === 'remote' && m.remote?.baseUrl && (
-        <p className="text-[11px] text-muted-foreground">{trx('Server của ứng dụng: <0>{{baseUrl}}</0>', { 0: <span className="font-mono text-foreground/80" />, baseUrl: m.remote.baseUrl })}</p>
+        <p className="text-11 text-muted-foreground">{trx('Server của ứng dụng: <0>{{baseUrl}}</0>', { 0: <span className="font-mono text-foreground/80" />, baseUrl: m.remote.baseUrl })}</p>
       )}
       {preview.hasBackend && (
         <div className="bg-destructive/10 border border-destructive/30 rounded-lg px-3 py-2">
@@ -120,7 +129,7 @@ export function InstallDialog({ preview, onCancel, onDone }: {
         <ul className="space-y-0.5">
           {preview.permissions.map(perm => (
             <li key={perm.id} className={`text-xs ${perm.risky ? 'text-destructive' : 'text-foreground/80'}`}>
-              • {perm.label} <span className="text-[10px] text-subtle-foreground font-mono">{perm.id}</span>
+              • {perm.label} <span className="text-10 text-subtle-foreground font-mono">{perm.id}</span>
               {isUpdate && preview.newPermissions.includes(perm.id) && <Badge tone="yellow">{tr('mới')}</Badge>}
             </li>
           ))}
@@ -132,13 +141,13 @@ export function InstallDialog({ preview, onCancel, onDone }: {
       {preview.readme && (
         <details className="bg-card rounded-lg px-3 py-2">
           <summary className="text-xs text-foreground/80 cursor-pointer">{tr('README của ứng dụng')}</summary>
-          <pre className="mt-2 text-[11px] text-muted-foreground whitespace-pre-wrap max-h-60 overflow-y-auto font-sans">{preview.readme}</pre>
+          <pre className="mt-2 text-11 text-muted-foreground whitespace-pre-wrap max-h-60 overflow-y-auto font-sans">{preview.readme}</pre>
         </details>
       )}
       <ErrorBox message={error} />
       <div className="flex justify-end gap-2">
-        <button type="button" className={btn.secondary} disabled={saving} onClick={onCancel}>{tr('Huỷ')}</button>
-        <button type="button" className={btn.primary} disabled={saving} onClick={confirm}>{saving ? <Spinner size={3} /> : isUpdate ? tr('Cập nhật') : tr('Cài và bật')}</button>
+        <Button variant="secondary" disabled={saving} onClick={onCancel}>{tr('Huỷ')}</Button>
+        <Button loading={saving} onClick={confirm}>{isUpdate ? tr('Cập nhật') : tr('Cài và bật')}</Button>
       </div>
     </Section>
   );
@@ -162,8 +171,15 @@ export function PluginSettingsForm({ pluginId }: { pluginId: string }) {
   }, [pluginId]);
 
   const save = async () => {
-    setSaving(true);
     setError(null);
+    // Length limits from the plugin schema are checked here, not with maxLength (form-kit section 13).
+    const tooLong = Object.entries(schema?.properties ?? {}).find(([key, f]) => f.maxLength && String(values[key] ?? '').length > f.maxLength);
+    if (tooLong) {
+      const [key, f] = tooLong;
+      setError(tr('{{name}} tối đa {{max}} ký tự.', { name: f.title || key, max: f.maxLength }));
+      return;
+    }
+    setSaving(true);
     try {
       const res = await ipc.plugins!.setSettings(pluginId, values);
       if (!res.success) { setError(res.error || tr('Lưu thất bại')); return; }
@@ -183,7 +199,7 @@ export function PluginSettingsForm({ pluginId }: { pluginId: string }) {
       <SettingsFields schema={schema} values={values} onChange={setValues} />
       <ErrorBox message={error} />
       <div className="flex justify-end">
-        <button type="button" className={btn.primary} disabled={saving} onClick={save}>{saving ? <Spinner size={3} /> : tr('Lưu cài đặt')}</button>
+        <Button loading={saving} onClick={save}>{tr('Lưu cài đặt')}</Button>
       </div>
     </div>
   );
@@ -201,7 +217,7 @@ export function SettingsFields({ schema, values, onChange }: { schema: PluginSet
             <div key={key} className="flex items-center justify-between gap-3">
               <div>
                 <p className="text-xs font-medium text-foreground/80">{label}</p>
-                {f.description && <p className="text-[11px] text-subtle-foreground">{f.description}</p>}
+                {f.description && <p className="text-11 text-subtle-foreground">{f.description}</p>}
               </div>
               <Toggle checked={!!v} onChange={next => set(key, next)} />
             </div>
@@ -210,19 +226,23 @@ export function SettingsFields({ schema, values, onChange }: { schema: PluginSet
         return (
           <Field key={key} label={label} hint={f.description}>
             {f.enum ? (
-              <select className={inputCls} value={v ?? ''} onChange={e => set(key, e.target.value)}>
+              <Select value={v ?? ''} onChange={e => set(key, e.target.value)}>
                 <option value="">—</option>
                 {f.enum.map(o => <option key={String(o)} value={String(o)}>{String(o)}</option>)}
-              </select>
+              </Select>
             ) : f.type === 'number' || f.type === 'integer' ? (
-              <input className={inputCls} type="number" min={f.minimum} max={f.maximum} step={f.type === 'integer' ? 1 : 'any'} value={v ?? ''} onChange={e => set(key, e.target.value)} />
+              f.type === 'integer' ? (
+                <NumberInput group={false} value={String(v ?? '')} onChange={digits => set(key, digits)} />
+              ) : (
+                // Decimal values keep the decimal point, which NumberInput (digits only) would drop.
+                <Input inputMode="decimal" value={v ?? ''} onChange={e => set(key, e.target.value)} />
+              )
             ) : f['x-multiline'] ? (
-              <textarea className={inputCls} rows={4} maxLength={f.maxLength} value={v ?? ''} onChange={e => set(key, e.target.value)} />
+              <Textarea rows={4} limit={f.maxLength} value={v ?? ''} onChange={e => set(key, e.target.value)} />
             ) : (
-              <input
-                className={inputCls}
+              <Input
                 type={f['x-secret'] ? 'password' : 'text'}
-                maxLength={f.maxLength}
+                limit={f.maxLength}
                 value={v ?? ''}
                 placeholder={f['x-secret'] ? tr('Để trống nếu không đổi') : ''}
                 onChange={e => set(key, e.target.value)}
@@ -246,7 +266,7 @@ export function PluginLogs({ pluginId }: { pluginId: string }) {
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
-        <p className="text-[11px] text-subtle-foreground">{tr('300 dòng gần nhất (console.log của ứng dụng, lỗi, cảnh báo của Deplao).')}</p>
+        <p className="text-11 text-subtle-foreground">{tr('300 dòng gần nhất (console.log của ứng dụng, lỗi, cảnh báo của Deplao).')}</p>
         <button type="button" className={btn.link} onClick={load}>{tr('Tải lại')}</button>
       </div>
       {rows === null ? (
@@ -254,7 +274,7 @@ export function PluginLogs({ pluginId }: { pluginId: string }) {
       ) : rows.length === 0 ? (
         <p className="text-xs text-subtle-foreground py-4 text-center">{tr('Chưa có nhật ký.')}</p>
       ) : (
-        <div className="bg-card border border-border rounded-lg p-2 max-h-[52vh] overflow-y-auto font-mono text-[11px] space-y-0.5">
+        <div className="bg-card border border-border rounded-lg p-2 max-h-[52vh] overflow-y-auto font-mono text-11 space-y-0.5">
           {rows.map(r => (
             <p key={r.id} className={`${color(r.level)} break-all`}>
               <span className="text-subtle-foreground">{fmtTime(r.created_at)}</span> [{r.level}] {r.message}

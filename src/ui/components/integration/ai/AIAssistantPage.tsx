@@ -5,10 +5,13 @@ import { useWorkspaceStore } from '@/store/app/workspaceStore';
 import AIAssistantDetailPage from './AIAssistantDetailPage';
 import AccountAssignmentPopup from '@/components/chat/composer/AccountAssignmentPopup';
 import { BotIcon, UserIcon } from '@/components/common/icons';
-import { aiAssistantSubtitle, getAIPlatformMeta } from './aiPlatformMeta';
+import { AIPlatformLogo, aiAssistantSubtitle } from './aiPlatformMeta';
 import { usePluginAiProviderLabels } from '@/hooks/plugins/usePluginAiProviders';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import StoreInstallHost from '@/components/plugins/store/StoreInstallHost';
+import LocalAiSuggestion, { localAiActionLabel, useLocalAiApp } from './LocalAiSuggestion';
+import { Button } from '@/components/ui';
 
 interface AIAssistantSummary {
   id: string;
@@ -34,6 +37,7 @@ export default function AIAssistantPage() {
   const workspaceId = useWorkspaceStore(s => s.activeWorkspaceId);
   // Provider labels, so an assistant served by an app names it instead of the generic "Ứng dụng"
   const providerLabels = usePluginAiProviderLabels();
+  const localAi = useLocalAiApp(assistants);
 
   const loadList = useCallback(async () => {
     setLoading(true);
@@ -48,10 +52,13 @@ export default function AIAssistantPage() {
 
   if (editingId || creating) {
     return (
-      <AIAssistantDetailPage
-        assistantId={editingId}
-        onBack={() => { setEditingId(null); setCreating(false); loadList(); }}
-      />
+      <>
+        <AIAssistantDetailPage
+          assistantId={editingId}
+          onBack={() => { setEditingId(null); setCreating(false); loadList(); }}
+        />
+        <StoreInstallHost />
+      </>
     );
   }
 
@@ -67,10 +74,10 @@ export default function AIAssistantPage() {
             </p>
           </div>
           <button onClick={() => setShowAccountPopup(true)}
-            className="px-3 py-2 text-sm rounded-lg transition-colors border text-muted-foreground hover:text-foreground border-input hover:border-border-strong">{trx('<0/> Gán theo tài khoản', { 0: <UserIcon className="w-4 h-4 inline" /> })}
+            className="px-3 py-2 text-sm rounded-lg transition-colors border text-muted-foreground hover:text-foreground border-input hover:border-border-strong press">{trx('<0/> Gán theo tài khoản', { 0: <UserIcon className="w-4 h-4 inline" /> })}
           </button>
           <button onClick={() => setCreating(true)}
-            className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium rounded-lg transition-colors">
+            className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium rounded-lg transition-colors press">
             {tr('+ Tạo trợ lý')}
           </button>
         </div>
@@ -86,29 +93,36 @@ export default function AIAssistantPage() {
             <p className="text-sm text-muted-foreground mb-6 max-w-md mx-auto">
               {tr('Tạo trợ lý AI để tự động gợi ý câu trả lời trong chat, hỏi đáp trực tiếp và nhiều hơn nữa')}
             </p>
-            <button onClick={() => setCreating(true)}
-              className="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium rounded-lg transition-colors">
-              {tr('+ Tạo trợ lý đầu tiên')}
-            </button>
+            {localAi.state === 'install' || localAi.state === 'enable' || localAi.state === 'setup' ? (
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                <Button size="lg" loading={localAi.busy} onClick={() => void localAi.run()}>
+                  {localAi.state === 'install' ? tr('Dùng gói ChatGPT / Claude (không cần API key)') : localAiActionLabel(localAi.state, localAi.percent)}
+                </Button>
+                <Button size="lg" variant="outline" onClick={() => setCreating(true)}>{tr('Dùng API key (OpenAI, Gemini, DeepSeek…)')}</Button>
+              </div>
+            ) : (
+              <Button size="lg" onClick={() => setCreating(true)}>
+                {tr('+ Tạo trợ lý đầu tiên')}
+              </Button>
+            )}
           </div>
         ) : (
+          <>
+          <LocalAiSuggestion assistants={assistants} />
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             {assistants.map(a => {
-              const meta = getAIPlatformMeta(a.platform);
               return (
                 <button key={a.id}
                   onClick={() => setEditingId(a.id)}
-                  className="text-left p-5 rounded-xl border border-border hover:border-blue-500 bg-card hover:bg-muted transition-all group"
+                  className="text-left p-5 rounded-xl border border-border hover:border-blue-500 bg-card hover:bg-muted transition-colors group press-lg"
                 >
                   <div className="flex items-start gap-3">
-                    <div className={`w-11 h-11 rounded-xl ${meta.color} flex items-center justify-center text-xl flex-shrink-0 text-white-important`}>
-                      {meta.icon}
-                    </div>
+                    <AIPlatformLogo platform={a.platform} size={44} className="rounded-xl" />
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 mb-1">
                         <span className="font-medium text-foreground text-sm truncate">{a.name}</span>
                         {a.isDefault && (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-900/50 text-blue-400 font-bold flex-shrink-0">
+                          <span className="text-10 px-1.5 py-0.5 rounded bg-blue-900/50 text-blue-400 font-bold flex-shrink-0">
                             {tr('MẶC ĐỊNH')}
                           </span>
                         )}
@@ -129,8 +143,11 @@ export default function AIAssistantPage() {
               );
             })}
           </div>
+          </>
         )}
       </div>
+
+      <StoreInstallHost />
 
       {/* Assignment popup */}
       <AccountAssignmentPopup open={showAccountPopup} onClose={() => setShowAccountPopup(false)} />

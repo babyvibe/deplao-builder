@@ -1,5 +1,5 @@
 /**
- * "Thao tác nhanh" (Quick actions) button next to the conversation search box: create a group (Zalo / Telegram / Messenger), join a group by link,
+ * "Thao tác nhanh" (Quick actions) button next to the conversation search box: create a group (Zalo / Telegram / Messenger / WhatsApp / Instagram), join a group by link,
  * add a friend (Zalo / Telegram), add an appointment + quick note (Task management). Telegram accounts get extra items
  * like Telegram's own menu: New channel, Contacts, Calls.
  * The account is picked right in the menu: normal → the open account; merged inbox → the account being filtered / open / the first
@@ -44,6 +44,8 @@ const CREATE_GROUP_LABEL: Record<string, { title: string; hint: string }> = {
   zalo: { title: tr('Tạo nhóm Zalo'), hint: tr('Chọn bạn bè theo nhãn, đặt tên nhóm') },
   telegram_user: { title: tr('Nhóm mới'), hint: tr('Chọn thành viên, đặt tên + ảnh nhóm') },
   facebook: { title: tr('Tạo nhóm Messenger'), hint: tr('Từ 2 người trở lên') },
+  whatsapp: { title: tr('Tạo nhóm WhatsApp'), hint: tr('Đặt tên nhóm, chọn thành viên') },
+  instagram: { title: tr('Tạo nhóm Instagram'), hint: tr('Từ 2 người trở lên') },
 };
 
 const ADD_FRIEND_LABEL: Record<string, { title: string; hint: string }> = {
@@ -61,9 +63,9 @@ function ActionItem({ icon, title, hint, reason, onSelect }: {
 }) {
   return (
     <DropdownMenuItem icon={icon} disabled={!!reason} onSelect={onSelect} className="py-2">
-      <span className="block truncate text-[13px]">{title}</span>
+      <span className="block truncate text-13">{title}</span>
       {/* The lock reason wraps onto new lines (text is not cut): the user needs to read all of it */}
-      <span className={cn('block text-[11px] leading-4', reason ? 'whitespace-normal text-warning' : 'truncate text-muted-foreground')}>{reason || hint}</span>
+      <span className={cn('block text-11 leading-4', reason ? 'whitespace-normal text-warning' : 'truncate text-muted-foreground')}>{reason || hint}</span>
     </DropdownMenuItem>
   );
 }
@@ -135,11 +137,11 @@ export default function QuickActionsButton({ activeThread, onOpenConversation }:
         className="w-72 p-1.5"
         trigger={(
           <button type="button" title={tr('Tạo nhóm / kênh, tham gia nhóm, thêm bạn, danh bạ, cuộc gọi, lịch hẹn, ghi chú')} aria-label={tr('Thao tác nhanh')}
-            className={cn(
+            className={cn('press-sm', 
               'flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground',
               menuOpen && 'bg-muted text-foreground',
             )}>
-            <PlusIcon className="h-[18px] w-[18px]" />
+            <PlusIcon className="h-[1.125rem] w-[1.125rem]" />
           </button>
         )}
       >
@@ -147,7 +149,7 @@ export default function QuickActionsButton({ activeThread, onOpenConversation }:
           {view === 'accounts' ? (
             <>
               <DropdownMenuItem icon={<ArrowLeftIcon />} onClick={e => { e.preventDefault(); switchView('main'); }}>
-                <span className="text-[13px] font-medium">{tr('Chọn tài khoản thao tác')}</span>
+                <span className="text-13 font-medium">{tr('Chọn tài khoản thao tác')}</span>
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <div className="max-h-72 overflow-y-auto">
@@ -158,8 +160,8 @@ export default function QuickActionsButton({ activeThread, onOpenConversation }:
                   const showOthersHeader = hasMergedSection && !entry.inMerged && (index === 0 || entries[index - 1].inMerged);
                   return (
                     <React.Fragment key={account.zalo_id}>
-                      {showMergedHeader && <DropdownMenuLabel className="py-1 text-[10px] uppercase tracking-wide">{tr('Trang gộp')}</DropdownMenuLabel>}
-                      {showOthersHeader && <DropdownMenuLabel className="py-1 text-[10px] uppercase tracking-wide">{tr('Tài khoản khác')}</DropdownMenuLabel>}
+                      {showMergedHeader && <DropdownMenuLabel className="py-1 text-10 uppercase tracking-wide">{tr('Trang gộp')}</DropdownMenuLabel>}
+                      {showOthersHeader && <DropdownMenuLabel className="py-1 text-10 uppercase tracking-wide">{tr('Tài khoản khác')}</DropdownMenuLabel>}
                       <DropdownMenuItem
                         aria-current={active || undefined}
                         className={cn(active && 'bg-selected')}
@@ -171,8 +173,8 @@ export default function QuickActionsButton({ activeThread, onOpenConversation }:
                         <span className="flex items-center gap-2.5">
                           <QuickAccountAvatar account={account} size={26} />
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate text-[13px]">{accountLabel(account)}</span>
-                            <span className="block truncate text-[11px] text-muted-foreground">
+                            <span className="block truncate text-13">{accountLabel(account)}</span>
+                            <span className="block truncate text-11 text-muted-foreground">
                               {CHANNEL_SHORT_LABEL[accountChannel(account)] || accountChannel(account)}
                               {entry.isActive && tr(' · đang mở')}
                             </span>
@@ -189,19 +191,19 @@ export default function QuickActionsButton({ activeThread, onOpenConversation }:
             <>
               {selected && (
                 <>
-                  <DropdownMenuLabel className="pb-1 pt-1 text-[10px] uppercase tracking-wide">{tr('Thao tác bằng tài khoản')}</DropdownMenuLabel>
+                  <DropdownMenuLabel className="pb-1 pt-1 text-10 uppercase tracking-wide">{tr('Thao tác bằng tài khoản')}</DropdownMenuLabel>
                   {accounts.length > 1 ? (
                     <DropdownMenuItem className="py-1.5" onClick={e => { e.preventDefault(); switchView('accounts'); }}>
                       <span className="flex items-center gap-2.5">
                         <QuickAccountAvatar account={selected} size={28} />
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[13px] font-medium">{accountLabel(selected)}</span>
-                          <span className="block truncate text-[11px] text-muted-foreground">
+                          <span className="block truncate text-13 font-medium">{accountLabel(selected)}</span>
+                          <span className="block truncate text-11 text-muted-foreground">
                             {CHANNEL_SHORT_LABEL[channel] || channel}
                             {selected.zalo_id === activeAccountId ? tr(' · đang mở') : ''}
                           </span>
                         </span>
-                        <span className="flex shrink-0 items-center gap-0.5 text-[11px] text-primary">
+                        <span className="flex shrink-0 items-center gap-0.5 text-11 text-primary">
                           {trx('Đổi<0/>', { 0: <ChevronDownIcon className="h-3.5 w-3.5 -rotate-90" /> })}
                         </span>
                       </span>
@@ -210,8 +212,8 @@ export default function QuickActionsButton({ activeThread, onOpenConversation }:
                     <div className="flex items-center gap-2.5 px-2 py-1.5">
                       <QuickAccountAvatar account={selected} size={28} />
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13px] font-medium">{accountLabel(selected)}</span>
-                        <span className="block truncate text-[11px] text-muted-foreground">{CHANNEL_SHORT_LABEL[channel] || channel}</span>
+                        <span className="block truncate text-13 font-medium">{accountLabel(selected)}</span>
+                        <span className="block truncate text-11 text-muted-foreground">{CHANNEL_SHORT_LABEL[channel] || channel}</span>
                       </span>
                     </div>
                   )}
@@ -228,8 +230,8 @@ export default function QuickActionsButton({ activeThread, onOpenConversation }:
                       reason={supportReason('createChannel', selected)}
                       onSelect={() => open({ kind: 'createChannel', account: selected })} />
                   )}
-                  <ActionItem icon={<LinkIcon />} title={tr('Tham gia nhóm bằng link')} hint={tr('Dán link Zalo / Telegram, tự chọn tài khoản')}
-                    reason={canJoinAny ? null : tr('Cần tài khoản Zalo hoặc Telegram')}
+                  <ActionItem icon={<LinkIcon />} title={tr('Tham gia nhóm bằng link')} hint={tr('Dán link Zalo / Telegram / WhatsApp, tự chọn tài khoản')}
+                    reason={canJoinAny ? null : tr('Cần tài khoản Zalo, Telegram hoặc WhatsApp')}
                     onSelect={() => open({ kind: 'joinLink', accountId: selected && !supportReason('joinLink', selected) ? selected.zalo_id : null })} />
                   <ActionItem icon={<UserPlusIcon />} title={friendLabel.title} hint={friendLabel.hint} reason={friendReason}
                     onSelect={() => { if (selected) open({ kind: 'addFriend', account: selected }); }} />
@@ -252,7 +254,7 @@ export default function QuickActionsButton({ activeThread, onOpenConversation }:
               {(erp.event || erp.note) && (
                 <>
                   {accounts.length > 0 && <DropdownMenuSeparator />}
-                  <DropdownMenuLabel className="pb-1 pt-1 text-[10px] uppercase tracking-wide">{tr('Công việc của tôi')}</DropdownMenuLabel>
+                  <DropdownMenuLabel className="pb-1 pt-1 text-10 uppercase tracking-wide">{tr('Công việc của tôi')}</DropdownMenuLabel>
                   {erp.event && (
                     <ActionItem icon={<CalendarIcon />} title={tr('Thêm lịch hẹn')}
                       hint={activeThread ? tr('Có thể gắn với hội thoại đang mở') : tr('Hẹn gọi lại, gặp khách… có nhắc trước')}

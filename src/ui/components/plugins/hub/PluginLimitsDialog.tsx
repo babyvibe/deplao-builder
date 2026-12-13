@@ -6,8 +6,14 @@ import React, { useEffect, useState } from 'react';
 import ipc from '@/lib/ipc';
 import { useAppStore } from '@/store/app/appStore';
 import { Spinner } from '@/components/common/PageLoading';
-import { CloseIcon } from '@/components/common/icons';
-import { inputCls } from '@/components/settings/api/apiUi';
+import {
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogHeader,
+  DialogTitle,
+  NumberInput,
+} from '@/components/ui';
 import { tr } from '../../../../shared/i18n';
 
 export const PLUGIN_LIMITS: Array<{ key: string; label: string; hint: string; min: number; unit?: string }> = [
@@ -52,42 +58,36 @@ export default function PluginLimitsDialog({ onClose }: { onClose: () => void })
   };
 
   return (
-    <div className="fixed inset-0 z-[45] bg-black/50 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="w-full max-w-md rounded-2xl bg-popover border border-border shadow-2xl p-5 space-y-4" onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between">
-          <p className="text-base font-semibold text-foreground">{tr('Giới hạn chung cho ứng dụng')}</p>
-          <button type="button" onClick={onClose} className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-card hover:text-foreground">
-            <CloseIcon className="w-4 h-4" />
-          </button>
-        </div>
+    <Dialog open onOpenChange={(next) => { if (!next) onClose(); }} size="sm">
+      <DialogHeader>
+        <DialogTitle>{tr('Giới hạn chung cho ứng dụng')}</DialogTitle>
+        <DialogClose />
+      </DialogHeader>
+      <DialogBody>
         {!values ? (
           <div className="flex justify-center py-6"><Spinner /></div>
         ) : (
-          <div className="space-y-4">
-            {PLUGIN_LIMITS.map(def => (
-              <div key={def.key} className="flex items-start justify-between gap-4">
-                <div className="min-w-0">
-                  <p className="text-sm text-foreground">{def.label}</p>
-                  <p className="text-[11px] text-subtle-foreground">{def.hint}</p>
-                </div>
-                <div className="flex items-center gap-1.5 flex-shrink-0">
-                  <input
-                    type="number"
-                    min={def.min}
-                    className={`${inputCls} w-20 text-right`}
-                    value={values[def.key]}
-                    disabled={saving === def.key}
-                    onChange={e => setValues(prev => ({ ...prev!, [def.key]: e.target.value }))}
-                    onBlur={() => save(def.key, def.min)}
-                    onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-                  />
-                  {def.unit && <span className="text-[11px] text-subtle-foreground">{def.unit}</span>}
-                </div>
+          PLUGIN_LIMITS.map(def => (
+            <div key={def.key} className="flex items-start justify-between gap-4">
+              <div className="min-w-0">
+                <p className="text-sm text-foreground">{def.label}</p>
+                <p className="text-13 text-subtle-foreground">{def.hint}</p>
               </div>
-            ))}
-          </div>
+              <NumberInput
+                group={false}
+                suffix={def.unit}
+                aria-label={def.label}
+                className="w-40 flex-shrink-0 text-right"
+                value={values[def.key]}
+                disabled={saving === def.key}
+                onChange={digits => setValues(prev => ({ ...prev!, [def.key]: digits }))}
+                onBlur={() => save(def.key, def.min)}
+                onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+              />
+            </div>
+          ))
         )}
-      </div>
-    </div>
+      </DialogBody>
+    </Dialog>
   );
 }

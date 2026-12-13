@@ -5,6 +5,7 @@ import ipc, { buildZaloAuth } from '@/lib/ipc';
 import DataAccessor from '@/lib/data/DataAccessor';
 import { cacheSentBankCard } from '@/lib/chat/zalo/bankCardCache';
 import { tr } from '../../../../shared/i18n';
+import { Select, Input, Button, Checkbox, Dialog, DialogHeader, DialogTitle, DialogBody } from '@/components/ui';
 
 // List of popular banks in Vietnam (BinBankCard enum values)
 const BANK_LIST: { name: string; bin: number }[] = [
@@ -177,119 +178,86 @@ export default function BankCardModal({ threadId, threadType, onClose }: Props) 
     setSending(null);
   };
 
-  // Click outside to close
-  const overlayRef = React.useRef<HTMLDivElement>(null);
-  const handleOverlayClick = (e: React.MouseEvent) => {
-    if (e.target === overlayRef.current) onClose();
-  };
-
   return (
-    <div
-      ref={overlayRef}
-      className="fixed inset-0 z-[9999] bg-black/50 flex items-center justify-center"
-      onClick={handleOverlayClick}
-    >
-      <div className="bg-card rounded-xl border border-border shadow-xl w-[480px] max-h-[85vh] flex flex-col overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-          <h3 className="text-foreground font-semibold text-sm flex items-center gap-2">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-blue-400">
+    <Dialog open onOpenChange={(next) => { if (!next) onClose(); }} size="md" dirty={editMode === 'form' && !!(editCard?.bin_bank || editCard?.account_number || editCard?.account_name)}>
+      <DialogHeader>
+        <DialogTitle className="flex items-center gap-2">
+            <svg width="1.125rem" height="1.125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-blue-400">
               <rect x="2" y="4" width="20" height="16" rx="2" /><line x1="2" y1="10" x2="22" y2="10" />
               <line x1="6" y1="14" x2="10" y2="14" /><line x1="6" y1="17" x2="14" y2="17" />
             </svg>
             {editMode === 'form' ? (editCard?.id ? tr('Sửa thẻ ngân hàng') : tr('Thêm thẻ ngân hàng')) : tr('Gửi thẻ ngân hàng')}
-          </h3>
-          <div className="flex items-center gap-1">
-            {editMode === 'list' && (
-              <button
-                onClick={() => { setEditCard({ bin_bank: 0, account_number: '', account_name: '', is_default: 0 }); setEditMode('form'); }}
-                className="text-xs bg-blue-600 hover:bg-blue-500 text-white px-3 py-1.5 rounded-md transition-colors"
-              >
-                {tr('+ Thêm thẻ')}
-              </button>
-            )}
-            <button onClick={onClose} className="text-muted-foreground hover:text-foreground p-1 rounded transition-colors">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M18 6L6 18M6 6l12 12" />
-              </svg>
-            </button>
-          </div>
-        </div>
+          </DialogTitle>
+        {editMode === 'list' && (
+          <Button size="sm" onClick={() => { setEditCard({ bin_bank: 0, account_number: '', account_name: '', is_default: 0 }); setEditMode('form'); }}>
+            {tr('+ Thêm thẻ')}
+          </Button>
+        )}
+      </DialogHeader>
 
-        {/* Content */}
-        <div className="flex-1 overflow-y-auto p-4">
+      {/* Content */}
+      <DialogBody>
           {editMode === 'form' && editCard ? (
             /* ─── Add / edit form ───────────────────────── */
             <div className="space-y-3">
               {/* Bank */}
               <div className="space-y-1">
                 <label className="text-muted-foreground text-xs">{tr('Ngân hàng *')}</label>
-                <select
+                <Select
                   value={editCard.bin_bank || 0}
                   onChange={(e) => {
                     const bin = Number(e.target.value);
                     const bankInfo = BANK_LIST.find(b => b.bin === bin);
                     setEditCard({ ...editCard, bin_bank: bin, bank_name: bankInfo?.name || '' });
                   }}
-                  className="w-full bg-muted border border-input rounded-md px-3 py-2 text-sm text-foreground focus:outline-none focus:border-blue-500"
+ wrapperClassName="w-full"
                 >
                   <option value={0}>{tr('-- Chọn ngân hàng --')}</option>
                   {BANK_LIST.map(b => (
                     <option key={b.bin} value={b.bin}>{b.name}</option>
                   ))}
-                </select>
+                </Select>
               </div>
 
               {/* Account number */}
               <div className="space-y-1">
                 <label className="text-muted-foreground text-xs">{tr('Số tài khoản *')}</label>
-                <input
+                <Input
                   type="text"
                   value={editCard.account_number || ''}
                   onChange={(e) => setEditCard({ ...editCard, account_number: e.target.value })}
                   placeholder={tr('Nhập số tài khoản')}
-                  className="w-full bg-muted border border-input rounded-md px-3 py-2 text-sm text-foreground focus:outline-none focus:border-blue-500"
+                  className="w-full"
                 />
               </div>
 
               {/* Account holder name */}
               <div className="space-y-1">
                 <label className="text-muted-foreground text-xs">{tr('Tên chủ tài khoản')}</label>
-                <input
+                <Input
                   type="text"
                   value={editCard.account_name || ''}
                   onChange={(e) => setEditCard({ ...editCard, account_name: e.target.value.toUpperCase() })}
                   placeholder={tr('VD: NGUYEN VAN A')}
-                  className="w-full bg-muted border border-input rounded-md px-3 py-2 text-sm text-foreground uppercase focus:outline-none focus:border-blue-500"
+                  className="w-full uppercase"
                 />
               </div>
 
               {/* Default */}
-              <label className="flex items-center gap-2 text-sm text-foreground/80 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={!!editCard.is_default}
-                  onChange={(e) => setEditCard({ ...editCard, is_default: e.target.checked ? 1 : 0 })}
-                  className="accent-blue-500"
-                />
-                {tr('Đặt làm thẻ mặc định')}
-              </label>
+              <Checkbox
+                checked={!!editCard.is_default}
+                onCheckedChange={(next) => setEditCard({ ...editCard, is_default: next ? 1 : 0 })}
+                label={tr('Đặt làm thẻ mặc định')}
+              />
 
               {/* Buttons */}
-              <div className="flex gap-2 pt-2">
-                <button
-                  onClick={handleSave}
-                  disabled={!editCard.bin_bank || !editCard.account_number}
-                  className="flex-1 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm py-2 rounded-md transition-colors"
-                >
-                  {editCard.id ? tr('Cập nhật') : tr('Thêm thẻ')}
-                </button>
-                <button
-                  onClick={() => { setEditMode('list'); setEditCard(null); }}
-                  className="px-4 bg-accent hover:bg-accent text-foreground text-sm py-2 rounded-md transition-colors"
-                >
+              <div className="flex justify-end gap-2 pt-2">
+                <Button variant="secondary" onClick={() => { setEditMode('list'); setEditCard(null); }}>
                   {tr('Hủy')}
-                </button>
+                </Button>
+                <Button onClick={handleSave} disabled={!editCard.bin_bank || !editCard.account_number}>
+                  {editCard.id ? tr('Cập nhật') : tr('Thêm thẻ')}
+                </Button>
               </div>
             </div>
           ) : (
@@ -302,7 +270,7 @@ export default function BankCardModal({ threadId, threadType, onClose }: Props) 
                   <div className="text-muted-foreground text-sm mb-3">{tr('Chưa có thẻ ngân hàng nào')}</div>
                   <button
                     onClick={() => { setEditCard({ bin_bank: 0, account_number: '', account_name: '', is_default: 0 }); setEditMode('form'); }}
-                    className="text-xs bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-md transition-colors"
+                    className="text-xs bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-md transition-colors press"
                   >
                     {tr('+ Thêm thẻ mới')}
                   </button>
@@ -319,7 +287,7 @@ export default function BankCardModal({ threadId, threadType, onClose }: Props) 
                           <div className="flex items-center gap-2 mb-1">
                             <span className="font-semibold text-foreground text-sm">{card.bank_name}</span>
                             {card.is_default === 1 && (
-                              <span className="text-[10px] bg-blue-600/30 text-blue-300 px-1.5 py-0.5 rounded">{tr('Mặc định')}</span>
+                              <span className="text-10 bg-blue-600/30 text-blue-300 px-1.5 py-0.5 rounded">{tr('Mặc định')}</span>
                             )}
                           </div>
                           <div className="text-foreground/80 text-sm font-mono">{card.account_number}</div>
@@ -331,14 +299,14 @@ export default function BankCardModal({ threadId, threadType, onClose }: Props) 
                           <button
                             onClick={() => handleSend(card)}
                             disabled={sending !== null}
-                            className="bg-green-600 hover:bg-green-500 disabled:opacity-40 text-white text-xs px-3 py-1.5 rounded-md transition-colors flex items-center gap-1"
+                            className="bg-green-600 hover:bg-green-500 disabled:opacity-40 text-white text-xs px-3 py-1.5 rounded-md transition-colors flex items-center gap-1 press"
                             title={tr('Gửi thẻ này')}
                           >
                             {sending === card.id ? (
                               <span className="animate-spin">⏳</span>
                             ) : (
                               <>
-                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                                <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                                   <path d="M22 2L11 13" /><path d="M22 2L15 22l-4-9-9-4z" />
                                 </svg>
                                 {tr('Gửi')}
@@ -350,7 +318,7 @@ export default function BankCardModal({ threadId, threadType, onClose }: Props) 
                             className="text-muted-foreground hover:text-blue-400 p-1.5 rounded transition-colors"
                             title={tr('Sửa')}
                           >
-                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                            <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                               <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7" />
                               <path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z" />
                             </svg>
@@ -360,7 +328,7 @@ export default function BankCardModal({ threadId, threadType, onClose }: Props) 
                             className="text-muted-foreground hover:text-red-400 p-1.5 rounded transition-colors"
                             title={tr('Xóa')}
                           >
-                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                            <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                               <path d="M3 6h18" /><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2" />
                             </svg>
                           </button>
@@ -372,9 +340,8 @@ export default function BankCardModal({ threadId, threadType, onClose }: Props) 
               )}
             </>
           )}
-        </div>
-      </div>
-    </div>
+      </DialogBody>
+    </Dialog>
   );
 }
 

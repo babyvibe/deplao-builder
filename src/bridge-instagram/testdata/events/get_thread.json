@@ -1,0 +1,73 @@
+{
+  "name": "get_thread",
+  "description": "getThread {threadId: key}",
+  "input": {
+    "kind": "rpc",
+    "method": "getThread",
+    "params": {
+      "threadId": "800000000000777"
+    }
+  },
+  "result": {
+    "thread": {
+      "threadId": "800000000000777",
+      "igThreadId": "340282366841710300949128800000000777",
+      "isGroup": true,
+      "name": "Khách VIP",
+      "avatarUrl": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/group.jpg?stp=dst-jpg\u0026_nc_ht=x\u0026oe=6960A1B2\u0026oh=00_AbC",
+      "folder": "inbox",
+      "participants": [
+        {
+          "id": "100000000000002",
+          "igid": "5550002",
+          "username": "hoa.shop",
+          "fullName": "Hoa Shop",
+          "avatarUrl": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550002.jpg?stp=dst-jpg\u0026_nc_ht=x\u0026oe=6960A1B2\u0026oh=00_AbC"
+        },
+        {
+          "id": "100000000000003",
+          "igid": "5550003",
+          "username": "lan.nguyen",
+          "fullName": "Lan Nguyen",
+          "avatarUrl": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550003.jpg?stp=dst-jpg\u0026_nc_ht=x\u0026oe=6960A1B2\u0026oh=00_AbC",
+          "isAdmin": true
+        },
+        {
+          "id": "100000000000001",
+          "igid": "5550001",
+          "username": "deplao.test",
+          "fullName": "Deplao Test",
+          "avatarUrl": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550001.jpg?stp=dst-jpg\u0026_nc_ht=x\u0026oe=6960A1B2\u0026oh=00_AbC",
+          "isSelf": true
+        }
+      ],
+      "adminIds": [
+        "100000000000003"
+      ],
+      "lastActivity": 1796999995000,
+      "lastMessage": {
+        "id": "mid.$cAAAg0001",
+        "threadId": "800000000000777",
+        "senderId": "100000000000003",
+        "senderIgid": "5550003",
+        "senderName": "Lan Nguyen",
+        "isSelf": false,
+        "timestamp": 1796999995000,
+        "otid": "74000000000Ag0001",
+        "kind": "text",
+        "text": "Chào cả nhà",
+        "sender": {
+          "id": "100000000000003",
+          "igid": "5550003",
+          "username": "lan.nguyen",
+          "fullName": "Lan Nguyen",
+          "avatarUrl": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550003.jpg?stp=dst-jpg\u0026_nc_ht=x\u0026oe=6960A1B2\u0026oh=00_AbC"
+        }
+      },
+      "unreadCount": 1,
+      "pinned": true,
+      "canReply": true
+    }
+  },
+  "events": []
+}

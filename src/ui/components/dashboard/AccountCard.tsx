@@ -3,7 +3,6 @@ import { AccountInfo } from '@/store/accounts/accountStore';
 import { useAppStore } from '@/store/app/appStore';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import ipc, { buildZaloAuth } from '@/lib/ipc'
-import { handleAvatarError } from '@/lib/contacts/avatarRetry'
 import DataAccessor from '@/lib/data/DataAccessor';;
 import { formatPhone } from '@/lib/contacts/phoneUtils';
 import PhoneDisplay from '../common/inputs/PhoneDisplay';
@@ -11,8 +10,10 @@ import CopyableText from '../common/inputs/CopyableText';
 import { showConfirm } from '../common/ConfirmDialog';
 import { extractApiError } from '@/lib/app/apiError';
 import ChannelBadge from '../common/avatars/ChannelBadge';
-import { CHANNEL, isZalo, isFacebook, isTelegram, isTelegramUser, isTelegramBot } from '@/lib/channels/channelHelper';
-import { toLocalMediaUrl } from '@/lib/media/localMedia';
+import { AccountAvatarImage } from '../common/accounts/AccountAvatarImage';
+import { AccountFallbackAvatar } from '../common/accounts/AccountFallbackAvatar';
+import { isZalo, isFacebook, isTelegram, isTelegramUser, isTelegramBot } from '@/lib/channels/channelHelper';
+import { getAccountActionRoute } from './accountActionRoute';
 import { PhoneIcon } from '@/components/common/icons';
 import { Spinner } from '@/components/common/PageLoading';
 import type { Channel } from '@/../configs/channels/channelConfig';
@@ -31,12 +32,16 @@ export default function AccountCard({ account: acc, onReconnect, employeeChatOnl
   const { setView, showNotification, setAddAccountModalOpen } = useAppStore();
   const [menuOpen, setMenuOpen] = useState(false);
   const [updatingInfo, setUpdatingInfo] = useState(false);
-  const [avatarFailed, setAvatarFailed] = useState(false);
-  const avatarRetryDone = useRef(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const accountChannel = resolveAccountChannel(acc);
   const isFacebookAcc = isFacebook(accountChannel);
   const isZaloAcc = isZalo(accountChannel);
+  // Channels without a runtime yet: actions stay disabled, they never fall back to Zalo calls
+  const actionRoute = getAccountActionRoute(accountChannel);
+  const channelPending = actionRoute === 'pending';
+  // WhatsApp / Instagram: generic channel runtime paths (login disconnect / remove, proxy:applyToAccount)
+  const isBridgeAcc = actionRoute === 'bridge';
+  const pendingHint = tr('Kênh này chưa sẵn sàng');
 
   // Close menu on outside click
   useEffect(() => {
@@ -52,9 +57,23 @@ export default function AccountCard({ account: acc, onReconnect, employeeChatOnl
   const listenerDead = acc.listenerActive === false;
 
   const handleReconnect = async () => {
+    if (channelPending) { showNotification(pendingHint, 'info'); return; }
     if (onReconnect && isZaloAcc) { onReconnect(acc); return; }
     showNotification(tr('Đang kết nối {{v1}}...', { v1: acc.full_name || acc.zalo_id }), 'info');
     try {
+      if (isBridgeAcc) {
+        // WhatsApp / Instagram: reconnect the saved session through the channel runtime (proxy:applyToAccount, same proxy, forced)
+        const res = await ipc.proxy?.applyToAccount(acc.zalo_id, acc.proxy_id ?? null, { force: true });
+        if (res?.success && res.connected !== false) {
+          updateAccountStatus(acc.zalo_id, true, true);
+          updateListenerActive(acc.zalo_id, true);
+          showNotification(tr('Kết nối {{v1}} thành công!', { v1: getChannelLabel(accountChannel) }), 'success');
+        } else {
+          updateListenerActive(acc.zalo_id, false);
+          showNotification(res?.reconnectError || res?.error || tr('Kết nối {{v1}} thất bại', { v1: getChannelLabel(accountChannel) }), 'error');
+        }
+        return;
+      }
       if (!isZaloAcc) {
         // Pass the right auth for each Telegram type
         // Telegram User: stringSession (stored in the cookies column)
@@ -92,8 +111,13 @@ export default function AccountCard({ account: acc, onReconnect, employeeChatOnl
   };
 
   const handleDisconnect = async () => {
+    if (channelPending) { showNotification(pendingHint, 'info'); return; }
     try {
-      if (!isZaloAcc) {
+      if (isBridgeAcc) {
+        // login:disconnect dispatches to the channel runtime of the account
+        const res = await ipc.login?.disconnectAccount(acc.zalo_id);
+        if (res && res.success === false) throw new Error(res.error || tr('Ngắt kết nối thất bại'));
+      } else if (!isZaloAcc) {
         await channelIpc.disconnectAccount(accountChannel, { accountId: acc.zalo_id });
       } else {
         await ipc.login?.disconnectAccount(acc.zalo_id);
@@ -107,6 +131,7 @@ export default function AccountCard({ account: acc, onReconnect, employeeChatOnl
 
   const handleDeleteAccount = async () => {
     setMenuOpen(false);
+    if (channelPending) { showNotification(pendingHint, 'info'); return; }
     const ok = await showConfirm({
       title: tr('Xóa tài khoản này?'),
       // All channels (including Facebook) keep their data; delete the data too only in Settings → Accounts
@@ -136,11 +161,15 @@ export default function AccountCard({ account: acc, onReconnect, employeeChatOnl
 
   const handleUpdateInfo = async () => {
     setMenuOpen(false);
+    if (channelPending) { showNotification(pendingHint, 'info'); return; }
     setUpdatingInfo(true);
     try {
       const channel = accountChannel;
 
-      if (isTelegram(channel)) {
+      if (isBridgeAcc) {
+        // WhatsApp / Instagram: the bridge refreshes the profile by itself on every connection
+        showNotification(tr('Thông tin tự cập nhật khi tài khoản kết nối'), 'info');
+      } else if (isTelegram(channel)) {
         // Telegram: reset the avatar cache and fetch the avatar again
         try {
           const { resetAvatarCache } = await import('../../../utils/telegram/avatarFetchCache');
@@ -247,31 +276,9 @@ export default function AccountCard({ account: acc, onReconnect, employeeChatOnl
       {/* Header */}
       <div className="flex items-center gap-3 mb-3">
         <div className="relative flex-shrink-0">
-          {acc.avatar_url && !avatarFailed ? (
-            <img src={toLocalMediaUrl(acc.avatar_url)} alt="" className="w-12 h-12 rounded-full object-cover"
-              onError={() => {
-                setAvatarFailed(true);
-                // Retry: call the refresh avatar API
-                if (!avatarRetryDone.current) {
-                  avatarRetryDone.current = true;
-                  handleAvatarError({ ownerId: acc.zalo_id, contactId: acc.zalo_id, channel: acc.channel || CHANNEL.ZALO })
-                    .then(newUrl => {
-                      if (newUrl) {
-                        useAccountStore.getState().updateAccount(acc.zalo_id, { avatar_url: newUrl });
-                        setAvatarFailed(false);
-                      }
-                    }).catch(() => {});
-                }
-              }} />
-          ) : (
-            <div className={`w-12 h-12 rounded-full flex items-center justify-center text-white font-bold text-lg ${isFacebookAcc ? 'bg-blue-800' : 'bg-blue-600'}`}>
-              {isFacebookAcc ? (
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/>
-                </svg>
-              ) : (acc.full_name || acc.zalo_id).charAt(0).toUpperCase()}
-            </div>
-          )}
+          {/* No picture, or it failed (expired Facebook link…): the first letter, same as the sidebar (the channel is the corner badge) */}
+          <AccountAvatarImage account={acc} className="w-12 h-12 rounded-full object-cover"
+            fallback={<AccountFallbackAvatar account={acc} variant="letter" className="h-12 w-12 rounded-full text-lg" />} />
           {/* Status dot */}
           <span className={`absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-border ${statusBadge.dot}`} />
           {/* Channel badge */}
@@ -281,14 +288,14 @@ export default function AccountCard({ account: acc, onReconnect, employeeChatOnl
         </div>
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium text-foreground truncate flex items-center gap-1.5">
-            {acc.full_name || tr('{{v1}} Account', { v1: getChannelLabel(accountChannel) })}
+            {acc.full_name || tr('Tài khoản {{v1}}', { v1: getChannelLabel(accountChannel) })}
             {listenerDead && (
               <span className="relative group flex-shrink-0">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-red-400">
+                <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-red-400">
                   <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/>
                   <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
                 </svg>
-                <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1 px-2 py-1 bg-card border border-input rounded-lg text-[10px] text-red-300 whitespace-nowrap z-50 hidden group-hover:block shadow-lg">
+                <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1 px-2 py-1 bg-card border border-input rounded-lg text-10 text-red-300 whitespace-nowrap z-50 hidden group-hover:block shadow-lg">
                   {tr('Listener bị ngắt - Thử kết nối lại hoặc quét QR mới')}
                 </span>
               </span>
@@ -311,10 +318,10 @@ export default function AccountCard({ account: acc, onReconnect, employeeChatOnl
         <div className="relative flex-shrink-0" ref={menuRef}>
           <button
             onClick={() => setMenuOpen(v => !v)}
-            className="w-7 h-7 flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+            className="w-7 h-7 flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors press-sm"
             title={tr('Tùy chọn')}
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="currentColor">
               <circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/>
             </svg>
           </button>
@@ -330,7 +337,7 @@ export default function AccountCard({ account: acc, onReconnect, employeeChatOnl
                   {updatingInfo ? (
                     <Spinner size={4} />
                   ) : (
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                       <path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/>
                     </svg>
                   )}
@@ -339,13 +346,14 @@ export default function AccountCard({ account: acc, onReconnect, employeeChatOnl
               ) : (
               <button
                 onClick={handleUpdateInfo}
-                disabled={updatingInfo}
+                disabled={updatingInfo || channelPending}
+                title={channelPending ? pendingHint : undefined}
                 className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-foreground hover:bg-muted transition-colors disabled:opacity-50"
               >
                 {updatingInfo ? (
                   <Spinner size={4} />
                 ) : (
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/>
                   </svg>
                 )}
@@ -359,7 +367,7 @@ export default function AccountCard({ account: acc, onReconnect, employeeChatOnl
                 onClick={() => { setMenuOpen(false); setActiveAccount(acc.zalo_id); setView('chat'); }}
                 className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-foreground hover:bg-muted transition-colors"
               >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/>
                 </svg>
                 {tr('Mở Chat')}
@@ -377,20 +385,22 @@ export default function AccountCard({ account: acc, onReconnect, employeeChatOnl
                 }}
                 className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-foreground hover:bg-muted transition-colors"
               >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
                   <path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/>
                 </svg>
-                {tr('Copy UID')}
+                {tr('Sao chép UID')}
               </button>
 
               <div className="border-t border-border my-1" />
 
               <button
                 onClick={handleDeleteAccount}
-                className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-red-400 hover:bg-red-900/30 hover:text-red-300 transition-colors"
+                disabled={channelPending}
+                title={channelPending ? pendingHint : undefined}
+                className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-red-400 hover:bg-red-900/30 hover:text-red-300 transition-colors disabled:opacity-50"
               >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/>
                   <path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2"/>
                 </svg>
@@ -409,7 +419,7 @@ export default function AccountCard({ account: acc, onReconnect, employeeChatOnl
           {!listenerDead && (
             <button
               onClick={() => { setActiveAccount(acc.zalo_id); setView('chat'); }}
-              className="flex-1 bg-blue-600 hover:bg-blue-700 text-white text-xs py-1.5 rounded-lg transition-colors font-medium"
+              className="flex-1 bg-blue-600 hover:bg-blue-700 text-white text-xs py-1.5 rounded-lg transition-colors font-medium press"
             >
               {tr('Chat')}
             </button>
@@ -418,17 +428,19 @@ export default function AccountCard({ account: acc, onReconnect, employeeChatOnl
           {/* Show the connect/disconnect button only when the listener is NOT dead */}
           {!employeeChatOnly && !listenerDead && (acc.isConnected ? (
             <button
-              title={tr('Ngắt kết nối sẽ dừng nghe tin nhắn và đánh dấu tài khoản offline.')}
+              title={channelPending ? pendingHint : tr('Ngắt kết nối sẽ dừng nghe tin nhắn và đánh dấu tài khoản offline.')}
+              disabled={channelPending}
               onClick={handleDisconnect}
-              className="flex-1 bg-muted hover:bg-accent text-foreground/80 text-xs py-1.5 rounded-lg transition-colors font-medium"
+              className="flex-1 bg-muted hover:bg-accent text-foreground/80 text-xs py-1.5 rounded-lg transition-colors font-medium press"
             >
               {tr('Ngắt kết nối')}
             </button>
           ) : (
             <button
-              title={tr('Kết nối lại để tiếp tục nhận tin nhắn.')}
+              title={channelPending ? pendingHint : tr('Kết nối lại để tiếp tục nhận tin nhắn.')}
+              disabled={channelPending}
               onClick={handleReconnect}
-              className="flex-1 bg-orange-700 text-white-important hover:bg-accent text-foreground/80 text-xs py-1.5 rounded-lg transition-colors font-medium"
+              className="flex-1 bg-orange-700 text-white-important hover:bg-accent text-foreground/80 text-xs py-1.5 rounded-lg transition-colors font-medium press"
             >
               {tr('Kết nối lại')}
             </button>
@@ -440,13 +452,15 @@ export default function AccountCard({ account: acc, onReconnect, employeeChatOnl
           <div className="flex gap-2">
             <button
               onClick={handleReconnect}
-              className="flex-1 bg-orange-700 hover:bg-orange-600 text-white-important text-xs py-1.5 rounded-lg transition-colors font-medium flex items-center justify-center gap-1"
+              disabled={channelPending}
+              title={channelPending ? pendingHint : undefined}
+              className="flex-1 bg-orange-700 hover:bg-orange-600 text-white-important text-xs py-1.5 rounded-lg transition-colors font-medium flex items-center justify-center gap-1 press"
             >
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+              <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                 <polyline points="23 4 23 10 17 10" />
                 <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
               </svg>
-              {tr('Reconnect')}
+              {tr('Kết nối lại')}
             </button>
             <button
               onClick={() => {
@@ -455,12 +469,12 @@ export default function AccountCard({ account: acc, onReconnect, employeeChatOnl
                 } else {
                   // Facebook / Telegram session expired: open the login popup from scratch (like adding a new account).
                   // Facebook preselects the proxy in use; logging in to the same old account keeps the conversations and messages.
-                  setAddAccountModalOpen(true, accountChannel, isFacebookAcc ? acc.proxy_id ?? null : null);
+                  setAddAccountModalOpen(true, accountChannel, isFacebookAcc || isBridgeAcc ? acc.proxy_id ?? null : null);
                 }
               }}
-              className="flex-1 bg-blue-800 hover:bg-blue-700 text-white text-xs py-1.5 rounded-lg transition-colors font-medium flex items-center justify-center gap-1"
+              className="flex-1 bg-blue-800 hover:bg-blue-700 text-white text-xs py-1.5 rounded-lg transition-colors font-medium flex items-center justify-center gap-1 press"
             >
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+              <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                 {isZaloAcc ? (
                   <><rect x="3" y="3" width="5" height="5" /><rect x="16" y="3" width="5" height="5" /><rect x="3" y="16" width="5" height="5" /><path d="M21 16h-3v3M21 21h-3v-3M16 21h-3v-3M13 16h3" /></>
                 ) : (

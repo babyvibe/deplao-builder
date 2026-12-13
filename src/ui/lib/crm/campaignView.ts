@@ -264,6 +264,11 @@ const VARIABLE_RE = /\{(name|userId)\}/g;
  */
 export function tokenizeTemplate(raw: string | null | undefined, options: { formatting: boolean }): TemplateSegment[] {
   const parsed = options.formatting ? parseMarkup(raw || '') : { text: raw || '', styles: [] };
+  return segmentsOfParsed(parsed, true);
+}
+
+/** Display segments of clean text + style ranges (`variables`: also mark `{name}` / `{userId}` chips). */
+export function segmentsOfParsed(parsed: { text: string; styles: Array<{ start: number; len: number; st: string }> }, variables: boolean): TemplateSegment[] {
   const text = parsed.text;
   if (!text) return [];
 
@@ -279,7 +284,7 @@ export function tokenizeTemplate(raw: string | null | undefined, options: { form
   const variableStart = new Set<number>();
   VARIABLE_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
-  while ((match = VARIABLE_RE.exec(text)) !== null) {
+  while (variables && (match = VARIABLE_RE.exec(text)) !== null) {
     variableStart.add(match.index);
     for (let i = match.index; i < match.index + match[0].length; i++) variableAt[i] = match[1] as TemplateVariable;
   }
@@ -302,6 +307,30 @@ export function tokenizeTemplate(raw: string | null | undefined, options: { form
     i = j;
   }
   return segments;
+}
+
+const KNOWN_TAG_RE = /\[\/?(b|i|u|s|red|orange|yellow|green|big|small)\]/i;
+
+/**
+ * Formatted segments of a send-log message. Zalo rows keep the style ranges in `data_request.styles`
+ * (new rows); older rows may still hold raw markup tags in the text and are parsed here.
+ * Other channels: plain text (brackets are literal there). null = nothing to format.
+ */
+export function logMessageSegments(
+  log: { message?: string; channel?: string; data_request?: string },
+): TemplateSegment[] | null {
+  const message = log.message || '';
+  if (!message || (log.channel && log.channel !== 'zalo')) return null;
+  let styles: Array<{ start: number; len: number; st: string }> = [];
+  try {
+    const parsed = JSON.parse(log.data_request || '{}');
+    if (Array.isArray(parsed?.styles)) {
+      styles = parsed.styles.filter((s: any) => s && Number.isFinite(s.start) && Number.isFinite(s.len) && typeof s.st === 'string');
+    }
+  } catch { /* data_request is not JSON */ }
+  if (styles.length > 0) return segmentsOfParsed({ text: message, styles }, false);
+  if (KNOWN_TAG_RE.test(message)) return segmentsOfParsed(parseMarkup(message), false);
+  return null;
 }
 
 // ── Numbers / time ───────────────────────────────────────────────────────────

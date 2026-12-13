@@ -5,7 +5,8 @@
  */
 import React, { useId, useState } from 'react';
 import { useAppStore } from '@/store/app/appStore';
-import { CloudIcon, ExternalLinkIcon } from '@/components/common/icons';
+import { ExternalLinkIcon } from '@/components/common/icons';
+import { BrandLogo } from '@/components/common/brand/BrandLogo';
 import { Button, Card, FormField, Input } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import type { CloudConnectionStatus } from '../../../../shared/cloud/cloudContracts';
@@ -25,7 +26,7 @@ export interface ConnectFormProps {
 function Step({ n, title, description, children }: { n: number; title: string; description?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <li className="flex gap-3">
-      <span className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full border border-primary/40 bg-primary/10 text-[11px] font-semibold text-primary">
+      <span className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full border border-primary/40 bg-primary/10 text-11 font-semibold text-primary">
         {n}
       </span>
       <div className="min-w-0 flex-1 space-y-2">
@@ -119,7 +120,7 @@ export function ConnectForm({ onConnected, initialAccountId = '', onCancel }: Co
           title={tr('Dán token và Account ID')}
           description={<>{tr('Account ID ở trang Overview của tên miền, hoặc trên thanh địa chỉ dash.cloudflare.com/<Account ID>.')}</>}
         >
-          <div className="grid gap-3 md:grid-cols-2">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-3">
             <FormField label={tr('API token')} htmlFor={tokenId}>
               <Input
                 id={tokenId}
@@ -175,10 +176,10 @@ export function FeatureNeeds({ className }: { className?: string }) {
           {trx('<0>Đồng bộ dữ liệu (kèm ảnh, file):</0> quyền Workers R2 Storage (Edit) và bật R2 trên tài khoản. Cloudflare yêu cầu thêm phương thức thanh toán; 10 GB mỗi tháng miễn phí.', { 0: <strong className="text-foreground" /> })}
         </li>
         {storeChoice && (
-          <li>{tr('Đồng bộ dữ liệu cũng dùng được kho Google Drive (chỉ cần tài khoản Google) — chọn ở thẻ Kho lưu.')}</li>
+          <li>{tr('Đồng bộ dữ liệu cũng dùng được kho Google Drive (chỉ cần tài khoản Google), chọn ở thẻ Kho lưu.')}</li>
         )}
         <li>
-          {trx('<0>Worker, D1 (cho ứng dụng):</0> quyền Workers Scripts (Edit) và D1 (Edit) — chỉ cần khi cài ứng dụng tự triển khai lên Cloudflare của bạn; ứng dụng chỉ đụng tới tài nguyên mang tên của nó.', { 0: <strong className="text-foreground" /> })}
+          {trx('<0>Worker, D1 (cho ứng dụng):</0> quyền Workers Scripts (Edit) và D1 (Edit), chỉ cần khi cài ứng dụng tự triển khai lên Cloudflare của bạn; ứng dụng chỉ đụng tới tài nguyên mang tên của nó.', { 0: <strong className="text-foreground" /> })}
         </li>
         <li>{tr('Không có Cloudflare, Địa chỉ Internet vẫn dùng được với địa chỉ tạm và ngrok.')}</li>
       </ul>
@@ -194,11 +195,9 @@ export interface ConnectCardProps extends ConnectFormProps {
 /** The "Kết nối Cloudflare" (Connect Cloudflare) card at the top of the Internet & Cloud page when not connected (or when changing the token). */
 export function ConnectCard({ title = tr('Kết nối Cloudflare'), className, ...form }: ConnectCardProps) {
   return (
-    <Card className={cn('space-y-4 p-4', className)}>
+    <Card className={cn('space-y-4 p-6', className)}>
       <div className="flex items-start gap-3">
-        <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
-          <CloudIcon className="h-5 w-5" />
-        </span>
+        <BrandLogo brand="cloudflare" size={40} className="flex-shrink-0 rounded-xl" />
         <div className="min-w-0">
           <p className="text-sm font-semibold text-foreground">{title}</p>
           <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
@@ -206,7 +205,7 @@ export function ConnectCard({ title = tr('Kết nối Cloudflare'), className, .
           </p>
         </div>
       </div>
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))] gap-4">
         <ConnectForm {...form} />
         <FeatureNeeds className="self-start" />
       </div>

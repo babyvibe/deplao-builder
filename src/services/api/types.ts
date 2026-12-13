@@ -10,6 +10,10 @@
 import type { Schema, ObjectSchema } from './schema';
 import { tr } from '../../shared/i18n';
 
+/** Every channel the API names (filters, workflow channel); same list as channelConfig's Channel. */
+export const API_CHANNELS = ['zalo', 'facebook', 'telegram_user', 'telegram_bot', 'whatsapp', 'instagram'] as const;
+export type ApiChannel = typeof API_CHANNELS[number];
+
 // ─── Scope ───────────────────────────────────────────────────────────────────
 
 export const API_SCOPES = [
@@ -170,7 +174,7 @@ export function paged<T>(data: T, pagination: Pagination): Paged<T> {
 
 export interface AccountInfo {
     id: string;
-    channel: 'zalo' | 'facebook' | 'telegram_user' | 'telegram_bot' | string;
+    channel: ApiChannel | string;
     display_name: string;
     avatar_url: string;
     phone: string;

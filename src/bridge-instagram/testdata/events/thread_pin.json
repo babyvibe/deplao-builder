@@ -1,0 +1,22 @@
+{
+  "name": "thread_pin",
+  "description": "Chat pinned",
+  "input": {
+    "kind": "delta",
+    "delta": {
+      "__typename": "SlideUQPPPinnedThread",
+      "uq_seq_id": "100123",
+      "thread_fbid": "113546890001",
+      "is_pinned": true
+    }
+  },
+  "events": [
+    {
+      "type": "threadPin",
+      "data": {
+        "threadId": "100000000000002",
+        "pinned": true
+      }
+    }
+  ]
+}

@@ -1,11 +1,11 @@
 import { DEFAULT_CONFIGS } from '../nodes/workflowConfig';
 import { WorkflowTemplate } from './workflowTemplates';
-import { BellIcon, BotIcon, ChartIcon, CreditCardIcon, LightningIcon, PackageIcon, ShoppingCartIcon, StarIcon, TagIcon, TrendingDownIcon, TruckIcon } from '@/components/common/icons';
+import { BellIcon, BotIcon, ChartIcon, CreditCardIcon, LightningIcon, PackageIcon, ShoppingCartIcon, StarIcon, TagIcon, TrendingDownIcon } from '@/components/common/icons';
 import { tr } from '../../../../shared/i18n';
 
 
 // ── Integration Templates ──────────────────────────────────────────────────────
-// Sample workflows that combine integrations: KiotViet, Haravan, Nhanh.vn, Sapo, GHN, Casso/SePay (payment trigger),
+// Sample workflows that combine integrations: KiotViet, Haravan, Nhanh.vn, Sapo, Casso/SePay (payment trigger),
 // Google Sheets, Telegram. Only use engine syntax that actually runs (checked in src/__tests__/integrations/integrationTemplates.test.ts):
 //  - {{ }} holds ONE variable only ($trigger.*, $node.<id>.*, $var.*, $date.*), with no filter ("| formatVND"…) or arithmetic;
 //  - $trigger.* uses exactly the trigger's fields (payment has amount, description, bankName, accountNumber, transactionId,
@@ -134,7 +134,7 @@ export const INTEGRATION_TEMPLATES: WorkflowTemplate[] = [
 
   // ━━━━━ 4. KiotViet order lookup by phone ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   {
-    id: 'tpl-int-lookup-order-kiotviet',
+    id: 'tpl-int-lookup-order-kiotviet', brand: 'kiotviet',
     name: tr('Tra cứu đơn hàng KiotViet qua Zalo'),
     description:
       tr('Khách nhắn riêng "đơn hàng" / "kiểm tra đơn" → bot tra đơn mới nhất trong KiotViet theo SĐT đã lưu của khách (Thông tin hội thoại / CRM) và trả mã đơn, trạng thái, tổng tiền. Khách chưa lưu SĐT hoặc không có đơn → nhờ khách gửi SĐT đặt hàng / mã đơn.'),
@@ -183,7 +183,7 @@ export const INTEGRATION_TEMPLATES: WorkflowTemplate[] = [
 
   // ━━━━━ 5. Price question → AI gets product name → KiotViet lookup → quote ━━━━━━━━━━━━━
   {
-    id: 'tpl-int-lookup-product-price',
+    id: 'tpl-int-lookup-product-price', brand: 'kiotviet',
     name: tr('Hỏi giá → Tra sản phẩm KiotViet'),
     description:
       tr('Khách hỏi giá → AI lấy tên sản phẩm trong câu hỏi → tìm trong KiotViet → gửi MỘT tin liệt kê tối đa 5 sản phẩm kèm giá bán (dùng "Lặp qua danh sách"). Chọn trợ lý AI ở bước "AI lấy tên sản phẩm" trước khi bật.'),
@@ -260,62 +260,9 @@ export const INTEGRATION_TEMPLATES: WorkflowTemplate[] = [
     ],
   },
 
-  // ━━━━━ 6. GHN shipment lookup from a message ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  // ━━━━━ 6. KiotViet customer points lookup ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   {
-    id: 'tpl-int-tracking-ghn',
-    name: tr('Tra vận đơn GHN từ tin nhắn Zalo'),
-    description:
-      tr('Khách nhắn riêng đúng mã vận đơn GHN (chữ + số, vd GAPN9X3K) → bot trả trạng thái vận chuyển và thời điểm cập nhật từ GHN Express. Mã sai hoặc không tra được → nhờ khách kiểm tra lại mã.'),
-    category: 'tich-hop',
-    tags: ['GHN', tr('vận đơn'), tr('giao hàng'), tr('theo dõi'), tr('trạng thái')],
-    icon: <TruckIcon className="w-4 h-4" />,
-    difficulty: 'easy',
-    nodes: [
-      {
-        id: 'n1', type: 'trigger.message', label: tr('Khách gửi mã vận đơn'),
-        position: { x: 300, y: 60 },
-        // The whole message is one 6-14 character code with both letters and digits (does not catch phone numbers / normal sentences)
-        config: privateMessageTrigger('^(?=.*\\d)(?=.*[a-z])[a-z0-9]{6,14}$', { keywordMode: 'regex' }),
-      },
-      {
-        id: 'n2', type: 'ghn.getTracking', label: tr('Tra trạng thái GHN'),
-        position: { x: 300, y: 210 },
-        config: { ...DEFAULT_CONFIGS['ghn.getTracking'], orderCode: '{{ $trigger.content }}', continueOnError: true },
-      },
-      {
-        id: 'n3', type: 'logic.if', label: tr('Tra được vận đơn?'),
-        position: { x: 300, y: 360 },
-        config: { left: '{{ $node.n2.status }}', operator: 'not_empty', right: '' },
-      },
-      {
-        id: 'n4', type: 'zalo.sendMessage', label: tr('Gửi trạng thái vận đơn'),
-        position: { x: 100, y: 520 },
-        config: {
-          ...DEFAULT_CONFIGS['zalo.sendMessage'],
-          message:
-            tr('🚚 Vận đơn GHN {{ $node.n2.orderCode }}\n\n📦 Trạng thái: {{ $node.n2.status }}\n🕒 Cập nhật lúc: {{ $node.n2.updatedDate }}\n\nCần hỗ trợ thêm gì không ạ? 😊', {  }),
-        },
-      },
-      {
-        id: 'n5', type: 'zalo.sendMessage', label: tr('Không tra được'),
-        position: { x: 500, y: 520 },
-        config: {
-          ...DEFAULT_CONFIGS['zalo.sendMessage'],
-          message: tr('Mình chưa tra được vận đơn "{{ $trigger.content }}" trên GHN. Bạn kiểm tra lại mã giúp mình nhé!'),
-        },
-      },
-    ],
-    edges: [
-      { id: 'e1', source: 'n1', target: 'n2' },
-      { id: 'e2', source: 'n2', target: 'n3' },
-      { id: 'e3', source: 'n3', sourceHandle: 'true',  target: 'n4' },
-      { id: 'e4', source: 'n3', sourceHandle: 'false', target: 'n5' },
-    ],
-  },
-
-  // ━━━━━ 7. KiotViet customer points lookup ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-  {
-    id: 'tpl-int-loyalty-points',
+    id: 'tpl-int-loyalty-points', brand: 'kiotviet',
     name: tr('Tra điểm tích luỹ KiotViet'),
     description:
       tr('Khách nhắn riêng "tích điểm" / "xem điểm" → bot tra khách hàng KiotViet theo SĐT đã lưu của khách và gửi điểm hiện tại, tổng chi tiêu. Khách chưa lưu SĐT hoặc không có trong KiotViet → nhờ khách gửi SĐT mua hàng.'),
@@ -365,9 +312,9 @@ export const INTEGRATION_TEMPLATES: WorkflowTemplate[] = [
     ],
   },
 
-  // ━━━━━ 8. Haravan order lookup via Zalo ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  // ━━━━━ 7. Haravan order lookup via Zalo ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   {
-    id: 'tpl-int-haravan-lookup-order',
+    id: 'tpl-int-haravan-lookup-order', brand: 'haravan',
     name: tr('Tra cứu đơn hàng Haravan qua Zalo'),
     description:
       tr('Khách nhắn riêng "đơn hàng" / "check đơn" → bot tra đơn mới nhất trong Haravan theo SĐT đã lưu của khách và gửi mã đơn, tổng tiền, trạng thái thanh toán / giao hàng, địa chỉ giao. Chưa lưu SĐT hoặc không có đơn → nhờ khách gửi SĐT / mã đơn.'),
@@ -414,7 +361,7 @@ export const INTEGRATION_TEMPLATES: WorkflowTemplate[] = [
     ],
   },
 
-  // ━━━━━ 9. AI classifies → KiotViet order lookup or AI reply ━━━━━━━━━━━━━━━━━━━━
+  // ━━━━━ 8. AI classifies → KiotViet order lookup or AI reply ━━━━━━━━━━━━━━━━━━━━
   {
     id: 'tpl-int-ai-order-classify',
     name: tr('AI phân loại ý định → Tra đơn / AI trả lời'),
@@ -492,9 +439,9 @@ export const INTEGRATION_TEMPLATES: WorkflowTemplate[] = [
     ],
   },
 
-  // ━━━━━ 10. Nhanh.vn order lookup ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  // ━━━━━ 9. Nhanh.vn order lookup ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   {
-    id: 'tpl-int-nhanh-lookup-order',
+    id: 'tpl-int-nhanh-lookup-order', brand: 'nhanh',
     name: tr('Tra đơn hàng Nhanh.vn qua Zalo'),
     description:
       tr('Khách nhắn riêng "đơn hàng" / "kiểm tra đơn" → bot tra đơn mới nhất trên Nhanh.vn theo SĐT đã lưu của khách và gửi mã đơn, tổng tiền, trạng thái. Chưa lưu SĐT hoặc không có đơn → nhờ khách gửi SĐT / mã đơn.'),
@@ -541,9 +488,9 @@ export const INTEGRATION_TEMPLATES: WorkflowTemplate[] = [
     ],
   },
 
-  // ━━━━━ 11. Sapo stock check → low stock alert ━━━━━━━━━━━━━━━━━━━━━
+  // ━━━━━ 10. Sapo stock check → low stock alert ━━━━━━━━━━━━━━━━━━━━━
   {
-    id: 'tpl-int-sapo-stock-alert',
+    id: 'tpl-int-sapo-stock-alert', brand: 'sapo',
     name: tr('Cảnh báo sắp hết hàng (Sapo)'),
     description:
       tr('Mỗi sáng 8:00 lấy tồn kho 50 sản phẩm trên Sapo, lặp qua từng phiên bản, gom các phiên bản còn dưới 5 cái thành một danh sách rồi gửi MỘT cảnh báo qua Telegram (không có phiên bản nào sắp hết thì không gửi). Đổi ngưỡng ở bước "Còn dưới 5?".'),

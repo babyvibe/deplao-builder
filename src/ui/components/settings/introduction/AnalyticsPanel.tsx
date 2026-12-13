@@ -11,8 +11,8 @@ import { trx } from '@/lib/i18n/trx';
 function Tile({ icon, title, desc }: { icon: React.ReactNode; title: string; desc: string }) {
   return (
     <div className="bg-muted rounded-lg px-2.5 py-2">
-      <p className="flex items-center gap-1.5 text-foreground text-[11px] font-semibold">{icon}{title}</p>
-      <p className="text-muted-foreground text-[11px] mt-0.5 leading-relaxed">{desc}</p>
+      <p className="flex items-center gap-1.5 text-foreground text-11 font-semibold">{icon}{title}</p>
+      <p className="text-muted-foreground text-11 mt-0.5 leading-relaxed">{desc}</p>
     </div>
   );
 }
@@ -21,8 +21,8 @@ function Tile({ icon, title, desc }: { icon: React.ReactNode; title: string; des
 function Note({ title, children }: { title?: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className="border border-primary/20 bg-primary/10 rounded-lg px-3 py-2 space-y-1.5">
-      {title && <p className="flex items-center gap-1.5 text-[11px] font-semibold text-primary">{title}</p>}
-      <div className="text-foreground/80 text-[11px] leading-relaxed">{children}</div>
+      {title && <p className="flex items-center gap-1.5 text-11 font-semibold text-primary">{title}</p>}
+      <div className="text-foreground/80 text-11 leading-relaxed">{children}</div>
     </div>
   );
 }
@@ -144,7 +144,7 @@ export function AnalyticsPanel() {
         <SectionTitle>{trx('<0/> Tab Chiến dịch', { 0: <CampaignIcon className="w-4 h-4 inline" /> })}</SectionTitle>
         <BulletList items={[
           tr('<strong class="text-foreground">KPI:</strong> Tổng chiến dịch · Đã gửi (kèm Gửi thành công %) · Đã nhận % · Đã xem % · Phản hồi % · Lỗi'),
-          tr('<strong class="text-foreground">Đã nhận</strong>: Zalo, Facebook báo đã nhận (Telegram không có). <strong class="text-foreground">Đã xem</strong>: có báo đã xem hoặc khách đã trả lời. <strong class="text-foreground">Phản hồi</strong>: khách nhắn lại sau tin chiến dịch (bỏ tin hệ thống). Tỷ lệ trên số đã gửi, cộng trên mọi chiến dịch'),
+          tr('<strong class="text-foreground">Đã nhận</strong>: Zalo, Facebook, WhatsApp báo đã nhận (Telegram và Instagram không có). <strong class="text-foreground">Đã xem</strong>: có báo đã xem hoặc khách đã trả lời. <strong class="text-foreground">Phản hồi</strong>: khách nhắn lại sau tin chiến dịch (bỏ tin hệ thống). Tỷ lệ trên số đã gửi, cộng trên mọi chiến dịch'),
           tr('<strong class="text-foreground">Top chiến dịch (theo số gửi):</strong> so sánh Đã gửi · Đã xem · Phản hồi · Lỗi của 10 chiến dịch gửi nhiều nhất'),
           tr('<strong class="text-foreground">Chi tiết chiến dịch:</strong> trạng thái, Tổng, Đã gửi, Đã nhận, Đã xem, Phản hồi, Lỗi; thêm cột Tài khoản khi chọn nhiều tài khoản'),
           tr('Tab này tính trên mọi chiến dịch của tài khoản, không phụ thuộc khoảng thời gian'),

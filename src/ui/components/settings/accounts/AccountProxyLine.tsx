@@ -4,11 +4,10 @@
  * previously the proxy could only be picked at login).
  */
 import React, { useEffect, useState } from 'react';
-import { cn } from '@/lib/cn';
 import type { AccountInfo } from '@/store/accounts/accountStore';
 import { useApplyAccountProxy } from '@/hooks/accounts/useAccountProxy';
 import { GlobeIcon } from '@/components/common/icons';
-import { Button } from '@/components/ui';
+import { Button, RadioGroup } from '@/components/ui';
 import { SettingLine } from '../settingsUi';
 import { tr } from '../../../../shared/i18n';
 
@@ -73,26 +72,13 @@ export default function AccountProxyLine({ account, proxies, panelId, open, onTo
     else onToggle();
   };
 
-  const option = (id: number | null, title: string, detail: string) => {
-    const active = choice === id;
-    return (
-      <label key={id ?? 'none'} className={cn(
-        'flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 transition-colors',
-        active ? 'border-primary bg-primary/5' : 'border-border/60 hover:bg-muted',
-        applying && 'pointer-events-none opacity-60',
-      )}>
-        <input type="radio" name={`${panelId}-proxy`} checked={active} disabled={applying}
-          onChange={() => setChoice(id)} className="accent-primary" />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[13px] font-medium text-foreground">
-            {title}
-            {id === current && <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">{tr('(đang dùng)')}</span>}
-          </span>
-          <span className="block truncate text-[11px] text-muted-foreground">{detail}</span>
-        </span>
-      </label>
-    );
-  };
+  const keyOf = (id: number | null) => (id === null ? 'none' : String(id));
+  const optionLabel = (id: number | null, title: string) => (
+    <>
+      {title}
+      {id === current && <span className="ml-1.5 text-11 font-normal text-muted-foreground">{tr('(đang dùng)')}</span>}
+    </>
+  );
 
   return (
     <SettingLine panelId={panelId} icon={<GlobeIcon className="h-4 w-4" />} title={tr('Proxy')}
@@ -104,10 +90,20 @@ export default function AccountProxyLine({ account, proxies, panelId, open, onTo
         </div>
       ) : (
         <div className="space-y-3">
-          <div role="radiogroup" aria-label={tr('Proxy cho tài khoản')} className="space-y-1.5">
-            {option(null, tr('Không dùng proxy'), tr('Kết nối thẳng bằng mạng của máy'))}
-            {proxies.map((p) => option(p.id, p.name, `${p.type.toUpperCase()} · ${p.host}:${p.port}`))}
-          </div>
+          <RadioGroup
+            className="space-y-1.5"
+            value={keyOf(choice)}
+            onChange={key => setChoice(key === 'none' ? null : Number(key))}
+            options={[
+              { value: 'none', label: optionLabel(null, tr('Không dùng proxy')), description: tr('Kết nối thẳng bằng mạng của máy'), disabled: applying },
+              ...proxies.map(p => ({
+                value: keyOf(p.id),
+                label: optionLabel(p.id, p.name),
+                description: `${p.type.toUpperCase()} · ${p.host}:${p.port}`,
+                disabled: applying,
+              })),
+            ]}
+          />
           {proxies.length === 0 && (
             <p className="text-xs text-muted-foreground">
               {tr('Chưa có proxy nào. ')}
@@ -116,7 +112,7 @@ export default function AccountProxyLine({ account, proxies, panelId, open, onTo
           )}
           {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
           <div className="flex items-center gap-2">
-            <p className="flex-1 text-[11px] leading-relaxed text-muted-foreground">{tr('Đổi xong tài khoản tự kết nối lại, không cần đăng nhập lại.')}</p>
+            <p className="flex-1 text-11 leading-relaxed text-muted-foreground">{tr('Đổi xong tài khoản tự kết nối lại, không cần đăng nhập lại.')}</p>
             {dirty && !applying && (
               <Button variant="ghost" size="sm" onClick={() => setChoice(current)}>{tr('Huỷ')}</Button>
             )}

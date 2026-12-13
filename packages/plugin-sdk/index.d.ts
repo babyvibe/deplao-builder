@@ -58,6 +58,7 @@ export interface ChatContext {
 
 export interface ThemeInfo {
   mode: 'light' | 'dark';
+  /** CSS variables --dp-*. `--dp-font-size` is the root font size of Deplao (e.g. '16px'): set `html { font-size: var(--dp-font-size, 16px) }` and size in rem so the page follows Cài đặt → Cỡ chữ. */
   vars: Record<string, string>;
 }
 

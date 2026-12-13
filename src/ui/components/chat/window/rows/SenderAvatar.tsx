@@ -15,7 +15,7 @@ export function SenderAvatar({ ctx, msg, isLastInRun, displayName, avatarUrl, se
     <div className="pv-avatar w-7 h-7 flex-shrink-0 self-end mb-1">
       {isLastInRun ? (
         <button
-          className="w-7 h-7 rounded-full overflow-hidden focus:outline-none hover:ring-2 hover:ring-blue-400 transition-all"
+          className="w-7 h-7 rounded-full overflow-hidden focus:outline-none hover:ring-2 hover:ring-blue-400 transition-shadow"
           title={tr('Xem thông tin: {{displayName}}', { displayName })}
           onClick={(e) => {
             e.stopPropagation();

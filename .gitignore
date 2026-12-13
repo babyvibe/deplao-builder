@@ -19,7 +19,8 @@ scripts/*
 .vscode/
 src/__tests__/*
 src/.tmp-go-build-cache/*
+src/bridge-whatsapp/build/
+src/bridge-instagram/build/
 .gitmodules
 examples
 CLAUDE.md
-ds-preview.html

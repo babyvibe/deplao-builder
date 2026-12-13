@@ -1,0 +1,96 @@
+{
+  "name": "message_gif",
+  "description": "GIF from the GIF picker (mp4)",
+  "input": {
+    "kind": "delta",
+    "delta": {
+      "__typename": "SlideUQPPNewMessage",
+      "uq_seq_id": "100123",
+      "thread_fbid": "113546890001",
+      "thread_read_state_effect": "KEEP_UNREAD",
+      "message": {
+        "id": "mid.$cAAAgif001",
+        "message_id": "mid.$cAAAgif001",
+        "thread_fbid": "113546890001",
+        "sender_fbid": "100000000000002",
+        "timestamp_ms": "1796999995000",
+        "offline_threading_id": "74000000000gif001",
+        "content": {
+          "__typename": "SlideMessageAnimatedMediaContent",
+          "animated_media": [
+            {
+              "preview_cdn_url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/gif_prev.jpg?stp=dst-jpg&_nc_ht=x&oe=6960A1B2&oh=00_AbC",
+              "alt_text": "cat dance",
+              "attachment_webp_url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/gif.webp?stp=dst-jpg&_nc_ht=x&oe=6960A1B2&oh=00_AbC",
+              "preview_width": 480,
+              "preview_height": 270,
+              "is_sticker": false,
+              "attachment_mp4_url": "https://instagram.fhan5-1.fna.fbcdn.net/o1/v/t16/f2/m69/gif.mp4?efg=x&oe=6960A1B2&oh=00_AbC"
+            }
+          ]
+        },
+        "content_type": "",
+        "text_body": "",
+        "sender": {
+          "name": "Hoa Shop",
+          "id": "100000000000002",
+          "igid": "5550002",
+          "user_dict": {
+            "interop_messaging_user_fbid": "100000000000002",
+            "username": "hoa.shop",
+            "full_name": "Hoa Shop",
+            "id": "5550002",
+            "profile_pic_url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550002.jpg?stp=dst-jpg&_nc_ht=x&oe=6960A1B2&oh=00_AbC",
+            "is_verified": false,
+            "pk": "5550002"
+          }
+        }
+      }
+    }
+  },
+  "events": [
+    {
+      "type": "message",
+      "data": {
+        "message": {
+          "id": "mid.$cAAAgif001",
+          "threadId": "100000000000002",
+          "senderId": "100000000000002",
+          "senderIgid": "5550002",
+          "senderName": "Hoa Shop",
+          "isSelf": false,
+          "timestamp": 1796999995000,
+          "otid": "74000000000gif001",
+          "kind": "gif",
+          "attachments": [
+            {
+              "kind": "gif",
+              "ref": {
+                "threadId": "100000000000002",
+                "messageId": "mid.$cAAAgif001",
+                "index": 0,
+                "source": "message",
+                "timestamp": 1796999995000
+              },
+              "url": "https://instagram.fhan5-1.fna.fbcdn.net/o1/v/t16/f2/m69/gif.mp4?efg=x\u0026oe=6960A1B2\u0026oh=00_AbC",
+              "previewUrl": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/gif_prev.jpg?stp=dst-jpg\u0026_nc_ht=x\u0026oe=6960A1B2\u0026oh=00_AbC",
+              "mime": "video/mp4",
+              "width": 480,
+              "height": 270,
+              "altText": "cat dance",
+              "urlExpiresAt": 1767940530000
+            }
+          ],
+          "sender": {
+            "id": "100000000000002",
+            "igid": "5550002",
+            "username": "hoa.shop",
+            "fullName": "Hoa Shop",
+            "avatarUrl": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550002.jpg?stp=dst-jpg\u0026_nc_ht=x\u0026oe=6960A1B2\u0026oh=00_AbC"
+          }
+        },
+        "source": "live"
+      }
+    }
+  ]
+}

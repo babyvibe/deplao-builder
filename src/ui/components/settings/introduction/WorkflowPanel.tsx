@@ -11,15 +11,15 @@ import { trx } from '@/lib/i18n/trx';
 function NodeChips({ title, items, note }: { title: string; items: string[]; note?: string }) {
   return (
     <div className="bg-muted/50 border border-border/50 rounded-lg px-2.5 py-2">
-      <p className="text-foreground text-[11px] font-semibold">{title}</p>
+      <p className="text-foreground text-11 font-semibold">{title}</p>
       <div className="flex flex-wrap gap-1 mt-1.5">
         {items.map(item => (
-          <span key={item} className="text-[11px] leading-4 text-foreground/80 bg-card border border-border/60 rounded-md px-1.5 py-0.5">
+          <span key={item} className="text-11 leading-4 text-foreground/80 bg-card border border-border/60 rounded-md px-1.5 py-0.5">
             {item}
           </span>
         ))}
       </div>
-      {note && <p className="text-muted-foreground text-[11px] leading-relaxed mt-1.5">{note}</p>}
+      {note && <p className="text-muted-foreground text-11 leading-relaxed mt-1.5">{note}</p>}
     </div>
   );
 }
@@ -32,6 +32,8 @@ const TRIGGERS: { title: string; items: string[] }[] = [
     title: 'Facebook Messenger',
     items: [tr('Khi nhận tin nhắn'), tr('Khi nhận tin nhắn ảnh'), tr('Khi nhận tin nhắn video'), tr('Khi nhận tin nhắn file'), tr('Khi nhận sticker'), tr('Khi có reaction'), tr('Khi thu hồi tin nhắn'), tr('Khi có sự kiện nhóm')],
   },
+  { title: 'WhatsApp', items: [tr('Khi nhận tin nhắn WhatsApp')] },
+  { title: 'Instagram', items: [tr('Khi nhận tin nhắn Instagram')] },
   { title: tr('Telegram (Cá nhân)'), items: [tr('Khi nhận tin nhắn Telegram'), tr('Khi thu hồi tin nhắn Telegram'), tr('Sự kiện nhóm Telegram')] },
   {
     title: 'Telegram (Bot)',
@@ -43,7 +45,7 @@ const ACTIONS: { title: string; items: string[]; note?: string }[] = [
   {
     title: tr('Mọi kênh'),
     items: [tr('Chuyển tiếp đa kênh')],
-    note: tr('Gửi lại tin gốc (chữ, ảnh, video, file đã tải về) sang Zalo, Facebook, Telegram User hoặc Telegram Bot.'),
+    note: tr('Gửi lại tin gốc (chữ, ảnh, video, file đã tải về) sang Zalo, Facebook, WhatsApp, Instagram, Telegram User hoặc Telegram Bot.'),
   },
   {
     title: 'Zalo',
@@ -63,6 +65,22 @@ const ACTIONS: { title: string; items: string[]; note?: string }[] = [
       tr('Đổi tên nhóm'), tr('Đổi biểu tượng nhóm'), tr('Đổi biệt danh thành viên'),
     ],
     note: tr('Gửi tệp đính kèm dùng cho ảnh, video, audio và file. Gửi lại nội dung chỉ gửi lại phần chữ - muốn chuyển cả media hãy dùng Chuyển tiếp đa kênh.'),
+  },
+  {
+    title: 'WhatsApp',
+    items: [
+      tr('Gửi tin nhắn'), tr('Trả lời tin nhắn'), tr('Gửi ảnh'), tr('Gửi video'), tr('Gửi file đính kèm'), tr('Gửi âm thanh'),
+      tr('Gửi tin nhắn thoại'), tr('Gửi vị trí'), tr('Tạo bình chọn'), tr('Thả reaction'), tr('Đánh dấu đã đọc'), tr('Hiệu ứng đang gõ'),
+      tr('Chuyển tiếp tin nhắn'), tr('Thêm thành viên nhóm'), tr('Xóa thành viên nhóm'), tr('Tin nhắn tự huỷ'),
+    ],
+  },
+  {
+    title: 'Instagram',
+    items: [
+      tr('Gửi tin nhắn'), tr('Trả lời tin nhắn'), tr('Gửi ảnh'), tr('Gửi video'), tr('Gửi âm thanh'), tr('Gửi tin nhắn thoại'),
+      tr('Thả reaction'), tr('Đánh dấu đã đọc'), tr('Hiệu ứng đang gõ'), tr('Chấp nhận tin nhắn chờ'),
+    ],
+    note: tr('Instagram không có chuyển tiếp tin nhắn và không gửi được file đính kèm.'),
   },
   {
     title: tr('Telegram (Cá nhân)'),
@@ -95,7 +113,7 @@ export function WorkflowPanel() {
         <StepList steps={[
           {
             title: tr('Tạo workflow'),
-            desc: tr('Bấm <strong class="text-foreground">Tạo workflow</strong> → chọn kênh <strong class="text-foreground">Zalo</strong>, <strong class="text-foreground">Facebook Messenger</strong>, <strong class="text-foreground">Telegram (Cá nhân)</strong> hoặc <strong class="text-foreground">Telegram (Bot)</strong>. Mỗi workflow dùng cho một kênh, bảng node chỉ hiện node hợp với kênh đó. Có thể bắt đầu từ <strong class="text-foreground">Kho mẫu</strong> hoặc <strong class="text-foreground">Nhập JSON</strong>.'),
+            desc: tr('Bấm <strong class="text-foreground">Tạo workflow</strong> → chọn kênh <strong class="text-foreground">Zalo</strong>, <strong class="text-foreground">Facebook Messenger</strong>, <strong class="text-foreground">WhatsApp</strong>, <strong class="text-foreground">Instagram</strong>, <strong class="text-foreground">Telegram (Cá nhân)</strong> hoặc <strong class="text-foreground">Telegram (Bot)</strong>. Mỗi workflow dùng cho một kênh, bảng node chỉ hiện node hợp với kênh đó. Có thể bắt đầu từ <strong class="text-foreground">Kho mẫu</strong> hoặc <strong class="text-foreground">Nhập JSON</strong>.'),
           },
           {
             title: tr('Chọn tài khoản áp dụng'),
@@ -206,7 +224,7 @@ export function WorkflowPanel() {
           tr('<strong class="text-foreground">Google Sheets</strong>: Ghi thêm dòng mới, Đọc dữ liệu từ Sheet, Cập nhật ô trong Sheet - cần file Service Account JSON của Google Cloud và chia sẻ Sheet cho email ghi trong file đó.'),
           tr('<strong class="text-foreground">Gửi thông báo</strong>: Gửi tin qua Telegram (chọn Bot đã thêm ở mục Tài khoản, hoặc Bot ở <strong class="text-foreground">Công cụ → Tích hợp → Tin nhắn</strong>; để trống nội dung = dùng văn bản của node phía trước), Gửi tin vào Discord (Webhook URL), Gửi Email tự động (SMTP - Gmail cần App Password; luôn kiểm tra chứng chỉ, chỉ tắt cho máy chủ mail nội bộ tự ký), Ghi vào Notion Database.'),
           tr('<strong class="text-foreground">Đầu ra &amp; API</strong>: Gọi API bên ngoài (HTTP) - GET / POST / PUT / PATCH / DELETE tới API hoặc webhook của hệ thống khác; Ghi log gỡ lỗi - ghi dữ liệu giữa chừng vào Lịch sử chạy để kiểm tra.'),
-          tr('<strong class="text-foreground">POS / Bán hàng, Thanh toán, Vận chuyển</strong>: tra cứu khách hàng / đơn hàng / sản phẩm và tạo đơn trên KiotViet, Haravan, Sapo, Nhanh.vn, Pancake (Sapo có thêm tra tồn kho); lấy lịch sử giao dịch Casso / SePay; tạo đơn và tra vận đơn GHN, GHTK. Cần kết nối trước ở <strong class="text-foreground">Công cụ → Tích hợp</strong>. Ô SĐT mặc định là SĐT đã lưu của người nhắn (<code class="font-mono text-foreground">{{ $trigger.fromPhone }}</code>); trống (khách chưa lưu số) thì bước tra cứu không chạy và báo không tìm thấy, tránh trả lời bằng đơn của khách khác.'),
+          tr('<strong class="text-foreground">POS / Bán hàng, Thanh toán</strong>: tra cứu khách hàng / đơn hàng / sản phẩm và tạo đơn trên KiotViet, Haravan, Sapo, Nhanh.vn, Pancake (Sapo có thêm tra tồn kho); lấy lịch sử giao dịch Casso / SePay. Cần kết nối trước ở <strong class="text-foreground">Công cụ → Tích hợp</strong>. Ô SĐT mặc định là SĐT đã lưu của người nhắn (<code class="font-mono text-foreground">{{ $trigger.fromPhone }}</code>); trống (khách chưa lưu số) thì bước tra cứu không chạy và báo không tìm thấy, tránh trả lời bằng đơn của khách khác.'),
           tr('<strong class="text-foreground">Khi nhận thanh toán</strong> không gắn với hội thoại nào (không biết ai chuyển) → gửi thông báo vào nơi chọn sẵn: nhóm Zalo nội bộ, Telegram, Google Sheets. Mẫu trong Kho mẫu → Tích hợp POS &amp; Thanh toán làm sẵn theo cách này.'),
           tr('<strong class="text-foreground">Khi phần mềm bán hàng gửi webhook</strong> cũng không gắn với hội thoại: có SĐT khách (<code class="font-mono text-foreground">{{ $trigger.customerPhone }}</code>, cũng là <code class="font-mono text-foreground">{{ $trigger.fromPhone }}</code>) → “Tìm user bằng số điện thoại” rồi gửi tới user đó, hoặc báo nhóm nội bộ. Mã đơn, trạng thái, tổng tiền: <code class="font-mono text-foreground">{{ $trigger.code }}</code>, <code class="font-mono text-foreground">{{ $trigger.status }}</code>, <code class="font-mono text-foreground">{{ $trigger.total }}</code>; trường gốc: <code class="font-mono text-foreground">{{ $trigger.data.&lt;trường&gt; }}</code>.'),
           tr('<strong class="text-foreground">Ứng dụng đã cài</strong> có thể thêm node riêng - hiện thành nhóm <strong class="text-foreground">Ứng dụng · ...</strong> trong bảng node.'),
@@ -219,7 +237,7 @@ export function WorkflowPanel() {
           tr('<strong class="text-foreground">Lịch sử chạy</strong> (thanh dưới sơ đồ, bấm để mở): 30 lần chạy gần nhất với trạng thái, thời lượng, nguồn kích hoạt. Mở từng lần để xem node nào thành công / lỗi / bị bỏ qua, thông báo lỗi, <strong class="text-foreground">Đầu vào</strong> và <strong class="text-foreground">Đầu ra</strong> của từng node.'),
           tr('Thống kê lượt chạy, lỗi và tỷ lệ thành công ở <strong class="text-foreground">Báo cáo → Workflow</strong>.'),
           tr('<strong class="text-foreground">Kho mẫu</strong>: lọc theo nhóm (Bán hàng &amp; CSKH, Marketing &amp; Tiếp thị, AI &amp; Thông minh, Tích hợp POS &amp; Thanh toán, Webhooks...) và theo kênh (Zalo, Facebook, Telegram, Telegram Bot) → <strong class="text-foreground">Xem trước</strong> → <strong class="text-foreground">Cài đặt</strong> (đặt tên, chọn tài khoản đúng kênh của mẫu). Workflow cài từ mẫu ở trạng thái <strong class="text-foreground">TẮT</strong> để bạn kiểm tra trước.'),
-          tr('Mẫu <strong class="text-foreground">Telegram Bot</strong>: menu /start, tin có nút inline, trợ lý AI chat riêng, chuyển tin khách vào nhóm nhân viên, /vandon tra vận đơn GHN, nhân viên tra đơn KiotViet bằng /donhang, chào thành viên mới, tự duyệt người xin vào nhóm, chặn link spam, báo tiền về / đơn mới vào nhóm, đăng tin và bình chọn theo lịch. Mẫu cần nhóm nhận thì chọn nhóm ở bước gửi tin; bước "điền Telegram ID" chưa cho ai qua cho tới khi bạn điền.'),
+          tr('Mẫu <strong class="text-foreground">Telegram Bot</strong>: menu /start, tin có nút inline, trợ lý AI chat riêng, chuyển tin khách vào nhóm nhân viên, nhân viên tra đơn KiotViet bằng /donhang, chào thành viên mới, tự duyệt người xin vào nhóm, chặn link spam, báo tiền về / đơn mới vào nhóm, đăng tin và bình chọn theo lịch. Mẫu cần nhóm nhận thì chọn nhóm ở bước gửi tin; bước "điền Telegram ID" chưa cho ai qua cho tới khi bạn điền.'),
           tr('Danh sách workflow: tìm theo tên / mô tả, lọc theo tài khoản và kênh. Mỗi thẻ có công tắc bật/tắt, Chạy thử, Xuất JSON, Nhân bản sang tài khoản khác (workflow Zalo, Facebook), Chỉnh sửa, Xóa (xóa cả lịch sử chạy). Khi lọc đúng 1 tài khoản sẽ có nút <strong class="text-foreground">Clone tất cả</strong> để chép mọi workflow sang tài khoản khác.'),
           tr('<strong class="text-foreground">Nhập JSON</strong> / <strong class="text-foreground">Xuất</strong> để sao lưu hoặc chia sẻ workflow giữa các máy.'),
         ]} />

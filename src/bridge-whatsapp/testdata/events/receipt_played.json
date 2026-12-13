@@ -1,0 +1,26 @@
+[
+  {
+    "type": "lidMapping",
+    "data": {
+      "lid": "222222222222222@lid",
+      "phoneJid": "84912345678@s.whatsapp.net",
+      "phone": "84912345678"
+    }
+  },
+  {
+    "type": "receipt",
+    "data": {
+      "chat": "222222222222222@lid",
+      "sender": {
+        "jid": "222222222222222@lid",
+        "lid": "222222222222222@lid",
+        "phone": "84912345678"
+      },
+      "ids": [
+        "3EB0OWNVOICE00001"
+      ],
+      "type": "played",
+      "timestamp": 1765500000000
+    }
+  }
+]

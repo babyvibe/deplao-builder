@@ -13,7 +13,6 @@ import {
   ClipboardIcon,
   ClipboardListIcon,
   CreditCardIcon,
-  DatabaseIcon,
   FileIcon,
   FileTextIcon,
   FolderIcon,
@@ -53,6 +52,8 @@ import { FeatureVisibilityKey, useFeatureVisibilityStore } from '@/store/app/fea
 import PluginAvatar from '@/components/plugins/hub/PluginAvatar';
 import { pluginLauncherItems } from '@/components/plugins/contributions/pluginLauncher';
 import { tr } from '../../../../shared/i18n';
+import { Input, Switch } from '@/components/ui';
+import { useOverlayMotion } from '@/components/ui/dialog';
 
 type FeatureSection = 'Truy cập chính' | 'CRM' | 'Workflow' | 'Tích hợp' | 'Báo cáo' | 'Quản lý công việc' | 'Ứng dụng, API & Webhook' | 'Cài đặt';
 
@@ -92,6 +93,7 @@ export default function FeatureLauncherPanel({ onClose }: FeatureLauncherPanelPr
   const theme = useAppStore(state => state.theme);
   const visibility = useFeatureVisibilityStore(state => state.enabled);
   const toggleFeature = useFeatureVisibilityStore(state => state.toggle);
+  const motionRef = useOverlayMotion('drawer-right');
   const [query, setQuery] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
   const plugins = usePluginStore(state => state.plugins);
@@ -138,9 +140,6 @@ export default function FeatureLauncherPanel({ onClose }: FeatureLauncherPanelPr
     { id: 'crm-requests', section: 'CRM', label: tr('Lời mời'), description: tr('Xem và xử lý các lời mời kết bạn đang chờ'), icon: <UserPlusIcon />, onClick: () => openCRM('requests') },
     { id: 'crm-campaigns', section: 'CRM', label: tr('Chiến dịch'), description: tr('Tạo, cấu hình và theo dõi các chiến dịch gửi tin'), icon: <CampaignIcon />, onClick: () => openCRM('campaigns') },
     { id: 'crm-history', section: 'CRM', label: tr('Lịch sử'), description: tr('Kiểm tra lịch sử gửi và kết quả của chiến dịch'), icon: <ClipboardListIcon />, onClick: () => openCRM('history') },
-    { id: 'crm-scan', section: 'CRM', label: tr('Quét dữ liệu'), description: tr('Tạo phiên quét thành viên và dữ liệu nhóm'), icon: <DatabaseIcon />, onClick: () => openCRM('scan') },
-    { id: 'crm-scan-history', section: 'CRM', label: tr('Lịch sử quét'), description: tr('Xem lại các phiên quét đã chạy và trạng thái xử lý'), icon: <FileTextIcon />, onClick: () => openCRM('scan_history') },
-    { id: 'crm-scan-stats', section: 'CRM', label: tr('Thống kê quét'), description: tr('Theo dõi kết quả, số lượng và tỷ lệ thành công của phiên quét'), icon: <ChartIcon />, onClick: () => openCRM('scan_stats') },
 
     // Workflow has only the two requested destinations.
     { id: 'workflow-list', section: 'Workflow', label: tr('Danh sách workflow'), description: tr('Quản lý, tạo mới, bật/tắt và chỉnh sửa workflow'), icon: <WrenchIcon />, onClick: () => openView('workflow', 'nav:workflow', { subview: 'list' }) },
@@ -150,7 +149,7 @@ export default function FeatureLauncherPanel({ onClose }: FeatureLauncherPanelPr
     { id: 'integration-all', section: 'Tích hợp', label: tr('Tất cả tích hợp'), description: tr('Xem toàn bộ kết nối và dịch vụ đang được hỗ trợ'), icon: <PluginIcon />, onClick: () => openView('integration', 'nav:integration', { tab: 'all' }) },
     { id: 'integration-pos', section: 'Tích hợp', label: tr('POS / Bán hàng'), description: tr('Kết nối KiotViet, Haravan, Sapo, Nhanh.vn và Pancake'), icon: <ShoppingCartIcon />, onClick: () => openView('integration', 'nav:integration', { tab: 'pos' }) },
     { id: 'integration-payment', section: 'Tích hợp', label: tr('Thanh toán'), description: tr('Cấu hình Casso và SePay để nhận giao dịch tự động'), icon: <CreditCardIcon />, onClick: () => openView('integration', 'nav:integration', { tab: 'payment' }) },
-    { id: 'integration-shipping', section: 'Tích hợp', label: tr('Vận chuyển'), description: tr('Kết nối GHN, GHTK và các dịch vụ giao hàng'), icon: <TruckIcon />, onClick: () => openView('integration', 'nav:integration', { tab: 'shipping' }) },
+    { id: 'integration-shipping', section: 'Tích hợp', label: tr('Vận chuyển'), description: tr('Ship Nhanh: so cước nhiều hãng, tạo vận đơn trong chat'), icon: <TruckIcon />, onClick: () => openView('integration', 'nav:integration', { tab: 'shipping' }) },
     { id: 'integration-messaging', section: 'Tích hợp', label: tr('Tin nhắn'), description: tr('Cấu hình kết nối Telegram Bot và dịch vụ nhắn tin'), icon: <MessageIcon />, onClick: () => openView('integration', 'nav:integration', { tab: 'messaging' }) },
     { id: 'integration-ai', section: 'Tích hợp', label: tr('Trợ lý AI'), description: tr('Kết nối OpenAI, Gemini, Claude, DeepSeek, Grok và OpenRouter'), icon: <BotIcon />, onClick: () => openView('integration', 'nav:integration', { tab: 'ai' }) },
 
@@ -225,7 +224,6 @@ export default function FeatureLauncherPanel({ onClose }: FeatureLauncherPanelPr
 
   const shell = isDark ? 'bg-background border-border text-foreground' : 'bg-background border-border text-gray-900';
   const muted = isDark ? 'text-muted-foreground' : 'text-subtle-foreground';
-  const input = isDark ? 'bg-card border-border text-foreground placeholder-subtle-foreground' : 'bg-muted border-border text-gray-900 placeholder-subtle-foreground';
   const card = isDark
     ? 'border-border bg-background hover:border-blue-500/60 hover:bg-blue-500/10 hover:shadow-lg hover:shadow-blue-950/20'
     : 'border-border bg-muted hover:border-blue-400/70 hover:bg-accent hover:shadow-md hover:shadow-blue-100/60';
@@ -242,10 +240,11 @@ export default function FeatureLauncherPanel({ onClose }: FeatureLauncherPanelPr
     'Cài đặt': 'settings',
   };
   return (
-    <div className="fixed inset-0 top-10 z-[9990]" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties} onMouseDown={onClose}>
-      <div className="absolute inset-0 bg-black/20" />
+    <div ref={motionRef} className="fixed inset-0 top-10 z-[9990]" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties} onMouseDown={onClose}>
+      <div data-overlay-backdrop className="absolute inset-0 bg-black/20" />
       <aside
-        className={`absolute right-0 top-0 bottom-0 w-[min(600px,calc(100vw-12px))] border-l shadow-2xl flex flex-col ${shell}`}
+        data-overlay-panel
+        className={`absolute right-0 top-0 bottom-0 w-[min(37.5rem,calc(100vw-0.75rem))] border-l shadow-2xl flex flex-col ${shell}`}
         onMouseDown={event => event.stopPropagation()}
         role="dialog"
         aria-label={tr('Tất cả tính năng')}
@@ -256,14 +255,19 @@ export default function FeatureLauncherPanel({ onClose }: FeatureLauncherPanelPr
               <h2 className="text-lg font-semibold">{tr('Tất cả tính năng')}</h2>
               <p className={`text-xs mt-1 ${muted}`}>{tr('Truy cập nhanh các menu đã có trong Deplao')}</p>
             </div>
-            <button onClick={onClose} className={`w-8 h-8 rounded-lg flex items-center justify-center ${muted} hover:text-current ${isDark ? 'hover:bg-card' : 'hover:bg-gray-100'}`} aria-label={tr('Đóng')}>
+            <button onClick={onClose} className={`w-8 h-8 rounded-lg flex items-center justify-center ${muted} hover:text-current ${isDark ? 'hover:bg-card' : 'hover:bg-gray-100'} press-sm`} aria-label={tr('Đóng')}>
               <span className="text-xl leading-none">×</span>
             </button>
           </div>
-          <label className={`mt-3 flex items-center gap-2 rounded-lg border px-3 py-2 ${input}`}>
-            <SearchIcon className={`w-4 h-4 flex-shrink-0 ${muted}`} />
-            <input ref={searchRef} value={query} onChange={event => setQuery(event.target.value)} className="min-w-0 flex-1 bg-transparent outline-none text-sm" placeholder={tr('Tìm tính năng...')} />
-          </label>
+          <Input
+            ref={searchRef}
+            value={query}
+            onChange={event => setQuery(event.target.value)}
+            leftIcon={<SearchIcon className="size-4" />}
+            placeholder={tr('Tìm tính năng...')}
+            aria-label={tr('Tìm tính năng')}
+            wrapperClassName="mt-3"
+          />
         </div>
 
         <div className="flex-1 overflow-y-auto px-4 py-4 space-y-5">
@@ -276,23 +280,20 @@ export default function FeatureLauncherPanel({ onClose }: FeatureLauncherPanelPr
                 return (
                   <>
                     <div className="flex items-center justify-between px-1 mb-2">
-                      <h3 className={`text-[11px] font-semibold uppercase tracking-wider ${muted}`}>{SECTION_LABEL[group.section]}</h3>
+                      <h3 className={`text-11 font-semibold uppercase tracking-wider ${muted}`}>{SECTION_LABEL[group.section]}</h3>
                       {feature && (
-                        <button
-                          role="switch"
-                          aria-checked={enabled}
+                        <Switch
+                          size="sm"
+                          checked={enabled}
                           aria-label={`${enabled ? tr('Tắt') : tr('Bật')} ${SECTION_LABEL[group.section]}`}
-                          onClick={() => toggleFeature(feature)}
-                          className={`relative left-0 w-9 h-5 rounded-full transition-colors flex-shrink-0 ${enabled ? 'bg-blue-600' : (isDark ? 'bg-muted' : 'bg-gray-300')}`}
-                        >
-                          <span className={`absolute left-0.5 top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${enabled ? 'translate-x-4' : 'translate-x-0'}`} />
-                        </button>
+                          onCheckedChange={() => toggleFeature(feature)}
+                        />
                       )}
                     </div>
                     {enabled ? (
                       <div className="grid grid-cols-2 gap-2">
                         {group.nodes.map(node => (
-                          <button key={node.id} onClick={node.onClick} className={`group w-full h-full flex items-start gap-3 rounded-xl border px-3 py-3 text-left transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${card}`}>
+                          <button key={node.id} onClick={node.onClick} className={`group w-full h-full flex items-start gap-3 rounded-xl border px-3 py-3 text-left transition-shadow duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${card} press-lg`}>
                             {node.avatar ? (
                               <span className="mt-0.5 flex-shrink-0">{node.avatar}</span>
                             ) : (

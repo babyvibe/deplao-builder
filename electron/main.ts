@@ -14,14 +14,15 @@ import { registerFileIpc } from './ipc/file/fileIpc';
 import { registerCRMIpc } from './ipc/crm/crmIpc';
 import { registerWorkflowIpc } from './ipc/workflow/workflowIpc';
 import { registerIntegrationIpc } from './ipc/integrations/integrationIpc';
+import { registerMapsIpc } from './ipc/maps/mapsIpc';
 import { registerAIAssistantIpc } from './ipc/ai/aiAssistantIpc';
 import { registerUtilIpc } from './ipc/util/utilIpc';
 import { registerEmployeeIpc } from './ipc/employee/employeeIpc';
 import { registerRelayIpc } from './ipc/network/relayIpc';
 import { registerWorkspaceIpc } from './ipc/workspace/workspaceIpc';
-import { registerFacebookIpc, reconnectAllFBAccounts, startFacebookWakeReconnect } from './ipc/facebook/facebookIpc';
-import { registerTelegramIpc } from './ipc/telegram/telegramIpc';
-import { registerTelegramUserIpc } from './ipc/telegram/telegramUserIpc';
+import { registerChannelIpcs, registerDefaultChannelRuntimes } from './app/channelRuntimes';
+import { notifyChannelsResume, quitChannelRuntimes, startChannelConnectors } from '../src/services/accounts/channelRuntime';
+import type { Channel } from '../src/configs/channels/channelConfig';
 import { registerProxyIpc } from './ipc/network/proxyIpc';
 import { registerErpTaskIpc } from './ipc/erp/erpTaskIpc';
 import { registerErpCalendarIpc } from './ipc/erp/erpCalendarIpc';
@@ -65,6 +66,7 @@ import { installTelegramCryptoOffload } from '../src/services/telegram/crypto/mt
 import { startRendererStartupProfile } from '../src/utils/startup/startupProfiler';
 import { newerInstallToRelaunch, type LaunchInfo } from './app/singleInstanceRelaunch';
 import { rendererCspHeaders } from './app/rendererCsp';
+import { relaxCdnResourcePolicy } from './app/cdnResourcePolicy';
 import { localMediaUrlToPath } from '../src/shared/media/localMediaUrl';
 import { isFacebookVideoStreamUrl } from '../src/shared/facebook/facebookVideoStream';
 import { facebookAccountAgent, streamFacebookVideo } from '../src/services/facebook/media/facebookVideoStream';
@@ -72,8 +74,6 @@ import { isExternalUrl, isInAppChatLink, mainFrameNavigation } from './app/mainW
 import { createAutoLaunch, type AutoLaunch } from '../src/utils/startup/autoLaunch';
 import { tr } from '../src/shared/i18n';
 
-// CHANNEL constant — same as src/ui/lib/channels/channelHelper.ts (electron build excludes src/ui/)
-const CHANNEL = { ZALO: 'zalo', FACEBOOK: 'facebook', TELEGRAM_BOT: 'telegram_bot', TELEGRAM_USER: 'telegram_user' } as const;
 
 /**
  * Decrypt cookies from DB — mirror of DatabaseService.decryptCookies().
@@ -296,6 +296,11 @@ let devRendererReloadAttempts = 0;
 let devRendererRecoveryStartedAt = 0;
 let devRendererSuspended = false;
 let devRendererSystemSuspended = false;
+/** A main-frame load of the dev page failed and no load has finished since: the next wake loads it again. */
+let devRendererLoadPending = false;
+/** When loadDevRenderer last asked for the page (a second wake report must not abort a load still running). */
+let devRendererLastLoadAt = 0;
+const DEV_RENDERER_LOAD_GRACE_MS = 15_000;
 
 /** html[data-deplao-app] of the app page ('' = the app module has not run yet); null when the page does not answer in time. */
 async function probeAppStarted(): Promise<string | null> {
@@ -350,6 +355,7 @@ function loadDevRenderer(reason: string, delayMs = 0): void {
           return;
         }
         devRendererReloadAttempts++;
+        devRendererLastLoadAt = Date.now();
         Logger.warn(`[main] Reloading the dev renderer after ${reason} (attempt ${devRendererReloadAttempts})`);
         void mainWindow.loadURL(DEV_RENDERER_URL).catch((err: any) => {
           Logger.warn(`[main] Dev renderer reload failed: ${err?.message || err}`);
@@ -361,6 +367,47 @@ function loadDevRenderer(reason: string, delayMs = 0): void {
     })();
   }, delayMs);
   (timer as any).unref?.();
+}
+
+/**
+ * Any wake signal (powerMonitor resume / unlock, or the 30-second wake watch when Modern Standby sends none): a dev page
+ * whose load failed is loaded again with a fresh retry budget. This used to run on powerMonitor 'resume' only, and the
+ * 10-minute retry budget ran out during a long sleep: a window opened right as the machine went to sleep stayed dark
+ * until F5.
+ */
+function recoverDevRendererAfterWake(source: string): void {
+  if (!isDev) return;
+  devRendererSystemSuspended = false;
+  if (!devRendererSuspended && !devRendererLoadPending) {
+    console.log(`[main] ${source} detected; Vite renderer was healthy, no reload needed`);
+    return;
+  }
+  // powerMonitor and the wake watch can both report one wake: leave a recovery that is scheduled or still loading
+  if (devRendererRecoveryBusy || Date.now() - devRendererLastLoadAt < DEV_RENDERER_LOAD_GRACE_MS) return;
+  devRendererReloadAttempts = 0;
+  devRendererRecoveryStartedAt = 0;
+  // Let Vite's Node process and Windows loopback socket resume first.
+  console.log(`[main] ${source} detected; checking Vite renderer in 1500ms`);
+  loadDevRenderer(`${source.toLowerCase()} after a failed load`, 1500);
+}
+
+/**
+ * No paint 20 s after a wake (app/wakeRepaint): when the app never started on the page (blank page or boot screen:
+ * html[data-deplao-app] empty) there is no UI to lose, so the page is loaded again. A running app that is only slow, or a
+ * page that does not answer (busy: the hung-window guard owns it), is left alone.
+ */
+async function reloadIfAppNotStarted(reason: string): Promise<void> {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if ((await probeAppStarted()) !== '') return;
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  Logger.warn(`[Khởi động] ${reason}: app chưa chạy trên trang, tự tải lại`);
+  if (isDev) {
+    devRendererReloadAttempts = 0;
+    devRendererRecoveryStartedAt = 0;
+    loadDevRenderer(reason, 0);
+  } else {
+    mainWindow.webContents.reload();
+  }
 }
 
 function createWindow() {
@@ -488,6 +535,7 @@ function createWindow() {
     devRendererReloadAttempts = 0;
     devRendererRecoveryStartedAt = 0;
     devRendererSuspended = false;
+    devRendererLoadPending = false;
   });
 
   // ── Renderer crash recovery ────────────────────────────────────────────
@@ -552,6 +600,7 @@ function createWindow() {
     // Only the main frame: an app page / Mini App iframe failing during sleep used to reload the whole UI
     const action = classifyDevLoadFailure(errorCode, errorDescription, isMainFrame);
     if (action === 'ignore') return;
+    devRendererLoadPending = true;
     Logger.warn(`[main] Dev renderer failed to load: ${errorCode} ${errorDescription}`);
 
     if (action === 'suspended') {
@@ -593,13 +642,14 @@ function createWindow() {
 
   // CSP: blocks external inline scripts in production, applies only to Deplao's own content (app/rendererCsp). The internal browser
   // and Telegram mini apps that share the session stay as in the dev build; deplao-plugin:// app pages keep their own CSP.
-  // ⚠️ Also only ONE onHeadersReceived listener for this session (see the note below).
-  if (!isDev) {
-    mainWindow.webContents.session.webRequest.onHeadersReceived((details, callback) => {
-      const responseHeaders = rendererCspHeaders(details, mainContentsId());
-      callback(responseHeaders ? { responseHeaders } : {});
-    });
-  }
+  // ⚠️ Also only ONE onHeadersReceived listener for this session (see the note below): the Instagram CDN fix
+  // (app/cdnResourcePolicy) runs in the same listener, in the dev build too.
+  mainWindow.webContents.session.webRequest.onHeadersReceived((details, callback) => {
+    const contentsId = mainContentsId();
+    const csp = isDev ? null : rendererCspHeaders(details, contentsId);
+    const responseHeaders = relaxCdnResourcePolicy(details, csp, contentsId) || csp;
+    callback(responseHeaders ? { responseHeaders } : {});
+  });
 
   // Employee: <img>/<video> point straight at Boss's files (/api/media, /api/library). Boss requires an Authorization header that
   // tags cannot send → attach the employee session token here: only for registered Boss, only for this window's main frame.
@@ -986,7 +1036,7 @@ function handleDeepLink(url: string): void {
         const accountId = params.accountId || params.zaloId || '';
         const threadId = params.threadId || '';
         const threadType = parseInt(params.threadType || '0', 10);
-        const channel = params.channel || CHANNEL.ZALO;
+        const channel = (params.channel || 'zalo') as Channel;
 
         if (!accountId || !threadId) {
           console.warn('[handleDeepLink] Missing accountId or threadId');
@@ -1020,91 +1070,6 @@ function handleDeepLink(url: string): void {
   } catch (err: any) {
     console.error('[handleDeepLink] Failed to parse URL:', url, err.message);
   }
-}
-
-/**
- * Auto-reconnect all Telegram accounts when the app starts.
- * Similar to reconnectAllFBAccounts, but for Telegram Bot + User.
- */
-async function reconnectAllTelegramAccounts(): Promise<void> {
-  try {
-    const db = DatabaseService.getInstance();
-    if (!db) return;
-
-    const accounts = db.getAccounts();
-    const telegramAccounts = accounts.filter((a: any) => {
-      const ch = a.channel || 'zalo';
-      return (ch === 'telegram_bot' || ch === 'telegram_user') && a.is_active;
-    });
-
-    if (telegramAccounts.length === 0) return;
-
-    console.log(`[main] Auto-reconnecting ${telegramAccounts.length} Telegram account(s)...`);
-
-    for (const acc of telegramAccounts) {
-      const channel = acc.channel || 'zalo';
-      try {
-        if (channel === 'telegram_bot') {
-          const { startBot } = require('../src/services/telegram/bot/TelegramBotChannelService');
-          startBot({
-            accountId: acc.zalo_id,
-            botToken: acc.cookies || '',
-            botUsername: (acc as any).username || '',
-            botFirstName: acc.full_name || '',
-          });
-          console.log(`[main] Telegram Bot ${acc.zalo_id} polling started`);
-        } else if (channel === 'telegram_user') {
-          const stringSession = acc.cookies || '';
-          if (!stringSession) {
-            console.warn(`[main] Telegram User ${acc.zalo_id} has no session - skipping`);
-            continue;
-          }
-          // Check that the session is valid (a GramJS session is base64 that decodes to JSON)
-          // If the session starts with "U2Fsd" = an encrypted blob that could not be decrypted → skip
-          if (stringSession.trimStart().startsWith('U2Fsd')) {
-            console.warn(`[main] Telegram User ${acc.zalo_id} session is encrypted blob (decrypt failed) - needs re-login`);
-            continue;
-          }
-          const { startListener } = require('../src/services/telegram/TelegramUserListener');
-          const result = await startListener({
-            accountId: acc.zalo_id,
-            phoneNumber: acc.phone || '',
-            stringSession,
-          });
-          if (result?.success) {
-            console.log(`[main] Telegram User ${acc.zalo_id} listener started`);
-          } else {
-            console.warn(`[main] Telegram User ${acc.zalo_id} failed: ${result?.error}`);
-          }
-        }
-      } catch (err: any) {
-        console.warn(`[main] Failed to reconnect Telegram ${acc.zalo_id}: ${err.message}`);
-      }
-    }
-  } catch (err: any) {
-    console.error('[main] reconnectAllTelegramAccounts error:', err.message);
-  }
-}
-
-/**
- * Periodic health check for Telegram bots.
- * Checks if registered bots are still polling; reconnects if not.
- * Runs every 60 seconds.
- */
-function startTelegramBotHealthCheck(): void {
-  setInterval(() => {
-    try {
-      const { isBotPolling, isBotPollingConflict, tryReconnectBot, getActiveBots } = require('../src/services/telegram/bot/TelegramBotChannelService');
-      const activeBots = getActiveBots();
-      for (const bot of activeBots) {
-        if (!isBotPolling(bot.accountId)) {
-          if (isBotPollingConflict(bot.accountId)) continue;
-          console.log(`[main] Telegram Bot ${bot.accountId} not polling — attempting reconnect`);
-          tryReconnectBot(bot.accountId);
-        }
-      }
-    } catch {}
-  }, 60_000);
 }
 
 /**
@@ -1364,6 +1329,7 @@ app.whenReady().then(async () => {
     log: (message) => Logger.log(message),
     warn: (message) => Logger.warn(message),
     setTimer: (fn, ms) => { (setTimeout(fn, ms) as any).unref?.(); },
+    onNoPaint: () => { void reloadIfAppNotStarted('Không vẽ lại sau khi máy thức dậy'); },
   });
   ipcMain.on(WAKE_PAINT_DONE, (event, id) => {
     if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return;
@@ -1375,7 +1341,10 @@ app.whenReady().then(async () => {
       lastPowerLog = ev;
       Logger.log(`[Hiệu năng] ${ev === 'suspend' ? 'Máy ngủ' : ev === 'unlock' ? 'Mở khoá màn hình' : 'Máy thức dậy'}`);
     }
-    if (ev !== 'suspend') wakePaint.start(mainWindow);
+    if (ev === 'suspend') return;
+    wakePaint.start(mainWindow);
+    // Here, not in powerMonitor 'resume': Modern Standby often sends no resume, only the wake watch notices the wake
+    recoverDevRendererAfterWake(ev === 'unlock' ? 'Screen unlock' : 'System resume');
   });
   // A GPU / utility process that crashed or was killed (e.g. the GPU process lost at wake) in Settings → Logs
   app.on('child-process-gone', (_event, details) => {
@@ -1389,35 +1358,16 @@ app.whenReady().then(async () => {
       console.log('[main] System suspend detected; monitoring Vite renderer on resume');
     }
   });
-  // Telegram User MTProto connections cannot notice a sleep by themselves:
-  // GramJS finds the dead socket only at its next ping and then backs off.
-  // Probe them on wake, in production as well as dev.
-  const notifyTelegramUserResume = (reason: 'resume' | 'unlock-screen') => {
-    try {
-      const { handleSystemResume } = require('../src/services/telegram/TelegramUserListener');
-      handleSystemResume(reason);
-    } catch (err: any) {
-      console.warn(`[main] Telegram resume handling failed: ${err?.message || err}`);
-    }
-  };
+  // Channel connections that cannot notice a sleep by themselves (Telegram user MTProto, Go bridges) are probed on wake,
+  // in production as well as dev: see the onResume of each channel runtime (electron/app/channelRuntimes.ts).
   powerMonitor.on('unlock-screen', () => {
     noteSystemPower('unlock');
-    notifyTelegramUserResume('unlock-screen');
+    notifyChannelsResume('unlock-screen');
   });
   powerMonitor.on('resume', () => {
+    // The dev page recovery runs in the onSystemPower listener above (it also hears the wake watch)
     noteSystemPower('resume');
-    notifyTelegramUserResume('resume');
-    if (!isDev) return;
-    devRendererSystemSuspended = false;
-    if (!devRendererSuspended) {
-      console.log('[main] System resume detected; Vite renderer was healthy, no reload needed');
-      return;
-    }
-    devRendererReloadAttempts = 0;
-    devRendererRecoveryStartedAt = 0;
-    // Let Vite's Node process and Windows loopback socket resume first.
-    console.log('[main] System resume detected; checking Vite renderer in 1500ms');
-    loadDevRenderer(devRendererSuspended ? 'system resume after suspended request' : 'system resume', 1500);
+    notifyChannelsResume('resume');
   });
 
   // ── Register local-media:// protocol handler ───────────────────────────
@@ -1690,6 +1640,7 @@ app.whenReady().then(async () => {
   }
 
   // Register all IPC handlers
+  registerDefaultChannelRuntimes();
   registerLoginIpc(mainWindow);
   registerZaloIpc();
   registerDatabaseIpc();
@@ -1698,14 +1649,13 @@ app.whenReady().then(async () => {
   registerCRMIpc();
   registerWorkflowIpc();
   registerIntegrationIpc();
+  registerMapsIpc();
   registerAIAssistantIpc();
   registerUtilIpc();
   registerEmployeeIpc();
   registerRelayIpc();
   registerWorkspaceIpc(mainWindow);
-  registerFacebookIpc();
-  registerTelegramIpc();
-  registerTelegramUserIpc();
+  registerChannelIpcs();
   registerProxyIpc();
   registerErpTaskIpc();
   registerErpCalendarIpc();
@@ -1770,14 +1720,9 @@ app.whenReady().then(async () => {
     // If the renderer does not report that the UI has finished loading (app:uiSettled), start the background work anyway after 60 seconds
     armStartupSettleFallback(60_000);
 
-    reconnectAllFBAccounts().catch(err => {
-      console.error('[main] reconnectAllFBAccounts error:', err.message);
-    });
-    // Facebook accounts reconnect right after the computer wakes up, not after their MQTT backoff
-    startFacebookWakeReconnect();
-    reconnectAllTelegramAccounts().catch(err => {
-      console.error('[main] reconnectAllTelegramAccounts error:', err.message);
-    });
+    // Each channel runtime: reconnect its saved accounts, then its watchdogs (Facebook wake reconnect, Telegram bot health
+    // check), in registration order. Zalo connects through startupAllWorkspaces below.
+    startChannelConnectors();
     // One-time: Telegram messages sent before 26.10.3 carry the machine's clock time → re-sort them by the adjacent message on Telegram (after the app has settled).
     // An employee machine only keeps a copy of Boss's DB → do not modify it.
     try {
@@ -1787,7 +1732,6 @@ app.whenReady().then(async () => {
     } catch (err: any) {
       console.error('[main] telegram sent timestamp repair schedule error:', err?.message || err);
     }
-    startTelegramBotHealthCheck();
     // Ordered startup: relay + Zalo for local workspaces, then remote workspaces.
     setTimeout(() => startupAllWorkspaces().catch(err => {
       console.error('[main] startupAllWorkspaces error:', err.message);
@@ -2022,6 +1966,11 @@ app.on('before-quit', (event) => {
   } catch {}
 
   try {
+    // Zalo: until when each account received messages (the next start reminds to sync from the phone from there)
+    require('../src/services/zalo/zaloOfflineGaps').flushZaloLiveMarks();
+  } catch {}
+
+  try {
     // Close DB completely — releases file handles so NSIS installer can update safely.
     // forceFlush() only does WAL checkpoint; close() also releases locks on .db/.wal/.shm.
     DatabaseService.getInstance().close();
@@ -2032,15 +1981,9 @@ app.on('before-quit', (event) => {
     HttpConnectionManager.getInstance().disconnectAll();
   } catch {}
 
-  try {
-    // Stop all Telegram Bot polling and User listeners
-    const { stopAllBots } = require('../src/services/telegram/bot/TelegramBotChannelService');
-    stopAllBots();
-  } catch {}
-  try {
-    const { stopAllListeners } = require('../src/services/telegram/TelegramUserListener');
-    stopAllListeners();
-  } catch {}
+  // Channel runtimes: stop Telegram bot polling + user listeners and the Go bridges (in parallel, ≤ 6 s; the synchronous
+  // stops finish right here as before).
+  void quitChannelRuntimes();
   try {
     const { stopAllPollers } = require('../src/services/workflow/TelegramBotPollingService');
     stopAllPollers();
@@ -2050,6 +1993,7 @@ app.on('before-quit', (event) => {
 // ─── Last-resort: ensure DB is closed before process exits ──────────────────
 // Covers edge cases where before-quit didn't fire (e.g. process.kill, NSIS force-quit)
 app.on('will-quit', () => {
+  try { require('../src/services/zalo/zaloOfflineGaps').flushZaloLiveMarks(); } catch {}
   try { DatabaseService.getInstance().close(); } catch {}
 });
 

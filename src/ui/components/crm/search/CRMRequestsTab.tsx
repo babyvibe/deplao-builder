@@ -10,6 +10,7 @@ import { UserProfilePopup } from '../../common/profile/UserProfilePopup';
 import {InboxIcon, SendIcon, UsersIcon} from '@/components/common/icons';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { Input } from '@/components/ui';
 
 /**
  * CRM Requests Tab - manages friend requests (received + sent).
@@ -272,21 +273,21 @@ export default function CRMRequestsTab() {
         {/* Toolbar: search + count + refresh */}
         <div className="flex items-center gap-2">
           <div className="relative flex-1">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+            <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
               className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none">
               <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
             </svg>
-            <input type="text" value={requestSearch} onChange={e => setRequestSearch(e.target.value)}
+            <Input controlSize="sm" type="text" value={requestSearch} onChange={e => setRequestSearch(e.target.value)}
               placeholder={tr('Tên, SĐT, UID...')}
-              className="w-full bg-muted border border-input rounded-full pl-7 pr-3 py-1.5 text-xs text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500" />
+              className="w-full pl-7 pr-3" />
           </div>
           <span className="text-xs text-muted-foreground flex-shrink-0">
             {trx('{{v1}} lời mời', { v1: requestsLoading ? '...' : (requestSubTab === 'received' ? requests.length : sentRequests.length) })}
           </span>
           <button onClick={refreshRequestsFromApi} disabled={requestsRefreshing}
             title={tr('Cập nhật từ Zalo')}
-            className="w-7 h-7 rounded-full flex items-center justify-center text-blue-400 hover:text-blue-300 hover:bg-muted disabled:opacity-40 transition-colors flex-shrink-0">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
+            className="w-7 h-7 rounded-full flex items-center justify-center text-blue-400 hover:text-blue-300 hover:bg-muted disabled:opacity-40 transition-colors flex-shrink-0 press-sm">
+            <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
               className={requestsRefreshing ? 'animate-spin' : ''}>
               <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
             </svg>
@@ -304,7 +305,7 @@ export default function CRMRequestsTab() {
               <p className="text-3xl mb-2 justify-items-center"><UsersIcon className="w-4 h-4" /></p>
               <p className="text-muted-foreground text-sm mb-3">{tr('Không có lời mời nào')}</p>
               <button onClick={refreshRequestsFromApi} disabled={requestsRefreshing}
-                className="text-xs bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg transition-colors">
+                className="text-xs bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg transition-colors press">
                 {requestsRefreshing ? tr('Đang tải...') : tr('Tải từ Zalo')}
               </button>
             </div>
@@ -331,8 +332,8 @@ export default function CRMRequestsTab() {
                       title={tr('Xem thông tin')}
                     >
                       {req.avatar
-                        ? <img src={req.avatar} alt="" className="w-10 h-10 rounded-full object-cover hover:ring-2 hover:ring-blue-400 transition-all" />
-                        : <div className="w-10 h-10 rounded-full bg-blue-600 flex items-center justify-center text-white font-bold hover:ring-2 hover:ring-blue-400 transition-all">
+                        ? <img src={req.avatar} alt="" className="w-10 h-10 rounded-full object-cover hover:ring-2 hover:ring-blue-400 transition-shadow" />
+                        : <div className="w-10 h-10 rounded-full bg-blue-600 flex items-center justify-center text-white font-bold hover:ring-2 hover:ring-blue-400 transition-shadow">
                             {(name || 'U').charAt(0).toUpperCase()}
                           </div>}
                     </button>
@@ -340,17 +341,17 @@ export default function CRMRequestsTab() {
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-foreground truncate">{name}</p>
                       {msgText
-                        ? <p className="text-[11px] text-muted-foreground italic truncate mt-0.5">"{msgText}"</p>
-                        : <p className="text-[11px] text-muted-foreground mt-0.5">{tr('Muốn kết bạn với bạn')}</p>}
+                        ? <p className="text-11 text-muted-foreground italic truncate mt-0.5">"{msgText}"</p>
+                        : <p className="text-11 text-muted-foreground mt-0.5">{tr('Muốn kết bạn với bạn')}</p>}
                     </div>
                     {/* Actions */}
                     <div className="flex gap-1.5 flex-shrink-0">
                       <button onClick={() => handleAcceptRequest(uid)}
-                        className="bg-blue-600 hover:bg-blue-700 text-white text-xs px-3 py-1.5 rounded-lg transition-colors font-medium">
+                        className="bg-blue-600 hover:bg-blue-700 text-white text-xs px-3 py-1.5 rounded-lg transition-colors font-medium press">
                         {tr('Đồng ý')}
                       </button>
                       <button onClick={() => handleRejectRequest(uid)}
-                        className="bg-muted hover:bg-accent text-foreground/80 text-xs px-3 py-1.5 rounded-lg transition-colors">
+                        className="bg-muted hover:bg-accent text-foreground/80 text-xs px-3 py-1.5 rounded-lg transition-colors press">
                         {tr('Từ chối')}
                       </button>
                     </div>
@@ -364,7 +365,7 @@ export default function CRMRequestsTab() {
               <p className="text-3xl mb-2"><SendIcon className="w-4 h-4" /></p>
               <p className="text-muted-foreground text-sm mb-3">{tr('Chưa gửi lời mời nào')}</p>
               <button onClick={refreshRequestsFromApi} disabled={requestsRefreshing}
-                className="text-xs bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg transition-colors">
+                className="text-xs bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg transition-colors press">
                 {requestsRefreshing ? tr('Đang tải...') : tr('Tải từ Zalo')}
               </button>
             </div>
@@ -391,8 +392,8 @@ export default function CRMRequestsTab() {
                       title={tr('Xem thông tin')}
                     >
                       {req.avatar
-                        ? <img src={req.avatar} alt="" className="w-10 h-10 rounded-full object-cover hover:ring-2 hover:ring-blue-400 transition-all" />
-                        : <div className="w-10 h-10 rounded-full bg-accent flex items-center justify-center text-foreground font-bold hover:ring-2 hover:ring-blue-400 transition-all">
+                        ? <img src={req.avatar} alt="" className="w-10 h-10 rounded-full object-cover hover:ring-2 hover:ring-blue-400 transition-shadow" />
+                        : <div className="w-10 h-10 rounded-full bg-accent flex items-center justify-center text-foreground font-bold hover:ring-2 hover:ring-blue-400 transition-shadow">
                             {(name || 'U').charAt(0).toUpperCase()}
                           </div>}
                     </button>
@@ -400,13 +401,13 @@ export default function CRMRequestsTab() {
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-foreground truncate">{name}</p>
                       <div className="flex items-center gap-1.5 mt-0.5">
-                        <span className="text-[11px] text-yellow-500">{tr('⏳ Chờ chấp nhận')}</span>
-                        {msgText && <span className="text-[11px] text-muted-foreground italic truncate">· "{msgText}"</span>}
+                        <span className="text-11 text-yellow-500">{tr('⏳ Chờ chấp nhận')}</span>
+                        {msgText && <span className="text-11 text-muted-foreground italic truncate">· "{msgText}"</span>}
                       </div>
                     </div>
                     {/* Action */}
                     <button onClick={() => handleCancelSentRequest(uid)}
-                      className="flex-shrink-0 bg-muted hover:bg-red-700 text-foreground/80 hover:text-white text-xs px-3 py-1.5 rounded-lg transition-colors">
+                      className="flex-shrink-0 bg-muted hover:bg-red-700 text-foreground/80 hover:text-white text-xs px-3 py-1.5 rounded-lg transition-colors press">
                       {tr('Hủy')}
                     </button>
                   </div>

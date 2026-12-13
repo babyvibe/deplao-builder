@@ -23,6 +23,7 @@ import { reloadAccountContacts } from '@/lib/chat/conversations/accountContacts'
 import { playNotificationSound, showDesktopNotification } from '../../lib/notifications/NotificationService';
 import { inAppToastAllowed, useInAppNotifyStore } from '@/store/chat/inAppNotifyStore';
 import { isFreshForNotify } from '@/lib/chat/notifications/inAppNotify';
+import { bumpAccountOnMessage } from '@/lib/accounts/bumpAccountOnMessage';
 import { isChatPaneVisible } from '@/lib/chat/read/liveReadSync';
 import { isLatestOnScreen } from '@/lib/chat/read/readProgress';
 import { isRestoredThread } from '@/lib/chat/read/restoredThread';
@@ -433,7 +434,13 @@ export function useChatEvents(): void {
             );
           }
         }
-        if (unreadAdded) ipc.app?.setBadge(getFilteredUnreadCount());
+        if (unreadAdded) {
+          ipc.app?.setBadge(getFilteredUnreadCount());
+          // More than 5 accounts: the account that just got a new message moves to the top of the list (setting in Cài đặt → Tài khoản)
+          bumpAccountOnMessage(fbAccountId, {
+            threadId, msgType: normalized.msg_type, timestamp: normalized.timestamp, onScreen: onScreen && windowFocused,
+          });
+        }
       }
     });
     if (unsubMsg) unsubscribers.push(unsubMsg);

@@ -27,6 +27,7 @@ import {
   Input,
 } from '@/components/ui';
 import { cn } from '@/lib/cn';
+import { useFrameRem } from '@/hooks/layout/useFrameRem';
 import type { DbSyncProgress, DbSyncStatus, RemoteDbCopy, SyncLogEntry } from '../../../../../shared/cloud/cloudContracts';
 import {
   cleanIpcError,
@@ -91,12 +92,12 @@ export function SnapshotProgress({ progress, now = Date.now() }: { progress: DbS
         <span>{parts.join(' · ')}</span>
         <span className="font-medium text-foreground">{progress.percent}%</span>
       </p>
-      <p className="text-[11px] text-subtle-foreground">
+      <p className="text-11 text-subtle-foreground">
         {trx('Bắt đầu {{v1}} · đã chạy {{v2}}', { v1: fmtHm(progress.startedAt), v2: fmtDuration(now - progress.startedAt) })}
       </p>
       {retry && (
         <p className="text-xs text-warning">
-          {trx('Mạng chậm: phần {{v1}} đang gửi lại (lần {{attempt}}/{{maxAttempts}}) — vẫn tiếp tục, không cần làm gì.', { v1: retry.part ?? '?', attempt: retry.attempt, maxAttempts: retry.maxAttempts })}
+          {trx('Mạng chậm: phần {{v1}} đang gửi lại (lần {{attempt}}/{{maxAttempts}}), vẫn tiếp tục, không cần làm gì.', { v1: retry.part ?? '?', attempt: retry.attempt, maxAttempts: retry.maxAttempts })}
         </p>
       )}
     </div>
@@ -119,17 +120,27 @@ const RESULT: Record<SyncLogEntry['result'], { label: string; variant: 'success'
   error: { label: tr('Lỗi'), variant: 'destructive' },
 };
 
+/** Frame width (in rem of the real root font) under which the log drops to 3 columns: 5 columns need about 36 rem plus a workspace name. */
+const LOG_COMPACT_REM = 40;
+
+/**
+ * Sync log. The layout follows the width of the frame (not the screen): wide = 5 columns (time, kind, changes, size, result);
+ * narrow = 3 columns (time with the kind / workspace as a grey sub-line, changes with the size, result), so no column is
+ * ever hidden behind a horizontal scroll.
+ */
 export function SyncLogTable({ entries, workspaceNames }: { entries: SyncLogEntry[]; workspaceNames?: Map<string, string> | null }) {
   const now = Date.now();
+  const [frameRef, frameRem] = useFrameRem<HTMLDivElement>();
+  const compact = frameRem < LOG_COMPACT_REM;
   return (
-    <div className="overflow-x-auto rounded-xl border border-border">
+    <div ref={frameRef} className="overflow-hidden rounded-xl border border-border">
       <table className="w-full text-left text-xs">
-        <thead className="bg-muted/50 text-[11px] uppercase tracking-wider text-subtle-foreground">
+        <thead className="bg-muted/50 text-11 uppercase tracking-wider text-subtle-foreground">
           <tr>
             <th className="px-3 py-2 font-medium">{tr('Thời điểm')}</th>
-            <th className="px-3 py-2 font-medium">{tr('Loại')}</th>
+            {!compact && <th className="px-3 py-2 font-medium">{tr('Loại')}</th>}
             <th className="px-3 py-2 font-medium">{tr('Thay đổi')}</th>
-            <th className="px-3 py-2 font-medium">{tr('Dung lượng')}</th>
+            {!compact && <th className="px-3 py-2 font-medium">{tr('Dung lượng')}</th>}
             <th className="px-3 py-2 font-medium">{tr('Kết quả')}</th>
           </tr>
         </thead>
@@ -141,15 +152,29 @@ export function SyncLogTable({ entries, workspaceNames }: { entries: SyncLogEntr
               : fmtLogTime(e.at, now);
             const kind = e.kind === 'segments-hour' ? tr('{{v1}} · {{v2}} lần đẩy', { v1: KIND_LABEL[e.kind], v2: fmtNum(e.pushes) }) : (KIND_LABEL[e.kind] ?? e.kind);
             const ws = workspaceNames?.get(e.workspaceId);
+            const rows = e.kind === 'base' ? tr('toàn bộ') : tr('{{v1}} dòng', { v1: fmtNum(e.rows) });
+            const badge = <Badge size="sm" variant={result.variant} title={e.error || undefined}>{result.label}</Badge>;
+            if (compact) {
+              return (
+                <tr key={e.id} className="align-top text-foreground">
+                  <td className="px-3 py-2">
+                    <span className="block tabular-nums">{time}</span>
+                    <span className="block text-muted-foreground">{ws ? `${ws} · ` : ''}{kind}</span>
+                  </td>
+                  <td className="px-3 py-2 tabular-nums">
+                    <span className="whitespace-nowrap">{rows}</span>{' · '}<span className="whitespace-nowrap">{fmtBytes(e.bytes)}</span>
+                  </td>
+                  <td className="px-3 py-2">{badge}</td>
+                </tr>
+              );
+            }
             return (
               <tr key={e.id} className="text-foreground">
                 <td className="whitespace-nowrap px-3 py-2 tabular-nums">{time}</td>
-                <td className="px-3 py-2">{ws ? <span className="text-muted-foreground">{ws} · </span> : null}{kind}</td>
-                <td className="whitespace-nowrap px-3 py-2 tabular-nums">{e.kind === 'base' ? tr('toàn bộ') : tr('{{v1}} dòng', { v1: fmtNum(e.rows) })}</td>
+                <td className="whitespace-nowrap px-3 py-2">{ws ? <span className="text-muted-foreground">{ws} · </span> : null}{kind}</td>
+                <td className="whitespace-nowrap px-3 py-2 tabular-nums">{rows}</td>
                 <td className="whitespace-nowrap px-3 py-2 tabular-nums">{fmtBytes(e.bytes)}</td>
-                <td className="px-3 py-2">
-                  <Badge size="sm" variant={result.variant} title={e.error || undefined}>{result.label}</Badge>
-                </td>
+                <td className="px-3 py-2">{badge}</td>
               </tr>
             );
           })}
@@ -331,7 +356,7 @@ export function StandbyCard({ status, ready, onWizard, onStatus, onRefresh, clas
   };
 
   return (
-    <Card className={cn('space-y-2 p-4', className)}>
+    <Card className={cn('space-y-2 p-6', className)}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm font-semibold text-foreground">{tr('Máy dự phòng')}</p>
         {!following && (
@@ -526,9 +551,9 @@ export function RemoteCopiesCard({ ready, canDelete, tagOf, initialCopies = null
   };
 
   return (
-    <Card className="space-y-3 p-4">
+    <Card className="space-y-3 p-6">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-56">
           <p className="text-sm font-semibold text-foreground">{tr('Bản sao DB trên {{label}}', { label })}</p>
           <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
             {provider === 'gdrive'

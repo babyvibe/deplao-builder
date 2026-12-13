@@ -3,14 +3,18 @@ import DataAccessor from '@/lib/data/DataAccessor';
 import ipc from '@/lib/ipc';
 import { useAppStore } from '@/store/app/appStore';
 import PublicAddressCard, { usePublicAddresses } from '@/components/common/cloud/PublicAddressCard';
-import { AlertIcon, ChatIcon, CheckIcon, ClipboardListIcon, CloseIcon, CreditCardIcon, GlobeIcon, HardDriveIcon, KeyIcon, LinkIcon, LockIcon, PackageIcon, PluginIcon, RefreshIcon, SearchIcon, SettingsIcon, SunIcon, TruckIcon, UserIcon , EditIcon } from '@/components/common/icons';
+import { AlertIcon, ChatIcon, CheckIcon, ClipboardListIcon, CloseIcon, CreditCardIcon, GlobeIcon, HardDriveIcon, KeyIcon, LinkIcon, LockIcon, PluginIcon, RefreshIcon, SearchIcon, SettingsIcon, SunIcon, UserIcon , EditIcon } from '@/components/common/icons';
 import { getNodeLabel } from '@/components/workflow/nodes/workflowConfig';
 import { getNodeDescription } from '@/components/workflow/nodes/nodeVisuals';
 import { missingCredentialMessage, type CredentialAlternative } from './credentialRules';
 import WebhookRegistrationCard from './WebhookRegistrationCard';
 import { isWebhookRegistrationType } from '../../../shared/integrations/posWebhookTopics';
+import { BrandLogo } from '@/components/common/brand/BrandLogo';
+import { integrationBrand } from '@/components/common/brand/brandLogos';
 import { tr, appLocale } from '../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { Select, Input, Switch } from '@/components/ui';
+import { showConfirm } from '@/components/common/ConfirmDialog';
 
 /** Workflow steps available for each integration: name and description come from the Workflow node table. */
 const WORKFLOW_NODE_TYPES: Record<string, string[]> = {
@@ -21,8 +25,6 @@ const WORKFLOW_NODE_TYPES: Record<string, string[]> = {
   pancake:  ['trigger.posWebhook', 'pancake.lookupCustomer', 'pancake.lookupOrder', 'pancake.lookupProduct', 'pancake.createOrder'],
   casso:    ['trigger.payment', 'payment.getTransactions'],
   sepay:    ['trigger.payment', 'payment.getTransactions'],
-  ghn:      ['ghn.createOrder', 'ghn.getTracking', 'ghn.getProvinces', 'ghn.getDistricts', 'ghn.getWards', 'ghn.getServices'],
-  ghtk:     ['ghtk.createOrder', 'ghtk.getTracking'],
 };
 
 interface CatalogItem {
@@ -85,7 +87,7 @@ function WebhookSecurityCard({ type, name, info, required, onRefresh }: {
     <div>
       <div className="mb-3 flex items-center justify-between">
         <h2 className="text-sm font-semibold text-foreground/80">{trx('<0/> Bảo mật webhook', { 0: <LockIcon className="w-4 h-4 inline" /> })}</h2>
-        <button type="button" onClick={onRefresh} className="text-[11px] text-muted-foreground hover:text-foreground">
+        <button type="button" onClick={onRefresh} className="text-11 text-muted-foreground hover:text-foreground">
           {trx('<0/> Làm mới', { 0: <RefreshIcon className="w-3.5 h-3.5 inline" /> })}
         </button>
       </div>
@@ -93,41 +95,41 @@ function WebhookSecurityCard({ type, name, info, required, onRefresh }: {
         {configured ? (
           <div className="rounded-xl border border-success/40 bg-success/10 px-4 py-3">
             <p className="text-xs font-semibold text-foreground">{trx('<0/> Đã đặt khoá — chỉ nhận webhook có chữ ký hợp lệ', { 0: <CheckIcon className="w-4 h-4 inline text-success" /> })}</p>
-            <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+            <p className="mt-1 text-11 leading-relaxed text-muted-foreground">
               {trx('Webhook thiếu hoặc sai chữ ký bị từ chối và không kích hoạt workflow. Khoá ở đây phải trùng khoá đang dùng trong {{name}}.', { name })}
             </p>
           </div>
         ) : required ? (
           <div className="rounded-xl border border-border bg-muted/40 px-4 py-3">
             <p className="text-xs font-semibold text-foreground">{trx('<0/> Chưa đặt khoá — {{name}} gửi webhook vào sẽ bị từ chối', { 0: <LockIcon className="w-4 h-4 inline" />, name })}</p>
-            <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+            <p className="mt-1 text-11 leading-relaxed text-muted-foreground">
               {trx('Webhook của phần mềm bán hàng chỉ kích hoạt workflow <0>Khi phần mềm bán hàng gửi webhook</0> khi Deplao xác thực được người gửi. Chỉ tra cứu / tạo đơn trong hội thoại thì không cần mục này.', { 0: <strong className="text-foreground" /> })}
             </p>
-            <p className="mt-1.5 text-[11px] leading-relaxed text-foreground">{WEBHOOK_SECRET_GUIDE[type]}</p>
+            <p className="mt-1.5 text-11 leading-relaxed text-foreground">{WEBHOOK_SECRET_GUIDE[type]}</p>
           </div>
         ) : (
           <div role="alert" className="rounded-xl border border-warning/40 bg-warning/10 px-4 py-3">
             <p className="text-xs font-semibold text-foreground">{trx('<0/> Chưa đặt khoá bảo mật webhook', { 0: <AlertIcon className="w-4 h-4 inline text-warning" /> })}</p>
-            <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+            <p className="mt-1 text-11 leading-relaxed text-muted-foreground">
               {trx('Deplao vẫn nhận webhook nhưng không kiểm tra được ai gửi: ai biết địa chỉ nhận webhook đều có thể gửi giao dịch giả để kích hoạt workflow <0>Khi nhận thanh toán</0> (xác nhận đơn, gửi tin, ghi sổ…). Nên đặt khoá.', { 0: <strong className="text-foreground" /> })}
             </p>
-            <p className="mt-1.5 text-[11px] leading-relaxed text-foreground">{WEBHOOK_SECRET_GUIDE[type]}</p>
+            <p className="mt-1.5 text-11 leading-relaxed text-foreground">{WEBHOOK_SECRET_GUIDE[type]}</p>
           </div>
         )}
 
         {info?.lastAccepted && (
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-11 text-muted-foreground">
             {trx('<0/> Nhận gần nhất {{v1}}: {{message}}', { 0: <CheckIcon className="w-3.5 h-3.5 inline text-success" />, v1: time(info.lastAccepted.at), message: info.lastAccepted.message })}
           </p>
         )}
         {info?.lastRejected && (
-          <p className={`text-[11px] ${rejectedLatest ? 'text-destructive' : 'text-muted-foreground'}`}>
+          <p className={`text-11 ${rejectedLatest ? 'text-destructive' : 'text-muted-foreground'}`}>
             {trx('<0/> Từ chối gần nhất {{v1}}: {{message}}', { 0: <CloseIcon className="w-3.5 h-3.5 inline" />, v1: time(info.lastRejected.at), message: info.lastRejected.message })}
             {rejectedLatest && signatureProblem && tr(' — kiểm tra khoá ở đây có trùng khoá trong {{name}} không.', { name })}
           </p>
         )}
         {!info?.lastAccepted && !info?.lastRejected && (
-          <p className="text-[11px] text-subtle-foreground">{tr('Chưa nhận webhook nào từ khi mở Deplao.')}</p>
+          <p className="text-11 text-subtle-foreground">{tr('Chưa nhận webhook nào từ khi mở Deplao.')}</p>
         )}
       </div>
     </div>
@@ -243,7 +245,12 @@ export default function IntegrationDetailPage({ catalogItem, saved, webhookPort,
 
   const handleDelete = async () => {
     if (!saved_id) { onBack(); return; }
-    if (!confirm(tr('Xóa tích hợp {{name}}? Dữ liệu sẽ mất hoàn toàn.', { name: catalogItem.name }))) return;
+    const confirmed = await showConfirm({
+      title: tr('Xóa tích hợp {{name}}? Dữ liệu sẽ mất hoàn toàn.', { name: catalogItem.name }),
+      confirmText: tr('Xóa'),
+      variant: 'danger',
+    });
+    if (!confirmed) return;
     setDeleting(true);
     try {
       await DataAccessor.deleteIntegration(saved_id);
@@ -265,28 +272,21 @@ export default function IntegrationDetailPage({ catalogItem, saved, webhookPort,
       {/* Header */}
       <div className="px-6 py-4 border-b border-border flex-shrink-0 flex items-center gap-3">
         <button onClick={onBack} className="text-muted-foreground hover:text-foreground transition-colors">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <svg width="1.25rem" height="1.25rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M19 12H5M12 19l-7-7 7-7"/>
           </svg>
         </button>
-        <div className={`w-9 h-9 rounded-lg ${catalogItem.color} flex items-center justify-center text-lg`}>
-          {catalogItem.icon}
-        </div>
+        <BrandLogo brand={integrationBrand(catalogItem.type)} size={36} fallback={catalogItem.icon} fallbackClassName={catalogItem.color} />
         <div>
           <h1 className="text-base font-semibold text-foreground">{catalogItem.name}</h1>
           <p className="text-xs text-muted-foreground">{catalogItem.desc}</p>
         </div>
         <div className="ml-auto flex items-center gap-2">
           {/* Enable toggle */}
-          <label className="flex items-center gap-2 cursor-pointer">
+          <div className="flex items-center gap-2">
             <span className="text-xs text-muted-foreground">{tr('Kích hoạt')}</span>
-            <div
-              className={`relative w-10 h-5 rounded-full transition-colors ${enabled ? 'bg-blue-600' : 'bg-accent'}`}
-              onClick={() => setEnabled(!enabled)}
-            >
-              <div className={`absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${enabled ? 'translate-x-5' : ''}`}/>
-            </div>
-          </label>
+            <Switch checked={enabled} onCheckedChange={setEnabled} aria-label={tr('Kích hoạt')} />
+          </div>
         </div>
       </div>
 
@@ -301,12 +301,12 @@ export default function IntegrationDetailPage({ catalogItem, saved, webhookPort,
               <div key={field.key}>
                 <label className="block text-xs text-muted-foreground mb-1">{field.label}</label>
                 <div className="relative">
-                  <input
+                  <Input
                     type={field.secret && !showSecret[field.key] ? 'password' : 'text'}
                     value={credentials[field.key] || ''}
                     onChange={e => setCredentials(prev => ({ ...prev, [field.key]: e.target.value }))}
                     placeholder={field.placeholder || (saved_id ? '••••••••' : '')}
-                    className="w-full bg-muted border border-input rounded-lg px-3 py-2 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500 pr-10"
+                    className="pr-10"
                   />
                   {field.secret && (
                     <button
@@ -347,21 +347,21 @@ export default function IntegrationDetailPage({ catalogItem, saved, webhookPort,
                 <div key={field.key}>
                   <label className="block text-xs text-muted-foreground mb-1">{field.label}</label>
                   {field.type === 'select' ? (
-                    <select
+                    <Select
                       value={settings[field.key] || ''}
                       onChange={e => setSettings(prev => ({ ...prev, [field.key]: e.target.value }))}
-                      className="w-full bg-muted border border-input rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:border-blue-500"
+ wrapperClassName="w-full"
                     >
                       {field.options?.map(opt => (
                         <option key={opt.value} value={opt.value}>{opt.label}</option>
                       ))}
-                    </select>
+                    </Select>
                   ) : (
-                    <input
+                    <Input
                       type="text"
                       value={settings[field.key] || ''}
                       onChange={e => setSettings(prev => ({ ...prev, [field.key]: e.target.value }))}
-                      className="w-full bg-muted border border-input rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:border-blue-500"
+                      className="w-full"
                     />
                   )}
                 </div>
@@ -382,7 +382,7 @@ export default function IntegrationDetailPage({ catalogItem, saved, webhookPort,
                   <SunIcon className="w-4 h-4 inline text-warning" />{' '}
                   {isPayment ? tr('Dùng {{name}} để nhận thanh toán tự động?', { name: catalogItem.name }) : tr('Chạy workflow khi {{name}} có đơn hàng, khách hàng mới?', { name: catalogItem.name })}
                 </p>
-                <p className="text-[11px] leading-relaxed text-muted-foreground">
+                <p className="text-11 leading-relaxed text-muted-foreground">
                   {trx('{{name}} gửi webhook ({{v1}}) từ Internet, còn Deplao chạy trên máy của bạn nên cần một<0> địa chỉ Internet</0> trỏ về máy. ', { name: catalogItem.name, v1: isPayment ? tr('thông báo giao dịch') : tr('thông báo đơn hàng, khách hàng…'), 0: <strong className="text-foreground" /> })}
                   {serverManaged ? tr('Địa chỉ này do máy chủ quản lý.') : tr('Bật ở Cài đặt → Internet & Cloud → Địa chỉ Internet.')}
                 </p>
@@ -390,8 +390,8 @@ export default function IntegrationDetailPage({ catalogItem, saved, webhookPort,
 
               {/* Visual flow */}
               <div className="rounded-xl border border-border bg-muted/40 px-4 py-3">
-                <p className="mb-2 text-[10px] font-medium text-muted-foreground">{trx('<0/> Luồng hoạt động:', { 0: <ClipboardListIcon className="w-4 h-4 inline" /> })}</p>
-                <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                <p className="mb-2 text-10 font-medium text-muted-foreground">{trx('<0/> Luồng hoạt động:', { 0: <ClipboardListIcon className="w-4 h-4 inline" /> })}</p>
+                <div className="flex flex-wrap items-center gap-2 text-11 text-muted-foreground">
                   <span className="rounded-lg bg-info/15 px-2 py-1 text-info">{catalogItem.name}</span>
                   <span>─(webhook)─→</span>
                   <span className="rounded-lg bg-success/15 px-2 py-1 text-success">{tr('Địa chỉ Internet')}</span>
@@ -409,15 +409,15 @@ export default function IntegrationDetailPage({ catalogItem, saved, webhookPort,
                   pathSuffix={`/webhook/${saved_id || catalogItem.type}`}
                   anyMode
                 />
-                <p className="text-[11px] text-muted-foreground leading-relaxed">
+                <p className="text-11 text-muted-foreground leading-relaxed">
                   {trx('Sao chép địa chỉ trên, dán vào phần webhook của {{name}}. Địa chỉ chỉ chạy khi Deplao đang mở; địa chỉ tạm đổi mỗi lần khởi động lại (phải dán lại), địa chỉ cố định thì không.', { name: catalogItem.name })}
                 </p>
               </div>
 
               {/* Local URL info (informational) */}
               <div className="bg-muted/40 rounded-lg px-3 py-2">
-                <p className="text-[10px] text-muted-foreground mb-0.5">{tr('URL local (nội bộ, không dùng để cấu hình webhook):')}</p>
-                <code className="text-[11px] text-muted-foreground font-mono">{localWebhookUrl}</code>
+                <p className="text-10 text-muted-foreground mb-0.5">{tr('URL local (nội bộ, không dùng để cấu hình webhook):')}</p>
+                <code className="text-11 text-muted-foreground font-mono">{localWebhookUrl}</code>
               </div>
             </div>
           </div>
@@ -446,7 +446,7 @@ export default function IntegrationDetailPage({ catalogItem, saved, webhookPort,
                 <span className="text-lg"><PluginIcon className="w-4 h-4" /></span>
                 <span className="text-xs font-semibold text-foreground">{tr('Bảng điều khiển Tích hợp nhanh')}</span>
               </div>
-              <ol className="space-y-1.5 text-[11px] text-muted-foreground ml-1">
+              <ol className="space-y-1.5 text-11 text-muted-foreground ml-1">
                 <li className="flex items-start gap-2">
                   <span className="text-blue-400 font-mono flex-shrink-0">1.</span>
                   <span>{trx('Nhấn nút <0><1/> Tích hợp nhanh</0> (hình mắt xích) trên thanh tiêu đề hội thoại, hoặc nút ⋯ Thêm tính năng ở ô soạn tin → Tích hợp nhanh', { 0: <span className="text-blue-300 font-medium" />, 1: <LinkIcon className="w-4 h-4 inline" /> })}</span>
@@ -474,39 +474,9 @@ export default function IntegrationDetailPage({ catalogItem, saved, webhookPort,
                   <div key={i} className="flex items-center gap-2 bg-muted/50 rounded-lg px-3 py-2 border border-input/30">
                     <span className="text-base flex-shrink-0">{act.icon}</span>
                     <div>
-                      <p className="text-[11px] font-medium text-foreground">{act.label}</p>
-                      <p className="text-[10px] text-muted-foreground">{act.desc}</p>
+                      <p className="text-11 font-medium text-foreground">{act.label}</p>
+                      <p className="text-10 text-muted-foreground">{act.desc}</p>
                     </div>
-                  </div>
-                ))}
-              </div>
-            )}
-            {catalogItem.type === 'ghn' && (
-              <div className="grid grid-cols-2 gap-2">
-                {[
-                  { icon: '🗺️', label: tr('DS tỉnh/thành') },
-                  { icon: '🏙️', label: tr('DS quận/huyện') },
-                  { icon: '📍', label: tr('DS phường/xã') },
-                  { icon: '🚛', label: tr('Dịch vụ GHN') },
-                  { icon: <PackageIcon className="w-4 h-4" />, label: tr('Tra vận đơn') },
-                  { icon: '💵', label: tr('Tính phí ship') },
-                ].map((act, i) => (
-                  <div key={i} className="flex items-center gap-2 bg-muted/50 rounded-lg px-3 py-2 border border-input/30">
-                    <span className="text-base flex-shrink-0">{act.icon}</span>
-                    <p className="text-[11px] font-medium text-foreground">{act.label}</p>
-                  </div>
-                ))}
-              </div>
-            )}
-            {catalogItem.type === 'ghtk' && (
-              <div className="grid grid-cols-2 gap-2">
-                {[
-                  { icon: <TruckIcon className="w-4 h-4" />, label: tr('Tra vận đơn') },
-                  { icon: '💵', label: tr('Tính phí ship') },
-                ].map((act, i) => (
-                  <div key={i} className="flex items-center gap-2 bg-muted/50 rounded-lg px-3 py-2 border border-input/30">
-                    <span className="text-base flex-shrink-0">{act.icon}</span>
-                    <p className="text-[11px] font-medium text-foreground">{act.label}</p>
                   </div>
                 ))}
               </div>
@@ -518,13 +488,13 @@ export default function IntegrationDetailPage({ catalogItem, saved, webhookPort,
                 ].map((act, i) => (
                   <div key={i} className="flex items-center gap-2 bg-muted/50 rounded-lg px-3 py-2 border border-input/30">
                     <span className="text-base flex-shrink-0">{act.icon}</span>
-                    <p className="text-[11px] font-medium text-foreground">{act.label}</p>
+                    <p className="text-11 font-medium text-foreground">{act.label}</p>
                   </div>
                 ))}
               </div>
             )}
 
-            <p className="text-[11px] text-muted-foreground flex items-start gap-1.5">
+            <p className="text-11 text-muted-foreground flex items-start gap-1.5">
               <span className="flex-shrink-0"><SunIcon className="w-4 h-4" /></span>
               <span>
                 {trx('Kết quả tra cứu hiển thị ngay trong panel - có thể xem chi tiết đơn hàng, sản phẩm, thông tin khách hàng. Hỗ trợ <0>ghim thao tác</0> ra toolbar để truy cập nhanh hơn.', { 0: <strong className="text-foreground/80" /> })}
@@ -557,7 +527,7 @@ export default function IntegrationDetailPage({ catalogItem, saved, webhookPort,
           <button
             onClick={handleDelete}
             disabled={deleting}
-            className="px-3 py-2 text-sm rounded-lg text-red-400 hover:bg-red-900/30 border border-red-800/40 transition-colors"
+            className="px-3 py-2 text-sm rounded-lg text-red-400 hover:bg-red-900/30 border border-red-800/40 transition-colors press"
           >
             {deleting ? tr('Đang xóa...') : tr('Xóa')}
           </button>
@@ -567,7 +537,7 @@ export default function IntegrationDetailPage({ catalogItem, saved, webhookPort,
           <button
             onClick={handleTest}
             disabled={testing}
-            className="px-4 py-2 text-sm rounded-lg bg-muted hover:bg-accent text-foreground transition-colors"
+            className="px-4 py-2 text-sm rounded-lg bg-muted hover:bg-accent text-foreground transition-colors press"
           >
             {testing ? tr('Đang test...') : <>{trx('<0/> Test kết nối', { 0: <SearchIcon className="w-4 h-4 inline" /> })}</>}
           </button>
@@ -575,7 +545,7 @@ export default function IntegrationDetailPage({ catalogItem, saved, webhookPort,
         <button
           onClick={handleSave}
           disabled={saving}
-          className="px-4 py-2 text-sm rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition-colors"
+          className="px-4 py-2 text-sm rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition-colors press"
         >
           {saving ? tr('Đang lưu...') : saved_id ? <>{trx('<0/> Cập nhật', { 0: <HardDriveIcon className="w-3.5 h-3.5 inline" /> })}</> : tr('Kết nối')}
         </button>

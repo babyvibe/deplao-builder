@@ -10,9 +10,12 @@ import { useChatStore } from '@/store/chat/chatStore';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { useAppStore } from '@/store/app/appStore';
 import { parseStructuredResponse } from '../../../../shared/ai/aiUtils';
-import { BotIcon, ClipboardListIcon, DiamondIcon, EditIcon, FileTextIcon, HelpCircleIcon, LightningIcon, SparklesIcon, StarIcon, TargetIcon } from '@/components/common/icons';
+import { BotIcon, ClipboardListIcon, DiamondIcon, EditIcon, FileTextIcon, SparklesIcon, StarIcon, TargetIcon } from '@/components/common/icons';
+import { AIPlatformLogo } from './aiPlatformMeta';
+import NumberInput from '@/components/ui/number-input';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { Select, Switch } from '@/components/ui';
 
 
 interface ChatMsg {
@@ -31,12 +34,6 @@ interface AssistantSummary {
   contextMessageCount?: number;
 }
 
-const PLATFORM_ICONS: Record<string, React.ReactNode> = {
-  openai: <BotIcon className="w-4 h-4" />,
-  gemini: <SparklesIcon className="w-4 h-4" />,
-  deepseek: <HelpCircleIcon className="w-4 h-4" />,
-  grok: <LightningIcon className="w-4 h-4" />,
-};
 // Text fallback for use in <option> elements (cannot render JSX)
 const PLATFORM_ICON_TEXTS: Record<string, string> = {
   openai: '[AI]', gemini: '[G]', deepseek: '[DS]', grok: '[Grok]',
@@ -294,15 +291,15 @@ export default function AIQuickPanel({ onClose }: { onClose: () => void }) {
   }, [contextCountInput, effectiveContextMsgCount, setAiQuickPanelContextCountOverride]);
 
   return (
-    <div className="w-[330px] h-full flex flex-col bg-card border-l border-border">
+    <div className="w-[20.625rem] h-full flex flex-col bg-card border-l border-border">
       {/* Header */}
       <div className="px-4 py-3 border-b border-border flex-shrink-0">
         <div className="flex items-center justify-between mb-2">
           <h2 className="text-sm font-semibold text-foreground flex items-center gap-1.5">{trx('<0/> Trợ lý AI', { 0: <BotIcon className="w-4 h-4 inline" /> })}
           </h2>
           <button onClick={onClose}
-            className="w-7 h-7 rounded-lg hover:bg-muted flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            className="w-7 h-7 rounded-lg hover:bg-muted flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors press-sm">
+            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
             </svg>
           </button>
@@ -324,35 +321,32 @@ export default function AIQuickPanel({ onClose }: { onClose: () => void }) {
                 openIntegrationPanelTo('ai-assistant', 'list');
                 onClose();
               }}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors shadow-lg shadow-blue-900/30"
+              className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors shadow-lg shadow-blue-900/30 press"
             >
               {trx('<0/> Tạo trợ lý AI ngay', { 0: <SparklesIcon className="w-4 h-4" /> })}
             </button>
             <div className="w-full pt-1 border-t border-border/60">
-              <p className="text-[10px] text-muted-foreground text-center mb-2">{tr('Nền tảng hỗ trợ')}</p>
+              <p className="text-10 text-muted-foreground text-center mb-2">{tr('Nền tảng hỗ trợ')}</p>
               <div className="flex justify-center gap-3">
-                {[<BotIcon className="w-4 h-4" />,<SparklesIcon className="w-4 h-4" />,<HelpCircleIcon className="w-4 h-4" />,<LightningIcon className="w-4 h-4" />].map((icon, idx) => {
-                  const names = ['OpenAI','Gemini','DeepSeek','Grok'];
-                  return (
-                  <div key={names[idx]} className="flex flex-col items-center gap-0.5">
-                    <span className="text-base">{icon}</span>
-                    <span className="text-[9px] text-muted-foreground">{names[idx]}</span>
+                {[['openai', 'OpenAI'], ['gemini', 'Gemini'], ['deepseek', 'DeepSeek'], ['grok', 'Grok']].map(([value, name]) => (
+                  <div key={name} className="flex flex-col items-center gap-0.5">
+                    <AIPlatformLogo platform={value} size={20} className="rounded-md" />
+                    <span className="text-9 text-muted-foreground">{name}</span>
                   </div>
-                  );
-                })}
+                ))}
               </div>
             </div>
           </div>
         ) : (
-          <select value={activeId} onChange={e => setActiveId(e.target.value)}
-            className="w-full bg-card border border-input rounded-lg px-2.5 py-1.5 text-xs text-foreground focus:outline-none focus:border-blue-500">
+          <Select controlSize="sm" value={activeId} onChange={e => setActiveId(e.target.value)}
+ wrapperClassName="w-full">
             {assistants.map(a => (
               <option key={a.id} value={a.id}>
                 {PLATFORM_ICON_TEXTS[a.platform] || '[AI]'} {a.name}{a.model ? ` - ${a.model}` : ''}
                 {a.isDefault ? tr(' [Mac dinh]') : ''}
               </option>
             ))}
-          </select>
+          </Select>
         )}
       </div>
 
@@ -362,23 +356,17 @@ export default function AIQuickPanel({ onClose }: { onClose: () => void }) {
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1 text-sm text-muted-foreground min-w-0">
               <span>{hasZaloContext ? tr('Ngữ cảnh bật') : tr('Ngữ cảnh tắt')}</span>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={hasZaloContext}
-                onClick={() => setAiAutoInjectZaloContext(!aiAutoInjectZaloContext)}
-                className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors flex-shrink-0 ${hasZaloContext ? 'bg-green-600' : 'bg-accent hover:bg-accent'}`}
+              <Switch
+                size="sm"
+                checked={hasZaloContext}
+                onCheckedChange={() => setAiAutoInjectZaloContext(!aiAutoInjectZaloContext)}
                 title={hasZaloContext ? tr('Tắt tự động gửi ngữ cảnh Zalo') : tr('Bật tự động gửi ngữ cảnh Zalo')}
-              >
-                <span
-                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${hasZaloContext ? 'translate-x-5' : 'translate-x-1'}`}
-                />
-              </button>
+              />
             </div>
             <button
               onClick={handleSummarize}
               disabled={loading}
-              className="text-[12px] px-2 py-0.5 rounded bg-purple-900/60 text-purple-100 hover:bg-purple-800/50 disabled:opacity-40 transition-colors flex-shrink-0"
+              className="text-12 px-2 py-0.5 rounded bg-purple-900/60 text-purple-100 hover:bg-purple-800/50 disabled:opacity-40 transition-colors flex-shrink-0 press"
               title={tr('AI tóm tắt hội thoại hiện tại')}
             >{trx('<0/> Tóm tắt', { 0: <FileTextIcon className="w-4 h-4 inline" /> })}
             </button>
@@ -386,14 +374,11 @@ export default function AIQuickPanel({ onClose }: { onClose: () => void }) {
 
           {hasZaloContext && (
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-[11px] uppercase tracking-wide text-muted-foreground">{tr('Số ngữ cảnh')}</span>
-              <input
-                type="number"
-                min={1}
-                max={1000}
-                step={1}
+              <span className="text-11 uppercase tracking-wide text-muted-foreground">{tr('Số ngữ cảnh')}</span>
+              <NumberInput
+                maxDigits={4}
                 value={contextCountInput}
-                onChange={(e) => setContextCountInput(e.target.value)}
+                onChange={setContextCountInput}
                 onBlur={applyContextCountInput}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
@@ -401,10 +386,10 @@ export default function AIQuickPanel({ onClose }: { onClose: () => void }) {
                     applyContextCountInput();
                   }
                 }}
-                className="w-16 bg-card border border-input rounded-md px-2 py-1 text-[11px] text-foreground focus:outline-none focus:border-blue-500"
+                className="w-16 bg-card border border-input rounded-md px-2 py-1 text-11 text-foreground focus:outline-none focus:border-blue-500"
                 title={tr('Số lượng tin nhắn dùng làm ngữ cảnh')}
               />
-              <span className="text-[11px] text-muted-foreground">{tr('Tối đa 1000 tin')}</span>
+              <span className="text-11 text-muted-foreground">{tr('Tối đa 1000 tin')}</span>
             </div>
           )}
         </div>
@@ -457,7 +442,7 @@ export default function AIQuickPanel({ onClose }: { onClose: () => void }) {
                       : msg.content;
                     insertToChat(textToInsert);
                   }}
-                    className="text-[10px] px-2 py-0.5 rounded bg-blue-900/40 text-blue-400 hover:bg-blue-800/50 transition-colors"
+                    className="text-10 px-2 py-0.5 rounded bg-blue-900/40 text-blue-400 hover:bg-blue-800/50 transition-colors press"
                     title={tr('Chèn vào ô chat')}>
                     {trx('<0/> Chèn vào chat', { 0: <EditIcon className="w-4 h-4 inline" /> })}
                   </button>
@@ -467,7 +452,7 @@ export default function AIQuickPanel({ onClose }: { onClose: () => void }) {
                       : msg.content;
                     navigator.clipboard.writeText(textToCopy);
                   }}
-                    className="text-[10px] px-2 py-0.5 rounded bg-muted text-muted-foreground hover:text-foreground transition-colors"
+                    className="text-10 px-2 py-0.5 rounded bg-muted text-muted-foreground hover:text-foreground transition-colors press"
                     title={tr('Copy')}>{trx('<0/> Copy', { 0: <ClipboardListIcon className="w-4 h-4 inline" /> })}
                   </button>
                 </div>
@@ -502,8 +487,8 @@ export default function AIQuickPanel({ onClose }: { onClose: () => void }) {
               style={{ minHeight: '1.5rem' }}
             />
             <button onClick={handleSend} disabled={loading || !input.trim()}
-              className="w-7 h-7 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 flex items-center justify-center text-white transition-colors flex-shrink-0">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+              className="w-7 h-7 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 flex items-center justify-center text-white transition-colors flex-shrink-0 press-sm">
+              <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/>
               </svg>
             </button>

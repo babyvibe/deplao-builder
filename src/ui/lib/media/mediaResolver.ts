@@ -7,7 +7,12 @@
  * UI code calls the resolver instead of checking msg.channel === 'facebook' itself.
  */
 
-import { isFacebook, isTelegram } from '@/lib/channels/channelHelper';
+import { isFacebook, isTelegram, isWhatsApp, isInstagram } from '@/lib/channels/channelHelper';
+
+/** Facebook, WhatsApp and Instagram keep media in the attachments JSON column (never in Zalo content params). */
+export const usesBridgeAttachments = (ch?: string | null): boolean => isFacebook(ch || undefined) || isWhatsApp(ch || undefined) || isInstagram(ch || undefined);
+/** Channels whose media metadata is read from msg.attachments (the rest = Zalo, which reads content params). */
+export const usesAttachmentJson = (ch?: string | null): boolean => usesBridgeAttachments(ch) || isTelegram(ch || undefined);
 import { isTelegramMetaAttachment } from '../../../shared/telegram/telegramAttachmentTypes';
 import { tr } from '../../../shared/i18n';
 
@@ -95,7 +100,7 @@ function safeParse(json: string | undefined): any[] {
  * Zalo: return empty (Zalo uses content params instead).
  */
 export function extractAttachments(msg: MsgLike): MediaAttachment[] {
-  if (isFacebook(msg.channel) || isTelegram(msg.channel)) {
+  if (usesAttachmentJson(msg.channel)) {
     return safeParse(msg.attachments);
   }
   return [];
@@ -118,7 +123,7 @@ export function getFirstAttachment(msg: MsgLike, type?: string): MediaAttachment
  * Zalo: from content.params.hd/rawUrl/href (parsed by caller)
  */
 export function getRemoteMediaUrl(msg: MsgLike): string {
-  if (!isFacebook(msg.channel) && !isTelegram(msg.channel)) return '';
+  if (!usesAttachmentJson(msg.channel)) return '';
   const att = getFirstAttachment(msg);
   return att?.url || att?.href || att?.thumb || '';
 }
@@ -129,7 +134,7 @@ export function getRemoteMediaUrl(msg: MsgLike): string {
  * Zalo: from local_paths JSON or content.params.localPath
  */
 export function getLocalMediaPath(msg: MsgLike, mediaType?: string): string {
-  if (isFacebook(msg.channel) || isTelegram(msg.channel)) {
+  if (usesAttachmentJson(msg.channel)) {
     const atts = extractAttachments(msg);
     if (mediaType) {
       const typed = atts.find(a => a.type === mediaType);
@@ -157,7 +162,7 @@ export function getLocalMediaPath(msg: MsgLike, mediaType?: string): string {
  * Zalo: from content.params.thumbnailUrl
  */
 export function getThumbUrl(msg: MsgLike): string {
-  if (!isFacebook(msg.channel) && !isTelegram(msg.channel)) return '';
+  if (!usesAttachmentJson(msg.channel)) return '';
   const att = getFirstAttachment(msg);
   return att?.thumb || att?.url || '';
 }
@@ -168,7 +173,7 @@ export function getThumbUrl(msg: MsgLike): string {
  * Zalo: from content.params.title/href/fileSize/fileExt
  */
 export function getFileMetadata(msg: MsgLike): FileMetadata {
-  if (isFacebook(msg.channel) || isTelegram(msg.channel)) {
+  if (usesAttachmentJson(msg.channel)) {
     const att = getFirstAttachment(msg, 'file') || getFirstAttachment(msg);
     // History rows (GraphQL / bridge) keep the name as fileName
     const name = att?.name || att?.file_name || (att as any)?.fileName || '';
@@ -199,7 +204,7 @@ export function getFileMetadata(msg: MsgLike): FileMetadata {
  * Zalo: from content.params.localPath
  */
 export function getVideoLocalPath(msg: MsgLike): string {
-  if (isFacebook(msg.channel) || isTelegram(msg.channel)) {
+  if (usesAttachmentJson(msg.channel)) {
     const attachments = extractAttachments(msg);
     const attachment = attachments.find(item => ['video', 'gif', 'video_note'].includes(item.type || ''));
     return attachment?.localPath || getLocalMediaPath(msg, attachment?.type || 'video');
@@ -213,7 +218,7 @@ export function getVideoLocalPath(msg: MsgLike): string {
  * Zalo: from content.params.localPath
  */
 export function getAudioLocalPath(msg: MsgLike): string {
-  if (isFacebook(msg.channel) || isTelegram(msg.channel)) {
+  if (usesAttachmentJson(msg.channel)) {
     const attachments = extractAttachments(msg);
     const attachment = attachments.find(item => item.type === 'audio' || item.type === 'voice');
     return attachment?.localPath || getLocalMediaPath(msg, attachment?.type || 'audio');
@@ -227,7 +232,7 @@ export function getAudioLocalPath(msg: MsgLike): string {
  * Zalo: from content.params.stickerId/normalUrl
  */
 export function getStickerData(msg: MsgLike): { url: string; localPath?: string; directPath?: string; encKey?: string } | null {
-  if (isFacebook(msg.channel) || isTelegram(msg.channel)) {
+  if (usesAttachmentJson(msg.channel)) {
     const att = extractAttachments(msg).find(a =>
       a.type === 'sticker' || a.type === 'animated_image' || a.directPath
     );
@@ -363,7 +368,7 @@ export function getStatusDisplay(msg: MsgLike, isSelf: boolean): StatusDisplay {
  * Zalo: check msg_type === 'file'
  */
 export function isFileAttachment(msg: MsgLike): boolean {
-  if (isFacebook(msg.channel)) {
+  if (usesBridgeAttachments(msg.channel)) {
     const att = getFirstAttachment(msg);
     return att?.type === 'file';
   }
@@ -376,7 +381,7 @@ export function isFileAttachment(msg: MsgLike): boolean {
  * Zalo: images only
  */
 export function isGroupableMedia(msg: MsgLike): boolean {
-  if (isFacebook(msg.channel)) {
+  if (usesBridgeAttachments(msg.channel)) {
     const att = getFirstAttachment(msg);
     return !!att && att.type !== 'sticker';
   }
@@ -389,7 +394,7 @@ export function isGroupableMedia(msg: MsgLike): boolean {
  * Zalo: from content.params (caller parses)
  */
 export function getVideoRemoteUrl(msg: MsgLike): string {
-  if (isFacebook(msg.channel)) {
+  if (usesBridgeAttachments(msg.channel)) {
     const att = getFirstAttachment(msg, 'video') || getFirstAttachment(msg);
     return att?.url || att?.href || att?.thumb || '';
   }
@@ -402,7 +407,7 @@ export function getVideoRemoteUrl(msg: MsgLike): string {
  * Zalo: from local_paths JSON
  */
 export function getImageLocalPaths(msg: MsgLike): string[] {
-  if (isFacebook(msg.channel)) {
+  if (usesBridgeAttachments(msg.channel)) {
     return extractAttachments(msg)
       .filter(a => a.type === 'photo' && a.localPath)
       .map(a => a.localPath!);
@@ -416,7 +421,7 @@ export function getImageLocalPaths(msg: MsgLike): string[] {
  * Zalo: from content params
  */
 export function getImageRemoteUrls(msg: MsgLike): string[] {
-  if (isFacebook(msg.channel)) {
+  if (usesBridgeAttachments(msg.channel)) {
     return extractAttachments(msg)
       .filter(a => a.type === 'photo' && a.url)
       .map(a => a.url!);

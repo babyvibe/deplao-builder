@@ -8,8 +8,7 @@ export type IntegrationType =
   | 'pancake'
   | 'casso'
   | 'sepay'
-  | 'ghn'
-  | 'ghtk'
+  | 'nhanhship'
   | string;
 
 export interface IntegrationConfig {

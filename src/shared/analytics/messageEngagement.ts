@@ -12,17 +12,18 @@
 import { REPLY_STATE_IGNORED_MSG_TYPES } from '../chat/replyState';
 
 export interface EngagementSupport {
-  /** Platforms that report "đã nhận" (delivered): Zalo, Facebook. */
+  /** Platforms that report "đã nhận" (delivered): Zalo, Facebook, WhatsApp. */
   delivered: boolean;
-  /** Platforms that report "đã xem" (read): Zalo, Facebook, personal Telegram. Without it, read = replied. */
+  /** Platforms that report "đã xem" (read): Zalo, Facebook, WhatsApp, Instagram, personal Telegram. Without it, read = replied. */
   seen: boolean;
 }
 
 /** What each channel reports (same table as receiptSupport of the chat frame). */
 export function engagementSupport(channel: string | null | undefined): EngagementSupport {
   const ch = String(channel || 'zalo');
-  if (ch === 'zalo' || ch === 'facebook') return { delivered: true, seen: true };
-  if (ch === 'telegram_user') return { delivered: false, seen: true };
+  // WhatsApp reports delivered + read receipts; Instagram only reports "seen" (no delivery receipt)
+  if (ch === 'zalo' || ch === 'facebook' || ch === 'whatsapp') return { delivered: true, seen: true };
+  if (ch === 'telegram_user' || ch === 'instagram') return { delivered: false, seen: true };
   return { delivered: false, seen: false };
 }
 

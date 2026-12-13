@@ -7,6 +7,7 @@
  */
 import { AccountInfo, ApiContext, ApiError } from '../types';
 import { tr } from '../../../shared/i18n';
+import { isBuiltInActionChannel, registeredChannelAction, type ChannelActionFn, type ChannelActionName } from './registry';
 
 export type ThreadType = 'user' | 'group';
 
@@ -48,6 +49,17 @@ export function requireOnline(acc: AccountInfo): void {
 
 export function unsupported(acc: AccountInfo, action: string): never {
     throw new ApiError(422, 'CHANNEL_UNSUPPORTED', tr('Kênh {{channel}} không hỗ trợ {{action}}', { channel: acc.channel, action }));
+}
+
+/**
+ * Registered module of a non built-in channel (WhatsApp, Instagram…, see ./registry.ts). Built-in channels → undefined
+ * (the flow of this file runs). A non built-in channel without this action → CHANNEL_UNSUPPORTED, never the Zalo flow.
+ */
+function channelModuleAction<K extends ChannelActionName>(acc: AccountInfo, name: K, label: string, optional = false): ChannelActionFn<K> | undefined {
+    if (isBuiltInActionChannel(acc.channel)) return undefined;
+    const fn = registeredChannelAction(acc.channel, name);
+    if (!fn && !optional) unsupported(acc, label);
+    return fn;
 }
 
 /**
@@ -124,6 +136,8 @@ export interface SendTextInput {
 
 export async function sendText(ctx: ApiContext, acc: AccountInfo, input: SendTextInput): Promise<any> {
     requireOnline(acc);
+    const own = channelModuleAction(acc, 'sendText', 'gửi tin nhắn');
+    if (own) return own(ctx, acc, input);
     const quote = input.quoteRow ? buildQuotePayload(input.quoteRow) : null;
     switch (acc.channel) {
         case CHANNELS.ZALO:
@@ -196,6 +210,8 @@ export interface SendFileInput {
 
 export async function sendFile(ctx: ApiContext, acc: AccountInfo, input: SendFileInput): Promise<any> {
     requireOnline(acc);
+    const own = channelModuleAction(acc, 'sendFile', 'gửi file');
+    if (own) return own(ctx, acc, input);
     const type = threadTypeNum(input.threadType);
     const quote = input.quoteRow ? buildQuotePayload(input.quoteRow) : null;
     switch (acc.channel) {
@@ -279,6 +295,8 @@ export async function sendImages(ctx: ApiContext, acc: AccountInfo, input: {
     topicId?: string;
 }): Promise<any> {
     requireOnline(acc);
+    const own = channelModuleAction(acc, 'sendImages', 'gửi ảnh');
+    if (own) return own(ctx, acc, input);
     const type = threadTypeNum(input.threadType);
     const quote = input.quoteRow ? buildQuotePayload(input.quoteRow) : null;
     const files = input.filePaths.filter(Boolean);
@@ -367,6 +385,8 @@ async function sendZaloVideo(ctx: ApiContext, acc: AccountInfo, input: SendFileI
 
 export async function sendSticker(ctx: ApiContext, acc: AccountInfo, threadId: string, threadType: ThreadType, stickerId: string | number, topicId?: string): Promise<any> {
     requireOnline(acc);
+    const own = channelModuleAction(acc, 'sendSticker', 'gửi sticker');
+    if (own) return own(ctx, acc, threadId, threadType, stickerId, topicId);
     if (acc.channel === CHANNELS.ZALO) {
         return ctx.call('zalo:sendSticker', { auth: await zaloAuth(ctx, acc.id), stickerId, threadId, type: threadTypeNum(threadType) });
     }
@@ -381,6 +401,9 @@ export async function sendSticker(ctx: ApiContext, acc: AccountInfo, threadId: s
 
 export async function sendLink(ctx: ApiContext, acc: AccountInfo, threadId: string, threadType: ThreadType, url: string, text?: string, topicId?: string): Promise<any> {
     requireOnline(acc);
+    // Optional: without its own sendLink the channel gets the plain-text fallback below.
+    const own = channelModuleAction(acc, 'sendLink', 'gửi link', true);
+    if (own) return own(ctx, acc, threadId, threadType, url, text, topicId);
     if (acc.channel === CHANNELS.ZALO) {
         return ctx.call('zalo:sendLink', { auth: await zaloAuth(ctx, acc.id), url, threadId, type: threadTypeNum(threadType), message: text || '' });
     }
@@ -393,6 +416,8 @@ export async function sendLink(ctx: ApiContext, acc: AccountInfo, threadId: stri
 /** Mirrors ChatWindow.handleUndo: unsend on the channel, then mark it in the DB. */
 export async function recall(ctx: ApiContext, acc: AccountInfo, row: any): Promise<void> {
     requireOnline(acc);
+    const own = channelModuleAction(acc, 'recall', 'thu hồi tin nhắn');
+    if (own) return own(ctx, acc, row);
     const threadId = String(row.thread_id);
     switch (acc.channel) {
         case CHANNELS.ZALO: {
@@ -427,6 +452,8 @@ export async function recall(ctx: ApiContext, acc: AccountInfo, row: any): Promi
 /** Mirrors the ChatWindow reaction: Zalo uses a reactionType code; 'NONE' = remove. */
 export async function react(ctx: ApiContext, acc: AccountInfo, row: any, emoji: string | null): Promise<void> {
     requireOnline(acc);
+    const own = channelModuleAction(acc, 'react', 'reaction');
+    if (own) return own(ctx, acc, row, emoji);
     const threadId = String(row.thread_id);
     switch (acc.channel) {
         case CHANNELS.ZALO: {
@@ -474,8 +501,12 @@ export function zaloReactionKey(emoji: string): string {
  * for the last message (Zalo) or calls the matching channel (FB/TG).
  */
 export async function markRead(ctx: ApiContext, acc: AccountInfo, threadId: string, threadType: ThreadType, lastRow: any | null): Promise<void> {
+    const own = channelModuleAction(acc, 'markRead', 'đánh dấu đã đọc', true);
+    if (own) return own(ctx, acc, threadId, threadType, lastRow);
     await ctx.call('db:markAsRead', { zaloId: acc.id, contactId: threadId });
     if (!acc.online) return;
+    // Non built-in channel without a markRead action: local mark only
+    if (!isBuiltInActionChannel(acc.channel)) return;
     try {
         switch (acc.channel) {
             case CHANNELS.ZALO: {
@@ -510,6 +541,8 @@ export async function markRead(ctx: ApiContext, acc: AccountInfo, threadId: stri
 
 export async function typing(ctx: ApiContext, acc: AccountInfo, threadId: string, threadType: ThreadType, topicId?: string): Promise<void> {
     requireOnline(acc);
+    const own = channelModuleAction(acc, 'typing', 'hiệu ứng đang gõ');
+    if (own) return own(ctx, acc, threadId, threadType, topicId);
     switch (acc.channel) {
         case CHANNELS.ZALO:
             await ctx.call('zalo:sendTyping', { auth: await zaloAuth(ctx, acc.id), threadId, type: threadTypeNum(threadType) });
@@ -580,6 +613,8 @@ function localMediaPath(row: any): string {
  */
 export async function forward(ctx: ApiContext, acc: AccountInfo, row: any, targets: ForwardTarget[]): Promise<any[]> {
     requireOnline(acc);
+    const own = channelModuleAction(acc, 'forward', 'chuyển tiếp tin nhắn');
+    if (own) return own(ctx, acc, row, targets);
     const kind = forwardKind(row);
     if (kind === 'unsupported') {
         throw new ApiError(422, 'CHANNEL_UNSUPPORTED', tr('Loại tin này chưa chuyển tiếp được qua API (chỉ văn bản, ảnh, video, file)'));
@@ -664,6 +699,8 @@ export async function downloadTelegramMedia(ctx: ApiContext, acc: AccountInfo, r
 
 export async function editMessage(ctx: ApiContext, acc: AccountInfo, row: any, text: string): Promise<any> {
     requireOnline(acc);
+    const own = channelModuleAction(acc, 'editMessage', 'sửa tin nhắn');
+    if (own) return own(ctx, acc, row, text);
     switch (acc.channel) {
         case CHANNELS.FACEBOOK:
             return ctx.call('fb:editMessage', { accountId: acc.id, messageId: String(row.msg_id), text });

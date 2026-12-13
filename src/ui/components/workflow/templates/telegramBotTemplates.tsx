@@ -1,6 +1,6 @@
 import { DEFAULT_CONFIGS } from '../nodes/workflowConfig';
 import type { WorkflowTemplate } from './workflowTemplates';
-import { BotIcon, BrainIcon, CalendarIcon, ChartIcon, ChatIcon, CreditCardIcon, InboxIcon, KeyIcon, LockIcon, ShieldIcon, ShoppingCartIcon, TruckIcon, UserCheckIcon, UsersIcon } from '@/components/common/icons';
+import { BotIcon, BrainIcon, CalendarIcon, ChartIcon, ChatIcon, CreditCardIcon, InboxIcon, KeyIcon, LockIcon, ShieldIcon, ShoppingCartIcon, UserCheckIcon, UsersIcon } from '@/components/common/icons';
 import { tr } from '../../../../shared/i18n';
 
 
@@ -208,7 +208,7 @@ export const TELEGRAM_BOT_TEMPLATES: WorkflowTemplate[] = [
 
   // ━━━━━ 6. Staff: /donhang <phone> → latest KiotViet order ━━━━━━━━━━━━━━━━━━━━━━━━━━
   {
-    id: 'tpl-bot-staff-order-lookup',
+    id: 'tpl-bot-staff-order-lookup', brand: 'kiotviet',
     name: tr('Nhân viên tra đơn KiotViet bằng /donhang'),
     description: tr('Nhân viên gõ /donhang kèm SĐT khách → Bot trả đơn mới nhất trong KiotViet. Chỉ Telegram ID có trong danh sách mới tra được: điền ID nhân viên ở bước "Là nhân viên?". Người khác nhận lại ID của mình để gửi quản lý.'),
     category: 'tich-hop',
@@ -243,37 +243,7 @@ export const TELEGRAM_BOT_TEMPLATES: WorkflowTemplate[] = [
     ],
   },
 
-  // ━━━━━ 7. /vandon <code>: GHN tracking ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-  {
-    id: 'tpl-bot-tracking-ghn',
-    name: tr('/vandon: khách tra vận đơn GHN'),
-    description: tr('Khách gõ /vandon kèm mã vận đơn GHN → Bot trả trạng thái và thời điểm cập nhật. Mã sai thì Bot hướng dẫn gõ lại.'),
-    category: 'tich-hop',
-    tags: ['telegram bot', 'GHN', tr('vận đơn'), tr('giao hàng')],
-    icon: <TruckIcon className="w-4 h-4" />,
-    difficulty: 'easy',
-    channel: 'telegram_bot',
-    nodes: [
-      { id: 'n1', type: 'tgbot.trigger.command', label: tr('Khách gõ /vandon mã'), position: { x: 300, y: 60 },
-        config: { ...DEFAULT_CONFIGS['tgbot.trigger.command'], command: 'vandon' } },
-      { id: 'n2', type: 'ghn.getTracking', label: tr('Tra trạng thái GHN'), position: { x: 300, y: 210 },
-        config: { ...DEFAULT_CONFIGS['ghn.getTracking'], orderCode: '{{ $trigger.args }}', continueOnError: true } },
-      { id: 'n3', type: 'logic.if', label: tr('Tra được vận đơn?'), position: { x: 300, y: 360 },
-        config: { left: '{{ $node.n2.status }}', operator: 'not_empty', right: '' } },
-      { id: 'n4', type: 'tgbot.action.sendMessage', label: tr('Gửi trạng thái vận đơn'), position: { x: 100, y: 520 },
-        config: botMessage(tr('🚚 Vận đơn GHN {{ $node.n2.orderCode }}\n\n📦 Trạng thái: {{ $node.n2.status }}\n🕒 Cập nhật lúc: {{ $node.n2.updatedDate }}\n\nCần hỗ trợ thêm gì không ạ? 😊')) },
-      { id: 'n5', type: 'tgbot.action.sendMessage', label: tr('Không tra được'), position: { x: 500, y: 520 },
-        config: botMessage(tr('Mình chưa tra được vận đơn "{{ $trigger.args }}". Gõ /vandon kèm mã vận đơn GHN, ví dụ: /vandon GAPN9X3K')) },
-    ],
-    edges: [
-      { id: 'e1', source: 'n1', target: 'n2' },
-      { id: 'e2', source: 'n2', target: 'n3' },
-      { id: 'e3', source: 'n3', sourceHandle: 'true', target: 'n4' },
-      { id: 'e4', source: 'n3', sourceHandle: 'false', target: 'n5' },
-    ],
-  },
-
-  // ━━━━━ 8. Welcome new group members ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  // ━━━━━ 7. Welcome new group members ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   {
     id: 'tpl-bot-welcome-member',
     name: tr('Chào thành viên mới vào nhóm'),
@@ -294,7 +264,7 @@ export const TELEGRAM_BOT_TEMPLATES: WorkflowTemplate[] = [
     ],
   },
 
-  // ━━━━━ 9. Approve join requests + rules in private ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  // ━━━━━ 8. Approve join requests + rules in private ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   {
     id: 'tpl-bot-approve-join',
     name: tr('Tự duyệt yêu cầu vào nhóm và nhắn nội quy'),
@@ -321,7 +291,7 @@ export const TELEGRAM_BOT_TEMPLATES: WorkflowTemplate[] = [
     ],
   },
 
-  // ━━━━━ 10. Block link spam in groups ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  // ━━━━━ 9. Block link spam in groups ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   {
     id: 'tpl-bot-anti-link-spam',
     name: tr('Chặn link spam trong nhóm'),
@@ -352,7 +322,7 @@ export const TELEGRAM_BOT_TEMPLATES: WorkflowTemplate[] = [
     ],
   },
 
-  // ━━━━━ 11. Payment received → Telegram group ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  // ━━━━━ 10. Payment received → Telegram group ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   {
     id: 'tpl-bot-payment-notify',
     name: tr('Nhận tiền → Báo nhóm Telegram'),
@@ -373,7 +343,7 @@ export const TELEGRAM_BOT_TEMPLATES: WorkflowTemplate[] = [
     ],
   },
 
-  // ━━━━━ 12. New POS order → Telegram group ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  // ━━━━━ 11. New POS order → Telegram group ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   {
     id: 'tpl-bot-pos-new-order',
     name: tr('Đơn mới từ phần mềm bán hàng → Báo nhóm Telegram'),
@@ -394,7 +364,7 @@ export const TELEGRAM_BOT_TEMPLATES: WorkflowTemplate[] = [
     ],
   },
 
-  // ━━━━━ 13. Morning post to a group / channel ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  // ━━━━━ 12. Morning post to a group / channel ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   {
     id: 'tpl-bot-scheduled-post',
     name: tr('Đăng tin mỗi sáng lên nhóm / kênh'),
@@ -415,7 +385,7 @@ export const TELEGRAM_BOT_TEMPLATES: WorkflowTemplate[] = [
     ],
   },
 
-  // ━━━━━ 14. Weekly poll ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  // ━━━━━ 13. Weekly poll ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   {
     id: 'tpl-bot-weekly-poll',
     name: tr('Bình chọn hằng tuần trong nhóm'),
@@ -440,7 +410,7 @@ export const TELEGRAM_BOT_TEMPLATES: WorkflowTemplate[] = [
     ],
   },
 
-  // ━━━━━ 15. Leave groups added by strangers ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  // ━━━━━ 14. Leave groups added by strangers ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   {
     id: 'tpl-bot-leave-unknown-group',
     name: tr('Bot tự rời nhóm lạ'),

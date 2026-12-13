@@ -10,6 +10,7 @@
 import { s } from '../schema';
 import { ApiContext, ApiError, route, RouteDef } from '../types';
 import { accountParams, mapConversation, mapMessage, notFound, offsetPage, pageShape } from './common';
+import { publicNote } from '../../../shared/crm/noteAttachments';
 import { tr } from '../../../shared/i18n';
 
 const contactParams = s.object({ accountId: s.id(), contactId: s.id() });
@@ -109,7 +110,7 @@ export function crmRoutes(): RouteDef[] {
                 return {
                     ...mapConversation(c.contact),
                     labels: labels?.labels || [],
-                    notes: notes?.notes || [],
+                    notes: (notes?.notes || []).map(publicNote),
                     recent_messages: (msgs?.messages || []).map(mapMessage),
                 };
             },
@@ -151,7 +152,8 @@ export function crmRoutes(): RouteDef[] {
             params: contactParams,
             handler: async ctx => {
                 const acc = await ctx.account(ctx.params.accountId);
-                return (await ctx.call('crm:getNotes', { zaloId: acc.id, contactId: ctx.params.contactId }))?.notes || [];
+                // Image paths stay inside the app: the API lists name / size only
+                return ((await ctx.call('crm:getNotes', { zaloId: acc.id, contactId: ctx.params.contactId }))?.notes || []).map(publicNote);
             },
         }),
         route({

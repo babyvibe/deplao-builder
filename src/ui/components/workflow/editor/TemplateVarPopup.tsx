@@ -5,6 +5,8 @@ import { NodeIconTile } from '../nodes/nodeVisuals';
 import { buildVarCatalog, TemplateVarGroup, TemplateVarInfo, VarNode } from './templateVars';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { Input } from '@/components/ui';
+import { useOverlayMotion } from '@/components/ui/dialog';
 
 interface Props {
   open: boolean;
@@ -38,6 +40,7 @@ function matches(v: TemplateVarInfo, q: string): boolean {
 }
 
 export default function TemplateVarPopup({ open, onClose, onSelect, triggerTypes, upstreamNodes, suggestedKeys, fieldLabel }: Props) {
+  const motionRef = useOverlayMotion('dialog');
   const [search, setSearch] = useState('');
   const [activeGroup, setActiveGroup] = useState<TemplateVarGroup | 'all'>('all');
   const searchRef = useRef<HTMLInputElement>(null);
@@ -77,20 +80,20 @@ export default function TemplateVarPopup({ open, onClose, onSelect, triggerTypes
     <button key={`${v.group}:${v.key}`} type="button" onClick={() => pick(v)} className="wf-var-row group">
       <span className="flex-1 min-w-0">
         <span className="flex items-center gap-2 min-w-0">
-          <span className="text-[13px] font-semibold wf-text truncate">{v.label}</span>
+          <span className="text-13 font-semibold wf-text truncate">{v.label}</span>
           {v.isPattern && <span className="wf-badge !h-4 flex-shrink-0" data-tone="yellow">{tr('SỬA SAU KHI CHÈN')}</span>}
         </span>
-        {v.description && <span className="block mt-0.5 text-[11.5px] leading-[1.05rem] wf-muted">{v.description}</span>}
-        {v.example && <span className="block mt-0.5 text-[11px] wf-faint">{trx('VD: <0>{{example}}</0>', { 0: <span className="font-mono" />, example: v.example })}</span>}
+        {v.description && <span className="block mt-0.5 text-11.5 leading-[1.05rem] wf-muted">{v.description}</span>}
+        {v.example && <span className="block mt-0.5 text-11 wf-faint">{trx('VD: <0>{{example}}</0>', { 0: <span className="font-mono" />, example: v.example })}</span>}
       </span>
-      <code className="wf-var flex-shrink-0 max-w-[45%] truncate !text-[11px] !px-1.5 !py-0.5" title={`{{ ${v.key} }}`}>{`{{ ${v.key} }}`}</code>
+      <code className="wf-var flex-shrink-0 max-w-[45%] truncate !text-11 !px-1.5 !py-0.5" title={`{{ ${v.key} }}`}>{`{{ ${v.key} }}`}</code>
     </button>
   );
 
   return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+    <div ref={motionRef} className="fixed inset-0 z-[9999] flex items-center justify-center p-4" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="absolute inset-0 bg-black/50 backdrop-blur-sm pointer-events-none" />
-      <div className="relative wf-panel border rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+      <div data-overlay-panel className="relative wf-panel border rounded-2xl shadow-2xl flex flex-col overflow-hidden"
         style={{ width: 'min(48rem, 96vw)', height: 'min(40rem, 88vh)' }}>
         {/* Header */}
         <div className="wf-panel__header flex items-center gap-3 px-5 py-3.5">
@@ -114,7 +117,7 @@ export default function TemplateVarPopup({ open, onClose, onSelect, triggerTypes
                 className="wf-choice !gap-2 !px-2.5 !py-1.5" data-active={String(activeGroup === g.id)}>
                 <span className="wf-muted flex-shrink-0">{g.id === 'all' ? <SearchIcon className="w-3.5 h-3.5" /> : GROUP_ICON[g.id]}</span>
                 <span className="wf-choice__title flex-1 truncate !text-xs">{g.label}</span>
-                <span className="text-[10.5px] font-semibold wf-faint tabular-nums">{g.count}</span>
+                <span className="text-10.5 font-semibold wf-faint tabular-nums">{g.count}</span>
               </button>
             ))}
           </div>
@@ -124,8 +127,8 @@ export default function TemplateVarPopup({ open, onClose, onSelect, triggerTypes
             <div className="px-4 pt-3 pb-2.5 border-b border-[color:var(--wf-panel-border)]">
               <div className="relative">
                 <SearchIcon className="w-4 h-4 wf-faint absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input ref={searchRef} value={search} onChange={e => setSearch(e.target.value)}
-                  placeholder={tr('Tìm theo tên, cú pháp, mô tả…')} className="wf-input !pl-9" />
+                <Input ref={searchRef} value={search} onChange={e => setSearch(e.target.value)}
+                  placeholder={tr('Tìm theo tên, cú pháp, mô tả…')} className="!pl-9" />
               </div>
             </div>
             <div className="flex-1 overflow-y-auto px-3 py-3 space-y-4">

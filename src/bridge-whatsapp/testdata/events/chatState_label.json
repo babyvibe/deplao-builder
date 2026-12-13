@@ -1,0 +1,12 @@
+[
+  {
+    "type": "chatState",
+    "data": {
+      "chat": "222222222222222@lid",
+      "action": "label",
+      "timestamp": 1765500000000,
+      "labelId": "5",
+      "labeled": true
+    }
+  }
+]

@@ -139,7 +139,7 @@ function CopilotPreview({ item, versions, ctx, isLight, busy, onSelect, onApply,
             ))}
           </div>
         </div>
-        <p className="mt-1.5 text-[14px] font-semibold wf-text leading-snug">{proposal.title || tr('Đề xuất v{{version}}', { version: item.version })}</p>
+        <p className="mt-1.5 text-14 font-semibold wf-text leading-snug">{proposal.title || tr('Đề xuất v{{version}}', { version: item.version })}</p>
         {proposal.summary && <p className="mt-0.5 text-xs wf-muted leading-relaxed">{proposal.summary}</p>}
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           <span className="wf-badge" data-tone={primaryMode === 'replace' && !canvasEmpty ? 'orange' : 'gray'}>
@@ -155,7 +155,7 @@ function CopilotPreview({ item, versions, ctx, isLight, busy, onSelect, onApply,
       </div>
 
       {/* Mini diagram */}
-      <div className="relative flex-1 min-h-[220px] wf-canvas wf-preview">
+      <div className="relative flex-1 min-h-[13.75rem] wf-canvas wf-preview">
         <ReactFlowProvider key={`${item.id}:${primaryMode}`}>
           <ReactFlow
             nodes={flow.nodes}
@@ -220,7 +220,7 @@ function CopilotPreview({ item, versions, ctx, isLight, busy, onSelect, onApply,
                 <div key={`${kind}:${node.id}`} className="flex items-center gap-2 min-w-0" style={kind === 'removed' ? { opacity: 0.6 } : undefined}>
                   <NodeIconTile type={node.type} size="sm" showChannel={false} />
                   <span className={`text-xs font-medium wf-text truncate ${kind === 'removed' ? 'line-through' : ''}`}>{node.label || getNodeLabel(node.type)}</span>
-                  <span className="text-[11px] wf-faint truncate hidden xl:inline">{getNodeLabel(node.type)}</span>
+                  <span className="text-11 wf-faint truncate hidden xl:inline">{getNodeLabel(node.type)}</span>
                   <span className="wf-badge !h-4 ml-auto flex-shrink-0" data-tone={CHANGE_BADGE[kind].tone}>{CHANGE_BADGE[kind].text}</span>
                 </div>
               ))}

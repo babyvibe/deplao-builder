@@ -12,6 +12,7 @@ import { Spinner } from '@/components/common/PageLoading';
 import { CheckIcon, AlertIcon } from '@/components/common/icons';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { Input } from '@/components/ui';
 
 interface Props {
   onSuccess: () => void;
@@ -121,7 +122,7 @@ export default function TelegramBotLoginStep({ onSuccess, onBack }: Props) {
       {/* Instructions */}
       <div className="bg-blue-900/20 border border-blue-700/30 rounded-xl p-4">
         <p className="text-blue-300 text-xs font-semibold mb-2">{tr('🤖 Tạo Bot Telegram')}</p>
-        <ol className="text-blue-400 text-[11px] space-y-1.5 list-decimal list-inside leading-relaxed">
+        <ol className="text-blue-400 text-11 space-y-1.5 list-decimal list-inside leading-relaxed">
           <li>{trx('Mở Telegram, tìm <0>@BotFather</0>', { 0: <strong /> })}</li>
           <li>{trx('Gửi lệnh <0>/newbot</0> và làm theo hướng dẫn', { 0: <strong /> })}</li>
           <li>{trx('Copy <0>Bot Token</0> (dạng: <1>123456:ABC-DEF...</1>)', { 0: <strong />, 1: <code className="bg-card px-1 rounded" /> })}</li>
@@ -132,12 +133,12 @@ export default function TelegramBotLoginStep({ onSuccess, onBack }: Props) {
       {/* Token input */}
       <div>
         <label className="text-foreground/80 text-xs font-medium mb-1.5 block">{tr('Bot Token')}</label>
-        <input
+        <Input
           type="text"
           value={botToken}
           onChange={e => { setBotToken(e.target.value); setError(''); setBotInfo(null); }}
           placeholder="7123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw"
-          className="w-full bg-muted border border-input rounded-lg px-3 py-2.5 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500 transition-colors"
+          className="w-full"
           disabled={validating || saving}
         />
       </div>
@@ -164,7 +165,7 @@ export default function TelegramBotLoginStep({ onSuccess, onBack }: Props) {
               <p className="text-xs">{botInfo.first_name}</p>
             </div>
           </div>
-          <p className="text-green-800 text-[14px] mt-3">
+          <p className="text-green-800 text-14 mt-3">
             {tr('✅ Bot hợp lệ! Nhấn "Kết nối" để thêm vào app.')}
           </p>
         </div>
@@ -172,7 +173,7 @@ export default function TelegramBotLoginStep({ onSuccess, onBack }: Props) {
 
       {/* Warning */}
       <div className="bg-yellow-900/20 border border-yellow-700/30 rounded-xl p-3">
-        <p className="text-yellow-300 text-[11px] leading-relaxed">
+        <p className="text-yellow-300 text-11 leading-relaxed">
           {trx('⚠️ <0>Lưu ý:</0> Bot chỉ thấy tin nhắn từ lúc khách bấm "Start" trở đi, không có lịch sử cũ. Nếu dùng trong nhóm, cần tắt Privacy Mode ở BotFather để bot thấy hết tin nhắn.', { 0: <strong /> })}
         </p>
       </div>
@@ -181,7 +182,7 @@ export default function TelegramBotLoginStep({ onSuccess, onBack }: Props) {
       <div className="flex gap-3 pt-2">
         <button
           onClick={onBack}
-          className="flex-1 px-4 py-2.5 bg-muted hover:bg-accent text-foreground/80 text-sm rounded-lg transition-colors"
+          className="flex-1 px-4 py-2.5 bg-muted hover:bg-accent text-foreground/80 text-sm rounded-lg transition-colors press"
         >
           {tr('Quay lại')}
         </button>
@@ -189,7 +190,7 @@ export default function TelegramBotLoginStep({ onSuccess, onBack }: Props) {
           <button
             onClick={handleValidate}
             disabled={!botToken.trim() || validating}
-            className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white text-sm rounded-lg transition-colors disabled:opacity-50"
+            className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white text-sm rounded-lg transition-colors disabled:opacity-50 press"
           >
             {validating ? <>{trx('<0/> Đang kiểm tra...', { 0: <Spinner size={4} /> })}</> : tr('Kiểm tra Token')}
           </button>
@@ -197,7 +198,7 @@ export default function TelegramBotLoginStep({ onSuccess, onBack }: Props) {
           <button
             onClick={handleSave}
             disabled={saving}
-            className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-green-600 hover:bg-green-500 text-white text-sm rounded-lg transition-colors disabled:opacity-50"
+            className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-green-600 hover:bg-green-500 text-white text-sm rounded-lg transition-colors disabled:opacity-50 press"
           >
             {saving ? <>{trx('<0/> Đang lưu...', { 0: <Spinner size={4} /> })}</> : tr('Kết nối Bot')}
           </button>

@@ -1,6 +1,7 @@
 import React, { Suspense, useCallback, useEffect, useState, useRef } from 'react';
 import TopBar from './components/layout/topbar/TopBar';
 import Sidebar from './components/layout/sidebar/Sidebar';
+import MainNavBar from './components/layout/nav/MainNavBar';
 import AccountPanel from './components/layout/sidebar/AccountPanel';
 import ConversationList from './components/chat/conversations/ConversationList';
 import ChatHeader from './components/chat/header/ChatHeader';
@@ -17,6 +18,7 @@ import PluginPagesHost from './components/plugins/runtime/PluginPagesHost';
 import PluginChatPanel from './components/plugins/contributions/PluginChatPanel';
 import { initPluginStore } from './store/plugins/pluginStore';
 import AIQuickPanel from './components/integration/ai/AIQuickPanel';
+import ConversationNotesPanel from './components/chat/notes/ConversationNotesPanel';
 import ReminderNotification, { type ReminderData } from './components/chat/reminders/ReminderNotification';
 import {
   ERP_EVENT_EMOJI, erpReminderHeading, erpReminderNote, erpReminderWhen, isErpReminderForMe, isMissedErpReminder,
@@ -41,6 +43,9 @@ import { useShallow } from 'zustand/react/shallow';
 import { useCRMStore } from './store/crm/crmStore';
 import { useZaloEvents } from './hooks/chat/useZaloEvents';
 import { useChatEvents } from './hooks/chat/useChatEvents';
+import { useNhanhShipEvents } from './hooks/integrations/useNhanhShipEvents';
+import { useNhanhShipNotify } from './hooks/integrations/useNhanhShipNotify';
+import ShipCenterPopup from './components/integration/nhanhship/center/ShipCenterPopup';
 import { useMessagesSyncedReload } from './hooks/chat/useMessagesSyncedReload';
 import { useFacebookViewingChat } from './hooks/chat/useFacebookViewingChat';
 import { useChatDisplayEffects } from './hooks/chat/useChatDisplay';
@@ -49,6 +54,7 @@ import { useCampaignAutoStopNotice } from './hooks/crm/useCampaignAutoStopNotice
 import { usePluginNotifications } from './hooks/plugins/usePluginNotifications';
 import ipc, { buildZaloAuth } from './lib/ipc';
 import { onUiSettled, reportUiSettledWhenReady } from '@/lib/app/startupSettled';
+import { applyRootFontPx, rem, rootFontPxFor, uiScale } from '@/lib/app/uiScale';
 import { scheduleEmojiGlyphWarmup } from '@/lib/chat/composer/emojiWarmup';
 import { openConversation } from './lib/chat/conversations/openConversation';
 import { getFilteredUnreadCount } from './lib/notifications/badgeUtils';
@@ -69,7 +75,8 @@ import {
 import LockScreen from './components/auth/lock/LockScreen';
 import { Spinner } from '@/components/common/PageLoading';
 import { GlobeIcon } from '@/components/common/icons';
-import { CHANNEL, isZalo, isNonZalo, isFacebook } from '@/lib/channels/channelHelper';
+import { Dialog } from '@/components/ui';
+import { CHANNEL, isZalo, isNonZalo, isFacebook, isTelegram } from '@/lib/channels/channelHelper';
 import { tr } from '../shared/i18n';
 import { applyAppFont } from '@/lib/app/appFont';
 
@@ -254,7 +261,10 @@ export default function App() {
   })));
   const themeMode = useAppStore(s => s.themeMode);
   const fontFamily = useAppStore(s => s.fontFamily);
+  const fontSizeAuto = useAppStore(s => s.fontSizeAuto);
   const activePluginPanel = useAppStore(s => s.activePluginPanel);
+  const showNotesPanel = useAppStore(s => s.showNotesPanel);
+  const setShowNotesPanel = useAppStore(s => s.setShowNotesPanel);
   const setActivePluginPanel = useAppStore(s => s.setActivePluginPanel);
   // Plugin: sidebar pages, chat panel, composer buttons of enabled plugins (empty if there is no plugin).
   useEffect(() => initPluginStore(), []);
@@ -301,6 +311,8 @@ export default function App() {
   });
   const [sidebarResizing, setSidebarResizing] = useState(false);
   const sidebarResizingRef = useRef(false);
+  // Widths are stored in px at the 16 px root (the unit already saved in settings), so the bounds stay as they are.
+  // The width is rendered with rem(), and the drag delta is divided by uiScale() to follow the cursor at any root size.
   const MIN_SIDEBAR_WIDTH = 240;
   const MAX_SIDEBAR_WIDTH = 480;
 
@@ -321,7 +333,7 @@ export default function App() {
     const startWidth = sidebarWidth;
     let lastX = startX;
     let frame = 0;
-    const widthAt = (x: number) => Math.max(MIN_SIDEBAR_WIDTH, Math.min(MAX_SIDEBAR_WIDTH, startWidth + (x - startX)));
+    const widthAt = (x: number) => Math.max(MIN_SIDEBAR_WIDTH, Math.min(MAX_SIDEBAR_WIDTH, startWidth + (x - startX) / uiScale()));
     // While dragging the column is resized directly, once per frame; the width state is set on release. Setting it on every
     // mouse move re-rendered the whole app (conversation list, chat window…) dozens of times per second.
     const onMouseMove = (ev: MouseEvent) => {
@@ -330,7 +342,7 @@ export default function App() {
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        if (sidebarColumnRef.current) sidebarColumnRef.current.style.width = `${widthAt(lastX)}px`;
+        if (sidebarColumnRef.current) sidebarColumnRef.current.style.width = rem(widthAt(lastX));
       });
     };
     const onMouseUp = () => {
@@ -378,10 +390,47 @@ export default function App() {
   // ─── Cài đặt → Hội thoại: anti-peeking, message size, wallpaper, Ctrl+Shift+H ─
   useChatDisplayEffects();
 
-  // ─── Sync font size scale to <html> element ──────────────────────────────
+  // ─── Sync root font size to <html>: manual scale, or automatic by screen size ─
   useEffect(() => {
-    document.documentElement.style.fontSize = `${16 * fontSizeScale}px`;
-  }, [fontSizeScale]);
+    const apply = () => applyRootFontPx(rootFontPxFor({
+      auto: fontSizeAuto, scale: fontSizeScale, screenWidth: window.screen.width, screenHeight: window.screen.height,
+    }));
+    apply();
+    if (!fontSizeAuto) return;
+    // The automatic size follows the screen the window is on. Re-apply (once per frame) when the window
+    // is resized, when the screen itself changes, and when the display scale (devicePixelRatio) changes.
+    let frame = 0;
+    const onChange = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        apply();
+      });
+    };
+    // Screen is an EventTarget at runtime (Chromium), but its TypeScript type does not say so
+    const screenEvents = window.screen as unknown as EventTarget;
+    const hasScreenEvent = 'onchange' in window.screen;
+    // A media query on the current devicePixelRatio fires once the ratio changes; re-arm it with the new ratio
+    let dprQuery: MediaQueryList | null = null;
+    const armDpr = () => {
+      dprQuery?.removeEventListener('change', onDprChange);
+      dprQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+      dprQuery.addEventListener('change', onDprChange);
+    };
+    const onDprChange = () => {
+      onChange();
+      armDpr();
+    };
+    window.addEventListener('resize', onChange);
+    if (hasScreenEvent) screenEvents.addEventListener('change', onChange);
+    armDpr();
+    return () => {
+      window.removeEventListener('resize', onChange);
+      if (hasScreenEvent) screenEvents.removeEventListener('change', onChange);
+      dprQuery?.removeEventListener('change', onDprChange);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [fontSizeScale, fontSizeAuto]);
 
   // ─── Lock screen: check status on mount ─────────────────────────────────
   useEffect(() => {
@@ -576,6 +625,10 @@ export default function App() {
 
   // Register unified multi-channel event listeners (FB → chatStore)
   useChatEvents();
+  // Ship Nhanh: connection state, order / ticket changes, chat cards, resync (mount once)
+  useNhanhShipEvents();
+  // Ship Nhanh: in-app card / OS notification for order updates, the "while you were away" card and the token reminder
+  useNhanhShipNotify();
   // Employee: a bulk sync finished on the Boss (Zalo phone, Facebook history, Telegram) → reload the list + the open conversation
   useMessagesSyncedReload();
   // The Facebook chat on screen → main (encrypted chats exchange typing only while one is shown)
@@ -758,7 +811,8 @@ export default function App() {
           }
         }).catch(() => {});
       });
-    } else {
+    } else if (isZalo(channel) || isTelegram(channel)) {
+      // WhatsApp / Instagram have no first-open init yet: never run the Zalo init for them
       checkAccountInitNeeds(accountId).then(needs => {
         if (needs.any) {
           setAccountInitId(accountId);
@@ -1786,10 +1840,12 @@ export default function App() {
     <div className="h-screen flex flex-col bg-background overflow-hidden">
       <TopBar />
       <EmployeeConnectionBanner />
+      {/* Full view: the main menu becomes a horizontal tab bar above the page */}
+      {sidebarExpanded && <MainNavBar />}
 
       <div className="flex flex-1 overflow-hidden">
         {/* Left sidebar: account list + nav */}
-        <Sidebar onAddAccount={() => setAddAccountModalOpen(true)} />
+        {!(view === 'chat' && sidebarExpanded) && <Sidebar onAddAccount={() => setAddAccountModalOpen(true)} />}
 
         {/* Account panel (sidebar expanded): only shown in the chat view */}
         {view === 'chat' && sidebarExpanded && (
@@ -1803,7 +1859,7 @@ export default function App() {
               {/* Responsive: On small screens, show either list OR chat (Telegram-style) */}
               {(!isMobile || !mobileShowChat) && (
                 <>
-                  <div ref={sidebarColumnRef} data-sidebar data-sidebar-width={sidebarWidth} style={{ width: sidebarWidth, flexShrink: 0 }} className="relative">
+                  <div ref={sidebarColumnRef} data-sidebar data-sidebar-width={sidebarWidth} style={{ width: rem(sidebarWidth), flexShrink: 0 }} className="relative">
                     <RenderErrorBoundary name="conversation-list" resetKeys={[activeAccountId]}>
                       <ConversationList />
                     </RenderErrorBoundary>
@@ -1844,6 +1900,12 @@ export default function App() {
                       {/* Telegram channel post comments: overlay on the channel + composer (the channel keeps its scroll position below) */}
                       <TelegramPostDiscussionHost activeAccountId={activeAccountId} activeThreadId={activeThreadId} />
                     </div>
+                    {/* Conversation notes: over the chat like the panels below; clicking the chat keeps it open */}
+                    {showNotesPanel && activeAccountId && activeThreadId && (
+                      <RenderErrorBoundary name="notes-panel" variant="panel" resetKeys={chatResetKeys} onClose={() => setShowNotesPanel(false)}>
+                        <ConversationNotesPanel accountId={activeAccountId} threadId={activeThreadId} onClose={() => setShowNotesPanel(false)} />
+                      </RenderErrorBoundary>
+                    )}
                     {/* Group board panel */}
                     {showGroupBoard && activeThreadId && activeAccountId && (() => {
                       const contact = activeContact;
@@ -1889,7 +1951,7 @@ export default function App() {
                     {/* Right panel: integration quick panel */}
                     {showIntegrationQuickPanel && (
                         <div
-                            className="absolute inset-y-0 right-0 z-40 max-w-[92vw] overflow-hidden"
+                            className="absolute inset-y-0 right-0 z-40 max-w-[min(92vw,100%)] overflow-hidden"
                             onClick={(e) => e.stopPropagation()}
                         >
                           <RenderErrorBoundary name="integration-panel" variant="panel" resetKeys={chatResetKeys} onClose={closeRightInfoOverlay}>
@@ -1965,11 +2027,13 @@ export default function App() {
       <GlobalNotificationToast />
 
       {erpPermissionDialog && (
-        <div className="fixed inset-0 z-[70] bg-black/65 backdrop-blur-sm flex items-center justify-center p-4" onClick={hideErpPermissionDialog}>
-          <div
-            onClick={e => e.stopPropagation()}
-            className={`w-full max-w-md rounded-2xl border shadow-2xl overflow-hidden ${theme === 'light' ? 'bg-white border-red-200 shadow-gray-400/30' : 'bg-popover border-border shadow-black/60'}`}
-          >
+        <Dialog
+          open
+          onOpenChange={(next) => { if (!next) hideErpPermissionDialog(); }}
+          size="sm"
+          className={theme === 'light' ? 'border-red-200 bg-white shadow-gray-400/30' : 'border-border bg-popover shadow-black/60'}
+        >
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <div className={`px-5 py-4 border-b ${theme === 'light' ? 'border-red-100 bg-red-50/80' : 'border-border bg-red-500/10'}`}>
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-start gap-3 min-w-0">
@@ -1981,7 +2045,7 @@ export default function App() {
                 </div>
                 <button
                   onClick={hideErpPermissionDialog}
-                  className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${theme === 'light' ? 'text-muted-foreground hover:text-gray-700 hover:bg-white' : 'text-muted-foreground hover:text-foreground hover:bg-card'}`}
+                  className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${theme === 'light' ? 'text-muted-foreground hover:text-gray-700 hover:bg-white' : 'text-muted-foreground hover:text-foreground hover:bg-card'} press-sm`}
                 >
                   ✕
                 </button>
@@ -1994,21 +2058,21 @@ export default function App() {
               </p>
               {erpPermissionDialog.details && (
                 <div className={`rounded-xl border px-3 py-2 ${theme === 'light' ? 'border-gray-200 bg-gray-50' : 'border-border bg-card'}`}>
-                  <p className={`text-[11px] uppercase tracking-wider mb-1 ${theme === 'light' ? 'text-muted-foreground' : 'text-muted-foreground'}`}>{tr('Chi tiết')}</p>
+                  <p className={`text-11 uppercase tracking-wider mb-1 ${theme === 'light' ? 'text-muted-foreground' : 'text-muted-foreground'}`}>{tr('Chi tiết')}</p>
                   <p className={`text-xs break-words ${theme === 'light' ? 'text-muted-foreground' : 'text-foreground/80'}`}>{erpPermissionDialog.details}</p>
                 </div>
               )}
               <div className="flex justify-end">
                 <button
                   onClick={hideErpPermissionDialog}
-                  className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-sm font-medium transition-colors"
+                  className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-sm font-medium transition-colors press"
                 >
                   {tr('Đã hiểu')}
                 </button>
               </div>
             </div>
           </div>
-        </div>
+        </Dialog>
       )}
 
       {/* Reminder Notification (queue: Zalo appointment reminders + Task management calendar) */}
@@ -2034,6 +2098,9 @@ export default function App() {
 
       {/* New message notification inside the app (top right corner, below the title bar) */}
       <InAppMessageToasts belowFriendRequest={friendRequestQueue.length > 0} />
+
+      {/* Ship Nhanh center popup (top-bar button, chat card "Chi tiết") */}
+      <ShipCenterPopup />
 
       {/* Telegram bot Mini App (runs inside the app) + the Telegram login box of the bot button */}
       <TelegramMiniAppHost />

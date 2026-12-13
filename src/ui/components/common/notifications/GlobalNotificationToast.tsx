@@ -1,6 +1,8 @@
 /**
  * The app-wide toast (showNotification: "Đã sao chép", errors…). Subscribes to the notification itself: when the app root read
  * it, every toast (and its auto-hide) re-rendered the whole app (conversation list, chat window, composer…).
+ * Layer `z-[10000]`: above every kit layer (Dialog, Popover… `z-[9999]`), so a toast fired while a dialog is open is not
+ * hidden under its backdrop. The lock screen replaces the whole app tree, so the two never show together.
  */
 import { useShallow } from 'zustand/react/shallow';
 import { useAppStore } from '@/store/app/appStore';
@@ -14,8 +16,8 @@ export default function GlobalNotificationToast() {
   return (
     <div
       onClick={hideNotification}
-      className={`fixed top-6 right-6 z-50 max-w-sm w-[calc(100vw-3rem)] cursor-pointer
-        flex items-start gap-3 pl-4 pr-3 py-3.5 rounded-2xl shadow-2xl transition-all
+      className={`fixed top-6 right-6 z-[10000] max-w-sm w-[calc(100vw-3rem)] cursor-pointer
+        flex items-start gap-3 pl-4 pr-3 py-3.5 rounded-2xl shadow-2xl transition-[color,background-color,border-color,box-shadow]
         ${theme === 'light'
           ? 'bg-white border border-gray-200 shadow-gray-300/50'
           : 'bg-background border border-border/70 shadow-black/60'
@@ -44,7 +46,7 @@ export default function GlobalNotificationToast() {
 
       {/* Text */}
       <div className="flex-1 min-w-0 pt-0.5">
-        <p className={`text-[10px] font-semibold uppercase tracking-widest mb-0.5
+        <p className={`text-10 font-semibold uppercase tracking-widest mb-0.5
           ${notification.type === 'success' ? 'text-green-500'
           : notification.type === 'error'   ? 'text-red-500'
           : notification.type === 'warning' ? 'text-amber-500'
@@ -66,8 +68,8 @@ export default function GlobalNotificationToast() {
         className={`flex-shrink-0 mt-0.5 w-6 h-6 flex items-center justify-center rounded-full transition-colors
           ${theme === 'light'
             ? 'text-muted-foreground hover:text-muted-foreground hover:bg-gray-100'
-            : 'text-muted-foreground hover:text-foreground/80 hover:bg-muted/60'}`}>
-        <svg width="9" height="9" viewBox="0 0 10 10" fill="currentColor">
+            : 'text-muted-foreground hover:text-foreground/80 hover:bg-muted/60'} press-sm`}>
+        <svg width="0.5625rem" height="0.5625rem" viewBox="0 0 10 10" fill="currentColor">
           <path d="M6.06 5l2.47-2.47A.75.75 0 007.47 1.47L5 3.94 2.53 1.47A.75.75 0 001.47 2.53L3.94 5 1.47 7.47a.75.75 0 001.06 1.06L5 6.06l2.47 2.47a.75.75 0 001.06-1.06L6.06 5z"/>
         </svg>
       </button>

@@ -8,7 +8,7 @@
  * read-only); can only edit/run a workflow when every account it applies to is within the key's scope.
  */
 import { s } from '../schema';
-import { ApiContext, ApiError, Principal, route, RouteDef } from '../types';
+import { API_CHANNELS, ApiContext, ApiError, Principal, route, RouteDef } from '../types';
 import { accountAllowed } from '../auth/ApiAuth';
 import { notFound } from './common';
 import { tr } from '../../../shared/i18n';
@@ -57,7 +57,7 @@ const workflowBody = s.object({
     name: s.string().min(1).max(200),
     description: s.string().max(2000).default(''),
     enabled: s.boolean().default(false),
-    channel: s.enum(['zalo', 'facebook', 'telegram_user', 'telegram_bot'] as const).default('zalo'),
+    channel: s.enum(API_CHANNELS).default('zalo'),
     account_ids: s.array(s.id()).max(200).default([]).describe(tr('Tài khoản áp dụng; rỗng = mọi tài khoản')),
     nodes: s.array(s.any('object')).max(500).describe(tr('Node theo định dạng của trình soạn workflow (xem GET /workflows/node-types)')),
     edges: s.array(s.any('object')).max(2000),

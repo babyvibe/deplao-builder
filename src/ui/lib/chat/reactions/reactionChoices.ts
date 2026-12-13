@@ -1,7 +1,7 @@
 import React from 'react';
 import ipc from '@/lib/ipc';
 import { EMOJI_TO_REACTION } from '@/lib/chat/messages/emojiUtils';
-import { isFacebook, isTelegram } from '@/lib/channels/channelHelper';
+import { isFacebook, isInstagram, isTelegram, isWhatsApp, isZalo } from '@/lib/channels/channelHelper';
 import { DEFAULT_TELEGRAM_REACTIONS, normalizeTelegramReaction } from '../../../../shared/telegram/telegramReactions';
 
 /**
@@ -40,6 +40,14 @@ export const TELEGRAM_QUICK_COUNT = 6;
  */
 export const TELEGRAM_PREFERRED_QUICK: string[] = REACTION_SLOTS.map((reaction) => reaction.telegram);
 
+/** WhatsApp's quick reactions and a wider picker row (WhatsApp accepts any single emoji). */
+export const WHATSAPP_QUICK_REACTIONS: string[] = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+export const WHATSAPP_ALL_REACTIONS: string[] = [...WHATSAPP_QUICK_REACTIONS, '🔥', '👏', '🎉', '😍', '🤔', '😡', '👎', '💯', '🙌', '😊'];
+
+/** Instagram's quick reactions and a wider picker row (one reaction per person, any emoji). */
+export const INSTAGRAM_QUICK_REACTIONS: string[] = ['❤️', '😂', '😮', '😢', '😡', '👍'];
+export const INSTAGRAM_ALL_REACTIONS: string[] = [...INSTAGRAM_QUICK_REACTIONS, '🔥', '👏', '🎉', '😍', '🙏', '👎', '💯', '🙌', '😊'];
+
 export function getReactionChoices(channel: string | undefined, telegramReactions: readonly string[]): { quick: string[]; all: string[] } {
   if (isTelegram(channel)) {
     // A group / channel allows only some reactions → drop the ones not allowed, fill up with the next allowed reactions
@@ -52,7 +60,13 @@ export function getReactionChoices(channel: string | undefined, telegramReaction
     return { quick, all: unique([...quick, ...telegramReactions]) };
   }
   if (isFacebook(channel)) return { quick: FACEBOOK_QUICK_REACTIONS, all: FACEBOOK_ALL_REACTIONS };
-  return { quick: ZALO_QUICK_REACTIONS, all: ZALO_ALL_REACTIONS };
+  if (isZalo(channel)) return { quick: ZALO_QUICK_REACTIONS, all: ZALO_ALL_REACTIONS };
+  // WhatsApp: any emoji, one per person per message; the quick row is WhatsApp's own six
+  if (isWhatsApp(channel)) return { quick: WHATSAPP_QUICK_REACTIONS, all: WHATSAPP_ALL_REACTIONS };
+  // Instagram: any emoji, one per person per message
+  if (isInstagram(channel)) return { quick: INSTAGRAM_QUICK_REACTIONS, all: INSTAGRAM_ALL_REACTIONS };
+  // Unknown channels have no list: never fall back to Zalo's reaction types
+  return { quick: [], all: [] };
 }
 
 /** The same reaction even when the display variant differs ("❤" / "❤️"). */

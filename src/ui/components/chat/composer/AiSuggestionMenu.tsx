@@ -14,6 +14,7 @@ import { AI_SUGGESTION_COUNT_CHOICES } from '../../../../shared/ai/replySuggesti
 import { aiModelLabel } from '../../../../shared/ai/aiModelCatalog';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { Select } from '@/components/ui';
 
 interface AssistantOption { id: string; name: string; enabled?: boolean; platform?: string; model?: string }
 
@@ -38,7 +39,7 @@ function CheckRow({ checked, danger, label, onClick }: { checked: boolean; dange
 }
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
-  return <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{children}</p>;
+  return <p className="mb-1.5 text-11 font-medium uppercase tracking-wide text-muted-foreground">{children}</p>;
 }
 
 /**
@@ -123,8 +124,8 @@ export default function AiSuggestionMenu({ accountId, threadId, channel, kind, o
   return (
     <div className="absolute bottom-full left-0 z-50 mb-2 max-h-[70vh] w-72 overflow-y-auto rounded-2xl border border-border bg-card py-1 shadow-2xl">
       <div className="border-b border-border px-3 pb-2 pt-1.5">
-        <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{tr('Gợi ý AI')}</p>
-        <p className="mt-0.5 text-[11px] text-subtle-foreground">{tr('Tuỳ chỉnh nhanh cho hội thoại hiện tại')}</p>
+        <p className="text-11 font-medium uppercase tracking-wide text-muted-foreground">{tr('Gợi ý AI')}</p>
+        <p className="mt-0.5 text-11 text-subtle-foreground">{tr('Tuỳ chỉnh nhanh cho hội thoại hiện tại')}</p>
       </div>
       <CheckRow checked={aiSuggestionsEnabled} label={tr('Bật gợi ý AI (toàn bộ)')} onClick={() => setAiSuggestionsEnabled(!aiSuggestionsEnabled)} />
       {accountId && threadId && (
@@ -141,12 +142,12 @@ export default function AiSuggestionMenu({ accountId, threadId, channel, kind, o
             {assistants && assistants.length === 0 && !defaultAssistant ? (
               <p className="text-xs text-subtle-foreground">{tr('Chưa có trợ lý AI: tạo ở mục Trợ lý AI')}</p>
             ) : (
-              <select
+              <Select controlSize="sm"
                 value={assigned}
                 title={activeAssistant ? assistantLabel(activeAssistant) : undefined}
                 disabled={!assistants || savingAssistant}
                 onChange={e => { void changeAssistant(e.target.value); }}
-                className="w-full rounded-lg border border-input bg-muted px-2.5 py-1.5 text-xs text-foreground focus:border-primary focus:outline-none disabled:opacity-60"
+ wrapperClassName="w-full"
               >
                 {!assistants ? <option value={assigned}>{tr('Đang tải…')}</option> : (
                   <>
@@ -156,9 +157,9 @@ export default function AiSuggestionMenu({ accountId, threadId, channel, kind, o
                     {assistants.map(a => <option key={a.id} value={a.id} title={assistantLabel(a)}>{a.name}</option>)}
                   </>
                 )}
-              </select>
+              </Select>
             )}
-            {activeModel && <p className="mt-1 truncate text-[11px] text-subtle-foreground" title={activeModel}>{trx('Model: {{activeModel}}', { activeModel })}</p>}
+            {activeModel && <p className="mt-1 truncate text-11 text-subtle-foreground" title={activeModel}>{trx('Model: {{activeModel}}', { activeModel })}</p>}
           </div>
         )}
 
@@ -168,14 +169,14 @@ export default function AiSuggestionMenu({ accountId, threadId, channel, kind, o
             {kinds.map(k => (
               <button key={k} type="button" onClick={() => setAiSuggestKind(k, !aiSuggestKinds[k])}
                 aria-pressed={aiSuggestKinds[k]}
-                className={cn('rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors',
+                className={cn('press', 'rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors',
                   aiSuggestKinds[k] ? 'border-primary bg-primary/10 text-primary' : 'border-input text-muted-foreground hover:border-border-strong hover:text-foreground')}>
                 {AI_SUGGEST_KIND_LABEL[k]}
               </button>
             ))}
           </div>
           {kindOff && kinds.includes(kind) && (
-            <p className="mt-1.5 text-[11px] text-subtle-foreground">{trx('Hội thoại này ({{v1}}) chưa được chọn', { v1: AI_SUGGEST_KIND_LABEL[kind] })}</p>
+            <p className="mt-1.5 text-11 text-subtle-foreground">{trx('Hội thoại này ({{v1}}) chưa được chọn', { v1: AI_SUGGEST_KIND_LABEL[kind] })}</p>
           )}
         </div>
 

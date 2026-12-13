@@ -1,0 +1,19 @@
+[
+  {
+    "type": "newsletterLive",
+    "data": {
+      "jid": "120363098765432109@newsletter",
+      "timestamp": 1765500000000,
+      "messages": [
+        {
+          "serverId": 128,
+          "views": 1520,
+          "reactions": {
+            "❤️": 42,
+            "👍": 7
+          }
+        }
+      ]
+    }
+  }
+]

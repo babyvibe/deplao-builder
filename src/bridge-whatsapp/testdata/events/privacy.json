@@ -1,0 +1,22 @@
+[
+  {
+    "type": "privacy",
+    "data": {
+      "settings": {
+        "groupAdd": "contacts",
+        "lastSeen": "none",
+        "status": "contacts",
+        "profile": "all",
+        "readReceipts": "all",
+        "online": "match_last_seen",
+        "callAdd": "all",
+        "messages": "all",
+        "defense": "off",
+        "stickers": "contacts"
+      },
+      "changed": [
+        "lastSeen"
+      ]
+    }
+  }
+]

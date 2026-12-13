@@ -17,7 +17,7 @@ function WarningBox({ title, children }: { title: string; children: React.ReactN
   );
 }
 
-const CODE_CLASS = 'font-mono text-[11px] text-foreground bg-muted px-1.5 py-0.5 rounded';
+const CODE_CLASS = 'font-mono text-11 text-foreground bg-muted px-1.5 py-0.5 rounded';
 
 export function SecurityPanel() {
   return (

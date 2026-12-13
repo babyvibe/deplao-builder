@@ -76,7 +76,7 @@ export default function TelegramUrlAuthDialog({ request, onClose }: { request: U
   };
 
   return (
-    <Dialog open onOpenChange={(next) => { if (!next) onClose(); }} size="sm" className="max-w-[420px]">
+    <Dialog open onOpenChange={(next) => { if (!next) onClose(); }} size="sm" className="max-w-[26.25rem]">
       <DialogHeader>
         <div className="min-w-0">
           <DialogTitle className="truncate">{trx('Mở {{domain}}?', { domain: info.domain })}</DialogTitle>

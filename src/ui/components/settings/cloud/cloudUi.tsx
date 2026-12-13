@@ -40,10 +40,14 @@ import { tr } from '../../../../shared/i18n';
 declare const __APP_VERSION__: string;
 
 export type CloudArea = CloudChangedPayload['area'];
-/** The two parts of the page: Internet address · Data sync (data + images/files under one setting). */
-export type CloudSection = 'address' | 'sync';
+/** The two area cards of the first tab: Internet address · Data sync (data + images/files under one setting). */
+export type CloudPane = 'address' | 'sync';
+/** Tabs of the page: connection & sync, storage, usage & cost, advanced, sync log. */
+export type CloudTab = 'connect' | 'storage' | 'usage' | 'advanced' | 'log';
+/** Ids accepted by nav:settings { tab: 'cloud', subtab }: an area card (first tab) or a tab. */
+export type CloudSection = CloudPane | Exclude<CloudTab, 'connect'>;
 export const CLOUD_AREAS: CloudArea[] = ['connection', 'tunnel', 'media', 'db'];
-export const CLOUD_SECTIONS: CloudSection[] = ['address', 'sync'];
+export const CLOUD_SECTIONS: CloudSection[] = ['address', 'sync', 'storage', 'usage', 'advanced', 'log'];
 
 /** Old ids of "Lưu media" (Media storage) / "Đồng bộ DB" (DB sync), merged into "Đồng bộ dữ liệu" (Data sync): old links still open the right place. */
 const LEGACY_SECTIONS: Record<string, CloudSection> = { media: 'sync', db: 'sync' };
@@ -52,10 +56,16 @@ export function isCloudSection(value: unknown): value is CloudSection {
   return typeof value === 'string' && (CLOUD_SECTIONS as string[]).includes(value);
 }
 
-/** Section of the page for nav:settings's subtab ('media' / 'db' old → 'sync'); unrecognized → null. */
+/** Section for nav:settings's subtab ('media' / 'db' old → 'sync'); unrecognized → null. */
 export function toCloudSection(value: unknown): CloudSection | null {
   if (isCloudSection(value)) return value;
   return typeof value === 'string' ? LEGACY_SECTIONS[value] ?? null : null;
+}
+
+/** Tab + area card a section id points to (area cards live in the first tab). */
+export function sectionTarget(section: CloudSection): { tab: CloudTab; pane: CloudPane | null } {
+  if (section === 'address' || section === 'sync') return { tab: 'connect', pane: section };
+  return { tab: section, pane: null };
 }
 
 /** The main process Cloudflare API; undefined in old app builds. Read at call time (not cached) so tests can swap the mock. */
@@ -117,7 +127,7 @@ export function fmtHm(ts: number): string {
 
 /** "10:32:15". */
 export function fmtClock(ts: number | null | undefined): string {
-  if (!ts) return '—';
+  if (!ts) return '-';
   const d = new Date(ts);
   return `${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
 }
@@ -135,7 +145,7 @@ function sameDay(a: number, b: number): boolean {
 
 /** "02:00 hôm nay" (02:00 today), "23:10 hôm qua" (23:10 yesterday), "14:05 12/10/2026". */
 export function fmtWhen(ts: number | null | undefined, now = Date.now()): string {
-  if (!ts) return '—';
+  if (!ts) return '-';
   if (sameDay(ts, now)) return tr('{{v1}} hôm nay', { v1: fmtHm(ts) });
   if (sameDay(ts, now - 86_400_000)) return tr('{{v1}} hôm qua', { v1: fmtHm(ts) });
   return `${fmtHm(ts)} ${fmtDate(ts)}`;
@@ -143,13 +153,13 @@ export function fmtWhen(ts: number | null | undefined, now = Date.now()): string
 
 /** Sync time: "10:32:15" within the day, with the date if it is another day. */
 export function fmtSyncTime(ts: number | null | undefined, now = Date.now()): string {
-  if (!ts) return '—';
+  if (!ts) return '-';
   return sameDay(ts, now) ? fmtClock(ts) : fmtWhen(ts, now);
 }
 
 /** Short time for labels: "13:03" within the day, "13:03 hôm qua" (yesterday), "13:03 12/10/2026". */
 export function fmtShortWhen(ts: number | null | undefined, now = Date.now()): string {
-  if (!ts) return '—';
+  if (!ts) return '-';
   return sameDay(ts, now) ? fmtHm(ts) : fmtWhen(ts, now);
 }
 
@@ -311,7 +321,7 @@ export function workersAccessLine(c: CloudConnectionStatus | null | undefined): 
   if (!p) return null;
   if (p.ok) return { ok: true, text: tr('{{workers}}: đủ quyền', { workers: CLOUD_FEATURE_LABELS.workers }) };
   const detail = p.missing?.length ? p.missing.join(', ') : tr('thiếu quyền Workers Scripts, D1');
-  return { ok: false, text: tr('{{workers}}: {{detail}} — chỉ cần khi dùng ứng dụng triển khai lên Cloudflare', { workers: CLOUD_FEATURE_LABELS.workers, detail }) };
+  return { ok: false, text: tr('{{workers}}: {{detail}}, chỉ cần khi dùng ứng dụng triển khai lên Cloudflare', { workers: CLOUD_FEATURE_LABELS.workers, detail }) };
 }
 
 /** Connected and R2 usable (if no check result yet, treat it as usable; main reports a clear error when it is called). */
@@ -433,6 +443,7 @@ export function sanitizeHostPrefix(raw: string): string {
 
 export function hostPrefixError(prefix: string): string | null {
   if (!prefix) return tr('Nhập tên máy, ví dụ shop.');
+  if (prefix.length > 40) return tr('Tên máy tối đa {{max}} ký tự.', { max: 40 });
   if (!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(prefix)) return tr('Tên máy chỉ gồm chữ a–z, số và dấu -, không bắt đầu hay kết thúc bằng dấu -.');
   return null;
 }
@@ -466,7 +477,7 @@ export function mediaDetail(s: MediaSyncStatus, now = Date.now()): { text: strin
   if (isMediaBackingOff(s, now)) {
     // Reason for backing off (slow network / R2 rate limit / temporary error) written by main into lastError
     const reason = (s.lastError || 'Tạm dừng tải lên').trim().replace(/[.。]+$/, '');
-    return { text: tr('{{reason}} — tự thử lại lúc {{v1}}{{failed}}', { reason, v1: fmtHm(s.backoffUntil as number), failed }), tone: 'warning' };
+    return { text: tr('{{reason}}, tự thử lại lúc {{v1}}{{failed}}', { reason, v1: fmtHm(s.backoffUntil as number), failed }), tone: 'warning' };
   }
   if (s.running) return { text: tr('Đang tải lên · còn {{v1}} file{{failed}}', { v1: fmtNum(t.pending), failed }), tone: 'muted' };
   if (t.pending > 0 && s.options.nightOnly) return { text: tr('Chờ tới 22:00 để chạy tiếp · còn {{v1}} file{{failed}}', { v1: fmtNum(t.pending), failed }), tone: 'muted' };
@@ -650,7 +661,7 @@ export function Notice({ tone = 'info', title, children, action, className }: {
       className={cn('flex flex-wrap items-start gap-3 rounded-xl border px-4 py-3', NOTICE_BOX[tone], className)}
     >
       <Icon className={cn('mt-0.5 h-4 w-4 flex-shrink-0', NOTICE_ICON[tone])} />
-      <div className="min-w-0 flex-1 space-y-1 text-xs leading-relaxed text-foreground/90">
+      <div className="min-w-0 flex-1 basis-48 space-y-1 text-xs leading-relaxed text-foreground/90">
         {title != null && <p className="text-sm font-semibold text-foreground">{title}</p>}
         {children}
       </div>
@@ -724,7 +735,7 @@ export function PillGroup<T extends string>({ value, options, onChange, label, d
             title={opt.title}
             disabled={disabled || opt.disabled}
             onClick={() => { if (!active) onChange(opt.value); }}
-            className={cn(
+            className={cn('press', 
               'inline-flex h-8 items-center gap-1.5 rounded-full border px-3.5 text-sm transition-colors',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
               'disabled:cursor-not-allowed disabled:opacity-50',

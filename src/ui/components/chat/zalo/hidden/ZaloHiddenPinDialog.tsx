@@ -11,6 +11,9 @@ import ipc from '@/lib/ipc';
 import { LockIcon } from '@/components/common/icons';
 import { zaloAuthFor } from '@/hooks/zalo/useZaloHidden';
 import { tr } from '../../../../../shared/i18n';
+import {
+  Button, Dialog, DialogBody, DialogClose, DialogFooter, DialogHeader, DialogTitle, Input,
+} from '@/components/ui';
 
 export type ZaloPinDialogMode = 'setup' | 'change';
 
@@ -18,10 +21,11 @@ function PinField({ label, value, onChange, autoFocus }: { label: string; value:
   return (
     <label className="block space-y-1">
       <span className="text-xs text-muted-foreground">{label}</span>
-      <input
+      {/* The PIN is a fixed 4-digit code: maxLength stays here on purpose */}
+      <Input controlSize="lg"
         type="password" inputMode="numeric" autoComplete="off" maxLength={4} autoFocus={autoFocus}
         value={value} onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, 4))}
-        className="w-full rounded-lg border border-input bg-muted px-3 py-2 text-center text-lg tracking-[0.6em] text-foreground focus:border-blue-500 focus:outline-none"
+        className="w-full text-center tracking-[0.6em]"
       />
     </label>
   );
@@ -38,12 +42,6 @@ export function ZaloHiddenPinDialog({ accountId, mode, onDone, onCancel }: {
   const [pin2, setPin2] = React.useState('');
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState('');
-
-  React.useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onCancel(); };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onCancel]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -66,33 +64,37 @@ export function ZaloHiddenPinDialog({ accountId, mode, onDone, onCancel }: {
     }
   };
 
+  // Esc and the overlay cancel; the form submits on Enter.
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4" onClick={onCancel}>
-      <form onSubmit={submit} onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xs space-y-4 overflow-hidden rounded-2xl border border-input bg-card p-5 shadow-2xl">
-        <div className="flex items-center gap-2">
-          <LockIcon className="h-5 w-5 text-red-500" />
-          <h3 className="text-base font-semibold text-foreground">{mode === 'setup' ? tr('Đặt mã PIN hội thoại ẩn') : tr('Đổi mã PIN hội thoại ẩn')}</h3>
-        </div>
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          {tr('Mã PIN dùng chung với app Zalo trên điện thoại. Gõ đúng 4 số vào ô tìm kiếm để xem hội thoại ẩn. PIN chỉ che hội thoại khỏi người nhìn màn hình, không mã hoá tin nhắn.')}
-        </p>
-        {mode === 'change' && <PinField label={tr('Mã PIN hiện tại')} value={oldPin} onChange={setOldPin} autoFocus />}
-        <PinField label={tr('Mã PIN mới (4 chữ số)')} value={pin} onChange={setPin} autoFocus={mode === 'setup'} />
-        <PinField label={tr('Nhập lại mã PIN mới')} value={pin2} onChange={setPin2} />
-        {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
-        <div className="flex gap-2">
-          <button type="button" onClick={onCancel}
-            className="flex-1 rounded-xl py-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
-            {tr('Huỷ')}
-          </button>
-          <button type="submit" disabled={busy}
-            className="flex-1 rounded-xl bg-blue-600 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-500 disabled:opacity-50">
-            {busy ? tr('Đang lưu...') : tr('Lưu mã PIN')}
-          </button>
-        </div>
+    <Dialog
+      open
+      onOpenChange={open => { if (!open) onCancel(); }}
+      size="sm"
+      className="max-w-xs"
+    >
+      <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
+        <DialogHeader className="pl-5">
+          <div className="flex items-center gap-2">
+            <LockIcon className="h-5 w-5 text-red-500" />
+            <DialogTitle className="text-base">{mode === 'setup' ? tr('Đặt mã PIN hội thoại ẩn') : tr('Đổi mã PIN hội thoại ẩn')}</DialogTitle>
+          </div>
+          <DialogClose />
+        </DialogHeader>
+        <DialogBody className="gap-4">
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            {tr('Mã PIN dùng chung với app Zalo trên điện thoại. Gõ đúng 4 số vào ô tìm kiếm để xem hội thoại ẩn. PIN chỉ che hội thoại khỏi người nhìn màn hình, không mã hoá tin nhắn.')}
+          </p>
+          {mode === 'change' && <PinField label={tr('Mã PIN hiện tại')} value={oldPin} onChange={setOldPin} autoFocus />}
+          <PinField label={tr('Mã PIN mới (4 chữ số)')} value={pin} onChange={setPin} autoFocus={mode === 'setup'} />
+          <PinField label={tr('Nhập lại mã PIN mới')} value={pin2} onChange={setPin2} />
+          {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+        </DialogBody>
+        <DialogFooter className="gap-2">
+          <Button variant="secondary" type="button" onClick={onCancel} className="flex-1">{tr('Huỷ')}</Button>
+          <Button type="submit" disabled={busy} loading={busy} className="flex-1">{tr('Lưu mã PIN')}</Button>
+        </DialogFooter>
       </form>
-    </div>
+    </Dialog>
   );
 }
 

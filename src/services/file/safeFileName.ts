@@ -34,3 +34,13 @@ export function toSafeFileName(raw: unknown, fallback = 'file', options: SafeFil
   }
   return name;
 }
+
+/**
+ * Temp copy of a file about to be sent (dropped, picked from the library): the original name is kept, since Zalo, WhatsApp,
+ * Telegram... show it to the recipient, inside a folder of its own (`unique`) so two files with the same name never clash.
+ * No name (pasted image, video thumbnail): `paste_<unique>.<ext>` straight in `baseDir`.
+ */
+export function tempSendFilePath(baseDir: string, filename: string | undefined, ext: string, unique: string): string {
+  if (!filename) return path.join(baseDir, `paste_${unique}.${ext || 'png'}`);
+  return path.join(baseDir, unique, toSafeFileName(filename, `file.${ext || 'bin'}`, { decodeUri: false }));
+}

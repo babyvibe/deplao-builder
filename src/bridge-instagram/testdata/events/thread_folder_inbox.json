@@ -1,0 +1,23 @@
+{
+  "name": "thread_folder_inbox",
+  "description": "Request accepted: chat moved to the inbox",
+  "input": {
+    "kind": "delta",
+    "delta": {
+      "__typename": "SlideUQPPUpdateThreadFolder",
+      "uq_seq_id": "100123",
+      "thread_fbid": "113546890001",
+      "folder": "INBOX",
+      "ig_inbox_folder": "PRIMARY"
+    }
+  },
+  "events": [
+    {
+      "type": "threadFolder",
+      "data": {
+        "threadId": "100000000000002",
+        "folder": "inbox"
+      }
+    }
+  ]
+}

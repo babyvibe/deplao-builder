@@ -14,6 +14,9 @@ import { catalogAuth, loadCatalogs, loadProducts } from './zaloCatalogData';
 import ZaloCatalogManager from './ZaloCatalogManager';
 import { tr } from '../../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import {
+  Button, Dialog, DialogClose, DialogFooter, DialogHeader, DialogTitle, Input, Select,
+} from '@/components/ui';
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -111,27 +114,23 @@ export default function ZaloCatalogPicker({ accountId, threadId, threadType, onC
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
-      <div className="flex max-h-[80vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-input bg-card shadow-2xl"
-        onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center gap-2 border-b border-border px-4 py-3">
-          <p className="flex-1 text-sm font-semibold text-foreground">{tr('Gửi sản phẩm (Zalo Business)')}</p>
-          <button type="button" onClick={() => setManaging(true)}
-            className="rounded-lg border border-input px-2.5 py-1 text-xs text-foreground transition-colors hover:bg-muted">{tr('Quản lý')}</button>
-          <button type="button" onClick={onClose} aria-label={tr('Đóng')}
-            className="rounded-lg px-2 py-1 text-sm text-muted-foreground hover:bg-muted hover:text-foreground">✕</button>
-        </div>
+    <Dialog open onOpenChange={open => { if (!open) onClose(); }} size="md" className="max-h-[80vh] max-w-lg">
+        <DialogHeader className="border-b border-border px-4 py-3">
+          <DialogTitle className="flex-1 text-sm font-semibold">{tr('Gửi sản phẩm (Zalo Business)')}</DialogTitle>
+          <Button type="button" variant="outline" size="sm" onClick={() => setManaging(true)}>{tr('Quản lý')}</Button>
+          <DialogClose aria-label={tr('Đóng')} />
+        </DialogHeader>
 
         <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2">
-          <select value={catalogId} onChange={(e) => setCatalogId(e.target.value)} aria-label={tr('Danh mục')}
-            className="min-w-0 flex-1 rounded-lg border border-input bg-muted px-2 py-1.5 text-sm text-foreground">
+          <Select value={catalogId} onChange={(e) => setCatalogId(e.target.value)} aria-label={tr('Danh mục')}
+ wrapperClassName="min-w-0 flex-1">
             {(catalogs || []).map((c) => <option key={c.id} value={c.id}>{c.name}{c.isDefault ? tr(' (mặc định)') : ''} · {c.totalProduct}</option>)}
-          </select>
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tr('Tìm sản phẩm...')}
-            className="min-w-0 flex-1 rounded-lg border border-input bg-muted px-2 py-1.5 text-sm text-foreground placeholder-subtle-foreground focus:outline-none" />
+          </Select>
+          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tr('Tìm sản phẩm...')}
+            className="min-w-0 flex-1" />
         </div>
 
-        <div className="min-h-[180px] flex-1 overflow-y-auto p-3">
+        <div className="min-h-[11.25rem] flex-1 overflow-y-auto p-3">
           {error && <p role="alert" className="mb-2 text-xs text-destructive">{error}</p>}
           {catalogs === null || (loading && products.length === 0) ? (
             <p className="py-6 text-center text-xs text-muted-foreground">{tr('Đang đọc từ Zalo...')}</p>
@@ -164,20 +163,17 @@ export default function ZaloCatalogPicker({ accountId, threadId, threadType, onC
           )}
         </div>
 
-        <div className="flex items-center gap-2 border-t border-border px-4 py-3">
+        <DialogFooter className="items-center gap-2 border-t border-border px-4 py-3">
           {activeCatalog?.url && (
-            <button type="button" disabled={!!sending} onClick={() => void sendLinks([{ url: activeCatalog.url, text: activeCatalog.name }])}
-              className="rounded-xl px-3 py-2 text-xs text-foreground transition-colors hover:bg-muted disabled:opacity-50">{tr('Gửi cả danh mục')}</button>
+            <Button type="button" variant="ghost" size="sm" disabled={!!sending} onClick={() => void sendLinks([{ url: activeCatalog.url, text: activeCatalog.name }])}>{tr('Gửi cả danh mục')}</Button>
           )}
-          <p className="flex-1 text-[11px] text-muted-foreground">
+          <p className="flex-1 text-11 text-muted-foreground">
             {sending ? tr('Đang gửi {{done}}/{{total}}...', { done: sending.done, total: sending.total }) : selected.length > 1 ? tr('Gửi lần lượt, cách nhau 2 giây') : ''}
           </p>
-          <button type="button" disabled={selected.length === 0 || !!sending} onClick={() => void sendSelected()}
-            className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-500 disabled:opacity-50">
+          <Button type="button" disabled={selected.length === 0 || !!sending} onClick={() => void sendSelected()}>
             {trx('Gửi{{v1}}', { v1: selected.length > 0 ? ` (${selected.length})` : '' })}
-          </button>
-        </div>
-      </div>
-    </div>
+          </Button>
+        </DialogFooter>
+    </Dialog>
   );
 }

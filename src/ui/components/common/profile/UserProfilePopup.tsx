@@ -3,6 +3,7 @@
  * Reusable: can be used in ChatWindow, FriendList, Dashboard, ...
  */
 import React from 'react';
+import { useOverlayMotion } from '@/components/ui/dialog';
 import { useChatStore } from '@/store/chat/chatStore';
 import { useAppStore } from '@/store/app/appStore';
 import { useAccountStore } from '@/store/accounts/accountStore';
@@ -14,6 +15,7 @@ import PhoneDisplay from '../inputs/PhoneDisplay';
 import GroupAvatarCommon from '../avatars/GroupAvatar';
 import { FBUserProfilePopup } from './FBUserProfilePopup';
 import { TelegramUserProfilePopup } from './TelegramUserProfilePopup';
+import { Button, Dialog, DialogBody, DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Textarea } from '@/components/ui';
 import { Spinner } from '@/components/common/PageLoading';
 import PeerInitials from '../avatars/PeerInitials';
 import ZaloPresenceLine from '../../chat/zalo/presence/ZaloPresenceLine';
@@ -21,6 +23,7 @@ import { isMyDocumentsThread } from '@/lib/chat/zalo/myDocuments';
 import { openConversation } from '@/lib/chat/conversations/openConversation';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { rem, scalePx } from '@/lib/app/uiScale';
 
 // ─── ActionRow ────────────────────────────────────────────────────────────────
 export function ActionRow({ icon, label, onClick, textColor = 'text-foreground/80' }: {
@@ -31,7 +34,7 @@ export function ActionRow({ icon, label, onClick, textColor = 'text-foreground/8
       className={`w-full flex items-center gap-3 px-4 py-2.5 hover:bg-muted/50 transition-colors text-left ${textColor}`}>
       <span className="flex-shrink-0 text-muted-foreground">{icon}</span>
       <span className="text-sm">{label}</span>
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="ml-auto text-muted-foreground flex-shrink-0">
+      <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="ml-auto text-muted-foreground flex-shrink-0">
         <polyline points="9 18 15 12 9 6"/>
       </svg>
     </button>
@@ -46,6 +49,7 @@ export function UserProfilePopup({ userId, anchorX, anchorY, contacts, activeAcc
 }) {
   const showNotification = useAppStore((state) => state.showNotification);
   const overlayRef = React.useRef<HTMLDivElement>(null);
+  const motionRef = useOverlayMotion('popover', overlayRef);
 
   const [userInfo, setUserInfo] = React.useState<any>(null);
   const [loading, setLoading] = React.useState(true);
@@ -60,6 +64,13 @@ export function UserProfilePopup({ userId, anchorX, anchorY, contacts, activeAcc
 
   // ── Image lightbox ─────────────────────────────────────────────────────
   const [imageViewer, setImageViewer] = React.useState<{ url: string; label: string } | null>(null);
+  // Add-friend compose opens in a Dialog from "Kết bạn…"; the state sits here so the Escape handler can see it.
+  const FRIEND_MSG_MAX = 200;
+  const [friendCompose, setFriendCompose] = React.useState(false);
+  const initialFriendMsg = tr('Xin chào! Mình muốn kết bạn với bạn.');
+  const [friendMsg, setFriendMsg] = React.useState(initialFriendMsg);
+  const [friendMsgError, setFriendMsgError] = React.useState<string | null>(null);
+  const [sendingFriendReq, setSendingFriendReq] = React.useState(false);
 
   const isInGroup = !!(activeThreadId && /^-?\d{15,}$/.test(activeThreadId));
 
@@ -109,7 +120,8 @@ export function UserProfilePopup({ userId, anchorX, anchorY, contacts, activeAcc
     supportsFriendRequest: channelSupports(effectiveChannel, 'supportsFriendRequest'),
     supportsMutualGroups: channelSupports(effectiveChannel, 'supportsMutualGroups'),
     supportsBusinessCard: channelSupports(effectiveChannel, 'supportsBusinessCard'),
-    supportsBlock: channelSupports(effectiveChannel, 'supportsBlock'),
+    // This popup's block call is Zalo's: other channels keep their own popups
+    supportsBlock: isZalo(effectiveChannel) && channelSupports(effectiveChannel, 'supportsBlock'),
     supportsReport: channelSupports(effectiveChannel, 'supportsReport'),
     supportsRemoveFriend: channelSupports(effectiveChannel, 'supportsRemoveFriend'),
     supportsAlias: channelSupports(effectiveChannel, 'supportsAlias'),
@@ -118,6 +130,7 @@ export function UserProfilePopup({ userId, anchorX, anchorY, contacts, activeAcc
   React.useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (friendCompose || confirmAction) return; // an open Dialog closes itself
         if (imageViewer) { setImageViewer(null); }
         else if (showGroups) setShowGroups(false);
         else onClose();
@@ -125,7 +138,7 @@ export function UserProfilePopup({ userId, anchorX, anchorY, contacts, activeAcc
     };
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
-  }, [onClose, showGroups, imageViewer]);
+  }, [onClose, showGroups, imageViewer, friendCompose, confirmAction]);
 
   const getAuth = React.useCallback(async () => {
     const accRes = await ipc.login?.getAccounts();
@@ -358,13 +371,22 @@ export function UserProfilePopup({ userId, anchorX, anchorY, contacts, activeAcc
   };
 
   // ── Add-friend inline compose ──────────────────────────────────────────
-  const [friendCompose, setFriendCompose] = React.useState(false);
-  const [friendMsg, setFriendMsg] = React.useState(tr('Xin chào! Mình muốn kết bạn với bạn.'));
-  const [sendingFriendReq, setSendingFriendReq] = React.useState(false);
 
   const handleAddFriend = () => setFriendCompose(true);
 
+  // Length is checked on send and on leaving the field, not while typing.
+  const checkFriendMsg = (text: string): boolean => {
+    if (text.length > FRIEND_MSG_MAX) {
+      setFriendMsgError(tr('Lời nhắn tối đa {{max}} ký tự.', { max: FRIEND_MSG_MAX }));
+      return false;
+    }
+    setFriendMsgError(null);
+    return true;
+  };
+
   const doSendFriendRequest = async () => {
+    if (!isZalo(effectiveChannel)) return; // Zalo-only call: WhatsApp / Instagram have no handler here yet
+    if (!checkFriendMsg(friendMsg)) return;
     try {
       setSendingFriendReq(true);
       const auth = await getAuth();
@@ -380,6 +402,7 @@ export function UserProfilePopup({ userId, anchorX, anchorY, contacts, activeAcc
   };
 
   const handleShareCard = async () => {
+    if (!isZalo(effectiveChannel)) return; // Zalo-only call: WhatsApp / Instagram have no handler here yet
     if (!activeThreadId) return;
     try {
       const auth = await getAuth();
@@ -390,6 +413,7 @@ export function UserProfilePopup({ userId, anchorX, anchorY, contacts, activeAcc
   };
 
   const handleToggleBlock = async () => {
+    if (!isZalo(effectiveChannel)) return; // Zalo-only call: WhatsApp / Instagram have no handler here yet
     try {
       const auth = await getAuth();
       if (isBlocked) {
@@ -405,6 +429,7 @@ export function UserProfilePopup({ userId, anchorX, anchorY, contacts, activeAcc
   };
 
   const handleReport = async () => {
+    if (!isZalo(effectiveChannel)) return; // Zalo-only call: WhatsApp / Instagram have no handler here yet
     try {
       const auth = await getAuth();
       await (ipc.zalo as any)?.reportUser?.({ auth, userId, reason: 0 });
@@ -414,6 +439,7 @@ export function UserProfilePopup({ userId, anchorX, anchorY, contacts, activeAcc
   };
 
   const handleUnfriend = async () => {
+    if (!isZalo(effectiveChannel)) return; // Zalo-only call: WhatsApp / Instagram have no handler here yet
     try {
       const auth = await getAuth();
       await (ipc.zalo as any)?.deleteFriend?.({ auth, userId })
@@ -444,20 +470,21 @@ export function UserProfilePopup({ userId, anchorX, anchorY, contacts, activeAcc
   };
 
   const modalW = 320;
-  const left = Math.max(8, Math.min(anchorX + 12, window.innerWidth - modalW - 8));
-  const topPos = Math.max(8, Math.min(anchorY - 60, window.innerHeight - 600));
+  // Popup sizes are px at the 16 px root; the clamp math uses the current root size (scalePx).
+  const left = Math.max(scalePx(8), Math.min(anchorX + scalePx(12), window.innerWidth - scalePx(modalW) - scalePx(8)));
+  const topPos = Math.max(scalePx(8), Math.min(anchorY - scalePx(60), window.innerHeight - scalePx(600)));
 
   // ── Mutual groups sub-view ──────────────────────────────────────────────────
   if (showGroups) {
     return (
-      <div ref={overlayRef} className="fixed inset-0 z-[200]"
+      <div ref={motionRef} className="fixed inset-0 z-[200]"
         onClick={(e) => { if (e.target === overlayRef.current) setShowGroups(false); }}>
-        <div style={{ position: 'absolute', left, top: topPos, width: modalW }}
+        <div data-overlay-panel style={{ position: 'absolute', left, top: topPos, width: rem(modalW) }}
           className="bg-popover rounded-2xl shadow-2xl border border-border/60 overflow-hidden flex flex-col max-h-[70vh]"
           onClick={e => e.stopPropagation()}>
           <div className="flex items-center gap-2 px-4 py-3 border-b border-border/60">
             <button onClick={() => setShowGroups(false)} className="text-muted-foreground hover:text-foreground transition-colors">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="15 18 9 12 15 6"/></svg>
+              <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="15 18 9 12 15 6"/></svg>
             </button>
             <h3 className="text-foreground font-semibold text-sm">{trx('Nhóm chung ({{count}})', { count: mutualGroups.length })}</h3>
           </div>
@@ -475,7 +502,7 @@ export function UserProfilePopup({ userId, anchorX, anchorY, contacts, activeAcc
                 className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-muted/50 transition-colors text-left">
                 <GroupAvatarCommon name={g.name || g.groupId} avatarUrl={g.avatar} size="sm" />
                 <span className="text-sm text-foreground truncate flex-1">{g.name || g.groupId}</span>
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground flex-shrink-0">
+                <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground flex-shrink-0">
                   <polyline points="9 18 15 12 9 6"/>
                 </svg>
               </button>
@@ -490,9 +517,9 @@ export function UserProfilePopup({ userId, anchorX, anchorY, contacts, activeAcc
   }
 
   return (
-    <div ref={overlayRef} className="fixed inset-0 z-[200]"
+    <div ref={motionRef} className="fixed inset-0 z-[200]"
       onClick={(e) => { if (e.target === overlayRef.current) onClose(); }}>
-      <div style={{ position: 'absolute', left, top: topPos, width: modalW }}
+      <div data-overlay-panel style={{ position: 'absolute', left, top: topPos, width: rem(modalW) }}
         className="bg-popover rounded-2xl shadow-2xl border border-border/60 overflow-hidden flex flex-col max-h-[90vh] overflow-y-auto"
         onClick={e => e.stopPropagation()}>
 
@@ -504,11 +531,11 @@ export function UserProfilePopup({ userId, anchorX, anchorY, contacts, activeAcc
               onClick={() => setImageViewer({ url: cover, label: tr('Ảnh bìa') })}
               title={tr('Xem ảnh bìa')}
             >
-              <img src={cover} alt="" className="w-full h-full object-cover group-hover:brightness-90 transition-all"
+              <img src={cover} alt="" className="w-full h-full object-cover group-hover:brightness-90 transition-[filter]"
                 onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }} />
               <span className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
                 <span className="bg-black/50 rounded-full p-1.5">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2">
+                  <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2">
                     <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
                     <line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/>
                   </svg>
@@ -518,8 +545,8 @@ export function UserProfilePopup({ userId, anchorX, anchorY, contacts, activeAcc
           )}
           <div className="absolute inset-0 bg-black/20 pointer-events-none" />
           <button onClick={onClose}
-            className="absolute top-2.5 right-2.5 w-7 h-7 bg-black/50 hover:bg-black/70 rounded-full flex items-center justify-center text-white transition-colors z-10">
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            className="absolute top-2.5 right-2.5 w-7 h-7 bg-black/50 hover:bg-black/70 rounded-full flex items-center justify-center text-white transition-colors z-10 press-sm">
+            <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
             </svg>
           </button>
@@ -534,10 +561,10 @@ export function UserProfilePopup({ userId, anchorX, anchorY, contacts, activeAcc
                 onClick={() => setImageViewer({ url: avatar, label: tr('Ảnh đại diện') })}
                 title={tr('Xem ảnh đại diện')}
               >
-                <img src={avatar} alt={name} className="w-20 h-20 rounded-full object-cover border-4 border-border group-hover:brightness-90 transition-all" />
+                <img src={avatar} alt={name} className="w-20 h-20 rounded-full object-cover border-4 border-border group-hover:brightness-90 transition-[filter]" />
                 <span className="absolute inset-0 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
                   <span className="bg-black/50 rounded-full p-1">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2">
+                    <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2">
                       <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
                       <line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/>
                     </svg>
@@ -555,17 +582,17 @@ export function UserProfilePopup({ userId, anchorX, anchorY, contacts, activeAcc
               </div>
             ) : editingAlias ? (
               <div className="flex items-center gap-1">
-                <input ref={aliasInputRef} value={aliasValue}
+                <Input controlSize="sm" ref={aliasInputRef} value={aliasValue}
                   onChange={e => setAliasValue(e.target.value)}
                   onKeyDown={e => { if (e.key === 'Enter') handleSaveAlias(); if (e.key === 'Escape') setEditingAlias(false); }}
-                  className="flex-1 bg-muted text-foreground text-sm px-2 py-1 rounded-lg border border-blue-500 focus:outline-none min-w-0"
+                  className="flex-1 min-w-0"
                   autoFocus
                 />
                 <button onClick={handleSaveAlias} className="text-blue-400 hover:text-blue-300 p-1">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+                  <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12"/></svg>
                 </button>
                 <button onClick={() => setEditingAlias(false)} className="text-muted-foreground hover:text-foreground/80 p-1">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                  <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                 </button>
               </div>
             ) : (
@@ -575,7 +602,7 @@ export function UserProfilePopup({ userId, anchorX, anchorY, contacts, activeAcc
                   <button onClick={() => { setEditingAlias(true); setTimeout(() => aliasInputRef.current?.select(), 50); }}
                     title={tr('Đặt tên gợi nhớ')}
                     className="text-muted-foreground hover:text-blue-400 transition-colors flex-shrink-0">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                       <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/>
                       <path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/>
                     </svg>
@@ -596,53 +623,25 @@ export function UserProfilePopup({ userId, anchorX, anchorY, contacts, activeAcc
         {/* Primary actions */}
         {!isMe && (
           <div className="px-4 pb-3">
-            {friendCompose ? (
-              <div className="bg-muted/60 border border-input rounded-xl p-3">
-                <p className="text-xs text-muted-foreground mb-2">{trx('Soạn lời mời kết bạn gửi đến <0>{{name}}</0>', { 0: <span className="text-foreground font-medium" />, name })}</p>
-                <textarea
-                  value={friendMsg}
-                  onChange={e => setFriendMsg(e.target.value)}
-                  onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); doSendFriendRequest(); } if (e.key === 'Escape') setFriendCompose(false); }}
-                  rows={2}
-                  maxLength={200}
-                  autoFocus
-                  className="w-full bg-card border border-input rounded-lg px-3 py-2 text-xs text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500 resize-none mb-2"
-                  placeholder={tr('Lời nhắn kết bạn...')}
-                />
-                <div className="flex gap-2">
-                  <button onClick={() => setFriendCompose(false)} disabled={sendingFriendReq}
-                    className="flex-1 py-1.5 rounded-lg bg-accent text-foreground/80 text-xs hover:bg-accent transition-colors disabled:opacity-50">
-                    {tr('Hủy')}
-                  </button>
-                  <button onClick={doSendFriendRequest} disabled={sendingFriendReq}
-                    className="flex-1 py-1.5 rounded-lg bg-blue-600 text-white text-xs hover:bg-blue-700 disabled:opacity-50 transition-colors font-medium flex items-center justify-center gap-1">
-                    {sendingFriendReq
-                      ? <><svg className="animate-spin" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg> {tr('Đang gửi...')}</>
-                      : <><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg> {tr('Gửi lời mời')}</>}
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="flex gap-2">
-                {!isFriend && channelCap.supportsFriendRequest && (
-                  <button onClick={handleAddFriend}
-                    className="flex-1 bg-muted hover:bg-accent text-foreground text-xs py-2 rounded-xl font-semibold transition-colors flex items-center justify-center gap-1.5">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <path d="M16 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="8.5" cy="7" r="4"/>
-                      <line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/>
-                    </svg>
-                    {tr('Kết bạn')}
-                  </button>
-                )}
-                <button onClick={handleOpenChat}
-                  className="flex-1 bg-blue-600 hover:bg-blue-700 text-white text-xs py-2 rounded-xl font-semibold transition-colors flex items-center justify-center gap-1.5">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/>
+            <div className="flex gap-2">
+              {!isFriend && channelCap.supportsFriendRequest && (
+                <button onClick={handleAddFriend}
+                  className="press flex-1 bg-muted hover:bg-accent text-foreground text-xs py-2 rounded-xl font-semibold transition-colors flex items-center justify-center gap-1.5">
+                  <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M16 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="8.5" cy="7" r="4"/>
+                    <line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/>
                   </svg>
-                  {tr('Nhắn tin')}
+                  {tr('Kết bạn…')}
                 </button>
-              </div>
-            )}
+              )}
+              <button onClick={handleOpenChat}
+                className="press flex-1 bg-blue-600 hover:bg-blue-700 text-white text-xs py-2 rounded-xl font-semibold transition-colors flex items-center justify-center gap-1.5">
+                <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/>
+                </svg>
+                {tr('Nhắn tin')}
+              </button>
+            </div>
           </div>
         )}
 
@@ -683,7 +682,7 @@ export function UserProfilePopup({ userId, anchorX, anchorY, contacts, activeAcc
         <div className="py-1">
           {channelCap.supportsMutualGroups && (
             <ActionRow
-              icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>}
+              icon={<svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>}
               label={mutualGroupsLoading ? tr('Nhóm chung (đang tải...)') : tr('Nhóm chung{{v1}}', { v1: mutualGroups.length > 0 ? ` (${mutualGroups.length})` : ' (0)' })}
               onClick={() => !mutualGroupsLoading && setShowGroups(true)}
               textColor={mutualGroupsLoading ? 'text-muted-foreground' : 'text-foreground/80'}
@@ -691,14 +690,14 @@ export function UserProfilePopup({ userId, anchorX, anchorY, contacts, activeAcc
           )}
           {!isInGroup && activeThreadId && !isMe && channelCap.supportsBusinessCard && (
             <ActionRow
-              icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="2" y="4" width="20" height="16" rx="2"/><circle cx="9" cy="12" r="2"/><path d="M13 12h4M13 16h4"/></svg>}
+              icon={<svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="2" y="4" width="20" height="16" rx="2"/><circle cx="9" cy="12" r="2"/><path d="M13 12h4M13 16h4"/></svg>}
               label={tr('Chia sẻ danh thiếp')}
               onClick={handleShareCard}
             />
           )}
           {!isMe && channelCap.supportsBlock && (
             <ActionRow
-              icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>}
+              icon={<svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>}
               label={isBlocked ? tr('Bỏ chặn tin nhắn và cuộc gọi') : tr('Chặn tin nhắn và cuộc gọi')}
               onClick={handleToggleBlock}
               textColor={isBlocked ? 'text-orange-400' : 'text-foreground/80'}
@@ -706,14 +705,14 @@ export function UserProfilePopup({ userId, anchorX, anchorY, contacts, activeAcc
           )}
           {!isMe && channelCap.supportsReport && (
             <ActionRow
-              icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>}
+              icon={<svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>}
               label={tr('Báo xấu')}
               onClick={handleReport}
             />
           )}
           {isFriend && !isMe && channelCap.supportsRemoveFriend && (
             <ActionRow
-              icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M16 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="23" y1="11" x2="17" y2="11"/></svg>}
+              icon={<svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M16 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="23" y1="11" x2="17" y2="11"/></svg>}
               label={tr('Xoá khỏi danh sách bạn bè')}
               onClick={() => setConfirmAction('unfriend')}
               textColor="text-red-400"
@@ -722,23 +721,54 @@ export function UserProfilePopup({ userId, anchorX, anchorY, contacts, activeAcc
         </div>
       </div>
 
-      {/* Confirm unfriend */}
-      {confirmAction === 'unfriend' && (
-        <div className="fixed inset-0 z-[300] flex items-center justify-center bg-black/70"
-          onClick={() => setConfirmAction(null)}>
-          <div className="bg-card rounded-2xl p-5 w-72 border border-border shadow-2xl"
-            onClick={e => e.stopPropagation()}>
-            <h3 className="text-foreground font-semibold text-base mb-2">{tr('Xoá bạn bè?')}</h3>
-            <p className="text-muted-foreground text-sm mb-4">{trx('Bạn có chắc muốn xoá <0>{{name}}</0> khỏi danh sách bạn bè?', { 0: <span className="text-foreground font-medium" />, name })}</p>
-            <div className="flex gap-2">
-              <button onClick={() => setConfirmAction(null)}
-                className="flex-1 bg-muted hover:bg-accent text-foreground text-sm py-2 rounded-xl font-medium transition-colors">{tr('Huỷ')}</button>
-              <button onClick={handleUnfriend}
-                className="flex-1 bg-red-600 hover:bg-red-700 text-white text-sm py-2 rounded-xl font-medium transition-colors">{tr('Xoá')}</button>
-            </div>
+      {/* Add-friend compose */}
+      <Dialog
+        open={friendCompose}
+        onOpenChange={(next) => { if (!next && !sendingFriendReq) setFriendCompose(false); }}
+        size="sm"
+        dirty={friendMsg !== initialFriendMsg}
+      >
+        <DialogHeader>
+          <div className="min-w-0">
+            <DialogTitle>{tr('Kết bạn')}</DialogTitle>
+            <DialogDescription>{trx('Soạn lời mời kết bạn gửi đến <0>{{name}}</0>', { 0: <span className="text-foreground font-medium" />, name })}</DialogDescription>
           </div>
-        </div>
-      )}
+          <DialogClose />
+        </DialogHeader>
+        <DialogBody>
+          <Textarea
+            value={friendMsg}
+            onChange={e => { setFriendMsg(e.target.value); if (friendMsgError) setFriendMsgError(null); }}
+            onBlur={() => { checkFriendMsg(friendMsg); }}
+            onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); doSendFriendRequest(); } }}
+            rows={3}
+            limit={FRIEND_MSG_MAX}
+            invalid={!!friendMsgError}
+            autoFocus
+            className="w-full resize-none"
+            placeholder={tr('Lời nhắn kết bạn...')}
+          />
+          {friendMsgError ? <p role="alert" className="text-xs text-destructive">{friendMsgError}</p> : null}
+        </DialogBody>
+        <DialogFooter>
+          <Button variant="secondary" onClick={() => setFriendCompose(false)} disabled={sendingFriendReq}>{tr('Huỷ')}</Button>
+          <Button loading={sendingFriendReq} onClick={doSendFriendRequest}>{tr('Gửi lời mời')}</Button>
+        </DialogFooter>
+      </Dialog>
+
+      {/* Confirm unfriend */}
+      <Dialog open={confirmAction === 'unfriend'} onOpenChange={(next) => { if (!next) setConfirmAction(null); }} size="sm">
+        <DialogHeader>
+          <DialogTitle>{tr('Xoá bạn bè?')}</DialogTitle>
+        </DialogHeader>
+        <DialogBody>
+          <p className="text-sm text-muted-foreground">{trx('Bạn có chắc muốn xoá <0>{{name}}</0> khỏi danh sách bạn bè?', { 0: <span className="text-foreground font-medium" />, name })}</p>
+        </DialogBody>
+        <DialogFooter>
+          <Button variant="secondary" onClick={() => setConfirmAction(null)}>{tr('Huỷ')}</Button>
+          <Button variant="destructive" onClick={handleUnfriend}>{tr('Xoá')}</Button>
+        </DialogFooter>
+      </Dialog>
       {/* ── Image lightbox ────────────────────────────────────────────── */}
       {imageViewer && (
         <div
@@ -750,9 +780,9 @@ export function UserProfilePopup({ userId, anchorX, anchorY, contacts, activeAcc
             <span className="text-white text-sm font-medium">{imageViewer.label}</span>
             <button
               onClick={() => setImageViewer(null)}
-              className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/25 flex items-center justify-center text-white transition-colors"
+              className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/25 flex items-center justify-center text-white transition-colors press-sm"
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+              <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                 <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
               </svg>
             </button>

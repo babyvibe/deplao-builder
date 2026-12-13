@@ -101,11 +101,24 @@ const PANEL_MAP = {
 
 interface IntroductionSettingsProps {
   initialSubtab?: FeatureId;
+  /** Element id to scroll to once the panel is shown (e.g. 'ship-nhanh'). */
+  anchor?: string;
+  /** Changes on every nav:settings event so clicking the same guide link again scrolls again. */
+  anchorNonce?: number;
 }
 
-export default function IntroductionSettings({ initialSubtab }: IntroductionSettingsProps = {}) {
+export default function IntroductionSettings({ initialSubtab, anchor, anchorNonce }: IntroductionSettingsProps = {}) {
   const [activeFeature, setActiveFeature] = useState<FeatureId>(initialSubtab || 'overview');
   const Panel = PANEL_MAP[activeFeature];
+
+  // Scroll to the requested section (nav:settings { subtab, anchor }) after the panel renders.
+  useEffect(() => {
+    if (!anchor) return;
+    const timer = window.setTimeout(() => {
+      document.getElementById(anchor)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [activeFeature, anchor, anchorNonce]);
 
   // Listen for external subtab navigation events
   useEffect(() => {
@@ -139,11 +152,11 @@ export default function IntroductionSettings({ initialSubtab }: IntroductionSett
                 type="button"
                 aria-current={active ? 'page' : undefined}
                 onClick={() => setActiveFeature(f.id)}
-                className={`relative flex w-full items-center gap-2.5 px-4 py-2 text-left text-[13px] transition-colors ${
+                className={`relative flex w-full items-center gap-2.5 px-4 py-2 text-left text-13 transition-colors ${
                   active ? 'bg-selected font-medium text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                 }`}
               >
-                {active && <span aria-hidden="true" className="absolute inset-y-1 left-0 w-[3px] rounded-r-full bg-primary" />}
+                {active && <span aria-hidden="true" className="absolute inset-y-1 left-0 w-[0.1875rem] rounded-r-full bg-primary" />}
                 <span className="flex-shrink-0 leading-none">{f.icon}</span>
                 <span className="leading-tight">{f.label}</span>
               </button>

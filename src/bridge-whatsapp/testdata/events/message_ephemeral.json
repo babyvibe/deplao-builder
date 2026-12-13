@@ -1,0 +1,30 @@
+[
+  {
+    "type": "lidMapping",
+    "data": {
+      "lid": "222222222222222@lid",
+      "phoneJid": "84912345678@s.whatsapp.net",
+      "phone": "84912345678"
+    }
+  },
+  {
+    "type": "message",
+    "data": {
+      "id": "3EB0EPHEMERAL0001",
+      "chat": "222222222222222@lid",
+      "chatType": "lid",
+      "sender": "222222222222222@lid",
+      "senderLid": "222222222222222@lid",
+      "senderPhone": "84912345678",
+      "pushName": "Lan Nguyễn",
+      "fromMe": false,
+      "chatLid": "222222222222222@lid",
+      "chatPhone": "84912345678",
+      "timestamp": 1765500000000,
+      "type": "text",
+      "text": "Tin này tự huỷ sau 7 ngày",
+      "ephemeral": true,
+      "expirationSec": 604800
+    }
+  }
+]

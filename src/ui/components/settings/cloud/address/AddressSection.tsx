@@ -295,7 +295,7 @@ export default function AddressSection({
       if (!(await relayCfg.flush(mode))) return { success: false, error: tr('Chưa lưu được cấu hình tunnel, tunnel cũ vẫn chạy') };
       const out = await ipc.relay?.restartTunnel?.();
       if (!out || out.success) return out;
-      return { ...out, error: tr('{{v1}} — tunnel cũ vẫn chạy', { v1: out.error || tr('Không chuyển được tunnel') }) };
+      return { ...out, error: tr('{{v1}}: tunnel cũ vẫn chạy', { v1: out.error || tr('Không chuyển được tunnel') }) };
     }, tr('Đã áp dụng. Nhân viên đang kết nối được báo địa chỉ mới tự động.'));
     if (res) relayCfg.clearDirty();
     onRefresh?.();
@@ -471,7 +471,7 @@ export default function AddressSection({
                     id={prefixFieldId}
                     value={prefix}
                     placeholder="shop"
-                    maxLength={40}
+                    limit={40}
                     spellCheck={false}
                     autoComplete="off"
                     onChange={e => { setPrefix(sanitizeHostPrefix(e.target.value)); setFormError(null); }}
@@ -521,7 +521,7 @@ export default function AddressSection({
       {showTable && (
         <Card className="overflow-hidden">
           <div role="table" aria-label={tr('Địa chỉ của từng dịch vụ')} className="text-sm">
-            <div role="row" className="hidden grid-cols-[170px_minmax(0,1fr)_120px_48px] gap-3 border-b border-border px-4 py-2 text-[11px] font-medium uppercase tracking-wider text-subtle-foreground md:grid">
+            <div role="row" className="hidden grid-cols-[170px_minmax(0,1fr)_120px_48px] gap-3 border-b border-border px-4 py-2 text-11 font-medium uppercase tracking-wider text-subtle-foreground md:grid">
               <span role="columnheader">{tr('Dịch vụ')}</span>
               <span role="columnheader">{tr('Địa chỉ')}</span>
               <span role="columnheader">{tr('Trạng thái')}</span>
@@ -547,7 +547,7 @@ export default function AddressSection({
             <p className="flex min-w-0 items-center gap-2">
               <span className={cn('h-2 w-2 flex-shrink-0 rounded-full', (CF_STATUS[health.cfStatus ?? ''] ?? CF_STATUS.inactive).dot)} aria-hidden="true" />
               <span>
-                {trx('Tunnel {{v1}} · {{label}} · {{connections}} kết nối · {{v2}}', { v1: health.tunnelName || '—', label: (CF_STATUS[health.cfStatus ?? ''] ?? { label: health.cfStatus || tr('Chưa rõ') }).label, connections: health.connections, v2: config?.autoStart ? tr('tự bật khi mở app') : tr('không tự bật khi mở app') })}
+                {trx('Tunnel {{v1}} · {{label}} · {{connections}} kết nối · {{v2}}', { v1: health.tunnelName || '-', label: (CF_STATUS[health.cfStatus ?? ''] ?? { label: health.cfStatus || tr('Chưa rõ') }).label, connections: health.connections, v2: config?.autoStart ? tr('tự bật khi mở app') : tr('không tự bật khi mở app') })}
                 {!health.localReady && <span className="text-warning"> {tr('· cloudflared trên máy chưa sẵn sàng')}</span>}
               </span>
             </p>
@@ -638,7 +638,7 @@ function ServiceRow({ service, address, busy, locked = false, onToggle }: {
     <div role="row" className="grid grid-cols-1 gap-2 border-b border-border px-4 py-3 last:border-b-0 md:grid-cols-[170px_minmax(0,1fr)_120px_48px] md:items-center md:gap-3">
       <div role="cell" className="min-w-0">
         <p className="font-medium text-foreground">{meta.name}</p>
-        <p className="text-[11px] text-subtle-foreground">{trx('cổng {{port}}', { port: meta.port })}</p>
+        <p className="text-11 text-subtle-foreground">{trx('cổng {{port}}', { port: meta.port })}</p>
       </div>
       <div role="cell" className="min-w-0">
         {url && address?.enabled ? (
@@ -656,7 +656,7 @@ function ServiceRow({ service, address, busy, locked = false, onToggle }: {
               onClick={() => copyWithToast(url, tr('Đã sao chép địa chỉ'))}
               title={meta.suffix ? tr('Sao chép địa chỉ gốc') : tr('Sao chép địa chỉ')}
               aria-label={tr('Sao chép địa chỉ {{name}}', { name: meta.name })}
-              className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground press-sm"
             >
               <CopyIcon className="h-3.5 w-3.5" />
             </button>
@@ -671,9 +671,9 @@ function ServiceRow({ service, address, busy, locked = false, onToggle }: {
           </span>
         )}
         {address?.enabled && url && address.kind === 'temporary' && (
-          <p className="text-[11px] text-warning">{tr('Địa chỉ tạm, đổi mỗi lần khởi động lại')}</p>
+          <p className="text-11 text-warning">{tr('Địa chỉ tạm, đổi mỗi lần khởi động lại')}</p>
         )}
-        {address?.state === 'error' && address.error && <p className="text-[11px] text-destructive">{address.error}</p>}
+        {address?.state === 'error' && address.error && <p className="text-11 text-destructive">{address.error}</p>}
       </div>
       <div role="cell">
         <Badge size="sm" dot variant={status.variant}>{status.label}</Badge>

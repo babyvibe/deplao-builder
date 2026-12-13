@@ -65,7 +65,7 @@ export default function FacebookRequestBar({ accountId, threadId, onDone }: {
   return (
     <div className="flex items-center gap-3 px-4 py-2.5 bg-card/80 border-b border-border/60 flex-shrink-0" data-fb-request="1">
       <div className="w-7 h-7 rounded-full bg-blue-500/20 flex items-center justify-center flex-shrink-0">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-blue-400">
+        <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-blue-400">
           <path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z" />
         </svg>
       </div>
@@ -77,14 +77,14 @@ export default function FacebookRequestBar({ accountId, threadId, onDone }: {
         <button
           onClick={remove}
           disabled={!!busy}
-          className="px-3 py-1.5 bg-muted hover:bg-accent text-foreground/80 hover:text-foreground text-xs font-medium rounded-lg transition-colors disabled:opacity-50"
+          className="px-3 py-1.5 bg-muted hover:bg-accent text-foreground/80 hover:text-foreground text-xs font-medium rounded-lg transition-colors disabled:opacity-50 press"
         >
           {busy === 'delete' ? <Spinner size={3} /> : tr('Xóa')}
         </button>
         <button
           onClick={accept}
           disabled={!!busy}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-lg transition-colors disabled:opacity-50"
+          className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-lg transition-colors disabled:opacity-50 press"
         >
           {busy === 'accept' ? <Spinner size={3} /> : tr('Chấp nhận')}
         </button>

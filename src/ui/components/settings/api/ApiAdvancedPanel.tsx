@@ -2,11 +2,11 @@
  * Advanced API settings. Every limit is set by the customer itself: no rate limit by default.
  * (Per-app limits: the gear button in the Apps section of the Apps, API & Webhook page.)
  */
-import { cn } from '@/lib/cn';
 import React, { useEffect, useState } from 'react';
 import ipc from '@/lib/ipc';
 import { useAppStore } from '@/store/app/appStore';
-import { Section, Toggle, inputCls } from './apiUi';
+import { Section, Toggle } from './apiUi';
+import { NumberInput } from '@/components/ui';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 
@@ -107,26 +107,25 @@ export default function ApiAdvancedPanel({ settings, defaults, onSaved }: {
                 <div key={def.key} className="flex items-start justify-between gap-4 py-2">
                   <div className="min-w-0">
                     <p className="text-xs font-medium text-foreground">{def.label}</p>
-                    <p className="text-[11px] text-subtle-foreground leading-relaxed">
+                    <p className="text-11 text-subtle-foreground leading-relaxed">
                       {def.hint} <span className="text-subtle-foreground">{trx('Mặc định: {{v1}}', { v1: formatDefault(def, defaults[def.key]) })}</span>
                     </p>
-                    {warning && <p className="text-[11px] text-warning mt-0.5">{warning}</p>}
+                    {warning && <p className="text-11 text-warning mt-0.5">{warning}</p>}
                   </div>
                   {def.kind === 'bool' ? (
                     <Toggle checked={value === '1'} busy={saving === def.key} onChange={next => save(def, next ? '1' : '0')} />
                   ) : (
                     <div className="flex items-center gap-1.5 flex-shrink-0">
-                      <input
-                        type="number"
-                        min={def.min}
-                        className={cn(inputCls, 'w-24 text-right')}
+                      <NumberInput
+                        group={false}
+                        className="w-24 text-right"
                         value={value}
                         disabled={saving === def.key}
-                        onChange={e => setDraft(prev => ({ ...prev, [def.key]: e.target.value }))}
+                        onChange={digits => setDraft(prev => ({ ...prev, [def.key]: digits }))}
                         onBlur={e => save(def, e.target.value)}
                         onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
                       />
-                      {def.unit && <span className="text-[11px] text-subtle-foreground w-10">{def.unit}</span>}
+                      {def.unit && <span className="text-11 text-subtle-foreground w-10">{def.unit}</span>}
                     </div>
                   )}
                 </div>

@@ -87,18 +87,18 @@ function FlagShapes({ code }: { code: string }): React.ReactElement | null {
   }
 }
 
-export default function LanguageFlag({ code, className = 'w-[18px] h-3' }: { code: string; className?: string }) {
+export default function LanguageFlag({ code, className = 'w-[1.125rem] h-3' }: { code: string; className?: string }) {
   const isUk = code === 'en';
   const shapes = isUk ? null : FlagShapes({ code });
   if (!isUk && !shapes) {
     return (
-      <span className={`${className} inline-flex items-center justify-center rounded-[2px] bg-muted text-[7px] font-bold uppercase leading-none text-muted-foreground ring-1 ring-black/10`}>
+      <span className={`${className} inline-flex items-center justify-center rounded-[0.125rem] bg-muted text-7 font-bold uppercase leading-none text-muted-foreground ring-1 ring-black/10`}>
         {code.split('-')[0].slice(0, 2)}
       </span>
     );
   }
   return (
-    <span className={`${className} inline-block overflow-hidden rounded-[2px] ring-1 ring-black/10 shrink-0`} aria-hidden>
+    <span className={`${className} inline-block overflow-hidden rounded-[0.125rem] ring-1 ring-black/10 shrink-0`} aria-hidden>
       {isUk ? <UnionJack /> : <svg viewBox="0 0 30 20" width="100%" height="100%" preserveAspectRatio="xMidYMid slice">{shapes}</svg>}
     </span>
   );

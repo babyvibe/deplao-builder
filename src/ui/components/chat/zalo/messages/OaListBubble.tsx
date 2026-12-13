@@ -81,7 +81,7 @@ function OaDescription({text}: { text: string }) {
                             e.stopPropagation();
                             setExpanded(v => !v);
                         }}
-                        className="mt-1 text-[11px] font-medium text-blue-400 hover:text-blue-300 hover:underline transition-colors">
+                        className="mt-1 text-11 font-medium text-blue-400 hover:text-blue-300 hover:underline transition-colors">
                     {expanded ? tr('Thu gọn') : tr('Xem thêm')}
                 </button>
             )}
@@ -104,7 +104,7 @@ export default function OaListBubble({msg, timestamp}: { msg: any; timestamp?: n
 
     // OA news is always an incoming message → the incoming bubble surface (white in the light theme)
     return (
-        <div className="flex flex-col overflow-hidden rounded-lg w-[300px] max-w-full bg-bubble-in text-foreground border border-bubble-in-border text-left">
+        <div className="flex flex-col overflow-hidden rounded-lg w-[18.75rem] max-w-full bg-bubble-in text-foreground border border-bubble-in-border text-left">
             <button type="button" onClick={() => openLink(header.href)} title={header.href || header.title}
                     className="block w-full text-left cursor-pointer hover:opacity-95 transition-opacity">
                 {header.thumb ? (
@@ -134,7 +134,7 @@ export default function OaListBubble({msg, timestamp}: { msg: any; timestamp?: n
                         <button key={`${i}_${item.href}`} type="button" onClick={() => openLink(item.href)}
                                 title={item.href || item.title}
                                 className="flex items-center gap-2.5 px-3 py-2 text-left cursor-pointer hover:bg-foreground/5 transition-colors">
-                            <p className="flex-1 min-w-0 text-[13px] text-foreground leading-snug line-clamp-2">
+                            <p className="flex-1 min-w-0 text-13 text-foreground leading-snug line-clamp-2">
                                 {item.title || item.description}
                             </p>
                             {item.thumb && (

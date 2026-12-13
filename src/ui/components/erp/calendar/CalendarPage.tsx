@@ -1,34 +1,25 @@
-import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useErpCalendarStore } from '@/store/erp/erpCalendarStore';
-import { ConfirmDialog, ErpModalCard, ErpOverlay } from '../shared/ErpDialogs';
-import type { ErpCalendarEvent, CreateCalendarEventInput } from '../../../../models/erp';
-import { TrashIcon } from '@/components/common/icons';
+import { useErpUpcomingStore } from '@/store/erp/erpUpcomingStore';
+import { ConfirmDialog } from '../shared/ErpDialogs';
+import type { ErpCalendarEvent, CreateCalendarEventInput, ErpEventType } from '../../../../models/erp';
 import { hasLinkedConversation, openLinkedConversation } from '@/lib/erp/erpLinkedConversation';
-import ReminderChips from '../shared/ReminderChips';
 import { DEFAULT_ERP_REMINDERS, erpRemindersSummary } from '../../../../shared/erp/erpReminderText';
 import { tr, appLocale } from '../../../../shared/i18n';
-import { trx } from '@/lib/i18n/trx';
+import {
+  Badge, Button, Dialog, DialogBody, DialogClose, DialogFooter, DialogHeader, DialogTitle, EmptyState, SegmentedControl,
+} from '@/components/ui';
+import { CalendarIcon, MapPinIcon } from '@/components/common/icons';
+import CalendarSidebar from './CalendarSidebar';
+import CalendarGrid from './CalendarGrid';
+import EventFormDialog from './EventFormDialog';
+import {
+  buildDays, DAY_MS, eventColor, eventOverlapsDay, eventTypeLabel, fmtRange, startOfDay, startOfMonth, startOfWeek, ViewMode,
+} from './calendarUtils';
 
-
-type ViewMode = 'week' | 'month' | 'list';
-
-function startOfDay(ts: number) {
-  const d = new Date(ts); d.setHours(0, 0, 0, 0); return d.getTime();
-}
-function startOfWeek(ts: number) {
-  const d = new Date(ts); d.setHours(0, 0, 0, 0);
-  // Monday-first week (VN convention). Sunday = 0 → shift to 6.
-  const dow = d.getDay(); const diff = dow === 0 ? -6 : 1 - dow;
-  d.setDate(d.getDate() + diff);
-  return d.getTime();
-}
-function startOfMonth(ts: number) {
-  const d = new Date(ts); d.setDate(1); d.setHours(0, 0, 0, 0); return d.getTime();
-}
-function toYearMonth(ts: number): string {
-  const d = new Date(ts);
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  return `${d.getFullYear()}-${m}`;
+interface Props {
+  initialAction?: 'create';
+  onActionConsumed?: () => void;
 }
 
 function eventToFormSeed(event: ErpCalendarEvent): Partial<CreateCalendarEventInput> {
@@ -43,7 +34,7 @@ function eventToFormSeed(event: ErpCalendarEvent): Partial<CreateCalendarEventIn
     color: event.color,
     linked_task_id: event.linked_task_id,
     linked_contact_id: event.linked_contact_id,
-    // Editing an event resends the whole reminder list (ErpCalendarService replaces everything; reminders already sent keep "đã nhắc" (reminded))
+    // Editing an event resends the whole reminder list (ErpCalendarService replaces everything; reminders already sent keep "đã nhắc")
     reminders: (event.reminders ?? []).map(r => ({ minutes_before: r.minutes_before, channel: r.channel })),
   };
 }
@@ -52,434 +43,272 @@ function eventToFormSeed(event: ErpCalendarEvent): Partial<CreateCalendarEventIn
 const defaultReminders = (): CreateCalendarEventInput['reminders'] =>
   DEFAULT_ERP_REMINDERS.map(minutes => ({ minutes_before: minutes, channel: 'toast' as const }));
 
-export default function CalendarPage() {
+export default function CalendarPage({ initialAction, onActionConsumed }: Props = {}) {
   const { events, loadEvents, createEvent, updateEvent, deleteEvent } = useErpCalendarStore();
+  const upcomingStore = useErpUpcomingStore();
   const [viewMode, setViewMode] = useState<ViewMode>('month');
   const [currentDate, setCurrentDate] = useState(Date.now());
-  const [showModal, setShowModal] = useState(false);
-  const [newEvent, setNewEvent] = useState<Partial<CreateCalendarEventInput>>({});
+  const [selectedDay, setSelectedDay] = useState(() => startOfDay(Date.now()));
+  const [hiddenTypes, setHiddenTypes] = useState<Set<ErpEventType>>(new Set());
+  const [formOpen, setFormOpen] = useState(false);
+  const [formSeed, setFormSeed] = useState<Partial<CreateCalendarEventInput>>({});
+  const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [selectedEvent, setSelectedEvent] = useState<ErpCalendarEvent | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ErpCalendarEvent | null>(null);
-  const [selectedDayTs, setSelectedDayTs] = useState<number | null>(null);
-  const [hasEndTime, setHasEndTime] = useState(false);
-  const [editingEventId, setEditingEventId] = useState<string | null>(null);
+
+  // Narrow window (below 60rem): side panes stack under the grid instead of squeezing it.
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const el = rootRef.current; if (!el) return;
+    const ro = new ResizeObserver(([entry]) => {
+      const rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      setNarrow(entry.contentRect.width / rootPx < 60);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const { gridStart, gridDays, rangeFrom, rangeTo } = useMemo(() => {
-    if (viewMode === 'week') {
+    if (viewMode === 'week' || viewMode === 'list') {
       const gs = startOfWeek(currentDate);
-      return {
-        gridStart: gs,
-        gridDays: 7,
-        rangeFrom: gs,
-        rangeTo: gs + 7 * 86400_000,
-      };
+      const n = viewMode === 'week' ? 7 : 14;
+      return { gridStart: gs, gridDays: n, rangeFrom: gs, rangeTo: gs + n * DAY_MS };
     }
-    if (viewMode === 'list') {
-      const gs = startOfWeek(currentDate);
-      return {
-        gridStart: gs,
-        gridDays: 14,
-        rangeFrom: gs,
-        rangeTo: gs + 14 * 86400_000,
-      };
-    }
-    // month view: always render a 6-week grid beginning on the Monday on/before day-1.
-    const som = startOfMonth(currentDate);
-    const gs = startOfWeek(som);
-    return {
-      gridStart: gs,
-      gridDays: 42,
-      rangeFrom: gs,
-      rangeTo: gs + 42 * 86400_000,
-    };
+    // Month view: always a 6-week grid beginning on the Monday on/before day 1.
+    const gs = startOfWeek(startOfMonth(currentDate));
+    return { gridStart: gs, gridDays: 42, rangeFrom: gs, rangeTo: gs + 42 * DAY_MS };
   }, [viewMode, currentDate]);
 
-  const loadForCurrent = useCallback(() => {
-    loadEvents(rangeFrom, rangeTo);
-  }, [rangeFrom, rangeTo]);
-
+  const loadForCurrent = useCallback(() => { loadEvents(rangeFrom, rangeTo); }, [rangeFrom, rangeTo]);
   useEffect(() => { loadForCurrent(); }, [loadForCurrent]);
+  useEffect(() => { upcomingStore.load(); }, []);
 
-  const days = useMemo(
-    () => Array.from({ length: gridDays }, (_, i) => gridStart + i * 86400_000),
-    [gridStart, gridDays]
+  const days = useMemo(() => buildDays(gridStart, gridDays), [gridStart, gridDays]);
+  const visibleEvents = useMemo(() => events.filter(e => !hiddenTypes.has(e.type)), [events, hiddenTypes]);
+  const eventsOnDay = useCallback(
+    (dayTs: number) => visibleEvents.filter(e => eventOverlapsDay(e, dayTs)).sort((a, b) => a.start_at - b.start_at),
+    [visibleEvents],
   );
+  const daysWithEvents = useMemo(() => {
+    const set = new Set<number>();
+    for (const d of buildDays(startOfWeek(startOfMonth(currentDate)), 42)) {
+      if (visibleEvents.some(e => eventOverlapsDay(e, d))) set.add(d);
+    }
+    return set;
+  }, [visibleEvents, currentDate]);
+  const listEvents = useMemo(() => [...visibleEvents].sort((a, b) => a.start_at - b.start_at), [visibleEvents]);
+  const dayEvents = useMemo(() => eventsOnDay(selectedDay), [eventsOnDay, selectedDay]);
+  const upcoming = useMemo(() => {
+    const now = Date.now();
+    return upcomingStore.events
+      .filter(e => !hiddenTypes.has(e.type) && (e.end_at ?? e.start_at) >= now)
+      .sort((a, b) => a.start_at - b.start_at)
+      .slice(0, 6);
+  }, [upcomingStore.events, hiddenTypes]);
 
-  const eventOverlapsDay = (event: ErpCalendarEvent, dayTs: number) => {
-    const dayStart = startOfDay(dayTs);
-    const dayEnd = dayStart + 86400_000 - 1;
-    const endAt = event.end_at ?? event.start_at;
-    return event.start_at <= dayEnd && endAt >= dayStart;
-  };
-
-  const eventsOnDay = (dayTs: number) => events
-    .filter(e => eventOverlapsDay(e, dayTs))
-    .sort((a, b) => a.start_at - b.start_at);
-
-  const DAYS_VN = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
-  const currentMonth = new Date(currentDate).getMonth();
-  const listEvents = useMemo(() => [...events].sort((a, b) => a.start_at - b.start_at), [events]);
-  const selectedDayEvents = selectedDayTs !== null ? eventsOnDay(selectedDayTs).sort((a, b) => a.start_at - b.start_at) : [];
-
-  const resetEventForm = (seed: Partial<CreateCalendarEventInput> = {}) => {
-    setNewEvent({ ...seed, description: seed.description ?? '' });
-    setHasEndTime(!!seed.end_at && seed.end_at > (seed.start_at ?? 0));
-  };
-
-  const closeEventModal = () => {
-    setShowModal(false);
+  const openCreate = useCallback((seed: Partial<CreateCalendarEventInput> = {}) => {
     setEditingEventId(null);
-  };
-
-  const openCreateEventModal = (seed: Partial<CreateCalendarEventInput> = {}) => {
-    setEditingEventId(null);
-    resetEventForm({ reminders: defaultReminders(), ...seed });
-    setShowModal(true);
-  };
-
-  const openEditEventModal = (event: ErpCalendarEvent) => {
+    setFormSeed({ reminders: defaultReminders(), ...seed });
+    setFormOpen(true);
+  }, []);
+  const openEdit = (event: ErpCalendarEvent) => {
     setEditingEventId(event.id);
-    resetEventForm(eventToFormSeed(event));
-    setShowModal(true);
+    setFormSeed(eventToFormSeed(event));
+    setFormOpen(true);
     setSelectedEvent(null);
   };
+  const closeForm = () => { setFormOpen(false); setEditingEventId(null); };
 
-  const goPrev = () => {
-    if (viewMode === 'week') setCurrentDate(d => d - 7 * 86400_000);
-    else {
-      const d = new Date(currentDate); d.setMonth(d.getMonth() - 1); setCurrentDate(d.getTime());
+  /** Create button: default to the selected day at the next full hour (09:00 if that day is not today). */
+  const quickCreate = useCallback((dayTs: number) => {
+    const start = new Date(dayTs);
+    if (startOfDay(Date.now()) === dayTs) { start.setTime(Date.now()); start.setMinutes(0, 0, 0); start.setHours(start.getHours() + 1); }
+    else start.setHours(9, 0, 0, 0);
+    openCreate({ start_at: start.getTime(), end_at: start.getTime() + 3600_000 });
+  }, [openCreate]);
+
+  useEffect(() => {
+    if (initialAction === 'create') {
+      quickCreate(selectedDay);
+      onActionConsumed?.();
     }
+  }, [initialAction]);
+
+  const shiftMonth = (delta: number) => {
+    const d = new Date(currentDate); d.setDate(1); d.setMonth(d.getMonth() + delta); setCurrentDate(d.getTime());
   };
-  const goNext = () => {
-    if (viewMode === 'week') setCurrentDate(d => d + 7 * 86400_000);
-    else {
-      const d = new Date(currentDate); d.setMonth(d.getMonth() + 1); setCurrentDate(d.getTime());
-    }
+  const goPrev = () => { if (viewMode === 'month') shiftMonth(-1); else setCurrentDate(d => d - 7 * DAY_MS); };
+  const goNext = () => { if (viewMode === 'month') shiftMonth(1); else setCurrentDate(d => d + 7 * DAY_MS); };
+  const goToday = () => { setCurrentDate(Date.now()); setSelectedDay(startOfDay(Date.now())); };
+  const pickDay = (dayTs: number) => {
+    setSelectedDay(dayTs);
+    // Jump the main calendar when the day belongs to another month / week.
+    if (viewMode === 'month' && new Date(dayTs).getMonth() !== new Date(currentDate).getMonth()) setCurrentDate(dayTs);
+    else if (viewMode !== 'month' && !days.includes(dayTs)) setCurrentDate(dayTs);
+  };
+  const toggleType = (t: ErpEventType) => setHiddenTypes(prev => {
+    const next = new Set(prev); if (next.has(t)) next.delete(t); else next.add(t); return next;
+  });
+
+  const heading = new Date(currentDate).toLocaleDateString(appLocale(), { month: 'long', year: 'numeric' });
+
+  const submit = async (payload: CreateCalendarEventInput) => {
+    if (editingEventId) await updateEvent(editingEventId, payload);
+    else await createEvent(payload);
+    closeForm();
+    upcomingStore.load();
   };
 
   return (
-    <div className="flex flex-col h-full overflow-hidden">
-      {/* Controls */}
-      <div className="flex items-center flex-wrap gap-2 px-4 py-2 border-b border-border/60 flex-shrink-0">
-        <button onClick={goPrev}        className="p-1.5 rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground">←</button>
-        <button onClick={() => setCurrentDate(Date.now())}
-                className="px-2 py-1 text-xs text-muted-foreground hover:bg-muted rounded-lg">{tr('Hôm nay')}</button>
-        <button onClick={goNext}        className="p-1.5 rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground">→</button>
+    <div ref={rootRef} className={narrow ? 'flex h-full flex-col overflow-auto' : 'flex h-full overflow-hidden'}>
+      <CalendarSidebar
+        narrow={narrow}
+        currentDate={currentDate}
+        selectedDay={selectedDay}
+        daysWithEvents={daysWithEvents}
+        hiddenTypes={hiddenTypes}
+        onToggleType={toggleType}
+        onPickDay={pickDay}
+        onMonthShift={shiftMonth}
+        onCreate={() => quickCreate(selectedDay)}
+        upcoming={upcoming}
+        onOpenEvent={openEdit}
+        onViewAll={() => { setViewMode('list'); setCurrentDate(Date.now()); }}
+      />
 
-        <span className="text-sm text-foreground/80 font-medium ml-1 min-w-[130px]">
-          {new Date(currentDate).toLocaleDateString(appLocale(), { month: 'long', year: 'numeric' })}
-        </span>
-
-        {/* Month / date jumpers */}
-        <input
-          type="month"
-          value={toYearMonth(currentDate)}
-          onChange={e => {
-            if (!e.target.value) return;
-            const [y, m] = e.target.value.split('-').map(Number);
-            const d = new Date(currentDate); d.setFullYear(y, (m || 1) - 1, 1); d.setHours(0, 0, 0, 0);
-            setCurrentDate(d.getTime());
-          }}
-          className="bg-muted border border-input rounded-lg px-2 py-1 text-xs text-foreground focus:outline-none focus:border-blue-500"
-          title={tr('Chọn tháng')}
-        />
-        <input
-          type="date"
-          value={new Date(currentDate).toISOString().slice(0, 10)}
-          onChange={e => {
-            if (!e.target.value) return;
-            const d = new Date(e.target.value); d.setHours(12, 0, 0, 0);
-            setCurrentDate(d.getTime());
-          }}
-          className="bg-muted border border-input rounded-lg px-2 py-1 text-xs text-foreground focus:outline-none focus:border-blue-500"
-          title={tr('Đi tới ngày')}
-        />
-
-        <div className="flex gap-1 ml-auto">
-          {(['week', 'month', 'list'] as ViewMode[]).map(v => (
-            <button key={v} onClick={() => setViewMode(v)}
-              className={`px-2.5 py-1 text-xs rounded-lg ${viewMode === v ? 'bg-blue-600 text-white' : 'text-muted-foreground hover:bg-muted'}`}>
-              {v === 'week' ? tr('Tuần') : v === 'month' ? tr('Tháng') : tr('Danh sách')}
-            </button>
-          ))}
-          <button onClick={() => openCreateEventModal()}
-            className="ml-1 px-3 py-1 bg-blue-600 hover:bg-blue-500 text-white text-xs rounded-lg">
-            {tr('+ Sự kiện')}
-          </button>
+      <div className={narrow ? 'flex flex-shrink-0 flex-col' : 'flex min-w-0 flex-1 flex-col overflow-hidden'}>
+        <div className="flex flex-shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
+          <div className="flex items-center gap-1">
+            <Button size="icon-sm" variant="ghost" aria-label={tr('Trước')} onClick={goPrev}>
+              <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
+            </Button>
+            <Button size="icon-sm" variant="ghost" aria-label={tr('Sau')} onClick={goNext}>
+              <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 18l6-6-6-6" /></svg>
+            </Button>
+          </div>
+          <h2 className="min-w-0 whitespace-nowrap text-15 font-semibold capitalize text-foreground">{heading}</h2>
+          <div className="ml-auto flex items-center gap-2">
+            <Button size="sm" variant="outline" onClick={goToday}>{tr('Hôm nay')}</Button>
+            <SegmentedControl
+              size="sm"
+              aria-label={tr('Chế độ xem')}
+              value={viewMode}
+              onValueChange={v => setViewMode(v as ViewMode)}
+              items={[
+                { value: 'month', label: tr('Tháng') },
+                { value: 'week', label: tr('Tuần') },
+                { value: 'list', label: tr('Danh sách') },
+              ]}
+            />
+          </div>
         </div>
-      </div>
 
-      {viewMode !== 'list' && (
-        <div className="grid grid-cols-7 gap-2 px-4 pt-3 flex-shrink-0">
-          {DAYS_VN.map(d => (
-            <div key={d} className="text-[11px] uppercase tracking-wider text-muted-foreground text-center">{d}</div>
-          ))}
-        </div>
-      )}
-
-      {/* Grid / List */}
-      <div className="flex-1 overflow-auto px-4 pb-4 pt-2">
         {viewMode === 'list' ? (
-          <div className="space-y-3">
+          <div className={narrow ? 'px-4 pb-4' : 'min-h-0 flex-1 overflow-auto px-4 pb-4'}>
             {listEvents.length === 0 ? (
-              <div className="h-40 rounded-xl border border-border/60 bg-card flex items-center justify-center text-sm text-muted-foreground">
-                {tr('Chưa có sự kiện trong phạm vi đang chọn')}
-              </div>
+              <EmptyState
+                icon={<CalendarIcon className="size-6" />}
+                title={tr('Chưa có sự kiện trong phạm vi đang chọn')}
+                action={<Button onClick={() => quickCreate(selectedDay)}>{tr('Tạo lịch nhanh')}</Button>}
+              />
             ) : (
-              listEvents.map(ev => (
-                <div key={ev.id} className="group rounded-xl border border-border/60 bg-card px-4 py-3 flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="text-xs text-muted-foreground mb-1">{new Date(ev.start_at).toLocaleDateString(appLocale(), { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' })}</div>
-                    <button onClick={() => setSelectedEvent(ev)} className="text-left text-sm font-medium text-foreground hover:text-blue-300 truncate max-w-full">{ev.title}</button>
-                    <div className="text-xs text-muted-foreground mt-1">
-                      {new Date(ev.start_at).toLocaleTimeString(appLocale(), { hour: '2-digit', minute: '2-digit' })}
-                      {ev.end_at && ev.end_at > ev.start_at ? ` → ${new Date(ev.end_at).toLocaleTimeString(appLocale(), { hour: '2-digit', minute: '2-digit' })}` : ''}
-                    </div>
-                    {ev.location && <div className="text-xs text-muted-foreground mt-1">📍 {ev.location}</div>}
-                  </div>
-                  <div className="flex items-center gap-2 flex-shrink-0">
-                    <span className="w-2.5 h-2.5 rounded-full" style={{ background: ev.color || '#3b82f6' }} />
-                    <button
-                      onClick={() => setDeleteTarget(ev)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-1 text-xs font-medium text-red-300 opacity-0 pointer-events-none transition-all group-hover:opacity-100 group-hover:pointer-events-auto focus:opacity-100 focus:pointer-events-auto hover:border-red-400/50 hover:bg-red-500/20 hover:text-foreground"
-                    >{trx('<0/> Xóa', { 0: <TrashIcon className="w-4 h-4 inline" /> })}
-                    </button>
-                  </div>
-                </div>
-              ))
+              <div className="flex flex-col gap-2">
+                {listEvents.map(ev => (
+                  <button
+                    key={ev.id}
+                    type="button"
+                    onClick={() => setSelectedEvent(ev)}
+                    className="flex items-start justify-between gap-3 rounded-xl border border-border/60 border-l-[3px] bg-card px-4 py-3 text-left transition-colors hover:border-border-strong"
+                    style={{ borderLeftColor: eventColor(ev) }}
+                  >
+                    <span className="min-w-0">
+                      <span className="block text-13 capitalize text-muted-foreground">
+                        {new Date(ev.start_at).toLocaleDateString(appLocale(), { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' })}
+                      </span>
+                      <span className="mt-0.5 block truncate text-sm font-medium text-foreground">{ev.title}</span>
+                      <span className="mt-1 block text-13 text-muted-foreground">{fmtRange(ev)}</span>
+                      {ev.location && (
+                        <span className="mt-1 flex items-center gap-1 text-13 text-muted-foreground">
+                          <MapPinIcon className="size-3.5" />{ev.location}
+                        </span>
+                      )}
+                    </span>
+                    <Badge size="sm">{eventTypeLabel(ev.type)}</Badge>
+                  </button>
+                ))}
+              </div>
             )}
           </div>
         ) : (
-        <div className={`grid grid-cols-7 gap-2 ${viewMode === 'month' ? 'auto-rows-[136px]' : 'auto-rows-[180px]'}`}>
-          {days.map((dayTs) => {
-            const isToday  = startOfDay(dayTs) === startOfDay(Date.now());
-            const isOther  = viewMode === 'month' && new Date(dayTs).getMonth() !== currentMonth;
-            const dayEvents = eventsOnDay(dayTs);
-            const visibleEvents = dayEvents.slice(0, 2);
-            const hiddenCount = Math.max(0, dayEvents.length - visibleEvents.length);
-            return (
-              <div
-                key={dayTs}
-                className={`h-[136px] rounded-xl p-2 border transition-colors flex flex-col overflow-hidden ${
-                  isToday ? 'border-blue-500/60 bg-blue-900/10'
-                  : isOther ? 'border-border bg-background/40 opacity-60'
-                  : 'border-border/60 bg-card/40'
-                }`}
-                onDoubleClick={() => {
-                  // quick-create on double-click: pre-fill start/end for that day.
-                  const base = new Date(dayTs); base.setHours(9, 0, 0, 0);
-                  const end  = new Date(dayTs); end.setHours(10, 0, 0, 0);
-                  openCreateEventModal({ start_at: base.getTime(), end_at: end.getTime() });
-                }}
-              >
-                <p className={`text-xs font-semibold mb-1.5 ${
-                  isToday ? 'text-blue-400' : isOther ? 'text-muted-foreground' : 'text-muted-foreground'
-                }`}>
-                  {new Date(dayTs).getDate()}
-                </p>
-                <div className="space-y-1 min-h-[58px]">
-                  {visibleEvents.map(ev => (
-                    <div
-                      key={ev.id}
-                      className="group relative h-7 text-[11px] px-2 py-1 rounded-lg truncate cursor-pointer"
-                      style={{ background: (ev.color || '#3b82f6') + '33', color: ev.color || '#60a5fa' }}
-                      title={`${ev.title} - ${new Date(ev.start_at).toLocaleString(appLocale())}`}
-                      onClick={() => setSelectedEvent(ev)}
-                    >
-                      <span>
-                        {new Date(ev.start_at).toLocaleTimeString(appLocale(), { hour: '2-digit', minute: '2-digit' })} {ev.title}
-                      </span>
-                    </div>
-                  ))}
-                  {Array.from({ length: Math.max(0, 2 - visibleEvents.length) }).map((_, idx) => (
-                    <div key={`empty-${dayTs}-${idx}`} className="h-7 rounded-lg border border-dashed border-transparent" />
-                  ))}
-                </div>
-                <div className="pt-1 min-h-[22px]">
-                  {hiddenCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setSelectedDayTs(dayTs)}
-                      className="text-[10px] text-blue-400 hover:text-blue-300"
-                    >
-                      {trx('Xem thêm ({{hiddenCount}})', { hiddenCount })}
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
+          <CalendarGrid
+            mode={viewMode}
+            narrow={narrow}
+            days={days}
+            month={new Date(currentDate).getMonth()}
+            selectedDay={selectedDay}
+            eventsOnDay={eventsOnDay}
+            onSelectDay={setSelectedDay}
+            onOpenEvent={setSelectedEvent}
+            onEdit={openEdit}
+            onDelete={setDeleteTarget}
+            onQuickCreate={quickCreate}
+          />
         )}
       </div>
 
-      {/* Create event modal */}
-      {showModal && (
-        <ErpOverlay onClose={closeEventModal} className="z-50">
-          <ErpModalCard className="w-full max-w-md p-5">
-            <h3 className="text-sm font-bold text-foreground mb-4">{editingEventId ? tr('Chỉnh sửa sự kiện') : tr('Tạo sự kiện mới')}</h3>
-            <div className="space-y-3">
-              <input
-                placeholder={tr('Tiêu đề sự kiện')}
-                value={newEvent.title ?? ''}
-                onChange={e => setNewEvent(v => ({ ...v, title: e.target.value }))}
-                className="w-full bg-muted border border-input rounded-lg px-3 py-2 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500"
-              />
-              <div>
-                <label className="text-[11px] text-muted-foreground mb-1 block">{tr('Bắt đầu')}</label>
-                <input
-                  type="datetime-local"
-                  value={newEvent.start_at ? new Date(newEvent.start_at - new Date(newEvent.start_at).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''}
-                  onChange={e => setNewEvent(v => ({ ...v, start_at: e.target.value ? new Date(e.target.value).getTime() : undefined }))}
-                  className="w-full bg-muted border border-input rounded-lg px-2 py-1.5 text-xs text-foreground focus:outline-none focus:border-blue-500"
-                />
-              </div>
-              <label className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs text-foreground/80 cursor-pointer">
-                <input type="checkbox" checked={hasEndTime} onChange={e => {
-                  const checked = e.target.checked;
-                  setHasEndTime(checked);
-                  if (!checked) setNewEvent(v => ({ ...v, end_at: undefined }));
-                }} />
-                {tr('Có thời gian / ngày kết thúc')}
-              </label>
-              {hasEndTime && (
-                <div>
-                  <label className="text-[11px] text-muted-foreground mb-1 block">{tr('Kết thúc')}</label>
-                  <input
-                    type="datetime-local"
-                    value={newEvent.end_at ? new Date(newEvent.end_at - new Date(newEvent.end_at).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''}
-                    onChange={e => setNewEvent(v => ({ ...v, end_at: e.target.value ? new Date(e.target.value).getTime() : undefined }))}
-                    className="w-full bg-muted border border-input rounded-lg px-2 py-1.5 text-xs text-foreground focus:outline-none focus:border-blue-500"
-                  />
-                </div>
-              )}
-              <input
-                placeholder={tr('Địa điểm (tùy chọn)')}
-                value={newEvent.location ?? ''}
-                onChange={e => setNewEvent(v => ({ ...v, location: e.target.value }))}
-                className="w-full bg-muted border border-input rounded-lg px-3 py-2 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500"
-              />
-              <textarea
-                placeholder={tr('Ghi chú / note thông tin thêm (tùy chọn)')}
-                value={newEvent.description ?? ''}
-                onChange={e => setNewEvent(v => ({ ...v, description: e.target.value }))}
-                rows={3}
-                className="w-full bg-muted border border-input rounded-lg px-3 py-2 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500 resize-y"
-              />
-              <div>
-                <label id="erp-event-reminders" className="text-[11px] text-muted-foreground mb-1 block">{tr('Nhắc trước')}</label>
-                <ReminderChips
-                  labelledBy="erp-event-reminders"
-                  value={(newEvent.reminders ?? []).map(r => r.minutes_before)}
-                  onChange={minutes => setNewEvent(v => ({
-                    ...v,
-                    reminders: minutes.map(m => ({ minutes_before: m, channel: v.reminders?.find(r => r.minutes_before === m)?.channel ?? 'toast' })),
-                  }))}
-                />
-              </div>
-            </div>
-            <div className="flex gap-2 mt-4">
-              <button
-                onClick={async () => {
-                  if (!newEvent.title || !newEvent.start_at) return;
-                  const payload: CreateCalendarEventInput = {
-                    ...(newEvent as CreateCalendarEventInput),
-                    description: newEvent.description?.trim() || undefined,
-                    end_at: hasEndTime ? newEvent.end_at : undefined,
-                  };
-                  if (payload.end_at !== undefined && payload.end_at < payload.start_at) return;
-                  if (editingEventId) await updateEvent(editingEventId, payload);
-                  else await createEvent(payload);
-                  closeEventModal();
-                  resetEventForm({});
-                }}
-                disabled={!newEvent.title?.trim() || !newEvent.start_at || (hasEndTime && !newEvent.end_at)}
-                className="flex-1 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-sm rounded-lg"
-              >{editingEventId ? tr('Lưu') : tr('Tạo')}</button>
-              <button onClick={closeEventModal} className="px-4 py-2 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg text-sm">{tr('Huỷ')}</button>
-            </div>
-          </ErpModalCard>
-        </ErpOverlay>
-      )}
+      <EventFormDialog open={formOpen} editing={!!editingEventId} seed={formSeed} onClose={closeForm} onSubmit={submit} />
 
-      {/* Event details popover */}
+      {/* Event details */}
       {selectedEvent && (
-        <ErpOverlay onClose={() => setSelectedEvent(null)} className="z-50" backdropClassName="bg-black/50">
-          <ErpModalCard className="w-full max-w-sm p-5">
-            <h3 className="text-sm font-bold text-foreground mb-2">{selectedEvent.title}</h3>
-            <p className="text-xs text-muted-foreground">
+        <Dialog open onOpenChange={open => { if (!open) setSelectedEvent(null); }} size="sm">
+          <DialogHeader>
+            <DialogTitle>{selectedEvent.title}</DialogTitle>
+            <DialogClose />
+          </DialogHeader>
+          <DialogBody className="space-y-2">
+            <div className="flex items-center gap-2 text-13 text-muted-foreground">
+              <span className="size-2.5 rounded-full" style={{ background: eventColor(selectedEvent) }} />
+              {eventTypeLabel(selectedEvent.type)}
+            </div>
+            <p className="text-13 text-muted-foreground">
               {new Date(selectedEvent.start_at).toLocaleString(appLocale())}
               {selectedEvent.end_at && selectedEvent.end_at > selectedEvent.start_at
                 ? ` → ${new Date(selectedEvent.end_at).toLocaleString(appLocale())}`
                 : ''}
             </p>
-            {selectedEvent.location && <p className="text-xs text-muted-foreground mt-1">📍 {selectedEvent.location}</p>}
-            {!!selectedEvent.reminders?.length && (
-              <p className="text-xs text-muted-foreground mt-1">⏰ {erpRemindersSummary(selectedEvent.reminders.map(r => r.minutes_before))}</p>
+            {selectedEvent.location && (
+              <p className="flex items-center gap-1 text-13 text-muted-foreground"><MapPinIcon className="size-3.5" />{selectedEvent.location}</p>
             )}
-            {selectedEvent.description && <p className="text-xs text-foreground/80 mt-2 whitespace-pre-wrap">{selectedEvent.description}</p>}
-            <div className="flex gap-2 mt-4 justify-end">
-              {/* Event added from a message: opens the right conversation and jumps to the message */}
-              {hasLinkedConversation(selectedEvent) && (
-                <button
-                  onClick={() => { const event = selectedEvent; setSelectedEvent(null); openLinkedConversation(event); }}
-                  className="mr-auto px-3 py-1.5 text-xs text-blue-300 hover:text-white hover:bg-blue-600 rounded-lg"
-                >{tr('Mở hội thoại')}</button>
-              )}
-              <button
-                onClick={() => openEditEventModal(selectedEvent)}
-                className="px-3 py-1.5 text-xs text-blue-300 hover:text-white hover:bg-blue-600 rounded-lg"
-              >{tr('Sửa')}</button>
-              <button
-                onClick={() => { setDeleteTarget(selectedEvent); setSelectedEvent(null); }}
-                className="px-3 py-1.5 text-xs font-medium text-red-300 border border-red-500/30 bg-red-500/10 hover:text-white hover:bg-red-600 rounded-lg"
-              >{tr('Xoá')}</button>
-              <button onClick={() => setSelectedEvent(null)}
-                className="px-3 py-1.5 text-xs text-foreground/80 hover:text-foreground hover:bg-muted rounded-lg">{tr('Đóng')}</button>
-            </div>
-          </ErpModalCard>
-        </ErpOverlay>
+            {!!selectedEvent.reminders?.length && (
+              <p className="text-13 text-muted-foreground">{tr('Nhắc trước')}: {erpRemindersSummary(selectedEvent.reminders.map(r => r.minutes_before))}</p>
+            )}
+            {selectedEvent.description && <p className="pt-2 text-13 text-foreground/80 whitespace-pre-wrap">{selectedEvent.description}</p>}
+          </DialogBody>
+          <DialogFooter>
+            {/* Event added from a message: opens the right conversation and jumps to the message */}
+            {hasLinkedConversation(selectedEvent) && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="mr-auto"
+                onClick={() => { const event = selectedEvent; setSelectedEvent(null); openLinkedConversation(event); }}
+              >{tr('Mở hội thoại')}</Button>
+            )}
+            <Button variant="secondary" size="sm" onClick={() => setSelectedEvent(null)}>{tr('Đóng')}</Button>
+            <Button variant="destructive" size="sm" onClick={() => { setDeleteTarget(selectedEvent); setSelectedEvent(null); }}>{tr('Xoá')}</Button>
+            <Button size="sm" onClick={() => openEdit(selectedEvent)}>{tr('Sửa')}</Button>
+          </DialogFooter>
+        </Dialog>
       )}
 
-      {/* Delete confirm */}
       {deleteTarget && (
         <ConfirmDialog
           message={tr('Xoá sự kiện "{{title}}"?', { title: deleteTarget.title })}
-          onConfirm={() => { deleteEvent(deleteTarget.id); setDeleteTarget(null); }}
+          onConfirm={() => { deleteEvent(deleteTarget.id); setDeleteTarget(null); upcomingStore.load(); }}
           onCancel={() => setDeleteTarget(null)}
         />
-      )}
-
-      {selectedDayTs !== null && (
-        <ErpOverlay onClose={() => setSelectedDayTs(null)} className="z-50" backdropClassName="bg-black/50">
-          <ErpModalCard className="w-full max-w-lg p-5">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-sm font-bold text-foreground">{trx('Danh sách sự kiện ngày {{v1}}', { v1: new Date(selectedDayTs).toLocaleDateString(appLocale()) })}</h3>
-              <button onClick={() => setSelectedDayTs(null)} className="text-muted-foreground hover:text-foreground">✕</button>
-            </div>
-            <div className="space-y-2 max-h-[60vh] overflow-auto">
-              {selectedDayEvents.map(ev => (
-                <div key={ev.id} className="rounded-xl border border-border/60 bg-card px-3 py-2 flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <button onClick={() => { setSelectedEvent(ev); setSelectedDayTs(null); }} className="text-left text-sm text-foreground hover:text-blue-300 truncate max-w-full">{ev.title}</button>
-                    <div className="text-xs text-muted-foreground mt-1">
-                      {new Date(ev.start_at).toLocaleTimeString(appLocale(), { hour: '2-digit', minute: '2-digit' })}
-                      {ev.end_at && ev.end_at > ev.start_at ? ` → ${new Date(ev.end_at).toLocaleTimeString(appLocale(), { hour: '2-digit', minute: '2-digit' })}` : ''}
-                    </div>
-                    {ev.description && <div className="text-[11px] text-muted-foreground mt-1 whitespace-pre-wrap">{ev.description}</div>}
-                  </div>
-                  <button
-                    onClick={() => setDeleteTarget(ev)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-1 text-xs font-medium text-red-300 hover:border-red-400/50 hover:bg-red-500/20 hover:text-foreground"
-                  >{trx('<0/> Xóa', { 0: <TrashIcon className="w-4 h-4 inline" /> })}
-                  </button>
-                </div>
-              ))}
-            </div>
-          </ErpModalCard>
-        </ErpOverlay>
       )}
     </div>
   );
 }
-

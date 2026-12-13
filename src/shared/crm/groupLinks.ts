@@ -3,6 +3,7 @@
  *   Zalo:     https://zalo.me/g/<code>
  *   Telegram: https://t.me/+<hash>, t.me/joinchat/<hash>, tg://join?invite=<hash>  → private invite
  *             https://t.me/<username>, @username, tg://resolve?domain=<username>     → public group / channel
+ *   WhatsApp: https://chat.whatsapp.com/<code>                                        → group invite
  *   Facebook: https://m.me/j/<code>, messenger.com/join/<code>                        → recognized, joining is not supported
  */
 
@@ -10,6 +11,7 @@ export type GroupLinkTarget =
   | { channel: 'zalo'; link: string }
   | { channel: 'telegram'; kind: 'invite'; hash: string }
   | { channel: 'telegram'; kind: 'public'; username: string }
+  | { channel: 'whatsapp'; link: string; code: string }
   | { channel: 'facebook'; link: string };
 
 /** Telegram usernames: 5–32 chars, letters / digits / underscore, starting with a letter. */
@@ -68,6 +70,10 @@ export function parseGroupLink(input: string): GroupLinkTarget | null {
     return { channel: 'zalo', link: `https://zalo.me/g/${parts[1]}` };
   }
 
+  if (host === 'chat.whatsapp.com' && /^[A-Za-z0-9_-]{16,32}$/.test(parts[0] || '')) {
+    return { channel: 'whatsapp', link: `https://chat.whatsapp.com/${parts[0]}`, code: parts[0] };
+  }
+
   if ((host === 'm.me' && parts[0] === 'j' && parts[1]) || ((host === 'messenger.com' || host === 'facebook.com') && parts[0] === 'join' && parts[1])) {
     return { channel: 'facebook', link: url.toString() };
   }
@@ -79,5 +85,6 @@ export function groupLinkAccountChannels(target: GroupLinkTarget | null): string
   if (!target) return [];
   if (target.channel === 'zalo') return ['zalo'];
   if (target.channel === 'telegram') return ['telegram_user'];
+  if (target.channel === 'whatsapp') return ['whatsapp'];
   return [];
 }

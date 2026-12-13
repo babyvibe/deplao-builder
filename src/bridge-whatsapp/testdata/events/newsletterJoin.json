@@ -1,0 +1,15 @@
+[
+  {
+    "type": "newsletterJoin",
+    "data": {
+      "newsletter": {
+        "jid": "120363098765432109@newsletter",
+        "name": "Shop Lan - Hàng mới",
+        "subscribers": 1234,
+        "role": "subscriber",
+        "state": "active",
+        "inviteCode": "0029VaAbCdEf"
+      }
+    }
+  }
+]

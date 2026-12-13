@@ -29,6 +29,17 @@ import { syncZaloLabelsToLocalDB } from '../labels/labelUtils';
 import { extractUserProfile } from '../../../utils/zalo/profileUtils';
 import { fetchAllAliases } from './zaloAliasUtils';
 import { tr } from '../../../shared/i18n';
+import { isZalo } from '@/lib/channels/channelHelper';
+import { useAccountStore } from '@/store/accounts/accountStore';
+
+/**
+ * True when the account is a Zalo account. Decided by the account's channel field, never by its id:
+ * new ids (wa_<digits>, ig_<digits>) carry no 'fb:' / 'telegram' prefix to sniff.
+ */
+export function isZaloAccountId(accountId: string): boolean {
+  const acc = useAccountStore.getState().accounts.find(a => a.zalo_id === accountId);
+  return isZalo(acc?.channel);
+}
 
 // ── Public types ──────────────────────────────────────────────────────────────
 
@@ -350,9 +361,9 @@ async function _syncLabels(
 ): Promise<void> {
   onProgress({ task: 'labels', status: 'running', detail: tr('Đang tải nhãn...') });
   try {
-    // Check if this is a Zalo account
+    // Check if this is a Zalo account: use the account's channel field, ids like wa_<digits> / ig_<digits> carry no hint
     const accounts = useChatStore.getState().contacts;
-    const isZaloAccount = !activeAccountId.startsWith('fb:') && !activeAccountId.startsWith('telegram');
+    const isZaloAccount = isZaloAccountId(activeAccountId);
 
     if (isZaloAccount) {
       // ── Zalo: fetch labels from API ──────────────────────────────────────

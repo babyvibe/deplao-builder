@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { tr } from '../../../../shared/i18n';
+import { Input } from '@/components/ui';
 
 // ─── Emoji Categories ─────────────────────────────────────────────────────────
 const EMOJI_CATEGORIES = {
@@ -45,23 +46,23 @@ export function LabelEmojiPicker({ value, onChange, onClose }: LabelEmojiPickerP
     : EMOJI_CATEGORIES;
 
   return (
-    <div ref={ref} className="bg-card border border-input rounded-xl shadow-2xl overflow-hidden w-80">
+    <div ref={ref} className="flex min-h-0 max-h-[inherit] flex-col bg-card border border-input rounded-xl shadow-2xl overflow-hidden w-80">
       {/* Search */}
-      <div className="p-2 border-b border-border">
-        <input
+      <div className="shrink-0 p-2 border-b border-border">
+        <Input
           type="text"
           value={searchQuery}
           onChange={e => setSearchQuery(e.target.value)}
           placeholder={tr('Tìm emoji...')}
-          className="w-full bg-muted text-foreground text-sm rounded-lg px-3 py-1.5 border border-input focus:border-blue-500 outline-none"
+          className="w-full"
         />
       </div>
 
       {/* Emoji sections - vertical scroll */}
-      <div className="max-h-64 overflow-y-auto p-2 space-y-3">
+      <div className="min-h-0 max-h-64 flex-1 overflow-y-auto p-2 space-y-3">
         {Object.entries(filteredCategories).map(([category, emojis]) => (
           <div key={category}>
-            <p className="text-[11px] text-muted-foreground font-medium mb-1.5 px-1">{category}</p>
+            <p className="text-11 text-muted-foreground font-medium mb-1.5 px-1">{category}</p>
             <div className="grid grid-cols-8 gap-0.5">
               {emojis.map((emoji, idx) => (
                 <button
@@ -69,7 +70,7 @@ export function LabelEmojiPicker({ value, onChange, onClose }: LabelEmojiPickerP
                   onClick={() => onChange(emoji)}
                   className={`w-8 h-8 flex items-center justify-center text-lg rounded transition-colors hover:bg-muted ${
                     value === emoji ? 'bg-blue-600/30 ring-1 ring-blue-500' : ''
-                  }`}
+                  } press-sm`}
                 >
                   {emoji}
                 </button>
@@ -83,7 +84,7 @@ export function LabelEmojiPicker({ value, onChange, onClose }: LabelEmojiPickerP
       </div>
 
       {/* Current selection */}
-      <div className="px-3 py-2 border-t border-border flex items-center gap-2 bg-card">
+      <div className="shrink-0 px-3 py-2 border-t border-border flex items-center gap-2 bg-card">
         <span className="text-muted-foreground text-xs">{tr('Đã chọn:')}</span>
         <span className="text-2xl">{value || '🏷️'}</span>
       </div>
@@ -144,33 +145,29 @@ export function KeyboardShortcutInput({ value, onChange, placeholder }: Keyboard
 
   return (
     <div className="relative">
-      <input
+      <Input
         ref={inputRef}
-        type="text"
         value={value}
         readOnly
         onKeyDown={handleKeyDown}
         onFocus={handleFocus}
         onBlur={handleBlur}
         placeholder={placeholder || tr('Click để ghi phím tắt...')}
-        className={`w-full bg-muted text-foreground text-sm rounded-lg px-3 py-2 border outline-none cursor-pointer ${
-          isRecording 
-            ? 'border-blue-500 ring-2 ring-blue-500/30' 
-            : 'border-input focus:border-blue-500'
-        }`}
+        className={isRecording ? 'cursor-pointer border-primary ring-2 ring-primary/30' : 'cursor-pointer'}
+        rightSlot={value ? (
+          <button
+            type="button"
+            onClick={clearShortcut}
+            className="press-sm flex size-6 items-center justify-center rounded-full text-muted-foreground hover:text-foreground"
+            title={tr('Xóa phím tắt')}
+            aria-label={tr('Xóa phím tắt')}
+          >
+            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
+        ) : undefined}
       />
-      {value && (
-        <button
-          type="button"
-          onClick={clearShortcut}
-          className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-1"
-          title={tr('Xóa phím tắt')}
-        >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-          </svg>
-        </button>
-      )}
     </div>
   );
 }

@@ -4,12 +4,14 @@
  *    (Class A), reads (Class B), downloads.
  *  - Google Drive: no per-operation charge (below the limits); Google account space, Drive API units, downloads /
  *    uploads today (the day is in Pacific time).
- * Read on open, when the storage / sign-in changes (reloadKey), when main reports a change (connection / media / db - spaced at least 60 s) and every 5 minutes
- * while the window is visible; "Cập nhật" (Refresh) = re-read the numbers for all accounts right away (spaced 60 s). Old app builds without usage show
- * nothing.
+ *  - variant 'compact': the small card of the "Kết nối & Đồng bộ" tab (space used + bar, projection, cost box, "Xem chi tiết").
+ * Loading lives in useUsageReport (one poller per mounted card; the compact and the full card sit in different tabs, never together):
+ * read on open, when the storage / sign-in changes (reloadKey), when main reports a change (connection / media / db - spaced at least 60 s)
+ * and every 5 minutes while the window is visible; "Cập nhật" (Refresh) = re-read the numbers for all accounts right away (spaced 60 s).
+ * Old app builds without usage show nothing.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ExternalLinkIcon, InfoIcon, RefreshIcon } from '@/components/common/icons';
+import { BarChartIcon, CheckCircleIcon, ExternalLinkIcon, InfoIcon, RefreshIcon } from '@/components/common/icons';
 import { Badge, Button, Card } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import {
@@ -70,7 +72,7 @@ export const METER_INFO: Record<CloudUsageMeterId, { label: string; hint: string
   },
   r2Egress: {
     label: tr('Tải xuống'),
-    hint: tr('Miễn phí, không giới hạn — chỉ để biết.'),
+    hint: tr('Miễn phí, không giới hạn, chỉ để biết.'),
   },
   gdriveStorage: {
     label: tr('Dung lượng tài khoản Google'),
@@ -139,14 +141,14 @@ function CostSummary({ report }: { report: CloudUsageReport }) {
   if (report.provider === 'gdrive') {
     return (
       <p className="text-sm text-foreground">
-        {tr('Không tính phí theo lượt dùng (dưới ngưỡng) — bạn chỉ trả tiền gói Google One nếu dùng quá 15 GB.')}
+        {tr('Không tính phí theo lượt dùng (dưới ngưỡng), bạn chỉ trả tiền gói Google One nếu dùng quá 15 GB.')}
       </p>
     );
   }
   const soFar = Number(report.cost?.soFar) || 0;
   const projected = Number(report.cost?.projected) || 0;
   if (soFar === 0 && projected === 0) {
-    return <p className="text-sm font-medium text-success">{tr('Chưa phát sinh phí — vẫn trong phần miễn phí tháng này')}</p>;
+    return <p className="text-sm font-medium text-success">{tr('Chưa phát sinh phí: vẫn trong phần miễn phí tháng này')}</p>;
   }
   return (
     <div className="space-y-0.5">
@@ -198,7 +200,7 @@ function MeterRow({ meter, periodKind }: { meter: CloudUsageMeter; periodKind: '
         </p>
       )}
       {info.hint && (
-        <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-subtle-foreground">
+        <p className="flex items-start gap-1.5 text-11 leading-relaxed text-subtle-foreground">
           <InfoIcon className="mt-0.5 h-3 w-3 flex-shrink-0" />
           <span>{info.hint}</span>
         </p>
@@ -209,20 +211,18 @@ function MeterRow({ meter, periodKind }: { meter: CloudUsageMeter; periodKind: '
 
 // ─── Cards ─────────────────────────────────────────────────────────────────────────────────
 
-export interface UsageCardProps {
+export interface UsageReportOptions {
   /** Selected storage (changing storage → re-read). */
   provider: CloudStorageProvider;
-  /** Cloudflare Account ID (billing link). */
-  accountId?: string | null;
   /** Change of value → re-read right away (e.g. just signed in to Google, or just changed the Cloudflare token). */
   reloadKey?: string;
   /** Report already available (test): show right away, do not read on open. */
   initialReport?: CloudUsageReport | null;
-  className?: string;
 }
 
-export function UsageCard({ provider, accountId = null, reloadKey = '', initialReport = null, className }: UsageCardProps) {
-  const { busy, run, notify } = useCloudAction();
+/** Reads usage.get for the selected storage and keeps it fresh (see the file comment). */
+export function useUsageReport({ provider, reloadKey = '', initialReport = null }: UsageReportOptions) {
+  const { notify } = useCloudAction();
   const [report, setReport] = useState<CloudUsageReport | null>(initialReport);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -312,6 +312,79 @@ export function UsageCard({ provider, accountId = null, reloadKey = '', initialR
     }
   };
 
+  // The report of the old storage (just changed storage, not read yet) is not shown yet.
+  const view = report && report.provider === provider ? report : null;
+  return { view, error, refreshing, cooldown, refreshNow, supported };
+}
+
+/** Compact card body: space used + bar, projection, cost box. */
+function CompactUsage({ report }: { report: CloudUsageReport }) {
+  const gdrive = report.provider === 'gdrive';
+  const meter = report.meters.find(m => m.id === (gdrive ? 'gdriveStorage' : 'r2Storage'));
+  const pct = meter ? meterPercent(meter) : null;
+  const tone = meterTone(pct);
+  const soFar = Number(report.cost?.soFar) || 0;
+  const projected = Number(report.cost?.projected) || 0;
+  const free = gdrive || (soFar === 0 && projected === 0);
+  const periodWord = report.period.kind === 'month' ? tr('tháng') : tr('ngày');
+  return (
+    <div className="space-y-3">
+      {meter && (
+        <div className="space-y-2">
+          <p className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-sm text-foreground">
+            <span className="font-medium">{gdrive ? tr('Dung lượng tài khoản Google') : tr('Dung lượng đang lưu')}</span>
+            <span className="tabular-nums">
+              {meterAmount(meter)}
+              {pct != null && <span className={cn('ml-1.5 text-13 font-medium', METER_TEXT[tone])}>{fmtPercent(pct)}</span>}
+            </span>
+          </p>
+          {pct != null && (
+            <div
+              role="progressbar"
+              aria-label={`${METER_INFO[meter.id]?.label ?? ''}: ${fmtPercent(pct)}`}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(Math.min(100, pct))}
+              className="h-2 overflow-hidden rounded-full bg-muted"
+            >
+              <div className={cn('h-full rounded-full', tone === 'primary' ? 'bg-primary' : tone === 'warning' ? 'bg-warning' : 'bg-destructive')} style={{ width: `${Math.min(100, pct)}%` }} />
+            </div>
+          )}
+          {meter.projected != null && (
+            <p className="text-13 text-muted-foreground">
+              {tr('Dự kiến cuối {{periodWord}}: {{v1}}', { periodWord, v1: fmtMeterValue(meter.unit, meter.projected) })}
+            </p>
+          )}
+        </div>
+      )}
+      {free ? (
+        <p className="flex items-start gap-2 rounded-lg bg-success/10 px-3 py-2.5 text-13 font-medium text-success">
+          <CheckCircleIcon className="mt-0.5 size-4 flex-shrink-0" />
+          <span>{gdrive ? tr('Không tính phí theo lượt') : tr('Chưa phát sinh phí: vẫn trong phần miễn phí')}</span>
+        </p>
+      ) : (
+        <p className="rounded-lg bg-warning/10 px-3 py-2.5 text-13 font-medium text-foreground">
+          {tr('Phí ước tính tháng này: {{v1}} USD · dự kiến cả tháng {{v2}} USD', { v1: fmtCost(soFar), v2: fmtCost(projected) })}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export interface UsageCardProps extends UsageReportOptions {
+  /** Cloudflare Account ID (billing link). */
+  accountId?: string | null;
+  /** 'full' (tab "Mức sử dụng & Chi phí", default) or 'compact' (small card in the "Kết nối & Đồng bộ" tab). */
+  variant?: 'full' | 'compact';
+  /** Compact card: "Xem chi tiết" (See details) opens the usage tab. */
+  onDetails?: () => void;
+  className?: string;
+}
+
+export function UsageCard({ provider, accountId = null, reloadKey = '', initialReport = null, variant = 'full', onDetails, className }: UsageCardProps) {
+  const { busy, run } = useCloudAction();
+  const { view, error, refreshing, cooldown, refreshNow, supported } = useUsageReport({ provider, reloadKey, initialReport });
+
   const openTokenTemplate = async () => {
     const res = await run('template', () => cloudApi()?.tokenTemplateUrl());
     if (res?.url) openExternalUrl(res.url);
@@ -319,14 +392,36 @@ export function UsageCard({ provider, accountId = null, reloadKey = '', initialR
 
   if (!supported && !initialReport) return null;
 
-  // The report of the old storage (just changed storage, not read yet) is not shown yet.
-  const view = report && report.provider === provider ? report : null;
   const r2 = provider === 'r2';
+  const loadingLine = error ? (
+    <p className="text-13 text-muted-foreground">{error}</p>
+  ) : (
+    <p className="flex items-center gap-2 text-13 text-muted-foreground">
+      {trx('<0/> Đang đọc mức sử dụng…', { 0: <CloudSpinner className="h-3.5 w-3.5" /> })}
+    </p>
+  );
+
+  if (variant === 'compact') {
+    return (
+      <Card className={cn('flex flex-col gap-4 p-6', className)}>
+        <p className="flex items-center gap-3 text-15 font-semibold text-foreground">
+          <span aria-hidden="true" className="flex size-9 flex-shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <BarChartIcon className="size-[1.125rem]" />
+          </span>
+          {tr('Mức sử dụng & Chi phí')}
+        </p>
+        {view ? <CompactUsage report={view} /> : loadingLine}
+        {onDetails && (
+          <Button variant="link" size="sm" className="mt-auto self-start px-0" onClick={onDetails}>{tr('Xem chi tiết')}</Button>
+        )}
+      </Card>
+    );
+  }
 
   return (
-    <Card className={cn('space-y-3 p-4', className)}>
+    <Card className={cn('space-y-3 p-6', className)}>
       <div className="flex flex-wrap items-start gap-3">
-        <div className="min-w-0 flex-1 space-y-1">
+        <div className="min-w-0 flex-1 basis-56 space-y-1">
           <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-semibold text-foreground">
             {tr('Mức sử dụng & chi phí')}
             {view && <span className="text-xs font-normal text-muted-foreground">{usagePeriodText(view)}</span>}
@@ -339,22 +434,14 @@ export function UsageCard({ provider, accountId = null, reloadKey = '', initialR
           leftIcon={<RefreshIcon className="h-4 w-4" />}
           loading={refreshing}
           disabled={cooldown || !supported}
-          title={cooldown ? tr('Vừa cập nhật — bấm lại sau 1 phút') : tr('Đọc lại số liệu toàn tài khoản ngay')}
+          title={cooldown ? tr('Vừa cập nhật, bấm lại sau 1 phút') : tr('Đọc lại số liệu toàn tài khoản ngay')}
           onClick={() => void refreshNow()}
         >
           {tr('Cập nhật')}
         </Button>
       </div>
 
-      {!view ? (
-        error ? (
-          <p className="text-xs text-muted-foreground">{error}</p>
-        ) : (
-          <p className="flex items-center gap-2 text-xs text-muted-foreground">
-            {trx('<0/> Đang đọc mức sử dụng…', { 0: <CloudSpinner className="h-3.5 w-3.5" /> })}
-          </p>
-        )
-      ) : (
+      {!view ? loadingLine : (
         <>
           {!view.accountData && (
             <Notice
@@ -389,11 +476,11 @@ export function UsageCard({ provider, accountId = null, reloadKey = '', initialR
 
           {view.sharedProject && (
             <p className="text-xs leading-relaxed text-muted-foreground">
-              {tr('Đang dùng client Google chung của Deplao: hạn mức ngày tính chung cho mọi người dùng Deplao, phí (nếu có) do Deplao chịu — bạn chỉ trả gói Google One.')}
+              {tr('Đang dùng client Google chung của Deplao: hạn mức ngày tính chung cho mọi người dùng Deplao, phí (nếu có) do Deplao chịu; bạn chỉ trả gói Google One.')}
             </p>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-[11px] text-subtle-foreground">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-11 text-subtle-foreground">
             <span>
               {tr('{{v1}} Số liệu lúc {{v2}}.', { v1: r2
                 ? tr('Ước tính theo bảng giá R2 Standard; số trên hoá đơn Cloudflare là chính xác.')

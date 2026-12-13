@@ -27,7 +27,11 @@ export interface TelegramWebpageMeta {
   description: string;
 }
 
-export function getTelegramWebpageMeta(msg: any): TelegramWebpageMeta | null {
+/**
+ * `allowEmpty`: also return a preview that has no site name, title or description (a direct image link such as an fbcdn .png), for the
+ * card that wraps its image. Without it such a preview gives null: there is no text to show.
+ */
+export function getTelegramWebpageMeta(msg: any, options: { allowEmpty?: boolean } = {}): TelegramWebpageMeta | null {
   let attachments: any[] = [];
   try {
     const parsed = typeof msg?.attachments === 'string' ? JSON.parse(msg.attachments || '[]') : (msg?.attachments || []);
@@ -44,7 +48,7 @@ export function getTelegramWebpageMeta(msg: any): TelegramWebpageMeta | null {
     title: String(item.title || '').trim(),
     description: String(item.description || '').trim(),
   };
-  return meta.siteName || meta.title || meta.description ? meta : null;
+  return options.allowEmpty || meta.siteName || meta.title || meta.description ? meta : null;
 }
 
 export function TelegramLinkPreviewCard({ meta, hideTitle = false, children, className = '' }: {
@@ -60,25 +64,26 @@ export function TelegramLinkPreviewCard({ meta, hideTitle = false, children, cla
     openChatLink(meta.url);
   };
   const showTitle = !!meta.title && !hideTitle;
+  const hasText = !!(meta.siteName || showTitle || meta.description);
   return (
     <div className={`flex min-w-0 overflow-hidden rounded-lg bg-primary/10 ${className}`}>
-      <div className="w-[3px] flex-shrink-0 bg-primary" aria-hidden />
+      <div className="w-[0.1875rem] flex-shrink-0 bg-primary" aria-hidden />
       <div className="min-w-0 flex-1 py-1.5 pl-2 pr-2">
-        {(meta.siteName || showTitle || meta.description) && (
+        {hasText && (
           <div
             role={meta.url ? 'link' : undefined}
             tabIndex={meta.url ? 0 : undefined}
             onClick={open}
             onKeyDown={(event) => { if (event.key === 'Enter') open(event); }}
             title={meta.url || undefined}
-            className={`text-[13px] leading-snug break-words ${meta.url ? 'cursor-pointer' : ''}`}
+            className={`text-13 leading-snug break-words ${meta.url ? 'cursor-pointer' : ''}`}
           >
             {meta.siteName && <div className="truncate font-semibold text-primary">{meta.siteName}</div>}
             {showTitle && <div className="line-clamp-2 font-semibold text-foreground">{meta.title}</div>}
             {meta.description && <div className="line-clamp-6 whitespace-pre-line text-foreground/85">{meta.description}</div>}
           </div>
         )}
-        {children && <div className="mt-1.5 overflow-hidden rounded-md">{children}</div>}
+        {children && <div className={`${hasText ? 'mt-1.5 ' : ''}overflow-hidden rounded-md`}>{children}</div>}
       </div>
     </div>
   );

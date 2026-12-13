@@ -8,6 +8,8 @@ import { proxyToBossWithResult, uploadEmployeeMedia } from '../network/proxyHelp
 import { getCRMChannelDecision, validateCampaignForChannel } from '../../../src/services/crm/CRMChannelCapabilityService';
 import { cloneCampaignToAccounts } from '../../../src/services/crm/campaignClone';
 import { campaignMissingInviteGroups, type CampaignCloneParams } from '../../../src/shared/crm/campaignCopy';
+import { noteImages, parseNoteAttachments, serializeNoteAttachments } from '../../../src/shared/crm/noteAttachments';
+import { deleteNoteImageFiles, prepareNoteAttachments, saveNoteImage } from '../../../src/services/crm/noteImages';
 import { tr } from '../../../src/shared/i18n';
 
 function isEmployeeMode(): boolean {
@@ -69,22 +71,49 @@ export function registerCRMIpc(): void {
     ipcMain.handle('crm:saveNote', async (_e, { zaloId, note }: { zaloId: string; note: any }) => {
         try {
             if (isEmployeeMode()) return await proxyToBossWithResult('crm:saveNote', { zaloId, note });
-            const id = DatabaseService.getInstance().saveCRMNote({ ...note, owner_zalo_id: zaloId });
+            const db = DatabaseService.getInstance();
+            // Attachments are checked here for every caller (UI, employees through the Boss, public API): paths under media/ only
+            const hasAttachments = note?.attachments !== undefined;
+            const attachments = hasAttachments ? prepareNoteAttachments(note.attachments, zaloId) : [];
+            const previous = note?.id ? db.getCRMNote(Number(note.id), zaloId) : null;
+            const stored = { ...note, owner_zalo_id: zaloId, content: typeof note?.content === 'string' ? note.content : '' };
+            if (hasAttachments) stored.attachments = serializeNoteAttachments(attachments);
+            else delete stored.attachments;
+            const id = db.saveCRMNote(stored);
             if (!id) return { success: false, error: tr('Không lưu được ghi chú') };
-            DatabaseService.getInstance().save();
+            db.save();
+            // Images this edit removed: delete the note's own files
+            if (previous && hasAttachments) {
+                deleteNoteImageFiles(parseNoteAttachments(previous.attachments), zaloId, new Set(noteImages(attachments).map(image => image.path)));
+            }
+            const saved = db.getCRMNote(id, zaloId);
             // note with id: the employee machine stores the copy by id (editing a note does not create a new note)
-            EventBroadcaster.emit('crm:noteChanged', { action: 'save', ownerZaloId: zaloId, id, note: { ...note, id } });
-            return { success: true, id };
+            EventBroadcaster.emit('crm:noteChanged', { action: 'save', ownerZaloId: zaloId, id, note: saved || { ...stored, id } });
+            return { success: true, id, note: saved || undefined };
         } catch (e: any) { return { success: false, error: e.message }; }
     });
 
     ipcMain.handle('crm:deleteNote', async (_e, { zaloId, noteId }: { zaloId: string; noteId: number }) => {
         try {
             if (isEmployeeMode()) return await proxyToBossWithResult('crm:deleteNote', { zaloId, noteId });
-            DatabaseService.getInstance().deleteCRMNote(noteId, zaloId);
-            DatabaseService.getInstance().save();
-            EventBroadcaster.emit('crm:noteChanged', { action: 'delete', ownerZaloId: zaloId, noteId });
+            const db = DatabaseService.getInstance();
+            const previous = db.getCRMNote(Number(noteId), zaloId);
+            db.deleteCRMNote(noteId, zaloId);
+            db.save();
+            if (previous) deleteNoteImageFiles(parseNoteAttachments(previous.attachments), zaloId);
+            EventBroadcaster.emit('crm:noteChanged', {
+                action: 'delete', ownerZaloId: zaloId, noteId,
+                ...(previous ? { note: { contact_id: previous.contact_id } } : {}),
+            });
             return { success: true };
+        } catch (e: any) { return { success: false, error: e.message }; }
+    });
+
+    // Image for a conversation note (bytes from the UI). Employee machines upload to the Boss instead (DataAccessor.saveNoteImage).
+    ipcMain.handle('crm:saveNoteImage', async (_e, params: { zaloId: string; base64: string; name?: string }) => {
+        try {
+            if (isEmployeeMode()) return { success: false, error: 'EMPLOYEE_MODE' };
+            return await saveNoteImage(params || {});
         } catch (e: any) { return { success: false, error: e.message }; }
     });
 
@@ -245,8 +274,14 @@ export function registerCRMIpc(): void {
     ipcMain.handle('crm:getSendLog', async (_e, { zaloId, opts }: { zaloId: string; opts?: any }) => {
         try {
             const capability = getCRMChannelDecision(zaloId, 'history');
-            if (!capability.allowed) return { success: true, logs: [] };
-            return { success: true, logs: DatabaseService.getInstance().getSendLog(zaloId, opts || {}) };
+            const withCounts = !!opts?.withCounts;
+            if (!capability.allowed) return { success: true, logs: [], ...(withCounts ? { counts: { total: 0, sent: 0, failed: 0, byType: {}, byDay: [] } } : {}) };
+            const db = DatabaseService.getInstance();
+            return {
+                success: true,
+                logs: withCounts && opts?.countsOnly ? [] : db.getSendLog(zaloId, opts || {}),
+                ...(withCounts ? { counts: db.getSendLogCounts(zaloId, opts || {}) } : {}),
+            };
         }
         catch (e: any) { return { success: false, error: e.message }; }
     });

@@ -52,6 +52,7 @@ import {
     toZaloMessage,
 } from './mobileMessageConverter';
 import { convertSyncedConversation, V2_DEVICE, V2_DEVICE_NAME, v2Failure } from './syncV2Converter';
+import { zaloMobileSyncFinished } from '../zaloOfflineGaps';
 import { tr, appLocale } from '../../../shared/i18n';
 
 export const MOBILE_SYNC_EVENT = 'event:mobileSync';
@@ -770,6 +771,14 @@ class MobileSyncService {
             updatedAt: Date.now(),
         };
         this.emit(session, true);
+        if (stage === 'completed') {
+            // A sync covering the stretch the account was offline ends the top bar's reminder (not when the phone skipped conversations)
+            try {
+                zaloMobileSyncFinished(session.zaloId, session.status.range, session.status.startedAt || 0, !((stats?.conversationsFailed ?? 0) > 0));
+            } catch (err: any) {
+                Logger.warn(`[MobileSync] offline reminder: ${err?.message || err}`);
+            }
+        }
         // The import wrote the messages straight into the DB (no event per message): employees reload what they show.
         // Also after a cancel / error that came after part of the import.
         const imported = stats?.messagesImported || 0;

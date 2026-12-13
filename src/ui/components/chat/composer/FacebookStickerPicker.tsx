@@ -63,7 +63,7 @@ export default function FacebookStickerPicker({ accountId, imageStickers = true,
         <button
           type="button"
           onClick={() => onPick('like')}
-          className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-sm text-foreground hover:bg-muted"
+          className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-sm text-foreground hover:bg-muted press"
           title={tr('Gửi biểu tượng thích')}
         >
           <span className="text-xl leading-none">👍</span>
@@ -82,7 +82,7 @@ export default function FacebookStickerPicker({ accountId, imageStickers = true,
                 key={item.key || item.stickerId}
                 type="button"
                 onClick={() => onPick(item)}
-                className="flex aspect-square items-center justify-center rounded-lg p-1 hover:bg-muted"
+                className="flex aspect-square items-center justify-center rounded-lg p-1 hover:bg-muted press-sm"
               >
                 <img src={srcOf(item)} alt="" loading="lazy" className="max-h-full max-w-full object-contain"
                   onError={(e) => { (e.currentTarget as HTMLImageElement).style.visibility = 'hidden'; }} />

@@ -47,7 +47,7 @@ export function TextMessageBody({ ctx, msg, isSent, content, richBlocks, telegra
       {msg.is_edited === 1 && (
         <>
           {!telegramPostMeta && (
-            <span className="ml-1 text-[10px] opacity-60 select-none font-normal">
+            <span className="ml-1 text-10 opacity-60 select-none font-normal">
               {tr('(đã chỉnh sửa)')}
             </span>
           )}
@@ -63,7 +63,7 @@ export function TextMessageBody({ ctx, msg, isSent, content, richBlocks, telegra
                     else next.add(msg.msg_id);
                     return next;
                   })}
-                  className="chat-link ml-1 text-[10px] font-medium text-blue-400 hover:text-blue-300 transition-colors underline underline-offset-2 select-none pointer-events-auto"
+                  className="chat-link ml-1 text-10 font-medium text-blue-400 hover:text-blue-300 transition-colors underline underline-offset-2 select-none pointer-events-auto"
                 >
                   {revealedEditIds.has(msg.msg_id) ? tr('Ẩn') : tr('Xem nội dung cũ')}
                 </button>
@@ -101,7 +101,7 @@ export function TextMessageBody({ ctx, msg, isSent, content, richBlocks, telegra
                   key={i}
                   className={`rounded border-l-2 px-2 py-1 text-xs ${isSent ? 'border-primary bg-primary/20' : 'border-border-strong bg-background'}`}
                 >
-                  <div className="text-[10px] text-muted-foreground mb-0.5">
+                  <div className="text-10 text-muted-foreground mb-0.5">
                     {new Date(entry.editedAt).toLocaleString(appLocale())}
                   </div>
                   <div className="break-words whitespace-pre-wrap text-foreground/90">

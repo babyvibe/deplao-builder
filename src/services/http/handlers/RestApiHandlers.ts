@@ -547,7 +547,7 @@ export const handlers = {
       ownerRole: params.ownerRole !== undefined && params.ownerRole !== '' ? Number(params.ownerRole) : undefined,
       namedOnly: params.namedOnly === true || params.namedOnly === 'true' || params.namedOnly === '1',
     });
-    return success({ items: page.members, total: page.total });
+    return success({ items: page.members, total: page.total, leftTotal: page.leftTotal });
   },
 
   getAllGroupMembers(employee: RegisteredEmployee, params: any): JsonResponse {
@@ -869,9 +869,12 @@ export const handlers = {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId) return error('Missing zaloId');
     // Like IPC crm:getSendLog: a channel with no CRM history → empty
-    if (!getCRMChannelDecision(String(zaloId), 'history').allowed) return success({ items: [] });
-    const logs = db().getSendLog(zaloId, params.opts || {}) || [];
-    return success({ items: logs });
+    const withCounts = !!params.opts?.withCounts;
+    if (!getCRMChannelDecision(String(zaloId), 'history').allowed) {
+      return success({ items: [], ...(withCounts ? { counts: { total: 0, sent: 0, failed: 0, byType: {}, byDay: [] } } : {}) });
+    }
+    const logs = withCounts && params.opts?.countsOnly ? [] : (db().getSendLog(zaloId, params.opts || {}) || []);
+    return success({ items: logs, ...(withCounts ? { counts: db().getSendLogCounts(zaloId, params.opts || {}) } : {}) });
   },
 
   getQueueStatusHandler(employee: RegisteredEmployee, params: any): JsonResponse {

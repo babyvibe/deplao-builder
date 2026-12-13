@@ -14,6 +14,7 @@ import {
 } from '@/lib/erp/upcomingEvents';
 import type { ErpCalendarEvent } from '../../../../models/erp';
 import { tr } from '../../../../shared/i18n';
+import { Button, EmptyState } from '@/components/ui';
 
 const TONE_CLASS: Record<UpcomingTone, string> = {
   live: 'text-green-500',
@@ -70,19 +71,20 @@ export default function UpcomingEventsTab({ onClose }: { onClose?: () => void })
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {!loaded && loading && <div className="p-6 text-center text-xs text-muted-foreground">{tr('Đang tải lịch…')}</div>}
+        {!loaded && loading && <EmptyState compact title={tr('Đang tải lịch…')} />}
         {!loaded && !loading && error && (
-          <div className="p-6 text-center text-xs text-muted-foreground">
-            {tr('Không tải được lịch. ')}
-            <button type="button" onClick={() => void useErpUpcomingStore.getState().load()} className="text-primary hover:underline">{tr('Thử lại')}</button>
-          </div>
+          <EmptyState
+            compact
+            title={tr('Không tải được lịch. ')}
+            action={<Button variant="outline" size="sm" onClick={() => void useErpUpcomingStore.getState().load()}>{tr('Thử lại')}</Button>}
+          />
         )}
         {loaded && groups.length === 0 && (
-          <div className="p-6 text-center text-xs text-muted-foreground">{tr('Không có lịch trong 7 ngày tới')}</div>
+          <EmptyState compact title={tr('Không có lịch trong 7 ngày tới')} />
         )}
         {groups.map(group => (
           <div key={group.label}>
-            <div className="sticky top-0 bg-card/95 px-3 py-1 text-[10px] uppercase tracking-wide text-muted-foreground">{group.label}</div>
+            <div className="sticky top-0 bg-card/95 px-3 py-1 text-10 uppercase tracking-wide text-muted-foreground">{group.label}</div>
             {group.items.map(event => {
               const status = upcomingStatus(event, now);
               const conversation = linkedConversationName(event);
@@ -99,11 +101,11 @@ export default function UpcomingEventsTab({ onClose }: { onClose?: () => void })
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">{event.title}</span>
-                      {status.text && <span className={`shrink-0 text-[10px] font-semibold ${TONE_CLASS[status.tone]}`}>{status.text}</span>}
+                      {status.text && <span className={`shrink-0 text-10 font-semibold ${TONE_CLASS[status.tone]}`}>{status.text}</span>}
                     </div>
-                    <div className="truncate text-[11px] text-muted-foreground">{details}</div>
-                    {conversation && <div className="truncate text-[11px] text-muted-foreground">💬 {conversation}</div>}
-                    <div className="truncate text-[10px] text-subtle-foreground">⏰ {upcomingReminderText(event)}</div>
+                    <div className="truncate text-11 text-muted-foreground">{details}</div>
+                    {conversation && <div className="truncate text-11 text-muted-foreground">💬 {conversation}</div>}
+                    <div className="truncate text-10 text-subtle-foreground">⏰ {upcomingReminderText(event)}</div>
                   </div>
                 </button>
               );
@@ -113,9 +115,7 @@ export default function UpcomingEventsTab({ onClose }: { onClose?: () => void })
       </div>
 
       <div className="border-t border-border px-3 py-1.5 text-right">
-        <button type="button" onClick={() => { openErpCalendarPage(); onClose?.(); }} className="text-[11px] font-medium text-primary hover:underline">
-          {tr('Mở Lịch')}
-        </button>
+        <Button variant="ghost" size="sm" onClick={() => { openErpCalendarPage(); onClose?.(); }}>{tr('Mở Lịch')}</Button>
       </div>
     </div>
   );

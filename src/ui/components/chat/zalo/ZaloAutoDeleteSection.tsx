@@ -90,8 +90,8 @@ export default function ZaloAutoDeleteSection({ accountId, threadId, isGroup, bo
         {!known && <option value={ttl}>{zaloAutoDeleteLabel(ttl)}</option>}
         {ZALO_AUTO_DELETE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
       </Select>
-      <p className="text-[11px] leading-4 text-subtle-foreground">{ZALO_AUTO_DELETE_NOTE}</p>
-      {error && <p role="alert" className="text-[11px] leading-4 text-destructive">{error}</p>}
+      <p className="text-11 leading-4 text-subtle-foreground">{ZALO_AUTO_DELETE_NOTE}</p>
+      {error && <p role="alert" className="text-11 leading-4 text-destructive">{error}</p>}
     </section>
   );
 }

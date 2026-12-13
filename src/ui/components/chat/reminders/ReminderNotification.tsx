@@ -152,7 +152,7 @@ export default function ReminderNotification({ data, onClose, onOpenThread }: Pr
       }}
     >
       <div
-        className={`transform transition-all duration-300 ${show ? 'scale-100 opacity-100' : 'scale-95 opacity-0'}`}
+        className={`transform transition-[opacity,transform] duration-300 ${show ? 'scale-100 opacity-100' : 'scale-95 opacity-0'}`}
         onClick={e => e.stopPropagation()}
       >
         {/* Main Card */}
@@ -176,7 +176,7 @@ export default function ReminderNotification({ data, onClose, onOpenThread }: Pr
               {/* Text Content */}
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 mb-2">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={isLight ? '#2563eb' : '#60a5fa'} strokeWidth="2" className="flex-shrink-0">
+                  <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke={isLight ? '#2563eb' : '#60a5fa'} strokeWidth="2" className="flex-shrink-0">
                     <circle cx="12" cy="12" r="10"/>
                     <polyline points="12 6 12 12 16 14"/>
                   </svg>
@@ -210,7 +210,7 @@ export default function ReminderNotification({ data, onClose, onOpenThread }: Pr
                 <div className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 ${
                   isLight ? 'bg-blue-100' : 'bg-blue-500/20'
                 }`}>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={isLight ? '#2563eb' : '#60a5fa'} strokeWidth="2.5">
+                  <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke={isLight ? '#2563eb' : '#60a5fa'} strokeWidth="2.5">
                     <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
                     <circle cx="12" cy="7" r="4"/>
                   </svg>
@@ -227,7 +227,7 @@ export default function ReminderNotification({ data, onClose, onOpenThread }: Pr
                 <div className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 ${
                   isLight ? 'bg-green-100' : 'bg-green-500/20'
                 }`}>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={isLight ? '#16a34a' : '#4ade80'} strokeWidth="2.5">
+                  <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke={isLight ? '#16a34a' : '#4ade80'} strokeWidth="2.5">
                     <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
                   </svg>
                 </div>
@@ -252,7 +252,7 @@ export default function ReminderNotification({ data, onClose, onOpenThread }: Pr
                     else data.secondaryAction?.onClick();
                   }, 300);
                 }}
-                className={`flex-1 py-3 rounded-xl font-semibold transition-all duration-200 transform hover:scale-[1.02] active:scale-[0.98] shadow-lg flex items-center justify-center gap-2 ${
+                className={`flex-1 py-3 rounded-xl font-semibold transition-[color,background-color,border-color,transform,box-shadow] duration-200 transform hover:scale-[1.02] active:scale-[0.98] shadow-lg flex items-center justify-center gap-2 ${
                   isLight
                     ? 'bg-blue-500 hover:bg-blue-600 shadow-blue-200/50'
                     : 'bg-blue-600 hover:bg-blue-500'
@@ -269,7 +269,7 @@ export default function ReminderNotification({ data, onClose, onOpenThread }: Pr
                   setShow(false);
                   setTimeout(onClose, 300);
                 }}
-                className="flex-1 py-3 rounded-xl font-semibold transition-all duration-200 transform hover:scale-[1.02] active:scale-[0.98] shadow-lg"
+                className="flex-1 py-3 rounded-xl font-semibold transition-transform duration-200 transform hover:scale-[1.02] active:scale-[0.98] shadow-lg"
                 style={{
                   color: '#ffffff',
                   background: `linear-gradient(135deg, ${colorHex}${isLight ? 'cc' : 'dd'}, ${colorHex}${isLight ? '88' : '99'})`,

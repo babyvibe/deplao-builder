@@ -274,7 +274,7 @@ export default function PublicAddressCard({
             onClick={() => copyWithToast(copyValue || fullUrl, tr('Đã sao chép địa chỉ'))}
             title={copyValue === base && copyValue !== fullUrl ? tr('Sao chép địa chỉ gốc') : tr('Sao chép')}
             aria-label={tr('Sao chép địa chỉ {{title}}', { title })}
-            className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground press-sm"
           >
             <CopyIcon className="h-3.5 w-3.5" />
           </button>

@@ -13,8 +13,8 @@ const LS_KEY = 'settings_seen_tabs';
 const LS_CHANGELOG_KEY = 'changelog_last_seen_version';
 const LS_AFFILIATE_KEY = 'affiliate_intro_seen';
 
-/** Tabs that show a red dot until first visit */
-export const SETTINGS_WATCHLIST = ['storage', 'introduction'] as const;
+/** Tabs that show a red dot until seen ('chat' = Hội thoại: the new conversation settings) */
+export const SETTINGS_WATCHLIST = ['storage', 'introduction', 'chat'] as const;
 
 export function loadSeenTabs(): Set<string> {
   try {
@@ -100,9 +100,15 @@ export const FEATURE_SEEN_EVENT = 'feature:seen';
 
 /**
  * mobileSync: the sync-from-phone button · plugins: the Apps, API & Webhook page · api: the API section of that page ·
- * webhooks: the Webhook section (moved from Settings → Webhooks; red dot so users find the new place).
+ * webhooks: the Webhook section (moved from Settings → Webhooks; red dot so users find the new place) ·
+ * communityTelegram: the "Cộng đồng Telegram" link (dot on the top bar ⋯ button and on the item until it is clicked) ·
+ * shipNhanh: Ship Nhanh in the chat "Tích hợp nhanh" panel (dot on the header link button and on the Ship Nhanh column
+ * until Ship Nhanh is clicked there) · newChannels: the add-account + button (dot until the channel picker is opened) ·
+ * channelWhatsapp / channelInstagram: the "Mới" corner tag on that channel's card in the picker (until it is picked).
  */
-export type FeatureKey = 'mobileSync' | 'plugins' | 'api' | 'webhooks';
+export type FeatureKey =
+  | 'mobileSync' | 'plugins' | 'api' | 'webhooks' | 'communityTelegram'
+  | 'shipNhanh' | 'newChannels' | 'channelWhatsapp' | 'channelInstagram';
 
 function loadSeenFeatures(): Set<string> {
   try {

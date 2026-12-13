@@ -31,7 +31,7 @@ import MediaGalleryViewer, { type MediaGalleryViewerHandle } from '../media/Medi
 import { sortGalleryChronologically } from '@/lib/chat/media/mediaGallery';
 import { appendMediaPanelRows, prependMediaPanelRows, toMediaPanelPage } from '@/lib/chat/chatLoadFailures';
 import { ChartIcon, EditIcon, FileTextIcon } from '@/components/common/icons';
-import { getFirstAttachment, getFileMetadata, getRemoteMediaUrl, getLocalMediaPath, getVideoRemoteUrl } from '@/lib/media/mediaResolver';
+import { getFirstAttachment, getFileMetadata, getRemoteMediaUrl, getLocalMediaPath, getVideoRemoteUrl, usesAttachmentJson, usesBridgeAttachments } from '@/lib/media/mediaResolver';
 import { isFacebook, isTelegram as isTelegramCh } from '@/lib/channels/channelHelper';
 import { isImageDocumentMessage } from '../../../../shared/chat/imageDocument';
 import { tr, appLocale } from '../../../../shared/i18n';
@@ -398,7 +398,7 @@ function ViewAllBtn({ onClick }: { onClick: () => void }) {
     <button onClick={onClick}
       className="w-full mt-2 flex items-center justify-center gap-1.5 py-2 rounded-xl bg-muted hover:bg-accent text-foreground/80 text-xs font-medium transition-colors">
       {tr('Xem tất cả')}
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+      <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
         <polyline points="9 18 15 12 9 6"/>
       </svg>
     </button>
@@ -579,8 +579,8 @@ function MediaDetailPanel({ threadId, activeAccountId, tab, onBack }: {
       {/* Header, same as MembersPanel */}
       <div className="flex items-center gap-2 px-3 py-3 border-b border-border">
         <button onClick={onBack}
-          className="p-1 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          className="p-1 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors press-sm">
+          <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <polyline points="15 18 9 12 15 6"/>
           </svg>
         </button>
@@ -638,7 +638,7 @@ function MediaDetailPanel({ threadId, activeAccountId, tab, onBack }: {
                   <div key={group.label} className="mb-3">
                     {/* Date header */}
                     <div className="flex items-center gap-2 py-1.5 sticky top-0 bg-card z-10">
-                      <span className="text-[11px] font-semibold text-muted-foreground whitespace-nowrap">
+                      <span className="text-11 font-semibold text-muted-foreground whitespace-nowrap">
                         {group.label}
                       </span>
                       <div className="flex-1 h-px bg-muted" />
@@ -694,7 +694,7 @@ function MediaDetailPanel({ threadId, activeAccountId, tab, onBack }: {
           <LoadFailedRow text={tr('Không tải được thêm')} onRetry={retryFailedPage} />
         )}
         {!hasMore && items.length > 0 && (
-          <p className="text-[11px] text-muted-foreground text-center py-3">{tr('Đã hiển thị tất cả')}</p>
+          <p className="text-11 text-muted-foreground text-center py-3">{tr('Đã hiển thị tất cả')}</p>
         )}
       </div>
 
@@ -711,7 +711,7 @@ function MediaDetailPanel({ threadId, activeAccountId, tab, onBack }: {
 
 // ─── Image thumbnail cell ─────────────────────────────────────────────────────
 function ImageThumb({ msg, onClickImage }: { msg: any; onClickImage?: () => void }) {
-  const isFB = isFacebook(msg.channel);
+  const isFB = usesBridgeAttachments(msg.channel);
   const isVideo = msg.msg_type === 'chat.video.msg' || msg.msg_type === 'video';
   const url = extractImgUrl(msg);
   const localFilePath = isVideo ? extractVideoFilePath(msg) : extractLocalFilePath(msg);
@@ -780,7 +780,7 @@ function ImageThumb({ msg, onClickImage }: { msg: any; onClickImage?: () => void
       {isVideo && (
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
           <div className="w-8 h-8 bg-black/60 rounded-full flex items-center justify-center">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="white">
+            <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="white">
               <polygon points="5 3 19 12 5 21 5 3"/>
             </svg>
           </div>
@@ -791,9 +791,9 @@ function ImageThumb({ msg, onClickImage }: { msg: any; onClickImage?: () => void
         <button
           onClick={e => { e.stopPropagation(); ipc.shell?.openExternal(url); }}
           title={tr('Tải về')}
-          className="absolute top-0.5 right-0.5 w-5 h-5 bg-black/60 rounded flex items-center justify-center opacity-0 group-hover/img:opacity-100 transition-opacity"
+          className="absolute top-0.5 right-0.5 w-5 h-5 bg-black/60 rounded flex items-center justify-center opacity-0 group-hover/img:opacity-100 transition-opacity press-sm"
         >
-          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5">
+          <svg width="0.625rem" height="0.625rem" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5">
             <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
             <polyline points="7 10 12 15 17 10"/>
             <line x1="12" y1="15" x2="12" y2="3"/>
@@ -817,9 +817,9 @@ function ImageThumb({ msg, onClickImage }: { msg: any; onClickImage?: () => void
             ipc.file?.showItemInFolder(localFilePath);
           }}
           title={tr('Mở thư mục')}
-          className="absolute top-0.5 right-0.5 w-5 h-5 bg-black/60 rounded flex items-center justify-center opacity-0 group-hover/img:opacity-100 transition-opacity"
+          className="absolute top-0.5 right-0.5 w-5 h-5 bg-black/60 rounded flex items-center justify-center opacity-0 group-hover/img:opacity-100 transition-opacity press-sm"
         >
-          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2">
+          <svg width="0.625rem" height="0.625rem" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2">
             <path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/>
           </svg>
         </button>
@@ -830,9 +830,10 @@ function ImageThumb({ msg, onClickImage }: { msg: any; onClickImage?: () => void
 
 // ─── File row ─────────────────────────────────────────────────────────────────
 function FileRow({ msg }: { msg: any }) {
-  const isFB = isFacebook(msg.channel);
+  const isFB = usesBridgeAttachments(msg.channel);
   const isTelegram = isTelegramCh(msg.channel);
-  const isNonZalo = isFB || isTelegram;
+  // Facebook / Telegram / WhatsApp / Instagram keep file metadata in attachments (Zalo reads content JSON)
+  const isNonZalo = usesAttachmentJson(msg.channel);
   let title = 'File', sizeStr = '', ext = '', localPath = '', href = '';
 
   if (isNonZalo) {
@@ -882,7 +883,7 @@ function FileRow({ msg }: { msg: any }) {
         <span className="text-xl flex-shrink-0">{getFileIcon(ext)}</span>
         <div className="flex-1 min-w-0">
           <p className="pv-message text-sm text-foreground truncate font-medium">{title}</p>
-          <p className="text-[11px] text-muted-foreground">{sizeStr && `${sizeStr} · `}{dateStr}</p>
+          <p className="text-11 text-muted-foreground">{sizeStr && `${sizeStr} · `}{dateStr}</p>
         </div>
       </button>
       {/* FB: download button pointing to CDN */}
@@ -890,9 +891,9 @@ function FileRow({ msg }: { msg: any }) {
         <button
           onClick={() => ipc.shell?.openExternal(href)}
           title={tr('Tải về')}
-          className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-accent opacity-0 group-hover/file:opacity-100 transition-all flex-shrink-0"
+          className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-accent opacity-0 group-hover/file:opacity-100 transition-[color,background-color,border-color,opacity] flex-shrink-0 press-sm"
         >
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
             <polyline points="7 10 12 15 17 10"/>
             <line x1="12" y1="15" x2="12" y2="3"/>
@@ -914,9 +915,9 @@ function FileRow({ msg }: { msg: any }) {
             ipc.file?.showItemInFolder(localPath);
           }}
           title={tr('Mở thư mục')}
-          className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-accent opacity-0 group-hover/file:opacity-100 transition-all flex-shrink-0"
+          className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-accent opacity-0 group-hover/file:opacity-100 transition-[color,background-color,border-color,opacity] flex-shrink-0 press-sm"
         >
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/>
           </svg>
         </button>
@@ -939,7 +940,7 @@ function LinkRow({ link }: { link: any }) {
           <img src={link.thumb_url} alt="" className="pv-media w-full h-full object-cover"
             onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }} />
         ) : (
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-muted-foreground">
+          <svg width="0.9375rem" height="0.9375rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-muted-foreground">
             <path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/>
             <path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/>
           </svg>
@@ -948,11 +949,11 @@ function LinkRow({ link }: { link: any }) {
       {/* Text */}
       <div className="flex-1 min-w-0">
         <p className="pv-message text-sm text-foreground truncate font-medium">{link.title || link.url}</p>
-        <p className="pv-message text-[11px] text-muted-foreground truncate">{link.domain || link.url}</p>
-        <p className="text-[11px] text-muted-foreground">{dateStr}</p>
+        <p className="pv-message text-11 text-muted-foreground truncate">{link.domain || link.url}</p>
+        <p className="text-11 text-muted-foreground">{dateStr}</p>
       </div>
       {/* External icon */}
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+      <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
         className="flex-shrink-0 text-muted-foreground group-hover/link:text-muted-foreground transition-colors">
         <path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/>
         <polyline points="15 3 21 3 21 9"/>

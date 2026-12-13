@@ -1,24 +1,32 @@
 /**
- * Settings → Internet & Cloud (server only): all Cloudflare configuration in one place.
- *  - The Cloudflare account bar at the top (connected: permission per feature + Manage; not connected: the 3-step Connect card).
- *  - Two big cards pick the section (same style as the Apps, API & Webhook page): Internet address · Data sync (data +
- *    images/files under one setting - SyncSection, read with sync.get()).
+ * Settings → Internet & Cloud (server only): all Cloudflare configuration in one place, in 5 tabs (kit Tabs, underline):
+ *  1. "Kết nối & Đồng bộ": the Cloudflare account card (connected: permission per feature + Manage; not connected: the 3-step Connect
+ *     card), two area cards (Internet address · Data sync, a radio group) and the selected area below (AddressSection, or the
+ *     sync overview: Storage card + Sync settings / Status / Usage cards).
+ *  2. "Kho lưu" (storage picker + image/file options) · 3. "Mức sử dụng & Chi phí" · 4. "Nâng cao" · 5. "Nhật ký đồng bộ": all drawn by
+ *     SyncSection with `view`, whatever area is selected.
  *  - State is read on open, every 15 s while the window is visible, and right away when main reports CLOUD_CHANGED_EVENT (bursts are merged).
  *    All state reads are local in main; Cloudflare calls (recheck, health) only run when the user clicks.
- *  - nav:settings { tab: 'cloud', subtab: 'address' | 'sync' } opens the right section ('media' / 'db' old ids → 'sync'); the section
- *    last chosen is remembered until the app is closed.
+ *  - nav:settings { tab: 'cloud', subtab }: 'address' | 'sync' (old 'media' | 'db' → 'sync') open tab 1 with that area selected;
+ *    'storage' | 'usage' | 'advanced' | 'log' open that tab. The tab and area last chosen are remembered until the app is closed.
  *  - Storage (R2 / Google Drive): storage.status() is read together with the connection (area 'connection'), set into StorageContext
  *    and passed down to SyncSection. Old app builds without storage → as before (R2).
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useAppStore } from '@/store/app/appStore';
 import { showConfirm } from '@/components/common/ConfirmDialog';
+import { BrandLogo } from '@/components/common/brand/BrandLogo';
 import {
+  BarChartIcon,
   ChevronDownIcon,
   ExternalLinkIcon,
+  FileTextIcon,
   GlobeIcon,
+  HardDriveIcon,
   KeyIcon,
+  LinkIcon,
   RefreshIcon,
+  SlidersIcon,
   UnlinkIcon,
 } from '@/components/common/icons';
 import {
@@ -28,6 +36,10 @@ import {
   DropdownMenu,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
   type BadgeVariant,
 } from '@/components/ui';
 import { cn } from '@/lib/cn';
@@ -53,6 +65,7 @@ import {
   Notice,
   openExternalUrl,
   permissionOf,
+  sectionTarget,
   StorageContext,
   toCloudSection,
   useCloudAction,
@@ -60,7 +73,9 @@ import {
   useVisibleInterval,
   workersAccessLine,
   type CloudArea,
+  type CloudPane,
   type CloudSection,
+  type CloudTab,
 } from './cloudUi';
 import { SettingsPage } from '../settingsUi';
 import { tr, appLocale } from '../../../../shared/i18n';
@@ -80,13 +95,14 @@ export interface CloudSnapshot {
 }
 
 export interface CloudSettingsProps {
-  /** Section to open by default (nav:settings { tab: 'cloud', subtab }); also accepts the old ids 'media' / 'db' (→ 'sync'). */
+  /** Section to open by default (nav:settings { tab: 'cloud', subtab }): an area ('address' | 'sync') or a tab; also accepts the old ids 'media' / 'db' (→ 'sync'). */
   initialSubtab?: CloudSection | 'media' | 'db' | null;
   initial?: Partial<CloudSnapshot>;
 }
 
-// Section currently selected, remembered until the app is closed (leaving the Settings tab and coming back still lands in the right place).
-let rememberedSection: CloudSection = 'address';
+// Tab and area currently selected, remembered until the app is closed (leaving the Settings tab and coming back still lands in the right place).
+let rememberedTab: CloudTab = 'connect';
+let rememberedPane: CloudPane = 'address';
 
 /** Status read group: both main's 'media' and 'db' re-read the Data sync overview. */
 type CloudLoad = 'connection' | 'tunnel' | 'sync';
@@ -149,7 +165,7 @@ function connectionSummary(c: CloudConnectionStatus, now = Date.now(), provider:
   return { line, issues, dot };
 }
 
-const SECTIONS: Array<{ id: CloudSection; icon: React.ReactNode; title: string; desc: string }> = [
+const SECTIONS: Array<{ id: CloudPane; icon: React.ReactNode; title: string; desc: string }> = [
   { id: 'address', icon: <GlobeIcon />, title: tr('Địa chỉ Internet'), desc: tr('Cho nhân viên ở xa, API, thanh toán và webhook') },
   { id: 'sync', icon: <RefreshIcon />, title: tr('Đồng bộ dữ liệu'), desc: tr('Sao lưu tin nhắn, danh bạ, ảnh, file lên R2 hoặc Google Drive; khôi phục khi đổi máy') },
 ];
@@ -163,24 +179,39 @@ export default function CloudSettings({ initialSubtab, initial }: CloudSettingsP
   const { busy, run } = useCloudAction();
   const api = cloudApi();
 
-  const [section, setSectionState] = useState<CloudSection>(() => toCloudSection(initialSubtab) ?? rememberedSection);
-  const setSection = useCallback((next: CloudSection) => {
-    rememberedSection = next;
+  const initialTarget = (() => {
+    const first = toCloudSection(initialSubtab);
+    return first ? sectionTarget(first) : null;
+  })();
+  const [tab, setTabState] = useState<CloudTab>(() => initialTarget?.tab ?? rememberedTab);
+  const [section, setSectionState] = useState<CloudPane>(() => initialTarget?.pane ?? rememberedPane);
+  const setTab = useCallback((next: CloudTab) => {
+    rememberedTab = next;
+    setTabState(next);
+  }, []);
+  const setSection = useCallback((next: CloudPane) => {
+    rememberedPane = next;
     setSectionState(next);
   }, []);
+  /** Open the tab / area a nav id points to. */
+  const goTo = useCallback((id: CloudSection) => {
+    const target = sectionTarget(id);
+    setTab(target.tab);
+    if (target.pane) setSection(target.pane);
+  }, [setTab, setSection]);
   useEffect(() => {
     const next = toCloudSection(initialSubtab);
-    if (next) setSection(next);
-  }, [initialSubtab, setSection]);
+    if (next) goTo(next);
+  }, [initialSubtab, goTo]);
   useEffect(() => {
     const onNav = (e: Event) => {
       const detail = (e as CustomEvent).detail || {};
       const next = detail.tab === 'cloud' ? toCloudSection(detail.subtab) : null;
-      if (next) setSection(next);
+      if (next) goTo(next);
     };
     window.addEventListener('nav:settings', onNav);
     return () => window.removeEventListener('nav:settings', onNav);
-  }, [setSection]);
+  }, [goTo]);
 
   const [loaded, setLoaded] = useState(initial?.connection !== undefined);
   const [connection, setConnection] = useState<CloudConnectionStatus | null>(initial?.connection ?? null);
@@ -229,12 +260,13 @@ export default function CloudSettings({ initialSubtab, initial }: CloudSettingsP
   useCloudChanged(areas => { void refresh(areas); });
 
   const scrollToConnect = useCallback(() => {
+    setTab('connect'); // the account card / Connect card lives in the first tab
     if (connection?.connected) setEditingToken(true);
     window.setTimeout(() => {
       connectRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       connectRef.current?.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true });
     }, 50);
-  }, [connection?.connected]);
+  }, [connection?.connected, setTab]);
 
   const recheck = async () => {
     const res = await run('recheck', () => cloudApi()?.recheck(), tr('Đã kiểm tra lại token'));
@@ -282,17 +314,17 @@ export default function CloudSettings({ initialSubtab, initial }: CloudSettingsP
 
   const connected = !!connection?.connected;
   const brokenToken = !connected && !!connection?.accountId;
-  const metas: Record<CloudSection, Meta> = {
+  const metas: Record<CloudPane, Meta> = {
     address: addressMeta(tunnelConfig, addresses),
     sync: syncMeta(connection, sync, Date.now(), storage),
   };
   // "ảnh 614/24.625" (images 614/24.625) next to the Data sync label while images are included.
-  const hints: Partial<Record<CloudSection, string | null>> = { sync: syncMediaHint(sync) };
+  const hints: Partial<Record<CloudPane, string | null>> = { sync: syncMediaHint(sync) };
 
   let strip: React.ReactNode;
   if (!loaded) {
     strip = (
-      <Card className="flex items-center gap-2 px-4 py-3 text-xs text-muted-foreground">
+      <Card className="flex items-center gap-2 p-6 text-13 text-muted-foreground">
         {trx('<0/> Đang đọc trạng thái Cloudflare…', { 0: <CloudSpinner className="h-3.5 w-3.5" /> })}
       </Card>
     );
@@ -301,22 +333,25 @@ export default function CloudSettings({ initialSubtab, initial }: CloudSettingsP
     // Worker + D1 for apps: not required → an info line only, it does not change the color dot / connection issues.
     const workersLine = workersAccessLine(connection);
     strip = (
-      <Card className="flex flex-wrap items-center gap-3 px-4 py-3" title={connection!.checkedAt ? tr('Kiểm tra lúc {{v1}}', { v1: new Date(connection!.checkedAt).toLocaleString(appLocale()) }) : undefined}>
-        <span className={cn('h-2.5 w-2.5 flex-shrink-0 rounded-full', summary.dot)} aria-hidden="true" />
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-foreground">
-            {trx('Cloudflare đã kết nối{{v1}}', { v1: connection!.accountName ? ` · ${connection!.accountName}` : '' })}
+      <Card className="flex flex-wrap items-center gap-4 p-6" title={connection!.checkedAt ? tr('Kiểm tra lúc {{v1}}', { v1: new Date(connection!.checkedAt).toLocaleString(appLocale()) }) : undefined}>
+        <BrandLogo brand="cloudflare" size={48} />
+        <div className="min-w-0 flex-1 basis-56 space-y-0.5">
+          <p className="flex items-center gap-2 text-15 font-semibold text-foreground">
+            <span className={cn('size-2.5 flex-shrink-0 rounded-full', summary.dot)} aria-hidden="true" />
+            <span className="min-w-0 break-words">
+              {trx('Cloudflare đã kết nối{{v1}}', { v1: connection!.accountName ? ` · ${connection!.accountName}` : '' })}
+            </span>
           </p>
-          <p className="text-xs text-muted-foreground">{summary.line}</p>
+          <p className="text-13 text-muted-foreground">{summary.line}</p>
           {summary.issues.map(issue => (
-            <p key={issue.text} className={cn('text-xs', issue.tone === 'destructive' ? 'text-destructive' : 'text-warning')}>{issue.text}</p>
+            <p key={issue.text} className={cn('text-13', issue.tone === 'destructive' ? 'text-destructive' : 'text-warning')}>{issue.text}</p>
           ))}
-          {workersLine && <p className="text-xs text-muted-foreground">{workersLine.text}</p>}
+          {workersLine && <p className="text-13 text-muted-foreground">{workersLine.text}</p>}
         </div>
         <DropdownMenu
           align="end"
           trigger={(
-            <Button variant="outline" size="sm" loading={busy === 'recheck' || busy === 'disconnect'} rightIcon={<ChevronDownIcon className="h-4 w-4" />}>
+            <Button variant="outline" loading={busy === 'recheck' || busy === 'disconnect'} rightIcon={<ChevronDownIcon className="h-4 w-4" />}>
               {tr('Quản lý')}
             </Button>
           )}
@@ -349,83 +384,106 @@ export default function CloudSettings({ initialSubtab, initial }: CloudSettingsP
     );
   }
 
+  const loading = !loaded && !tunnelConfig && !sync;
+  const syncProps = {
+    connection,
+    storage,
+    onStorage: setStorage,
+    overview: sync,
+    onOverview: setSync,
+    onRefresh: () => void refresh(['db']),
+    onConnect: scrollToConnect,
+    onRecheck: () => void recheck(),
+    rechecking: busy === 'recheck',
+    showRestoreBanner: false,
+    onOpenTab: (view: 'overview' | CloudTab) => setTab(view === 'overview' ? 'connect' : view as CloudTab),
+  };
+  const TABS: Array<{ id: CloudTab; icon: React.ReactNode; title: string }> = [
+    { id: 'connect', icon: <LinkIcon />, title: tr('Kết nối & Đồng bộ') },
+    { id: 'storage', icon: <HardDriveIcon />, title: tr('Kho lưu') },
+    { id: 'usage', icon: <BarChartIcon />, title: tr('Mức sử dụng & Chi phí') },
+    { id: 'advanced', icon: <SlidersIcon />, title: tr('Nâng cao') },
+    { id: 'log', icon: <FileTextIcon />, title: tr('Nhật ký đồng bộ') },
+  ];
+  const spinner = <div className="flex justify-center py-12"><CloudSpinner className="h-5 w-5" /></div>;
+
   const page = (
     <SettingsPage title={tr('Internet & Cloud')} description={pageDescription} width="wide">
     <div className="space-y-5">
       <RestoreStateBanner onOpenAccounts={() => setView('dashboard')} />
-      {strip}
 
-      <div role="tablist" aria-label={tr('Phần của trang')} className="grid gap-3 md:grid-cols-2">
-        {SECTIONS.map(sec => {
-          const active = section === sec.id;
-          const meta = metas[sec.id];
-          const hint = hints[sec.id];
-          return (
-            <button
-              key={sec.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              data-value={sec.id}
-              onClick={() => setSection(sec.id)}
-              className={cn(
-                'group relative flex items-center gap-3 rounded-xl border-2 p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                active ? 'border-primary bg-primary/10 shadow-sm' : 'border-border bg-card hover:border-primary/40',
-              )}
-            >
-              <span
-                className={cn(
-                  'flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl [&>svg]:h-5 [&>svg]:w-5',
-                  active ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground group-hover:text-foreground',
-                )}
-              >
-                {sec.icon}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className={cn('flex flex-wrap items-center gap-2 text-[15px] font-semibold', active ? 'text-primary' : 'text-foreground')}>
-                  {sec.title}
-                  {meta && <Badge size="sm" dot variant={meta.variant}>{meta.text}</Badge>}
-                  {hint && <span className="text-[11px] font-normal tabular-nums text-muted-foreground">{hint}</span>}
-                </span>
-                <span className="mt-0.5 block text-xs text-muted-foreground">{sec.desc}</span>
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      <Tabs value={tab} onValueChange={value => setTab(value as CloudTab)}>
+        <TabsList aria-label={tr('Các phần của trang')} className="mb-5">
+          {TABS.map(item => (
+            <TabsTrigger key={item.id} value={item.id} icon={item.icon} className="h-10">{item.title}</TabsTrigger>
+          ))}
+        </TabsList>
 
-      <div role="tabpanel" aria-label={SECTIONS.find(s => s.id === section)?.title}>
-        {!loaded && !tunnelConfig && !sync ? (
-          <div className="flex justify-center py-12"><CloudSpinner className="h-5 w-5" /></div>
-        ) : section === 'address' ? (
-          <AddressSection
-            connection={connection}
-            config={tunnelConfig}
-            addresses={addresses}
-            onTunnelChange={patch => {
-              if (patch.config) setTunnelConfig(patch.config);
-              if (patch.addresses) setAddresses(patch.addresses);
-            }}
-            onRefresh={() => void refresh(['tunnel'])}
-            onConnect={scrollToConnect}
-            onRecheck={() => void recheck()}
-            rechecking={busy === 'recheck'}
-          />
-        ) : (
-          <SyncSection
-            connection={connection}
-            storage={storage}
-            onStorage={setStorage}
-            overview={sync}
-            onOverview={setSync}
-            onRefresh={() => void refresh(['db'])}
-            onConnect={scrollToConnect}
-            onRecheck={() => void recheck()}
-            rechecking={busy === 'recheck'}
-            showRestoreBanner={false}
-          />
-        )}
-      </div>
+        <TabsContent value="connect" className="space-y-5">
+          {strip}
+
+          <div role="radiogroup" aria-label={tr('Phần của trang')} className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))] gap-4">
+            {SECTIONS.map(sec => {
+              const active = section === sec.id;
+              const meta = metas[sec.id];
+              const hint = hints[sec.id];
+              return (
+                <button
+                  key={sec.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  data-value={sec.id}
+                  onClick={() => setSection(sec.id)}
+                  className={cn('press-lg',
+                    'group relative flex items-start gap-4 rounded-xl border p-6 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    active ? 'border-primary bg-primary/5' : 'border-border bg-card hover:border-primary/40',
+                  )}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="flex size-12 flex-shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground [&>svg]:size-6"
+                  >
+                    {sec.icon}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-15 font-semibold text-foreground">
+                      {sec.title}
+                      {meta && <Badge size="sm" dot variant={meta.variant}>{meta.text}</Badge>}
+                      {hint && <span className="text-13 font-normal tabular-nums text-muted-foreground">{hint}</span>}
+                    </span>
+                    <span className="mt-1 block text-13 leading-relaxed text-muted-foreground">{sec.desc}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {loading ? spinner : section === 'address' ? (
+            <AddressSection
+              connection={connection}
+              config={tunnelConfig}
+              addresses={addresses}
+              onTunnelChange={patch => {
+                if (patch.config) setTunnelConfig(patch.config);
+                if (patch.addresses) setAddresses(patch.addresses);
+              }}
+              onRefresh={() => void refresh(['tunnel'])}
+              onConnect={scrollToConnect}
+              onRecheck={() => void recheck()}
+              rechecking={busy === 'recheck'}
+            />
+          ) : (
+            <SyncSection {...syncProps} view="overview" />
+          )}
+        </TabsContent>
+
+        {(['storage', 'usage', 'advanced', 'log'] as const).map(id => (
+          <TabsContent key={id} value={id}>
+            {loading ? spinner : <SyncSection {...syncProps} view={id} />}
+          </TabsContent>
+        ))}
+      </Tabs>
     </div>
     </SettingsPage>
   );

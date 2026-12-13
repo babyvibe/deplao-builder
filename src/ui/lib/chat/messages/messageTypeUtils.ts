@@ -26,8 +26,9 @@ function contentObject(content: unknown): any {
   }
 }
 
-/** Checks whether the message is a contact card (chat.recommended) */
+/** Checks whether the message is a contact card (chat.recommended) or a Telegram shared contact */
 export function isCardType(msgType: string, content: string): boolean {
+  if (msgType === 'telegram.contact') return true;
   if (['chat.recommended', 'chat.recommend'].includes(msgType)) return true;
   if (isOaListType(msgType)) return true;
   const parsed = contentObject(content);

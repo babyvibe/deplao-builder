@@ -1,7 +1,7 @@
 import { NODE_GROUPS, DEFAULT_CONFIGS } from '../../../src/ui/components/workflow/nodes/workflowConfig';
 import { ipcMain } from 'electron';
 import DatabaseService from '../../../src/services/database/DatabaseService';
-import WorkflowEngineService, { Workflow, WorkflowChannel } from '../../../src/services/workflow/WorkflowEngineService';
+import WorkflowEngineService, { Workflow, WorkflowChannel, isWorkflowChannel } from '../../../src/services/workflow/WorkflowEngineService';
 import AppModeManager from '../../../src/utils/app/AppModeManager';
 import WorkspaceManager from '../../../src/utils/app/WorkspaceManager';
 import EmployeeService from '../../../src/services/employee/EmployeeService';
@@ -291,8 +291,9 @@ export function registerWorkflowIpc(): void {
             const row = DatabaseService.getInstance().getWorkflowById(id);
             if (!row) return { success: false, error: tr('Không tìm thấy workflow gốc') };
             const wf = rowToWorkflow(row);
-            if (wf.channel !== 'zalo' && wf.channel !== 'facebook') {
-                return { success: false, error: tr('Chỉ có thể nhân bản workflow Zalo hoặc Facebook ở phiên bản hiện tại.') };
+            // Any channel of the Channel list can be cloned (the target account must be of the same channel, see the UI)
+            if (!isWorkflowChannel(wf.channel)) {
+                return { success: false, error: tr('Kênh của workflow không hợp lệ') };
             }
             const newId = DatabaseService.getInstance().cloneWorkflow(id, targetZaloId);
             if (!newId) return { success: false, error: tr('Không tìm thấy workflow gốc') };

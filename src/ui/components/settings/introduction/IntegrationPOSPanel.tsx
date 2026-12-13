@@ -1,5 +1,6 @@
 import React from 'react';
-import { AlertIcon, CheckCircleIcon, ClipboardListIcon, EditIcon, LightbulbIcon, LightningIcon, MenuIcon, PinIcon, PluginIcon, RepeatIcon, SearchIcon, ShoppingCartIcon, StoreIcon, UserIcon, WebhookIcon, WrenchIcon } from '@/components/common/icons';
+import { BrandLogo } from '@/components/common/brand/BrandLogo';
+import { AlertIcon, ClipboardListIcon, EditIcon, LightbulbIcon, PinIcon, PluginIcon, RepeatIcon, SearchIcon, ShoppingCartIcon, UserIcon, WebhookIcon, WrenchIcon } from '@/components/common/icons';
 import { BulletList, Card, Paragraph, SectionTitle, StepList } from './introUi';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
@@ -26,31 +27,31 @@ interface Platform {
 
 const PLATFORMS: Platform[] = [
   {
-    icon: <ShoppingCartIcon className="w-4 h-4" />, name: 'KiotViet',
+    icon: <BrandLogo brand="kiotviet" size={20} />, name: 'KiotViet',
     fields: ['Client ID', 'Client Secret', tr('Tên gian hàng (Retailer)')],
     hint: <>{trx('Client ID / Client Secret lấy trong trang quản trị KiotViet; tên gian hàng dạng <0>myshop</0>. Ô tuỳ chọn <1>Branch ID mặc định</1> là chi nhánh nhận đơn khi tạo đơn trong hội thoại.', { 0: <em />, 1: <strong className="text-foreground" /> })}</>,
     webhook: tr('KiotViet không có màn hình quản trị webhook: bấm <strong class="text-foreground">Đăng ký webhook tự động</strong> trong trang KiotViet — Deplao tự tạo Secret, lưu vào ô <strong class="text-foreground">Webhook Secret</strong> và đăng ký các sự kiện đã chọn. Webhook đăng ký bằng công cụ khác thì dán đúng Secret (chuỗi Base64) đã dùng. KiotViet ký bằng header X-Hub-Signature.'),
   },
   {
-    icon: <StoreIcon className="w-4 h-4" />, name: 'Haravan',
+    icon: <BrandLogo brand="haravan" size={20} />, name: 'Haravan',
     fields: [tr('Private Token (khuyên dùng)'), tr('hoặc API Key + Password (cách cũ)'), tr('Tên shop (chỉ cần với API Key + Password)')],
     hint: <>{trx('Chỉ cần một trong hai cách: <0>Private Token</0> (Haravan → Ứng dụng → Ứng dụng riêng, khuyên dùng), hoặc <1>API Key + Password</1> kiểu cũ. Dùng Private Token thì để trống các ô còn lại. Ô tên shop (<2>myshop</2> hoặc <3>myshop.myharavan.com</3>) chỉ cần với cách cũ.', { 0: <strong className="text-foreground" />, 1: <strong className="text-foreground" />, 2: <em />, 3: <em /> })}</>,
     webhook: tr('Ô <strong class="text-foreground">Mã xác thực webhook</strong> = mã xác thực ở Cài đặt → Thông báo → Webhook (webhook do app đăng ký: Client Secret của app); Haravan ký bằng header X-Haravan-Hmacsha256.'),
   },
   {
-    icon: <CheckCircleIcon className="w-4 h-4" />, name: 'Sapo',
+    icon: <BrandLogo brand="sapo" size={20} />, name: 'Sapo',
     fields: [tr('Tên cửa hàng'), 'API Key', 'API Secret'],
     hint: <>{trx('Dùng <0>ứng dụng riêng</0>: Sapo Web → Ứng dụng → Ứng dụng riêng → Tạo ứng dụng riêng, cấp quyền Khách hàng, Đơn hàng, Sản phẩm rồi chép API Key + API Secret. Tên cửa hàng: <1>myshop</1> hoặc <2>myshop.mysapo.net</2>. Ô Access Token OAuth không bắt buộc — để trống.', { 0: <strong className="text-foreground" />, 1: <em />, 2: <em /> })}</>,
     webhook: tr('Bấm <strong class="text-foreground">Đăng ký webhook tự động</strong> trong trang Sapo để Deplao tạo webhook cho các topic đã chọn. Sapo ký webhook (header X-Sapo-Hmac-Sha256) bằng <strong class="text-foreground">API Secret</strong> của ứng dụng riêng — đã nhập API Secret thì để trống ô Khoá xác thực webhook.'),
   },
   {
-    icon: <LightningIcon className="w-4 h-4" />, name: 'Nhanh.vn',
+    icon: <BrandLogo brand="nhanh" size={20} />, name: 'Nhanh.vn',
     fields: ['App ID', 'Business ID', 'Access Token v3'],
     hint: <>{tr('Thông tin ứng dụng Open API của Nhanh.vn; Access Token lấy tại open.nhanh.vn → Ứng dụng của tôi.')}</>,
     webhook: tr('Ô <strong class="text-foreground">Webhooks verify token</strong> = token tự đặt trong phần Webhooks của ứng dụng Nhanh.vn (Nhanh.vn gửi ở header Authorization).'),
   },
   {
-    icon: <MenuIcon className="w-4 h-4" />, name: 'Pancake POS',
+    icon: <BrandLogo brand="pancake" size={20} />, name: 'Pancake POS',
     fields: ['API Key (api_key)', 'Shop ID'],
     hint: <>{tr('API key Open API của Pancake POS và mã shop Pancake.')}</>,
     webhook: tr('Ô <strong class="text-foreground">Khoá webhook X-API-KEY</strong> = chuỗi bí mật tự đặt; khi cấu hình webhook Pancake, thêm Request Header X-API-KEY bằng đúng chuỗi đó.'),
@@ -85,10 +86,10 @@ export function IntegrationPOSPanel() {
               <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">{p.icon} {p.name}</p>
               <div className="mt-1.5 flex flex-wrap gap-1">
                 {p.fields.map(f => (
-                  <span key={f} className="rounded border border-border bg-card px-1.5 py-0.5 text-[10px] text-foreground">{f}</span>
+                  <span key={f} className="rounded border border-border bg-card px-1.5 py-0.5 text-10 text-foreground">{f}</span>
                 ))}
               </div>
-              <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">{p.hint}</p>
+              <p className="mt-1.5 text-11 leading-relaxed text-muted-foreground">{p.hint}</p>
             </div>
           ))}
         </div>
@@ -119,7 +120,7 @@ export function IntegrationPOSPanel() {
         ]} />
         <div className="space-y-2">
           {PLATFORMS.map(p => (
-            <p key={p.name} className="text-[11px] leading-relaxed text-muted-foreground">
+            <p key={p.name} className="text-11 leading-relaxed text-muted-foreground">
               <strong className="text-foreground">{p.name}:</strong> <span dangerouslySetInnerHTML={{ __html: p.webhook }} />
             </p>
           ))}
@@ -139,8 +140,8 @@ export function IntegrationPOSPanel() {
         <div className="grid grid-cols-2 gap-2">
           {CHAT_ACTIONS.map(a => (
             <div key={a.name} className="rounded-lg bg-muted p-2.5">
-              <p className="flex items-center gap-1.5 text-[11px] font-medium text-foreground">{a.icon} {a.name}</p>
-              <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">{a.desc}</p>
+              <p className="flex items-center gap-1.5 text-11 font-medium text-foreground">{a.icon} {a.name}</p>
+              <p className="mt-0.5 text-11 leading-relaxed text-muted-foreground">{a.desc}</p>
             </div>
           ))}
         </div>
@@ -160,10 +161,10 @@ export function IntegrationPOSPanel() {
         <BulletList items={[
           tr('Ô SĐT của bước tra cứu mặc định là <strong class="text-foreground">SĐT người gửi</strong> (<code class="font-mono text-foreground">{{ $trigger.fromPhone }}</code>) = số đã lưu của người nhắn (lưu ở Thông tin hội thoại hoặc CRM; Zalo, Telegram). Khách chưa lưu số thì ô trống: bước tra cứu <strong class="text-foreground">không hỏi</strong> phần mềm bán hàng và báo không tìm thấy (found = false) — tránh trả lời khách bằng đơn / thông tin của người khác.'),
           tr('Kết quả dùng ở bước sau: <code class="font-mono text-foreground">found</code> (tìm thấy hay không), <code class="font-mono text-foreground">order</code> / <code class="font-mono text-foreground">firstCustomer</code> (bản ghi đầu), <code class="font-mono text-foreground">orders</code> / <code class="font-mono text-foreground">products</code> (danh sách — liệt kê bằng node Lặp qua danh sách).'),
-          tr('<strong class="text-foreground">Kho mẫu → Tích hợp POS &amp; Thanh toán</strong> có sẵn: tra đơn KiotViet / Haravan / Nhanh.vn, tra điểm tích luỹ, báo giá sản phẩm, tra vận đơn GHN, báo nhóm khi có tiền vào, ghi giao dịch vào Google Sheets, cảnh báo tồn kho Sapo.'),
+          tr('<strong class="text-foreground">Kho mẫu → Tích hợp POS &amp; Thanh toán</strong> có sẵn: tra đơn KiotViet / Haravan / Nhanh.vn, tra điểm tích luỹ, báo giá sản phẩm, báo nhóm khi có tiền vào, ghi giao dịch vào Google Sheets, cảnh báo tồn kho Sapo.'),
         ]} />
         <div className="space-y-1.5 rounded-lg border border-border/50 bg-muted p-3">
-          <p className="text-[11px] font-semibold text-foreground">{trx('<0/> Ví dụ: khách nhắn số điện thoại → tự gửi đơn gần nhất', { 0: <PinIcon className="w-4 h-4 inline" /> })}</p>
+          <p className="text-11 font-semibold text-foreground">{trx('<0/> Ví dụ: khách nhắn số điện thoại → tự gửi đơn gần nhất', { 0: <PinIcon className="w-4 h-4 inline" /> })}</p>
           <BulletList items={[
             tr('<strong class="text-foreground">Khi nhận tin nhắn</strong> — <em>Từ khóa kích hoạt</em>: <code class="font-mono text-foreground">^0\\d{9}$</code>, <em>Cách khớp từ khóa</em>: Regex → chỉ chạy khi tin nhắn là số điện thoại 10 số.'),
             tr('<strong class="text-foreground">KiotViet: Tra cứu đơn hàng</strong> (hoặc Haravan / Sapo / Nhanh.vn / Pancake) — ô <em>SĐT khách hàng</em>: bấm <em>Chèn biến</em> → Nội dung tin nhắn.'),

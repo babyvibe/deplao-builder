@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ipc } from '@/lib/ipc';
-import { Button, Input } from '@/components/ui';
+import { Button, Checkbox, Input } from '@/components/ui';
 import { SegmentedControl, SettingsPage } from '../settingsUi';
 import { tr, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
@@ -99,20 +99,17 @@ export default function LogViewer() {
         />
         <Input value={search} onChange={e => setSearch(e.target.value)}
           placeholder={tr('Tìm trong nhật ký...')} aria-label={tr('Tìm trong nhật ký')}
-          className="h-8 min-w-[160px] flex-1 text-xs" />
-        <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
-          <input type="checkbox" checked={autoScroll} onChange={e => setAutoScroll(e.target.checked)} className="accent-primary" />
-          {tr('Tự cuộn')}
-        </label>
+          className="h-8 min-w-40 flex-1 text-xs" />
+        <Checkbox checked={autoScroll} onCheckedChange={setAutoScroll} label={tr('Tự cuộn')} />
         <Button variant="outline" size="sm" onClick={handleCopy}>{tr('Sao chép')}</Button>
         <Button variant="outline" size="sm" onClick={handleExport}>{tr('Xuất file')}</Button>
         <Button variant="ghost" size="sm" onClick={handleClear} className="text-destructive hover:bg-destructive/10 hover:text-destructive">{tr('Xoá')}</Button>
       </div>
 
-      <div className="mb-1 flex-shrink-0 text-[11px] text-subtle-foreground">{trx('{{count}} / {{count1}} dòng', { count: visible.length, count1: entries.length })}</div>
+      <div className="mb-1 flex-shrink-0 text-11 text-subtle-foreground">{trx('{{count}} / {{count1}} dòng', { count: visible.length, count1: entries.length })}</div>
 
       {/* Log list */}
-      <div className="min-h-0 flex-1 overflow-y-auto rounded-xl border border-border/60 bg-card p-2 font-mono text-[11px] leading-relaxed">
+      <div className="min-h-0 flex-1 overflow-y-auto rounded-xl border border-border/60 bg-card p-2 font-mono text-11 leading-relaxed">
         {visible.length === 0 ? (
           <p className="py-8 text-center font-sans text-xs text-subtle-foreground">{tr('Chưa có dòng nào phù hợp')}</p>
         ) : visible.map((e, i) => (

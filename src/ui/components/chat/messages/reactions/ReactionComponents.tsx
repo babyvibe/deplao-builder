@@ -7,6 +7,8 @@ import { mergeZaloReactionAliases } from '../../../../../shared/zalo/zaloReactio
 import PeerInitials from '@/components/common/avatars/PeerInitials';
 import { tr, appLocale } from '../../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { scalePx } from '@/lib/app/uiScale';
+import { Dialog, DialogClose, DialogHeader, DialogTitle } from '@/components/ui';
 
 /** Zalo message (old records have no channel). */
 const isZaloChannel = (channel?: string) => !channel || channel === 'zalo';
@@ -148,15 +150,15 @@ function ReactionContextMenu({ x, y, msg, myEmoji, onClose, onReact, onCancel }:
 
   const style: React.CSSProperties = {
     position: 'fixed',
-    left: Math.min(x, window.innerWidth - 240),
-    top: Math.min(y, window.innerHeight - 100),
+    left: Math.min(x, window.innerWidth - scalePx(240)),
+    top: Math.min(y, window.innerHeight - scalePx(100)),
     zIndex: 9999,
   };
 
   return (
     <div ref={menuRef} style={style} className="bg-card border border-input rounded-xl shadow-2xl py-2 px-2">
       <p className="text-xs text-muted-foreground px-2 mb-1.5">{tr('Thả cảm xúc')}</p>
-      <div className="flex items-center gap-1 flex-wrap max-w-[220px]">
+      <div className="flex items-center gap-1 flex-wrap max-w-[13.75rem]">
         {REACTION_EMOJIS.map(emoji => (
           <button
             key={emoji}
@@ -282,13 +284,11 @@ function ReactionPopup({ msg, initialEmoji, contacts, groupMembers, currentUserI
     const tabClass = (active: boolean) =>
       `flex w-full items-center justify-between gap-2 px-3 py-2 text-sm transition-colors ${active ? 'bg-card text-foreground' : 'text-muted-foreground hover:bg-card/60 hover:text-foreground'}`;
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={onClose}>
-        <div className="bg-card rounded-2xl w-[30rem] max-w-[92vw] max-h-[70vh] flex flex-col shadow-2xl border border-border overflow-hidden"
-          onClick={(e) => e.stopPropagation()} data-reaction-dialog="zalo">
-          <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-            <h3 className="text-sm font-semibold text-foreground">{tr('Biểu cảm')}</h3>
-            <button onClick={onClose} className="text-muted-foreground hover:text-foreground w-6 h-6 flex items-center justify-center rounded-full hover:bg-muted">✕</button>
-          </div>
+      <Dialog open onOpenChange={open => { if (!open) onClose(); }} size="md" className="w-[30rem] max-w-[92vw] max-h-[70vh]" data-reaction-dialog="zalo">
+        <DialogHeader className="border-b border-border px-4 py-3">
+          <DialogTitle className="text-sm font-semibold">{tr('Biểu cảm')}</DialogTitle>
+          <DialogClose />
+        </DialogHeader>
           <div className="flex min-h-[14rem] flex-1 overflow-hidden">
             <div className="w-32 shrink-0 overflow-y-auto bg-muted/60 py-1" role="tablist">
               <button type="button" role="tab" aria-selected={tab === 'all'} onClick={() => setTab('all')} className={tabClass(tab === 'all')}>
@@ -323,19 +323,17 @@ function ReactionPopup({ msg, initialEmoji, contacts, groupMembers, currentUserI
               )}
             </div>
           </div>
-        </div>
-      </div>
+      </Dialog>
     );
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={onClose}>
-      <div className="bg-card rounded-2xl w-96 max-h-[70vh] flex flex-col shadow-2xl border border-border" onClick={(e) => e.stopPropagation()}>
+    <Dialog open onOpenChange={open => { if (!open) onClose(); }} size="sm" className="w-96 max-h-[70vh]">
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-          <h3 className="text-sm font-semibold text-foreground">{tr('Biểu cảm')}</h3>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground w-6 h-6 flex items-center justify-center rounded-full hover:bg-muted">✕</button>
-        </div>
+        <DialogHeader className="border-b border-border px-4 py-3">
+          <DialogTitle className="text-sm font-semibold">{tr('Biểu cảm')}</DialogTitle>
+          <DialogClose />
+        </DialogHeader>
         {/* Tabs */}
         <div className="flex border-b border-border overflow-x-auto scrollbar-hide">
           <button
@@ -355,7 +353,7 @@ function ReactionPopup({ msg, initialEmoji, contacts, groupMembers, currentUserI
           ))}
         </div>
         {/* User list */}
-        <div className="flex-1 overflow-y-auto p-3 space-y-2 min-h-[100px]">
+        <div className="flex-1 overflow-y-auto p-3 space-y-2 min-h-[6.25rem]">
           {users.map(({ uid, emojis, total }) => (
             <div key={uid} className="flex items-center gap-3 py-1">
               {getAvatar(uid) && !brokenAvatars.has(uid) ? (
@@ -393,8 +391,7 @@ function ReactionPopup({ msg, initialEmoji, contacts, groupMembers, currentUserI
             </p>
           ))}
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }
 

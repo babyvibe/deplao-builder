@@ -3,7 +3,7 @@
  * lib/chat/notifications/inAppNotify). Picture + name of the account (page) that received the message, conversation name, the message up to 2 lines. Click the card to open the conversation, ✕ to dismiss
  * quickly, hover to keep it. If the conversation is opened another way, its card dismisses itself.
  */
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import ipc from '@/lib/ipc';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import { inAppToastBody, type InAppToast } from '@/lib/chat/notifications/inAppNotify';
@@ -11,9 +11,9 @@ import { useInAppNotifyStore } from '@/store/chat/inAppNotifyStore';
 import { useAccountStore, type AccountInfo } from '@/store/accounts/accountStore';
 import { useChatStore } from '@/store/chat/chatStore';
 import { CloseIcon } from '@/components/common/icons';
-import { ChannelBadgeOverlay, FacebookIcon, TelegramIcon, ZaloIcon, MESSENGER_GRADIENT } from '../avatars/ChannelBadge';
+import { ChannelBadgeOverlay, FacebookIcon, TelegramIcon, ZaloIcon, WhatsAppIcon, InstagramIcon, MESSENGER_GRADIENT, INSTAGRAM_GRADIENT } from '../avatars/ChannelBadge';
 import { getChannelLabel, resolveAccountChannel, type Channel } from '../../../../configs/channels/channelConfig';
-import { isFacebook, isTelegram } from '@/lib/channels/channelHelper';
+import { isFacebook, isTelegram, isWhatsApp, isInstagram } from '@/lib/channels/channelHelper';
 import { tr } from '../../../../shared/i18n';
 
 export interface InAppToastAccount {
@@ -38,9 +38,15 @@ function AccountAvatar({ account }: { account: InAppToastAccount }) {
       {src ? (
         <img src={src} alt="" className="h-9 w-9 rounded-full object-cover" onError={() => setFailed(true)} />
       ) : (
-        <span className={`flex h-9 w-9 items-center justify-center rounded-full ${isFacebook(account.channel) ? '' : isTelegram(account.channel) ? 'bg-sky-500' : 'bg-blue-600'}`}
-          style={isFacebook(account.channel) ? { background: MESSENGER_GRADIENT } : undefined}>
-          {isFacebook(account.channel) ? <FacebookIcon size={16} /> : isTelegram(account.channel) ? <TelegramIcon size={16} /> : <ZaloIcon size={16} />}
+        <span className={`flex h-9 w-9 items-center justify-center rounded-full ${isFacebook(account.channel) || isWhatsApp(account.channel) || isInstagram(account.channel) ? '' : isTelegram(account.channel) ? 'bg-sky-500' : 'bg-blue-600'}`}
+          style={isFacebook(account.channel) ? { background: MESSENGER_GRADIENT }
+            : isInstagram(account.channel) ? { background: INSTAGRAM_GRADIENT }
+            : isWhatsApp(account.channel) ? { background: '#25D366' } : undefined}>
+          {isFacebook(account.channel) ? <FacebookIcon size={16} />
+            : isTelegram(account.channel) ? <TelegramIcon size={16} />
+            : isWhatsApp(account.channel) ? <WhatsAppIcon size={16} />
+            : isInstagram(account.channel) ? <InstagramIcon size={16} />
+            : <ZaloIcon size={16} />}
         </span>
       )}
       <ChannelBadgeOverlay channel={account.channel} size="xs" />
@@ -58,6 +64,7 @@ export function InAppToastCard({ toast, account, onOpen, onDismiss, onHover }: {
   const body = inAppToastBody(toast);
   return (
     <div
+      data-toast-id={toast.id}
       className={`pointer-events-auto relative ${toast.leavingAt !== undefined ? 'in-app-toast-out' : 'in-app-toast-in'}`}
       onMouseEnter={() => onHover(true)}
       onMouseLeave={() => onHover(false)}
@@ -66,20 +73,20 @@ export function InAppToastCard({ toast, account, onOpen, onDismiss, onHover }: {
         type="button"
         onClick={onOpen}
         title={tr('Mở hội thoại')}
-        className="pv-reveal flex w-full items-start gap-2.5 rounded-2xl border border-border bg-card/95 p-3 pr-8 text-left shadow-xl backdrop-blur transition-colors hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="press-lg pv-reveal flex w-full items-start gap-2.5 rounded-2xl border border-border bg-card/95 p-3 pr-8 text-left shadow-xl backdrop-blur transition-colors hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <AccountAvatar account={account} />
         <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-1 text-[13px] font-semibold leading-5 text-foreground">
+          <span className="flex items-center gap-1 text-13 font-semibold leading-5 text-foreground">
             <span className="truncate">{account.name}</span>
             <span className="flex-shrink-0 font-normal text-muted-foreground">· {getChannelLabel(account.channel)}</span>
             {toast.count > 1 && (
-              <span className="ml-auto flex-shrink-0 rounded-full bg-primary/15 px-1.5 text-[10px] font-semibold leading-4 text-primary" title={tr('{{count}} tin mới', { count: toast.count })}>
+              <span className="ml-auto flex-shrink-0 rounded-full bg-primary/15 px-1.5 text-10 font-semibold leading-4 text-primary" title={tr('{{count}} tin mới', { count: toast.count })}>
                 {toast.count}
               </span>
             )}
           </span>
-          <span className="mt-0.5 line-clamp-2 break-words text-xs leading-[18px] text-muted-foreground">
+          <span className="mt-0.5 line-clamp-2 break-words text-xs leading-[1.125rem] text-muted-foreground">
             <span className="pv-name font-medium text-foreground/90">{body.conversation}</span>{body.rest ? <span className="pv-preview">: {body.rest}</span> : ''}
           </span>
         </span>
@@ -89,7 +96,7 @@ export function InAppToastCard({ toast, account, onOpen, onDismiss, onHover }: {
         onClick={onDismiss}
         title={tr('Đóng')}
         aria-label={tr('Đóng thông báo')}
-        className="absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        className="absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground press-sm"
       >
         <CloseIcon className="h-3 w-3" />
       </button>
@@ -118,6 +125,32 @@ export default function InAppMessageToasts({ belowFriendRequest = false }: { bel
     });
     return () => cancelAnimationFrame(frame);
   }, [toasts.length]);
+
+  // FLIP: when a card goes away (or one appears above), the cards around it slide from their old offset to the new one.
+  // offsetTop ignores the transforms of the enter / exit animations, so it always gives the layout position.
+  // Runs after every render: a change of the top offset (belowFriendRequest) is measured too.
+  const tops = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    const next = new Map<string, number>();
+    if (el) {
+      const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
+      const rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      for (const child of Array.from(el.children) as HTMLElement[]) {
+        const id = child.dataset.toastId;
+        if (!id) continue;
+        const top = child.offsetTop;
+        const prev = tops.current.get(id);
+        next.set(id, top);
+        if (prev === undefined || prev === top || reduce) continue;
+        child.animate(
+          [{ transform: `translateY(${(prev - top) / rootPx}rem)` }, { transform: 'none' }],
+          { duration: 200, easing: 'cubic-bezier(.23,1,.32,1)' }
+        );
+      }
+    }
+    tops.current = next;
+  });
 
   if (!toasts.length) return null;
   const store = useInAppNotifyStore.getState();

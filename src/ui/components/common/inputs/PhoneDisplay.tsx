@@ -46,7 +46,7 @@ export default function PhoneDisplay({ phone, maskIfEmpty = false, className = '
       {formatted && (
         <svg
           className="opacity-0 group-hover:opacity-60 transition-opacity flex-shrink-0"
-          width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+          width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
         >
           <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
           <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
@@ -54,7 +54,7 @@ export default function PhoneDisplay({ phone, maskIfEmpty = false, className = '
       )}
       {/* Tooltip "Đã copy" (Copied) */}
       {copied && (
-        <span className="absolute -top-7 left-1/2 -translate-x-1/2 bg-card text-green-400 text-[11px] px-2 py-0.5 rounded shadow whitespace-nowrap z-50 pointer-events-none">
+        <span className="absolute -top-7 left-1/2 -translate-x-1/2 bg-card text-green-400 text-11 px-2 py-0.5 rounded shadow whitespace-nowrap z-50 pointer-events-none">
           {tr('✓ Đã copy')}
         </span>
       )}

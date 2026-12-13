@@ -17,7 +17,11 @@ import MediaSection, { MediaDetailPanel, MediaTab } from '../info/MediaSection';
 import { GroupActionSection } from '../info/ConversationActions';
 import { syncZaloGroups, MemberPlaceholder } from '@/lib/zalo/zaloGroupUtils';
 import { getCapability, type Channel, type ChannelCapability } from '../../../../configs/channels/channelConfig';
-import { CHANNEL, isZalo as isZaloCh, isTelegram as isTelegramCh, isFacebook as isFacebookCh, isNonZalo } from '@/lib/channels/channelHelper';
+import { CHANNEL, isZalo as isZaloCh, isTelegram as isTelegramCh, isFacebook as isFacebookCh, isWhatsApp as isWhatsAppCh, isInstagram as isInstagramCh, isNonZalo } from '@/lib/channels/channelHelper';
+import WaGroupManagePanel from '../whatsapp/WaGroupManagePanel';
+import IgGroupManagePanel from '../instagram/IgGroupManagePanel';
+import { syncIgMute, syncIgUnmute } from '../instagram/igChatState';
+import { syncWaMute, syncWaUnmute } from '../whatsapp/waChatState';
 import { syncFacebookMute } from '@/lib/chat/facebook/facebookThreadSync';
 import { Spinner } from '@/components/common/PageLoading';
 import * as channelIpc from '@/lib/channels/channelIpc';
@@ -30,7 +34,7 @@ import { ArrowDownIcon, ArrowUpIcon, BellIcon, BellOffIcon, CloseIcon, MapPinIco
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import {
   GROUP_MEMBERS_PAGE_SIZE, MEMBERS_SYNC_SPINNER_MAX_MS, appendMemberPage, groupMembersApiSyncedAt, joinGroupMembersApiSync,
-  markGroupMembersApiSynced, memberFromRow,
+  markGroupMembersApiSynced, markGroupMembersSessionSynced, memberFromRow, shouldSyncGroupMembers,
   mergeGroupMembers, withLiveMemberInfo,
 } from '@/lib/chat/members/groupMembersPanel';
 import { groupAdminRole, groupOwnerRole, groupRoleKind, groupRoleLabel, myGroupRoleKind } from '../../../../shared/chat/groupMemberRoles';
@@ -38,6 +42,10 @@ import PeerInitials from '@/components/common/avatars/PeerInitials';
 import { PendingMembersSection, PendingPanel, fetchPendingMembers } from './GroupPendingMembers';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { scalePx } from '@/lib/app/uiScale';
+import {
+  Button, Dialog, DialogBody, DialogClose, DialogFooter, DialogHeader, DialogTitle, Input, Switch,
+} from '@/components/ui';
 
 
 type PanelView = 'info' | 'members' | 'manage' | 'media' | 'pending' | 'topics';
@@ -309,6 +317,14 @@ export default function GroupInfoPanel() {
       syncFacebookMute(activeAccountId, activeThreadId, true, until).then(err => { if (err) showNotification(err, 'error'); });
       return;
     }
+    if (isInstagramCh(channelCap.id)) {
+      syncIgMute(activeAccountId, activeThreadId, until).then(err => { if (err) showNotification(tr('Không thể đồng bộ tắt thông báo với Instagram: {{v1}}', { v1: err }), 'error'); });
+      return;
+    }
+    if (isWhatsAppCh(channelCap.id)) {
+      syncWaMute(activeAccountId, activeThreadId, until).then(err => { if (err) showNotification(tr('Không thể đồng bộ tắt thông báo với WhatsApp: {{v1}}', { v1: err }), 'error'); });
+      return;
+    }
     // Call the Zalo sync API (fire-and-forget): Zalo only
     if (channelCap.supportsMuteSync && channelCap.id === CHANNEL.ZALO) {
       const auth = getAuth();
@@ -335,6 +351,14 @@ export default function GroupInfoPanel() {
     showNotification(tr('Đã bật thông báo'), 'success');
     if (isFacebookCh(channelCap.id)) {
       syncFacebookMute(activeAccountId, activeThreadId, false).then(err => { if (err) showNotification(err, 'error'); });
+      return;
+    }
+    if (isInstagramCh(channelCap.id)) {
+      syncIgUnmute(activeAccountId, activeThreadId).then(err => { if (err) showNotification(tr('Không thể đồng bộ bật thông báo với Instagram: {{v1}}', { v1: err }), 'error'); });
+      return;
+    }
+    if (isWhatsAppCh(channelCap.id)) {
+      syncWaUnmute(activeAccountId, activeThreadId).then(err => { if (err) showNotification(tr('Không thể đồng bộ bật thông báo với WhatsApp: {{v1}}', { v1: err }), 'error'); });
       return;
     }
     // Call the Zalo sync API (fire-and-forget): Zalo only
@@ -695,16 +719,17 @@ export default function GroupInfoPanel() {
     fetchGroupInfo();
   }, [activeAccountId, activeThreadId, channelCap.id]);
 
-  // Load pending count for admins whenever groupInfo is refreshed
+  // Load pending count for admins whenever groupInfo is refreshed (Zalo only: the API and the panel are Zalo's)
   useEffect(() => {
     if (!groupInfo || !activeThreadId || !activeAccountId) return;
+    if (!channelCap.supportsPendingApproval) return;
     if (!canManageGroup(groupInfo, activeAccountId, channelCap.id)) return;
     const auth = getAuth();
     if (!auth) return;
     fetchPendingMembers(auth, activeThreadId, activeAccountId)
       .then((data) => setPendingCount(data.length))
       .catch(() => {});
-  }, [groupInfo, activeThreadId, activeAccountId]);
+  }, [groupInfo, activeThreadId, activeAccountId, channelCap.supportsPendingApproval]);
 
   if (!activeThreadId) return null;
 
@@ -761,7 +786,7 @@ export default function GroupInfoPanel() {
     );
   }
 
-  if (panelView === 'pending') {
+  if (panelView === 'pending' && channelCap.supportsPendingApproval) {
     return (
       <PendingPanel
         groupId={activeThreadId}
@@ -798,9 +823,9 @@ export default function GroupInfoPanel() {
         <button
           title={tr('Đóng')}
           onClick={toggleConversationInfo}
-          className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-muted text-muted-foreground hover:text-foreground transition-colors flex-shrink-0"
+          className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-muted text-muted-foreground hover:text-foreground transition-colors flex-shrink-0 press-sm"
         >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+          <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
             <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
           </svg>
         </button>
@@ -809,9 +834,9 @@ export default function GroupInfoPanel() {
           title={tr('Cập nhật thông tin nhóm')}
           onClick={() => { void fetchGroupInfo({ forceEnrich: true }); }}
           disabled={loading}
-          className="w-7 h-7 rounded-lg flex items-center justify-center transition-colors hover:bg-muted text-muted-foreground hover:text-foreground disabled:opacity-50 flex-shrink-0"
+          className="w-7 h-7 rounded-lg flex items-center justify-center transition-colors hover:bg-muted text-muted-foreground hover:text-foreground disabled:opacity-50 flex-shrink-0 press-sm"
         >
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+          <svg width="0.9375rem" height="0.9375rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
             className={loading ? 'animate-spin' : ''}>
             <path d="M23 4v6h-6"/><path d="M1 20v-6h6"/>
             <path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/>
@@ -827,7 +852,7 @@ export default function GroupInfoPanel() {
           <GroupAvatar avatarUrl={groupInfo?.avatar || avatarUrl} groupInfo={groupInfo} name={displayName} id={activeThreadId || undefined} size="lg" />
           {channelCap.supportsChangeGroupAvatar && (
           <div className="absolute inset-0 rounded-full bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2">
+            <svg width="1.25rem" height="1.25rem" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2">
               <path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/>
               <circle cx="12" cy="13" r="4"/>
             </svg>
@@ -839,7 +864,7 @@ export default function GroupInfoPanel() {
           {channelCap.supportsGroupRename && (
           <button onClick={() => startRenameGroup()} title={tr('Đổi tên nhóm')}
             className="text-muted-foreground hover:text-foreground transition-colors flex-shrink-0">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
               <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
             </svg>
@@ -861,14 +886,14 @@ export default function GroupInfoPanel() {
             onClick={isMuted ? handleUnmute : () => {
               if (muteRef.current) {
                 const rect = muteRef.current.getBoundingClientRect();
-                setMuteDropdownPos({ top: rect.bottom + 4, left: Math.max(4, rect.left - 60) });
+                setMuteDropdownPos({ top: rect.bottom + scalePx(4), left: Math.max(scalePx(4), rect.left - scalePx(60)) });
               }
               setMuteDropdownOpen(p => !p);
             }}
             active={isMuted}
           />
           {muteDropdownOpen && !isMuted && muteDropdownPos && (
-            <div className="fixed z-50 bg-card border border-border rounded-xl shadow-2xl min-w-[210px] py-1"
+            <div className="fixed z-50 bg-card border border-border rounded-xl shadow-2xl min-w-[13.125rem] py-1"
               style={{ top: muteDropdownPos.top, left: muteDropdownPos.left }}>
               {MUTE_OPTIONS.map(opt => (
                 <button key={opt.label} onClick={() => handleMuteWithTime(opt.until())}
@@ -906,13 +931,13 @@ export default function GroupInfoPanel() {
           className="w-full flex items-center justify-between px-4 py-3 border-b border-border hover:bg-muted/40 transition-colors group"
         >
           <div className="flex items-center gap-2 text-sm text-foreground">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground">
+            <svg width="0.9375rem" height="0.9375rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground">
               <path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/>
               <path d="M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/>
             </svg>
             <span>{memberCountLabel(groupInfo.memberCount || groupInfo.members?.length || 0)}</span>
           </div>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground group-hover:text-foreground/80 transition-colors">
+          <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground group-hover:text-foreground/80 transition-colors">
             <polyline points="9 18 15 12 9 6"/>
           </svg>
         </button>
@@ -925,7 +950,7 @@ export default function GroupInfoPanel() {
           className="w-full flex items-center justify-between px-4 py-3 border-b border-border hover:bg-muted/40 transition-colors group"
         >
           <div className="flex items-center gap-2 text-sm text-foreground">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-yellow-400">
+            <svg width="0.9375rem" height="0.9375rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-yellow-400">
               <path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/>
               <circle cx="9" cy="7" r="4"/>
               <line x1="19" y1="8" x2="19" y2="14"/>
@@ -933,12 +958,12 @@ export default function GroupInfoPanel() {
             </svg>
             <span>{tr('Chờ duyệt vào nhóm')}</span>
             {pendingCount != null && pendingCount > 0 && (
-              <span className="text-[11px] bg-yellow-500/20 text-yellow-400 px-1.5 py-0.5 rounded-full font-semibold">
+              <span className="text-11 bg-yellow-500/20 text-yellow-400 px-1.5 py-0.5 rounded-full font-semibold">
                 {pendingCount}
               </span>
             )}
           </div>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground group-hover:text-foreground/80 transition-colors">
+          <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground group-hover:text-foreground/80 transition-colors">
             <polyline points="9 18 15 12 9 6"/>
           </svg>
         </button>
@@ -951,12 +976,12 @@ export default function GroupInfoPanel() {
           className="w-full flex items-center justify-between px-4 py-3 border-b border-border hover:bg-muted/40 transition-colors group"
       >
         <div className="flex items-center gap-2 text-sm text-foreground">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-sky-400">
+          <svg width="0.9375rem" height="0.9375rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-sky-400">
             <path d="M21 15a4 4 0 01-4 4H8l-5 3V7a4 4 0 014-4h10a4 4 0 014 4z"/>
           </svg>
           <span>{tr('Chủ đề')}</span>
         </div>
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground group-hover:text-foreground/80 transition-colors">
+        <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground group-hover:text-foreground/80 transition-colors">
           <polyline points="9 18 15 12 9 6"/>
         </svg>
       </button>
@@ -969,14 +994,14 @@ export default function GroupInfoPanel() {
           className="w-full flex items-center justify-between px-4 py-3 border-b border-border hover:bg-muted/40 transition-colors group"
       >
         <div className="flex items-center gap-2 text-sm text-foreground">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground">
+          <svg width="0.9375rem" height="0.9375rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground">
             <rect x="3" y="3" width="18" height="18" rx="2"/>
             <line x1="3" y1="9" x2="21" y2="9"/>
             <line x1="9" y1="21" x2="9" y2="9"/>
           </svg>
           <span>{tr('Bảng tin nhóm')}</span>
         </div>
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground group-hover:text-foreground/80 transition-colors">
+        <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground group-hover:text-foreground/80 transition-colors">
           <polyline points="9 18 15 12 9 6"/>
         </svg>
       </button>
@@ -1029,32 +1054,27 @@ export default function GroupInfoPanel() {
 
       {/* Rename dialog */}
       {showRenameDialog && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50"
-          onClick={() => setShowRenameDialog(false)}>
-          <div className="bg-card border border-input rounded-2xl p-5 w-80 shadow-2xl"
-            onClick={e => e.stopPropagation()}>
-            <p className="text-sm font-semibold text-foreground mb-3">{tr('Đổi tên nhóm')}</p>
-            <input
+        <Dialog open onOpenChange={open => { if (!open) setShowRenameDialog(false); }} size="sm">
+          <DialogHeader>
+            <DialogTitle>{tr('Đổi tên nhóm')}</DialogTitle>
+            <DialogClose />
+          </DialogHeader>
+          <DialogBody>
+            <Input
               ref={renameInputRef}
               autoFocus
               value={renameValue}
               onChange={e => setRenameValue(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter') handleRenameConfirm(); if (e.key === 'Escape') setShowRenameDialog(false); }}
-              className="w-full bg-muted border border-input rounded-lg px-3 py-2 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500 mb-4"
+              onKeyDown={e => { if (e.key === 'Enter') handleRenameConfirm(); }}
+              className="w-full"
               placeholder={tr('Nhập tên nhóm mới...')}
             />
-            <div className="flex justify-end gap-2">
-              <button onClick={() => setShowRenameDialog(false)}
-                className="px-4 py-1.5 text-xs text-foreground/80 hover:text-foreground bg-muted hover:bg-accent rounded-lg transition-colors">
-                {tr('Hủy')}
-              </button>
-              <button onClick={handleRenameConfirm}
-                className="px-4 py-1.5 text-xs text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors">
-                {tr('Lưu')}
-              </button>
-            </div>
-          </div>
-        </div>
+          </DialogBody>
+          <DialogFooter>
+            <Button variant="secondary" onClick={() => setShowRenameDialog(false)}>{tr('Hủy')}</Button>
+            <Button onClick={handleRenameConfirm}>{tr('Lưu')}</Button>
+          </DialogFooter>
+        </Dialog>
       )}
     </div>
   );
@@ -1110,7 +1130,7 @@ function GrpActionBtn({ icon, label, onClick, active }: { icon: React.ReactNode;
     <button onClick={onClick}
       className={`flex flex-col items-center gap-1 py-2 px-1 rounded-xl hover:bg-muted transition-colors text-center`}>
       <div className={`w-9 h-9 rounded-full flex items-center justify-center text-lg ${active ? 'bg-primary text-primary-foreground' : 'bg-accent'}`}>{icon}</div>
-      <span className={`text-[9px] leading-tight ${active ? 'text-primary' : 'text-subtle-foreground'}`}>{label}</span>
+      <span className={`text-9 leading-tight ${active ? 'text-primary' : 'text-subtle-foreground'}`}>{label}</span>
     </button>
   );
 }
@@ -1159,6 +1179,8 @@ function MembersPanel({ groupInfo, groupId, onBack, onRefresh, onApiSync, myAcco
   const [query, setQuery] = useState('');
   const [rows, setRows] = useState<GroupMember[]>([]);
   const [total, setTotal] = useState<number | null>(null);
+  const [leftTotal, setLeftTotal] = useState(0);
+  const [firstMembersSync, setFirstMembersSync] = useState(false);
   const [listLoading, setListLoading] = useState(false);
   const [listError, setListError] = useState('');
   const [apiSyncing, setApiSyncing] = useState(false);
@@ -1200,6 +1222,7 @@ function MembersPanel({ groupInfo, groupId, onBack, onRefresh, onApiSync, myAcco
     setListError('');
     setRows((res.members || []).map(memberFromRow).filter((member: GroupMember) => member.userId));
     setTotal(Number(res.total) || 0);
+    setLeftTotal(Number(res.leftTotal) || 0);
   }, [fetchPage, myAccountId, groupId]);
   reloadRef.current = reloadList;
 
@@ -1216,6 +1239,7 @@ function MembersPanel({ groupInfo, groupId, onBack, onRefresh, onApiSync, myAcco
     setListError('');
     setRows(previous => appendMemberPage(previous, (res.members || []).map(memberFromRow)));
     setTotal(Number(res.total) || 0);
+    setLeftTotal(Number(res.leftTotal) || 0);
   }, [fetchPage, total]);
 
   // Group / keyword changed → go to the first page (the old list stays visible until new results arrive; a group change clears it at once)
@@ -1226,6 +1250,7 @@ function MembersPanel({ groupInfo, groupId, onBack, onRefresh, onApiSync, myAcco
       shownGroupRef.current = groupKey;
       setRows([]);
       setTotal(null);
+      setLeftTotal(0);
     }
     rowsRef.current = [];
     scrollRef.current?.scrollTo({ top: 0 });
@@ -1236,15 +1261,19 @@ function MembersPanel({ groupInfo, groupId, onBack, onRefresh, onApiSync, myAcco
   // A sync already running for this group is awaited (joinGroupMembersApiSync), and the spinner has an upper limit.
   useEffect(() => {
     const apiCapable = isZaloCh(channel) || channel === 'telegram_user' || isFacebookCh(channel);
-    if (!myAccountId || !groupId || !apiCapable || groupMembersApiSyncedAt(myAccountId, groupId)) {
+    if (!myAccountId || !groupId || !apiCapable || !shouldSyncGroupMembers(myAccountId, groupId, channel)) {
       setApiSyncing(false);
+      setFirstMembersSync(false);
       return undefined;
     }
+    // Telegram re-syncs on every open (main only marks who left during a sync); the first-sync note shows only with no mark at all.
+    setFirstMembersSync(!groupMembersApiSyncedAt(myAccountId, groupId));
     const sync = joinGroupMembersApiSync(`${myAccountId}:${groupId}`, onApiSync);
     setApiSyncing(true);
     let mounted = true;
     const giveUp = setTimeout(() => { if (mounted) setApiSyncing(false); }, MEMBERS_SYNC_SPINNER_MAX_MS);
     void sync.finally(() => {
+      markGroupMembersSessionSynced(myAccountId, groupId);
       clearTimeout(giveUp);
       if (!mounted) return;
       setApiSyncing(false);
@@ -1315,7 +1344,10 @@ function MembersPanel({ groupInfo, groupId, onBack, onRefresh, onApiSync, myAcco
   /** Admin action succeeded → fix the DB + cache in place (the list is read from DB), without calling the API for the whole group again. */
   const applyMemberChange = async (member: GroupMember, change: { removed: true } | { role: number }) => {
     if ('removed' in change) {
-      await DataAccessor.removeGroupMember({ zaloId: myAccountId, groupId, memberId: member.userId }).catch(() => {});
+      // Telegram keeps the row and marks the person left in main; deleting it here would hide "Đã rời nhóm".
+      if (channel !== 'telegram_user') {
+        await DataAccessor.removeGroupMember({ zaloId: myAccountId, groupId, memberId: member.userId }).catch(() => {});
+      }
     } else {
       await DataAccessor.upsertGroupMember({
         zaloId: myAccountId, groupId,
@@ -1344,6 +1376,8 @@ function MembersPanel({ groupInfo, groupId, onBack, onRefresh, onApiSync, myAcco
     } else {
       void reloadList();
     }
+    // Telegram: re-read so the person now comes back at the bottom marked "Đã rời nhóm" (no cache → already reloaded above).
+    if ('removed' in change && channel === 'telegram_user' && cache) void reloadList();
   };
 
   const handleRemoveMember = async (member: GroupMember) => {
@@ -1361,6 +1395,10 @@ function MembersPanel({ groupInfo, groupId, onBack, onRefresh, onApiSync, myAcco
         const adapter = getAdapter(channel);
         const res = await (adapter as any).removeMember({ accountId: myAccountId, threadId: groupId, userId: member.userId });
         if (res?.success) { showNotification(tr('Đã xóa thành viên'), 'success'); await applyMemberChange(member, { removed: true }); }
+        else if (res?.code === 'NOT_PARTICIPANT') {
+          showNotification(tr('{{name}} đã rời nhóm từ trước', { name: member.displayName || member.userId }), 'info');
+          await applyMemberChange(member, { removed: true });
+        }
         else showNotification(res?.error || tr('Xóa thành viên thất bại'), 'error');
       } else {
         const res = await ipc.zalo?.removeUserFromGroup({ auth, userId: member.userId, groupId });
@@ -1409,6 +1447,10 @@ function MembersPanel({ groupInfo, groupId, onBack, onRefresh, onApiSync, myAcco
         const adapter = getAdapter(channel);
         const res = await (adapter as any).removeMember({ accountId: myAccountId, threadId: groupId, userId: member.userId });
         if (res?.success) { showNotification(tr('Đã chặn thành viên'), 'success'); await applyMemberChange(member, { removed: true }); }
+        else if (res?.code === 'NOT_PARTICIPANT') {
+          showNotification(tr('{{name}} đã rời nhóm từ trước', { name: member.displayName || member.userId }), 'info');
+          await applyMemberChange(member, { removed: true });
+        }
         else showNotification(res?.error || tr('Chặn thành viên thất bại'), 'error');
         setCtxMember(null);
         return;
@@ -1422,16 +1464,19 @@ function MembersPanel({ groupInfo, groupId, onBack, onRefresh, onApiSync, myAcco
 
   const officialCount = Number(groupInfo?.memberCount || 0);
   const shownTotal = total ?? 0;
-  const countLabel = query
+  const activeTotal = Math.max(0, shownTotal - leftTotal);
+  const leftSuffix = !query && leftTotal > 0 ? ` · ${tr('{{count}} đã rời nhóm', { count: leftTotal })}` : '';
+  const countLabel = (query
+    // While searching, people who left are still listed: count every match, not only the active ones
     ? tr('Kết quả tìm kiếm ({{shownTotal}})', { shownTotal })
-    : tr('Danh sách thành viên ({{v1}})', { v1: officialCount > shownTotal ? `${shownTotal} / ${officialCount}` : shownTotal });
+    : tr('Danh sách thành viên ({{v1}})', { v1: officialCount > activeTotal ? `${activeTotal} / ${officialCount}` : activeTotal })) + leftSuffix;
   const hasMore = total !== null && rows.length < total;
 
   return (
     <div className="w-72 h-full flex-shrink-0 bg-card border-l border-border flex flex-col overflow-hidden">
       <div className="flex items-center gap-1 px-3 py-3 border-b border-border">
-        <button onClick={onBack} className="p-1 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors flex-shrink-0">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="15 18 9 12 15 6"/></svg>
+        <button onClick={onBack} className="p-1 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors flex-shrink-0 press-sm">
+          <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="15 18 9 12 15 6"/></svg>
         </button>
         <span className="text-sm font-semibold text-foreground flex-1 text-center">{tr('Thành viên')}</span>
         {/* Add member */}
@@ -1439,9 +1484,9 @@ function MembersPanel({ groupInfo, groupId, onBack, onRefresh, onApiSync, myAcco
           <button
             title={tr('Thêm thành viên')}
             onClick={() => setAddMemberOpen(true)}
-            className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-muted text-muted-foreground hover:text-foreground transition-colors flex-shrink-0"
+            className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-muted text-muted-foreground hover:text-foreground transition-colors flex-shrink-0 press-sm"
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/>
               <line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/>
             </svg>
@@ -1449,37 +1494,37 @@ function MembersPanel({ groupInfo, groupId, onBack, onRefresh, onApiSync, myAcco
         )}
 
         {/* Reload member info (API) */}
-        <button
+        {(channelCap?.supportsGroupReload ?? true) && <button
           title={tr('Tải lại thành viên từ Zalo / Telegram')}
           onClick={handleReload}
           disabled={reloading || apiSyncing}
-          className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-muted text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50 flex-shrink-0"
+          className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-muted text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50 flex-shrink-0 press-sm"
         >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+          <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
             className={reloading || apiSyncing ? 'animate-spin' : ''}>
             <path d="M23 4v6h-6"/><path d="M1 20v-6h6"/>
             <path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/>
           </svg>
-        </button>
+        </button>}
       </div>
 
       <div className="px-3 pb-2 pt-2">
-        <input value={search} onChange={e => setSearch(e.target.value)}
+        <Input value={search} onChange={e => setSearch(e.target.value)}
           placeholder={tr('Tìm thành viên...')}
-          className="w-full bg-muted border border-input rounded-full px-3 py-1.5 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500" />
+          className="w-full" />
       </div>
 
       <div className="px-4 pb-1 flex items-center gap-2">
         <span className="text-xs text-muted-foreground font-medium flex-1 min-w-0 truncate">{countLabel}</span>
         {(listLoading || apiSyncing) && <Spinner size={3} />}
       </div>
-      {apiSyncing && (
-        <p className="px-4 pb-1 text-[11px] text-subtle-foreground">{tr('Đang đồng bộ thành viên lần đầu…')}</p>
+      {apiSyncing && firstMembersSync && (
+        <p className="px-4 pb-1 text-11 text-subtle-foreground">{tr('Đang đồng bộ thành viên lần đầu…')}</p>
       )}
       {/* Group hides its member list (Zalo returns only part of it) and the scan is not agreed to: offer the scan, ask before sending */}
-      {isZaloCh(channel) && !hiddenScanConsent.granted && !query && total !== null && officialCount > shownTotal && (
-        <div className="mx-3 mb-1 flex items-center gap-2 rounded-lg bg-muted px-2.5 py-1.5 text-[11px] text-muted-foreground">
-          <span className="min-w-0 flex-1">{trx('Thiếu {{v1}} thành viên (nhóm ẩn danh sách)?', { v1: officialCount - shownTotal })}</span>
+      {isZaloCh(channel) && !hiddenScanConsent.granted && !query && total !== null && officialCount > activeTotal && (
+        <div className="mx-3 mb-1 flex items-center gap-2 rounded-lg bg-muted px-2.5 py-1.5 text-11 text-muted-foreground">
+          <span className="min-w-0 flex-1">{trx('Thiếu {{v1}} thành viên (nhóm ẩn danh sách)?', { v1: officialCount - activeTotal })}</span>
           <button
             type="button"
             disabled={hiddenScanning}
@@ -1494,7 +1539,7 @@ function MembersPanel({ groupInfo, groupId, onBack, onRefresh, onApiSync, myAcco
         </div>
       )}
       {listError && (
-        <div className="mx-3 mb-1 flex items-center gap-2 rounded-lg bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive">
+        <div className="mx-3 mb-1 flex items-center gap-2 rounded-lg bg-destructive/10 px-2.5 py-1.5 text-11 text-destructive">
           <span className="flex-1 min-w-0">{listError}</span>
           <button onClick={() => { void reloadList(); }} className="shrink-0 font-medium underline-offset-2 hover:underline">{tr('Thử lại')}</button>
         </div>
@@ -1503,14 +1548,15 @@ function MembersPanel({ groupInfo, groupId, onBack, onRefresh, onApiSync, myAcco
       <div ref={scrollRef} onScroll={onListScroll} className="flex-1 overflow-y-auto">
         {visibleRows.map(m => {
           const kind = groupRoleKind(m.role, channel);
-          const statusText = getStatusText(m);
+          const hasLeft = !!m.leftAt;
+          const statusText = hasLeft ? tr('Đã rời nhóm') : getStatusText(m);
           const avatarSrc = m.avatar ? toLocalMediaUrl(m.avatar) : '';
           return (
             <div key={m.userId} className="flex items-center gap-2 px-3 py-2 hover:bg-muted transition-colors group">
               {/* Avatar - clickable */}
               <button
                 onClick={(e) => onShowProfile?.(m.userId, e.clientX, e.clientY)}
-                className="pv-avatar flex-shrink-0 focus:outline-none hover:opacity-80 transition-opacity"
+                className={`pv-avatar flex-shrink-0 focus:outline-none hover:opacity-80 transition-opacity${hasLeft ? ' opacity-60' : ''}`}
               >
                 {avatarSrc ? (
                   <img src={avatarSrc} alt="" loading="lazy" className="w-9 h-9 rounded-full object-cover"
@@ -1519,31 +1565,31 @@ function MembersPanel({ groupInfo, groupId, onBack, onRefresh, onApiSync, myAcco
                   <PeerInitials id={m.userId} name={m.displayName} className="w-9 h-9 text-xs" />
                 )}
               </button>
-              <div className="flex-1 min-w-0">
+              <div className={`flex-1 min-w-0${hasLeft ? ' opacity-60' : ''}`}>
                 <p className="pv-name text-sm text-foreground truncate">{m.displayName || m.userId}</p>
                 {statusText && (
-                  <p className={`text-[11px] truncate ${statusText === 'Đang online' ? 'text-green-400' : 'text-subtle-foreground'}`}>
+                  <p className={`text-11 truncate ${!hasLeft && statusText === 'Đang online' ? 'text-green-400' : 'text-subtle-foreground'}`}>
                     {statusText === 'Đang online' ? tr('Đang online') : statusText}
                   </p>
                 )}
-                {kind !== 'member' && (
+                {!hasLeft && kind !== 'member' && (
                   <div className="flex items-center gap-1">
-                    {kind === 'owner' && <span className="text-[11px] bg-yellow-600/30 text-yellow-400 px-1.5 rounded">{groupRoleLabel(kind, channel)}</span>}
-                    {kind === 'admin' && <span className="text-[11px] bg-blue-600/30 text-blue-400 px-1.5 rounded">{groupRoleLabel(kind, channel)}</span>}
+                    {kind === 'owner' && <span className="text-11 bg-yellow-600/30 text-yellow-400 px-1.5 rounded">{groupRoleLabel(kind, channel)}</span>}
+                    {kind === 'admin' && <span className="text-11 bg-blue-600/30 text-blue-400 px-1.5 rounded">{groupRoleLabel(kind, channel)}</span>}
                   </div>
                 )}
               </div>
-              {/* Context menu - admin only, not for group owner */}
-              {isAdmin && (channelCap?.supportsGroupAdmin ?? true) && kind !== 'owner' && m.userId !== myAccountId && (
+              {/* Context menu - admin only, not for group owner or people who already left */}
+              {!hasLeft && isAdmin && (channelCap?.supportsGroupAdmin ?? true) && kind !== 'owner' && m.userId !== myAccountId && (
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
                     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                    setCtxPos({ top: rect.top, left: rect.left - 196 });
+                    setCtxPos({ top: rect.top, left: rect.left - scalePx(196) });
                     setCtxMember(m);
                   }}
-                  className="opacity-0 group-hover:opacity-100 p-1 rounded-lg hover:bg-accent text-muted-foreground hover:text-foreground transition-all">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                  className="opacity-0 group-hover:opacity-100 p-1 rounded-lg hover:bg-accent text-muted-foreground hover:text-foreground transition-[color,background-color,border-color,opacity] press-sm">
+                  <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="currentColor">
                     <circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>
                   </svg>
                 </button>
@@ -1569,7 +1615,7 @@ function MembersPanel({ groupInfo, groupId, onBack, onRefresh, onApiSync, myAcco
       {/* Context menu for admin actions */}
       {ctxMember && (
         <div ref={ctxRef}
-          className="fixed z-50 bg-card border border-border rounded-xl shadow-2xl py-1 min-w-[180px]"
+          className="fixed z-50 bg-card border border-border rounded-xl shadow-2xl py-1 min-w-[11.25rem]"
           style={{ top: ctxPos?.top ?? 200, left: Math.max(4, ctxPos?.left ?? 200) }}>
           <div className="px-3 py-2 border-b border-border">
             <p className="text-sm text-foreground font-medium">{ctxMember.displayName || ctxMember.userId}</p>
@@ -1652,7 +1698,8 @@ export function ManagePanel({ groupInfo, groupId, onBack, myAccountId, asModal, 
 
   // Auto-load the group link on mount (Telegram: TelegramChatSettings loads the link and settings in one request)
   useEffect(() => {
-    if (!groupId || isTelegram) return;
+    // WhatsApp loads its own link in WaGroupManagePanel; never ask the Zalo API for it
+    if (!groupId || isTelegram || isWhatsAppCh(ch) || isInstagramCh(ch)) return;
     setLoadingLink(true);
     const auth = getAuth();
     if (!auth) { setLoadingLink(false); return; }
@@ -1771,14 +1818,21 @@ export function ManagePanel({ groupInfo, groupId, onBack, myAccountId, asModal, 
     } catch (e: any) { showNotification(extractApiError(e, tr('Giải tán nhóm thất bại')), 'error'); }
   };
 
+  if (isInstagramCh(ch)) {
+    return <IgGroupManagePanel accountId={myAccountId} groupId={groupId} onBack={onBack} asModal={asModal} />;
+  }
+  if (isWhatsAppCh(ch)) {
+    return <WaGroupManagePanel accountId={myAccountId} groupId={groupId} onBack={onBack} asModal={asModal} isAdminHint={isAdmin} />;
+  }
+
   if (isTelegram) {
     const telegramChannel = (useChatStore.getState().contacts[myAccountId] || [])
       .find(c => c.contact_id === groupId)?.telegram_peer_type === 'channel';
     return (
       <div className={asModal ? 'flex flex-col w-full h-full overflow-y-auto' : 'w-72 h-full flex-shrink-0 bg-card border-l border-border flex flex-col overflow-y-auto'}>
         <div className="flex items-center gap-2 px-3 py-3 border-b border-border">
-          <button onClick={onBack} aria-label={tr('Quay lại')} className="p-1 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="15 18 9 12 15 6"/></svg>
+          <button onClick={onBack} aria-label={tr('Quay lại')} className="p-1 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground press-sm">
+            <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="15 18 9 12 15 6"/></svg>
           </button>
           <span className="text-sm font-semibold text-foreground flex-1 text-center pr-6">{telegramChannel ? tr('Quản lý kênh') : tr('Quản lý nhóm')}</span>
         </div>
@@ -1802,19 +1856,19 @@ export function ManagePanel({ groupInfo, groupId, onBack, myAccountId, asModal, 
     <div className={asModal ? 'flex flex-col w-full h-full overflow-y-auto' : 'w-72 h-full flex-shrink-0 bg-card border-l border-border flex flex-col overflow-y-auto'}>
       {/* Header */}
       <div className="flex items-center gap-2 px-3 py-3 border-b border-border">
-        <button onClick={onBack} className="p-1 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="15 18 9 12 15 6"/></svg>
+        <button onClick={onBack} className="p-1 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground press-sm">
+          <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="15 18 9 12 15 6"/></svg>
         </button>
         <span className="text-sm font-semibold text-foreground flex-1 text-center pr-6">{tr('Quản lý nhóm')}</span>
       </div>
 
       {/* Member permissions + settings — Zalo only */}
-      {isZalo && (
+      {isZalo && getCapability(ch as Channel).supportsGroupLock && (
       <>
       <div className="px-4 py-3">
         {!isAdmin && (
           <p className="text-xs text-orange-400 mb-2 flex items-center gap-1">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+            <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
             {tr('Bạn không có quyền thay đổi cài đặt nhóm')}
           </p>
         )}
@@ -1826,12 +1880,13 @@ export function ManagePanel({ groupInfo, groupId, onBack, myAccountId, asModal, 
             return (
               <div key={s.key} className="flex items-center justify-between gap-2">
                 <span className={`text-sm flex-1 leading-tight ${isAdmin ? 'text-foreground/80' : 'text-muted-foreground'}`}>{s.label}</span>
-                <button
-                  onClick={() => isAdmin && handleToggleSetting(s.key, val)}
+                <Switch
+                  checked={isOn}
+                  onCheckedChange={() => isAdmin && handleToggleSetting(s.key, val)}
                   disabled={!isAdmin}
-                  className={`relative w-10 h-5 rounded-full transition-colors flex-shrink-0 ${isAdmin ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'} ${isOn ? 'bg-blue-600' : 'bg-accent'}`}>
-                  <div className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${isOn ? 'translate-x-5' : 'translate-x-0.5'}`} />
-                </button>
+                  aria-label={s.label}
+                  className="flex-shrink-0"
+                />
               </div>
             );
           })}
@@ -1842,30 +1897,30 @@ export function ManagePanel({ groupInfo, groupId, onBack, myAccountId, asModal, 
         <p className="text-xs text-muted-foreground font-medium mb-2">{tr('Chế độ phê duyệt thành viên mới')}</p>
         <div className="flex items-center justify-between">
           <span className={`text-sm ${isAdmin ? 'text-foreground/80' : 'text-muted-foreground'}`}>{tr('Bật phê duyệt')}</span>
-          <button
-            onClick={() => isAdmin && handleToggleSetting('joinAppr', settings.joinAppr)}
+          <Switch
+            checked={!!settings.joinAppr}
+            onCheckedChange={() => isAdmin && handleToggleSetting('joinAppr', settings.joinAppr)}
             disabled={!isAdmin}
-            className={`relative w-10 h-5 rounded-full transition-colors ${!isAdmin ? 'opacity-60 cursor-not-allowed' : ''} ${settings.joinAppr ? 'bg-blue-600' : 'bg-accent'}`}>
-            <div className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${settings.joinAppr ? 'translate-x-5' : 'translate-x-0.5'}`} />
-          </button>
+            aria-label={tr('Bật phê duyệt')}
+          />
         </div>
         <div className="flex items-center justify-between">
           <span className={`text-sm ${isAdmin ? 'text-foreground/80' : 'text-muted-foreground'}`}>{tr('Đánh dấu tin nhắn từ trưởng/phó nhóm')}</span>
-          <button
-            onClick={() => isAdmin && handleToggleSetting('signAdminMsg', settings.signAdminMsg)}
+          <Switch
+            checked={!!settings.signAdminMsg}
+            onCheckedChange={() => isAdmin && handleToggleSetting('signAdminMsg', settings.signAdminMsg)}
             disabled={!isAdmin}
-            className={`relative w-10 h-5 rounded-full transition-colors ${!isAdmin ? 'opacity-60 cursor-not-allowed' : ''} ${settings.signAdminMsg ? 'bg-blue-600' : 'bg-accent'}`}>
-            <div className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${settings.signAdminMsg ? 'translate-x-5' : 'translate-x-0.5'}`} />
-          </button>
+            aria-label={tr('Đánh dấu tin nhắn từ trưởng/phó nhóm')}
+          />
         </div>
         <div className="flex items-center justify-between">
           <span className={`text-sm ${isAdmin ? 'text-foreground/80' : 'text-muted-foreground'}`}>{tr('Cho phép thành viên mới đọc tin nhắn gần nhất')}</span>
-          <button
-            onClick={() => isAdmin && handleToggleSetting('enableMsgHistory', settings.enableMsgHistory)}
+          <Switch
+            checked={!!settings.enableMsgHistory}
+            onCheckedChange={() => isAdmin && handleToggleSetting('enableMsgHistory', settings.enableMsgHistory)}
             disabled={!isAdmin}
-            className={`relative w-10 h-5 rounded-full transition-colors ${!isAdmin ? 'opacity-60 cursor-not-allowed' : ''} ${settings.enableMsgHistory ? 'bg-blue-600' : 'bg-accent'}`}>
-            <div className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${settings.enableMsgHistory ? 'translate-x-5' : 'translate-x-0.5'}`} />
-          </button>
+            aria-label={tr('Cho phép thành viên mới đọc tin nhắn gần nhất')}
+          />
         </div>
       </div>
       </>
@@ -1880,15 +1935,15 @@ export function ManagePanel({ groupInfo, groupId, onBack, myAccountId, asModal, 
       )}
 
       {/* Group link */}
-      <div className="border-t border-border px-4 py-3 space-y-2">
+      {getCapability(ch as Channel).supportsGroupLink && <div className="border-t border-border px-4 py-3 space-y-2">
         <p className="text-xs text-muted-foreground font-medium">{tr('Link tham gia nhóm')}</p>
         {groupLink ? (
           <div className="flex items-center gap-2">
-            <input value={groupLink} readOnly className="flex-1 bg-muted border border-input rounded-lg px-2 py-1 text-xs text-foreground/80 truncate" />
+            <Input controlSize="sm" value={groupLink} readOnly className="flex-1 truncate" />
             <button onClick={() => { navigator.clipboard.writeText(groupLink); showNotification(tr('Đã sao chép link'), 'success'); }}
-              className="text-xs bg-blue-600 hover:bg-blue-700 text-white px-2 py-1 rounded-lg">{tr('Sao chép')}</button>
+              className="text-xs bg-blue-600 hover:bg-blue-700 text-white px-2 py-1 rounded-lg press">{tr('Sao chép')}</button>
             {!isTelegram && (
-              <button onClick={handleDisable} className="text-xs bg-muted hover:bg-accent text-foreground/80 px-2 py-1 rounded-lg">{tr('Tắt')}</button>
+              <button onClick={handleDisable} className="text-xs bg-muted hover:bg-accent text-foreground/80 px-2 py-1 rounded-lg press">{tr('Tắt')}</button>
             )}
           </div>
         ) : (
@@ -1897,7 +1952,7 @@ export function ManagePanel({ groupInfo, groupId, onBack, myAccountId, asModal, 
             {loadingLink ? (
               <Spinner size={4} />
             ) : (
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/>
                 <path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/>
               </svg>
@@ -1905,15 +1960,15 @@ export function ManagePanel({ groupInfo, groupId, onBack, myAccountId, asModal, 
             {tr('Cho phép dùng link tham gia nhóm')}
           </button>
         )}
-      </div>
+      </div>}
 
       {/* Danger zone - owner only, Zalo only */}
       {isOwner && isZalo && (
         <div className="border-t border-border px-4 py-3 mt-auto space-y-2">
           <button
             onClick={() => setPanelViewBlocked()}
-            className="w-full flex items-center gap-2 px-3 py-2.5 rounded-xl bg-muted hover:bg-accent text-sm text-foreground/80 transition-colors">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            className="w-full flex items-center gap-2 px-3 py-2.5 rounded-xl bg-muted hover:bg-accent text-sm text-foreground/80 transition-colors press">
+            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/>
               <line x1="20" y1="8" x2="14" y2="14"/>
             </svg>

@@ -1,0 +1,93 @@
+{
+  "name": "admin_message",
+  "description": "System line (AdminMessageEvent) with a link fragment",
+  "input": {
+    "kind": "delta",
+    "delta": {
+      "__typename": "SlideUQPPAdminTextMessage",
+      "uq_seq_id": "100123",
+      "thread_fbid": "800000000000777",
+      "skip_bump_thread": false,
+      "message": {
+        "id": "mid.$cAAAadm001",
+        "message_id": "mid.$cAAAadm001",
+        "thread_fbid": "800000000000777",
+        "sender_fbid": "100000000000003",
+        "timestamp_ms": "1796999995000",
+        "offline_threading_id": "74000000000adm001",
+        "content": {
+          "__typename": "SlideMessageAdminText",
+          "is_reaction_action_log": false,
+          "text_fragments": [
+            {
+              "plaintext": "Lan Nguyen",
+              "link_fragment": {
+                "uri": "instagram://user?username=lan.nguyen"
+              }
+            },
+            {
+              "plaintext": " started a video chat. ",
+              "link_fragment": null
+            },
+            {
+              "plaintext": "Learn more",
+              "link_fragment": {
+                "uri": "https://l.facebook.com/l.php?u=https%3A%2F%2Fhelp.instagram.com%2F123"
+              }
+            }
+          ]
+        },
+        "content_type": "IG_VIDEO_CALL_XMAT",
+        "text_body": "",
+        "sender": {
+          "name": "Lan Nguyen",
+          "id": "100000000000003",
+          "igid": "5550003",
+          "user_dict": {
+            "interop_messaging_user_fbid": "100000000000003",
+            "username": "lan.nguyen",
+            "full_name": "Lan Nguyen",
+            "id": "5550003",
+            "profile_pic_url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550003.jpg?stp=dst-jpg&_nc_ht=x&oe=6960A1B2&oh=00_AbC",
+            "is_verified": false,
+            "pk": "5550003"
+          }
+        },
+        "igd_snippet": "Lan Nguyen started a video chat."
+      }
+    }
+  },
+  "events": [
+    {
+      "type": "adminMessage",
+      "data": {
+        "message": {
+          "id": "mid.$cAAAadm001",
+          "threadId": "800000000000777",
+          "senderId": "100000000000003",
+          "senderIgid": "5550003",
+          "senderName": "Lan Nguyen",
+          "isSelf": false,
+          "timestamp": 1796999995000,
+          "otid": "74000000000adm001",
+          "kind": "admin",
+          "text": "Lan Nguyen started a video chat. Learn more",
+          "admin": {
+            "text": "Lan Nguyen started a video chat. Learn more",
+            "links": [
+              "https://help.instagram.com/123"
+            ]
+          },
+          "sender": {
+            "id": "100000000000003",
+            "igid": "5550003",
+            "username": "lan.nguyen",
+            "fullName": "Lan Nguyen",
+            "avatarUrl": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550003.jpg?stp=dst-jpg\u0026_nc_ht=x\u0026oe=6960A1B2\u0026oh=00_AbC"
+          }
+        },
+        "source": "live"
+      }
+    }
+  ]
+}

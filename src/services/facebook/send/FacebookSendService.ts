@@ -202,7 +202,8 @@ export class FacebookSendService {
     const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024; // 25 MiB — matches bridge limit
     const ALLOWED_EXTENSIONS = /\.(jpg|jpeg|png|gif|webp|bmp|mp4|webm|mov|avi|mp3|wav|ogg|m4a|aac|flac|wma|pdf|doc|docx|xls|xlsx|ppt|pptx|txt|zip|rar|7z)$/i;
     const fs = require('fs');
-    const filePath = params.filePath;
+    // A stored "media/<acc>/..." path (Zalo, Messenger, Instagram rows, a forwarded message) is relative to the data folder
+    const filePath = FileStorageService.resolveAbsolutePath(String(params.filePath || '')) || params.filePath;
 
     try {
       const stat = fs.statSync(filePath);
@@ -255,10 +256,10 @@ export class FacebookSendService {
     const sendEncrypted = async (): Promise<any> => {
       const chatJid = normalizeChatJid(threadId);
       try {
-        if (attachType === 'image') return await service.sendE2EEImage(chatJid, params.filePath, params.body);
-        if (attachType === 'video') return await service.sendE2EEVideo(chatJid, params.filePath, params.body);
+        if (attachType === 'image') return await service.sendE2EEImage(chatJid, filePath, params.body);
+        if (attachType === 'video') return await service.sendE2EEVideo(chatJid, filePath, params.body);
         if (attachType === 'audio' && params.voice) {
-          const note = await prepareOggVoiceNote(params.filePath);
+          const note = await prepareOggVoiceNote(filePath);
           try {
             return await service.sendE2EEAudio(chatJid, note.path, note.converted ? note.mimeType : undefined, {
               ptt: true, durationSec: note.durationSec,
@@ -267,8 +268,8 @@ export class FacebookSendService {
             removeConverted(note);
           }
         }
-        if (attachType === 'audio') return await service.sendE2EEAudio(chatJid, params.filePath);
-        return await service.sendE2EEFile(chatJid, params.filePath, fileName);
+        if (attachType === 'audio') return await service.sendE2EEAudio(chatJid, filePath);
+        return await service.sendE2EEFile(chatJid, filePath, fileName);
       } catch (err: any) {
         return { success: false, error: `E2EE send failed: ${err.message}` };
       }
@@ -279,7 +280,7 @@ export class FacebookSendService {
       let localRelPath: string | undefined;
       try {
         const fs = require('fs');
-        const buffer = fs.readFileSync(params.filePath);
+        const buffer = fs.readFileSync(filePath);
         const ext = require('path').extname(fileName) || '.bin';
         const savedName = `sent_${result.messageId.slice(-8)}_${Date.now()}${ext}`;
         const absPath = await FileStorageService.saveBuffer(fbSenderId, buffer, savedName);
@@ -346,12 +347,12 @@ export class FacebookSendService {
     // GROUP + known normal 1:1 ROUTING (and a 1:1 whose E2EE send was refused) — REST
     // ═════════════════════════════════════════════════════════════════════
     // A voice recording goes up as Messenger's own voice clip (M4A); without ffmpeg the recording is sent as it is
-    const voiceNote = attachType === 'audio' && params.voice ? await prepareM4aVoiceNote(params.filePath) : null;
+    const voiceNote = attachType === 'audio' && params.voice ? await prepareM4aVoiceNote(filePath) : null;
     let uploaded: Awaited<ReturnType<typeof service.uploadAttachment>>;
     try {
       uploaded = voiceNote
         ? await service.uploadAttachment(voiceNote.path, { voiceClip: true })
-        : await service.uploadAttachment(params.filePath);
+        : await service.uploadAttachment(filePath);
     } finally {
       removeConverted(voiceNote);
     }

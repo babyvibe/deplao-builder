@@ -1,8 +1,12 @@
 import React from 'react';
-import { AlertIcon, ClipboardListIcon, DollarIcon, LightbulbIcon, MapPinIcon, PackageIcon, PinIcon, PluginIcon, RepeatIcon, SearchIcon, TruckIcon, WrenchIcon } from '@/components/common/icons';
+import ipc from '@/lib/ipc';
+import { BrandLogo } from '@/components/common/brand/BrandLogo';
+import { AlertIcon, ClipboardListIcon, DollarIcon, ExternalLinkIcon, LightbulbIcon, PackageIcon, WrenchIcon } from '@/components/common/icons';
 import { BulletList, Card, Paragraph, SectionTitle, StepList } from './introUi';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+
+const NHANH_SHIP_WEB = 'https://ship.nhanh.vn';
 
 /** Tip box: semantic colors should work in both Light and Dark themes. */
 function Tip({ children }: { children: React.ReactNode }) {
@@ -14,108 +18,95 @@ function Tip({ children }: { children: React.ReactNode }) {
   );
 }
 
-const CARRIERS: { icon: React.ReactNode; name: string; fields: string[]; hint: React.ReactNode }[] = [
-  {
-    icon: <PackageIcon className="w-4 h-4" />, name: 'GHN Express',
-    fields: ['Token GHN', 'Shop ID', tr('Môi trường')],
-    hint: <>{trx('Lấy Token và Shop ID trong tài khoản GHN. Phần <0>Cài đặt → Môi trường</0>: <1>Production</1> (mặc định) cho đơn thật, <2>Sandbox (test)</2> khi dùng Token môi trường thử nghiệm của GHN. Test kết nối thành công sẽ báo số shop trong tài khoản.', { 0: <strong className="text-foreground" />, 1: <em />, 2: <em /> })}</>,
-  },
-  {
-    icon: <TruckIcon className="w-4 h-4" />, name: tr('GHTK (Giao Hàng Tiết Kiệm)'),
-    fields: ['Token GHTK', tr('Mã shop (X-Client-Source)')],
-    hint: <>{tr('API Token lấy trong trang khách hàng GHTK (Thông tin shop → Cấu hình API). Ô Mã shop không bắt buộc: điền mã shop GHTK (vd S308157) khi GHTK yêu cầu header X-Client-Source.')}</>,
-  },
-];
-
-const CHAT_ACTIONS = [
-  { icon: <SearchIcon className="w-4 h-4" />, name: tr('Tra cứu vận đơn'), desc: tr('GHN: nhập Mã vận đơn GHN; GHTK: nhập Mã tracking GHTK → trạng thái hiện tại của đơn.') },
-  { icon: <DollarIcon className="w-4 h-4" />, name: tr('Tính phí vận chuyển'), desc: tr('Ước tính phí ship. GHN: ID quận và mã phường nhận (mã cũ của GHN), trọng lượng (gram), loại dịch vụ; GHTK: tỉnh/TP và phường/xã nơi lấy, nơi nhận, trọng lượng.') },
-  { icon: <MapPinIcon className="w-4 h-4" />, name: tr('Danh sách tỉnh / quận / phường (GHN)'), desc: tr('Địa chỉ mới (34 tỉnh, phường/xã): tên dùng khi tạo đơn. Địa chỉ cũ (tỉnh / quận / phường): ID dùng khi tính phí và xem dịch vụ.') },
-  { icon: <TruckIcon className="w-4 h-4" />, name: tr('Dịch vụ khả dụng (GHN)'), desc: tr('Các gói dịch vụ GHN giữa quận gửi và quận nhận.') },
-];
+/** Opens ship.nhanh.vn in the OS browser (same rule as the rest of the app). */
+function WebLink({ label }: { label: string }) {
+  return (
+    <button
+      type="button"
+      onClick={() => ipc.shell?.openExternal(NHANH_SHIP_WEB)}
+      className="inline-flex items-center gap-1 text-11 font-medium text-blue-400 hover:underline"
+    >
+      <ExternalLinkIcon className="w-3.5 h-3.5" />
+      {label}
+    </button>
+  );
+}
 
 export function IntegrationShippingPanel() {
   return (
-    <div className="space-y-4">
+    <div id="ship-nhanh" className="space-y-4">
       <Card>
-        <SectionTitle>{trx('<0/> Tích hợp vận chuyển — GHN, GHTK', { 0: <TruckIcon className="w-4 h-4 inline" /> })}</SectionTitle>
+        <SectionTitle>{trx('<0/> Ship Nhanh.vn - giao hàng nhiều hãng, miễn phí', { 0: <BrandLogo brand="ship-nhanh" size={20} className="inline-block align-middle" /> })}</SectionTitle>
         <Paragraph>
-          {tr('Kết nối tài khoản GHN Express hoặc Giao Hàng Tiết Kiệm (GHTK) để tra trạng thái vận đơn và ước tính phí ship ngay trong hội thoại khi khách hỏi; dùng Workflow để tự trả lời tình trạng đơn hoặc tạo đơn giao hàng.')}
+          {tr('Ship Nhanh là dịch vụ giao hàng của Nhanh.vn, miễn phí và giao qua nhiều hãng (SPX Express, GHN, J&T Express, Viettel Post...). Deplao kết nối bằng tài khoản Ship Nhanh của shop qua máy chủ Deplao, không phải dán khoá API.')}
         </Paragraph>
         <Tip>
-          {trx('Tạo đơn vận chuyển làm trong Workflow (bước <0>GHN: Tạo đơn vận chuyển</0> / <1>GHTK: Tạo đơn vận chuyển</1>); bảng Tích hợp nhanh trong hội thoại dùng để tra cứu và tính phí.', { 0: <strong className="text-foreground" />, 1: <strong className="text-foreground" /> })}
+          {tr('Kết nối một lần trên máy chủ shop: máy nhân viên dùng chung kết nối đó và chỉ thấy page được giao.')}
         </Tip>
       </Card>
 
       <Card>
-        <SectionTitle>{trx('<0/> Đơn vị hỗ trợ & thông tin cần nhập', { 0: <ClipboardListIcon className="w-4 h-4 inline" /> })}</SectionTitle>
-        <div className="space-y-2">
-          {CARRIERS.map(c => (
-            <div key={c.name} className="rounded-lg bg-muted p-3">
-              <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">{c.icon} {c.name}</p>
-              <div className="mt-1.5 flex flex-wrap gap-1">
-                {c.fields.map(f => (
-                  <span key={f} className="rounded border border-border bg-card px-1.5 py-0.5 text-[10px] text-foreground">{f}</span>
-                ))}
-              </div>
-              <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">{c.hint}</p>
-            </div>
-          ))}
-        </div>
+        <SectionTitle>{trx('<0/> 3 bước chuẩn bị trên Ship Nhanh', { 0: <ClipboardListIcon className="w-4 h-4 inline" /> })}</SectionTitle>
+        <StepList steps={[
+          { title: tr('Có tài khoản Ship Nhanh'), desc: tr('Đăng ký miễn phí tại ship.nhanh.vn nếu chưa có.') },
+          { title: tr('Xác minh người gửi'), desc: tr('Trên ship.nhanh.vn vào <strong class="text-foreground">Cài đặt</strong> → <strong class="text-foreground">Thông tin người gửi</strong> và xác minh thông tin người gửi.') },
+          { title: tr('Bật Open API'), desc: tr('Đăng nhập tài khoản <strong class="text-foreground">Giám đốc</strong>, bật <strong class="text-foreground">Cho phép kết nối Open API</strong> ở <strong class="text-foreground">Cài đặt chung</strong> → <strong class="text-foreground">Cài đặt Open API</strong>.') },
+        ]} />
+        <WebLink label={tr('Mở ship.nhanh.vn')} />
       </Card>
 
       <Card>
         <SectionTitle>{trx('<0/> Cách kết nối', { 0: <WrenchIcon className="w-4 h-4 inline" /> })}</SectionTitle>
         <StepList steps={[
-          { title: tr('Lấy Token'), desc: tr('Đăng nhập tài khoản GHN / GHTK, lấy Token API (GHN lấy thêm Shop ID).') },
-          { title: tr('Mở Công cụ → Tích hợp'), desc: tr('Chọn tab <strong class="text-foreground">Vận chuyển</strong> → bấm <strong class="text-foreground">GHN Express</strong> hoặc <strong class="text-foreground">GHTK</strong>.') },
-          { title: tr('Nhập thông tin rồi bấm Kết nối'), desc: tr('Dán Token (GHN: thêm Shop ID và chọn Môi trường), bấm <strong class="text-foreground">Kết nối</strong> để lưu.') },
-          { title: tr('Bấm Test kết nối'), desc: tr('Thành công thì thẻ chuyển sang <strong class="text-foreground">Đã kết nối</strong> và đơn vị vận chuyển xuất hiện trong bảng Tích hợp nhanh của hội thoại.') },
+          { title: tr('Mở Công cụ → Tích hợp'), desc: tr('Nhóm <strong class="text-foreground">Vận chuyển</strong> → thẻ <strong class="text-foreground">Ship Nhanh.vn</strong> → bấm <strong class="text-foreground">Kết nối Ship Nhanh</strong>.') },
+          { title: tr('Đăng nhập và cấp quyền'), desc: tr('Cửa sổ ship.nhanh.vn mở ra, đăng nhập bằng tài khoản Giám đốc rồi bấm đồng ý. Xong là Deplao tự kết nối, không cần quay lại trang này.') },
+          { title: tr('Gắn page chat'), desc: tr('Trong Trung tâm Ship Nhanh → <strong class="text-foreground">Cài đặt</strong>, gắn từng page Zalo / Facebook / Telegram với Ship Nhanh. Sang tab <strong class="text-foreground">Kho lấy hàng</strong> để thêm kho và gắn một kho cho một hoặc nhiều page; mỗi page dùng kho đã gắn khi tạo đơn. Kho khai tên, số điện thoại và địa chỉ 3 cấp Tỉnh / Quận / Phường; ô có dấu * là bắt buộc.') },
         ]} />
-      </Card>
-
-      <Card>
-        <SectionTitle>{trx('<0/> Trong hội thoại — Tích hợp nhanh', { 0: <PluginIcon className="w-4 h-4 inline" /> })}</SectionTitle>
-        <div className="grid grid-cols-2 gap-2">
-          {CHAT_ACTIONS.map(a => (
-            <div key={a.name} className="rounded-lg bg-muted p-2.5">
-              <p className="flex items-center gap-1.5 text-[11px] font-medium text-foreground">{a.icon} {a.name}</p>
-              <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">{a.desc}</p>
-            </div>
-          ))}
-        </div>
         <Paragraph>
-          {trx('Mở bằng nút <0>Tích hợp nhanh</0> (hình mắt xích) trên thanh tiêu đề hội thoại → chọn GHN / GHTK → chọn thao tác. Thao tác hay dùng (vd. Tra cứu vận đơn) ghim được ra thanh công cụ ô soạn tin.', { 0: <strong className="text-foreground" /> })}
+          {tr('Token của Ship Nhanh có hạn; khi hết hạn Deplao báo trong Trung tâm và cho bấm Kết nối lại, không phải làm lại 3 bước chuẩn bị.')}
         </Paragraph>
       </Card>
 
       <Card>
-        <SectionTitle>{trx('<0/> Dùng trong Workflow', { 0: <RepeatIcon className="w-4 h-4 inline" /> })}</SectionTitle>
+        <SectionTitle>{trx('<0/> Trung tâm Ship Nhanh', { 0: <BrandLogo brand="ship-nhanh" size={20} className="inline-block align-middle" /> })}</SectionTitle>
         <Paragraph>
-          {trx('Nhóm <0>Vận chuyển</0> trong bảng node có: GHN: Tạo đơn vận chuyển, GHN: Tra cứu vận đơn, GHN: Danh sách tỉnh/thành, quận/huyện, phường/xã, GHN: Dịch vụ khả dụng, GHTK: Tạo đơn vận chuyển, GHTK: Tra cứu vận đơn.', { 0: <strong className="text-foreground" /> })}
+          {trx('Mở nhanh bằng nút <0>Ship Nhanh</0> trên thanh trên cùng khi đang chat, hoặc mở toàn trang ở <1>Công cụ → Tích hợp → Ship Nhanh</1>.', { 0: <strong className="text-foreground" />, 1: <strong className="text-foreground" /> })}
         </Paragraph>
         <BulletList items={[
-          tr('<strong class="text-foreground">GHN: Tạo đơn vận chuyển</strong>: điền Tên người nhận, SĐT người nhận, Địa chỉ giao hàng (số nhà, tên đường), Phường/Xã nhận, Tỉnh/Thành phố nhận, Nội dung hàng hoá, Trọng lượng (gram). Phần Nâng cao có Quận/Huyện (chỉ địa chỉ cũ), Loại dịch vụ, Tiền thu hộ COD, Ghi chú giao hàng, Người trả phí ship. Bước này trả về mã vận đơn để gửi cho khách.'),
-          tr('<strong class="text-foreground">GHTK: Tạo đơn vận chuyển</strong>: nhập dữ liệu đơn dạng JSON theo mẫu gợi ý trong ô (người gửi, người nhận, khối lượng, tiền thu hộ, danh sách hàng). GHTK bắt buộc phường/xã, quận/huyện không bắt buộc.'),
+          tr('Đủ mục như ship.nhanh.vn: <strong class="text-foreground">Tổng quan, Vận đơn, Tạo vận đơn, Tra cước, Khiếu nại, Chăm sóc tự động, Cài đặt</strong>. Vận đơn lọc theo trạng thái, page, hãng, nhân viên, ngày.'),
+          tr('Đơn cập nhật <strong class="text-foreground">realtime</strong> qua máy chủ Deplao; thông báo trong app (và trên máy tính nếu bật) khi đơn đổi trạng thái.'),
+          tr('Chỉ hiện đơn tạo qua Deplao. Đơn tạo trên ship.nhanh.vn xem tại đó; cuối danh sách Vận đơn có ghi rõ.'),
         ]} />
-        <div className="space-y-1.5 rounded-lg border border-border/50 bg-muted p-3">
-          <p className="text-[11px] font-semibold text-foreground">{trx('<0/> Ví dụ: khách gửi mã vận đơn → tự trả trạng thái', { 0: <PinIcon className="w-4 h-4 inline" /> })}</p>
-          <BulletList items={[
-            tr('<strong class="text-foreground">Khi nhận tin nhắn</strong> — đặt <em>Từ khóa kích hoạt</em> và <em>Cách khớp từ khóa</em> (Bắt đầu bằng từ khóa, hoặc Regex theo dạng mã của shop) để chỉ chạy khi khách gửi mã vận đơn.'),
-            tr('<strong class="text-foreground">GHN: Tra cứu vận đơn</strong> (hoặc <strong class="text-foreground">GHTK: Tra cứu vận đơn</strong>) — ô mã vận đơn: bấm <em>Chèn biến</em> → Nội dung tin nhắn.'),
-            tr('<strong class="text-foreground">Gửi tin nhắn</strong> — gửi lại trạng thái đơn cho khách.'),
-          ]} />
-        </div>
       </Card>
 
       <Card>
-        <SectionTitle>{trx('<0/> Lưu ý', { 0: <AlertIcon className="w-4 h-4 inline" /> })}</SectionTitle>
+        <SectionTitle>{trx('<0/> Tạo vận đơn từ chat & Báo khách', { 0: <PackageIcon className="w-4 h-4 inline" /> })}</SectionTitle>
         <BulletList items={[
-          tr('Phí trong Tích hợp nhanh là ước tính; phí thực tế theo cân nặng, kích thước và dịch vụ khi giao.'),
-          tr('Tạo đơn GHN theo tên phường/xã và tỉnh: địa chỉ mới sau 01/07/2025 không cần quận/huyện. ID quận và mã phường dùng khi tính phí là mã riêng của GHN: tra trong danh sách cũ của GHN, không dùng mã hành chính khác.'),
-          tr('Token môi trường thử nghiệm chỉ chạy với Môi trường <strong class="text-foreground">Sandbox (test)</strong>; khi giao thật chọn <strong class="text-foreground">Production</strong>.'),
-          tr('Báo lỗi xác thực: lấy Token mới, dán lại, bấm <strong class="text-foreground">Cập nhật</strong> rồi <strong class="text-foreground">Test kết nối</strong>.'),
-          tr('Tắt <strong class="text-foreground">Kích hoạt</strong> thì các bước GHN / GHTK trong workflow báo lỗi chưa kết nối.'),
+          tr('Nút <strong class="text-foreground">Tạo vận đơn</strong> ghim sẵn cạnh <em>Gợi ý AI</em> trên thanh ô soạn tin. Form mở ở panel bên phải, page và khách của hội thoại điền sẵn.'),
+          tr('Bấm <strong class="text-foreground">Gửi hãng</strong> để tạo đơn; thẻ đơn hiện ngay trong hội thoại và tự đổi trạng thái khi hãng cập nhật.'),
+          tr('Địa chỉ người nhận trong form đơn chọn 2 cấp: Tỉnh / Phường (địa chỉ mới).'),
+          tr('<strong class="text-foreground">Gửi cho khách</strong> điền mẫu tin báo khách (mã vận đơn, phí, dự kiến giao) vào ô soạn; sửa lại nếu cần rồi gửi.'),
+          tr('Bấm thẻ đơn trong hội thoại để xem chi tiết: Gửi hãng, Huỷ, Khiếu nại, Nhắn khách.'),
+          tr('Tab <strong class="text-foreground">Chăm sóc tự động</strong>: sửa một bộ tin rồi gắn cho một hoặc nhiều page; bật <strong class="text-foreground">Tự gửi</strong> cho từng trạng thái, tắt công tắc chung thì tin chỉ gửi tay bằng nút Gửi cho khách.'),
+        ]} />
+      </Card>
+
+      <Card>
+        <SectionTitle>{trx('<0/> Tiền và vận hành', { 0: <DollarIcon className="w-4 h-4 inline" /> })}</SectionTitle>
+        <Paragraph>
+          {tr('COD, cước, đối soát và khiếu nại về tiền là việc giữa shop và Ship Nhanh; Deplao không giữ tiền. Mục Đối soát trong Trung tâm mở thẳng ship.nhanh.vn.')}
+        </Paragraph>
+        <WebLink label={tr('Hỗ trợ Ship Nhanh')} />
+      </Card>
+
+      <Card>
+        <SectionTitle>{trx('<0/> Câu hỏi thường gặp', { 0: <AlertIcon className="w-4 h-4 inline" /> })}</SectionTitle>
+        <BulletList items={[
+          tr('<strong class="text-foreground">Token hết hạn / mất kết nối:</strong> mở Cài đặt trong Trung tâm Ship Nhanh, bấm <em>Kết nối lại</em> và đăng nhập lại bằng tài khoản Giám đốc.'),
+          tr('<strong class="text-foreground">Báo thiếu quyền (403):</strong> kiểm tra tài khoản đang dùng là Giám đốc và đã bật "Cho phép kết nối Open API"; sau đó gắn lại page trong Cài đặt.'),
+          tr('<strong class="text-foreground">Đơn không COD:</strong> để tiền thu hộ bằng 0; khách thanh toán bằng cách khác.'),
+          tr('<strong class="text-foreground">Máy nhân viên không thấy page:</strong> chủ shop gắn page đó trong Cài đặt; nhân viên chỉ thấy page được giao.'),
+          tr('<strong class="text-foreground">Đơn nháp chưa sang hãng:</strong> mở Vận đơn → chọn đơn → <em>Gửi hãng</em>.'),
         ]} />
       </Card>
     </div>

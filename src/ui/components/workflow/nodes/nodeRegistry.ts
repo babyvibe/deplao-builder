@@ -33,8 +33,6 @@ const NODE_GROUP_MAP: Record<string, ComponentType<NodeProps>> = {
   'haravan': IntegrationNode,
   'sapo': IntegrationNode,
   'nhanh': IntegrationNode,
-  'ghn': IntegrationNode,
-  'ghtk': IntegrationNode,
 };
 
 /**

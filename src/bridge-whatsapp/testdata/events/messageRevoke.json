@@ -1,0 +1,25 @@
+[
+  {
+    "type": "lidMapping",
+    "data": {
+      "lid": "222222222222222@lid",
+      "phoneJid": "84912345678@s.whatsapp.net",
+      "phone": "84912345678"
+    }
+  },
+  {
+    "type": "messageRevoke",
+    "data": {
+      "chat": "222222222222222@lid",
+      "id": "3EB0TEXT000000001",
+      "sender": "222222222222222@lid",
+      "revokedBy": {
+        "jid": "222222222222222@lid",
+        "lid": "222222222222222@lid",
+        "phone": "84912345678"
+      },
+      "fromMe": false,
+      "timestamp": 1765500000000
+    }
+  }
+]

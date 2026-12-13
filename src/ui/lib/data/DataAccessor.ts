@@ -13,6 +13,7 @@ import RestQueryService from '../../../services/http/RestQueryService';
 import type { ErpZaloNotifySettings, ErpZaloNotifyStatus } from '../../../shared/erp/erpZaloNotify';
 import type { CampaignEngagementResponse } from '../../../shared/analytics/messageEngagement';
 import type { CampaignCloneParams, CampaignCloneResponse } from '../../../shared/crm/campaignCopy';
+import type { NoteImageAttachment } from '../../../shared/crm/noteAttachments';
 import { tr } from '../../../shared/i18n';
 
 // ── Helper ──────────────────────────────────────────────────────────
@@ -135,6 +136,15 @@ export function mergeAccountOnSuccess<T>(
 }
 
 /** First page (offset 0) or the next page (infinite scroll) of the conversation list. */
+/** Send log counts over the whole campaign (opts.withCounts); byDay = local calendar day, ascending. */
+export interface SendLogCounts {
+  total: number;
+  sent: number;
+  failed: number;
+  byType: Record<string, number>;
+  byDay: Array<{ day: string; sent: number; failed: number }>;
+}
+
 export type ConversationPage = 'first' | 'more';
 
 /**
@@ -607,7 +617,7 @@ export class DataAccessor {
     if (isEmployee()) {
       const res = await rest().get('/api/query/groups/members/page', params);
       if (!res.success) return { ...restFail(res), members: [] as any[], total: 0 };
-      return { success: true, members: restItems(res), total: Number(res.data?.total) || 0 };
+      return { success: true, members: restItems(res), total: Number(res.data?.total) || 0, leftTotal: Number(res.data?.leftTotal) || 0 };
     }
     return window.electronAPI.db.getGroupMembersPage(params);
   }
@@ -647,6 +657,36 @@ export class DataAccessor {
       return restWriteResult(await rest().delete(`/api/command/crm/notes/${params.noteId}?zaloId=${encodeURIComponent(params.zaloId)}`));
     }
     return window.electronAPI.crm.deleteNote(params);
+  }
+
+  /**
+   * Saves an image for a conversation note (pasted, dropped, picked or read from a message; base64) and returns the attachment to
+   * store with the note. Employee machine: the image goes up to the Boss (/api/media/upload, the account's media folder); the Boss
+   * checks the path when the note is saved.
+   */
+  static async saveNoteImage(params: { zaloId: string; base64: string; name?: string; ext?: string; width?: number; height?: number }): Promise<{
+    success: boolean; attachment?: NoteImageAttachment; error?: string;
+  }> {
+    if (isEmployee()) {
+      try {
+        const temp = await window.electronAPI?.file?.saveTempBlob?.({ base64: params.base64, ext: params.ext || 'png', filename: params.name });
+        if (!temp?.success || !temp.filePath) return { success: false, error: temp?.error || 'Cannot save the image' };
+        const uploaded = await DataAccessor.uploadMediaFile(temp.filePath, params.zaloId);
+        if (!uploaded.success || !uploaded.bossPath) return { success: false, error: uploaded.error || 'Upload failed' };
+        const attachment: NoteImageAttachment = { type: 'image', path: uploaded.bossPath };
+        if (params.name) attachment.name = params.name;
+        if (params.width && params.height) { attachment.width = params.width; attachment.height = params.height; }
+        return { success: true, attachment };
+      } catch (err: any) {
+        return { success: false, error: err?.message || 'Upload failed' };
+      }
+    }
+    const res = await window.electronAPI.crm.saveNoteImage({ zaloId: params.zaloId, base64: params.base64, name: params.name });
+    // Size measured by the UI when main could not read it
+    if (res?.success && res.attachment && !res.attachment.width && params.width && params.height) {
+      return { ...res, attachment: { ...res.attachment, width: params.width, height: params.height } };
+    }
+    return res;
   }
 
   // ═════════════════════════════════════════════════════════════════
@@ -1329,7 +1369,9 @@ export class DataAccessor {
   static async getCRMContacts(params: { zaloId: string; opts?: any }) {
     if (isEmployee()) {
       // Filter by Zalo label: the list of the label's conversations is sent along and may exceed the URL length limit → sent in the body (POST)
-      const res = params.opts?.filters?.zaloLabelConversations?.length
+      const filters = params.opts?.filters;
+      const res = (filters?.zaloLabelConversations?.length
+        || (filters?.labelGroups || []).some((g: any) => g?.zaloConversations?.length))
         ? await rest().post('/api/query/crm/contacts', params)
         : await rest().get('/api/query/crm/contacts', params);
       if (!res.success) return { ...restFail(res), contacts: [] as any[], total: 0 };
@@ -1405,11 +1447,12 @@ export class DataAccessor {
     return window.electronAPI.crm.deleteAllCampaignContacts(params);
   }
 
-  static async getSendLog(params: { zaloId: string; opts?: any }) {
+  static async getSendLog(params: { zaloId: string; opts?: any }): Promise<{ success: boolean; error?: string; logs: any[]; counts?: SendLogCounts }> {
     if (isEmployee()) {
       const res = await rest().get('/api/query/crm/campaigns/send-log', params);
       if (!res.success) return { ...restFail(res), logs: [] as any[] };
-      return { success: true, logs: restItems(res) };
+      const counts = (res.data as any)?.counts as SendLogCounts | undefined;
+      return { success: true, logs: restItems(res), ...(counts ? { counts } : {}) };
     }
     return window.electronAPI.crm.getSendLog(params);
   }

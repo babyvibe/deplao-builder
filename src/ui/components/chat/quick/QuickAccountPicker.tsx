@@ -5,6 +5,7 @@
 import React, { useState } from 'react';
 import { cn } from '@/lib/cn';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
+import { rem } from '@/lib/app/uiScale';
 import ChannelBadge from '@/components/common/avatars/ChannelBadge';
 import { CheckIcon, ChevronDownIcon } from '@/components/common/icons';
 import type { Channel } from '../../../../configs/channels/channelConfig';
@@ -22,11 +23,11 @@ export function QuickAccountAvatar({ account, size = 28, className }: { account:
   const channel = accountChannel(account) as Channel;
   const src = account.avatar_url ? toLocalMediaUrl(account.avatar_url) : '';
   return (
-    <span className={cn('relative inline-flex shrink-0', className)} style={{ width: size, height: size }}>
+    <span className={cn('relative inline-flex shrink-0', className)} style={{ width: rem(size), height: rem(size) }}>
       {src && !failed ? (
         <img src={src} alt="" onError={() => setFailed(true)} className="h-full w-full rounded-full object-cover" />
       ) : (
-        <span className="flex h-full w-full items-center justify-center rounded-full bg-accent text-[11px] font-semibold text-foreground/80">
+        <span className="flex h-full w-full items-center justify-center rounded-full bg-accent text-11 font-semibold text-foreground/80">
           {(accountLabel(account) || '?').charAt(0).toUpperCase()}
         </span>
       )}
@@ -59,10 +60,10 @@ export function QuickAccountPicker<T extends QuickAccountLike>({
     <div className={cn('space-y-1.5', className)}>
       <button type="button" onClick={() => setOpen(v => !v)} aria-expanded={open}
         className="flex w-full items-center gap-2.5 rounded-lg border border-input bg-muted/50 px-2.5 py-1.5 text-left transition-colors hover:border-border-strong">
-        {selected ? <QuickAccountAvatar account={selected} size={26} /> : <span className="h-[26px] w-[26px] rounded-full bg-muted" />}
+        {selected ? <QuickAccountAvatar account={selected} size={26} /> : <span className="h-[1.625rem] w-[1.625rem] rounded-full bg-muted" />}
         <span className="min-w-0 flex-1">
-          <span className="block text-[10px] uppercase tracking-wide text-subtle-foreground">{label}</span>
-          <span className="block truncate text-[13px] font-medium text-foreground">
+          <span className="block text-10 uppercase tracking-wide text-subtle-foreground">{label}</span>
+          <span className="block truncate text-13 font-medium text-foreground">
             {selected ? accountLabel(selected) : tr('Chọn tài khoản')}
             {selected && <span className="font-normal text-muted-foreground"> · {CHANNEL_SHORT_LABEL[accountChannel(selected)] || accountChannel(selected)}</span>}
           </span>
@@ -78,8 +79,8 @@ export function QuickAccountPicker<T extends QuickAccountLike>({
             const showOthersHeader = hasMergedSection && !entry.inMerged && (index === 0 || entries[index - 1].inMerged);
             return (
               <React.Fragment key={entry.account.zalo_id}>
-                {showMergedHeader && <p className="px-2 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-subtle-foreground">{tr('Trang gộp')}</p>}
-                {showOthersHeader && <p className="px-2 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wide text-subtle-foreground">{tr('Tài khoản khác')}</p>}
+                {showMergedHeader && <p className="px-2 pb-1 pt-1.5 text-10 font-semibold uppercase tracking-wide text-subtle-foreground">{tr('Trang gộp')}</p>}
+                {showOthersHeader && <p className="px-2 pb-1 pt-2 text-10 font-semibold uppercase tracking-wide text-subtle-foreground">{tr('Tài khoản khác')}</p>}
                 <button type="button" role="option" aria-selected={active} aria-disabled={!!reason}
                   title={reason || undefined}
                   onClick={() => { if (reason) return; onChange(entry.account); setOpen(false); }}
@@ -90,8 +91,8 @@ export function QuickAccountPicker<T extends QuickAccountLike>({
                   )}>
                   <QuickAccountAvatar account={entry.account} size={24} />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] text-foreground">{accountLabel(entry.account)}</span>
-                    <span className="block truncate text-[11px] text-muted-foreground">
+                    <span className="block truncate text-13 text-foreground">{accountLabel(entry.account)}</span>
+                    <span className="block truncate text-11 text-muted-foreground">
                       {reason || (CHANNEL_SHORT_LABEL[accountChannel(entry.account)] || accountChannel(entry.account))}
                       {!reason && entry.isActive && tr(' · đang mở')}
                     </span>

@@ -4,6 +4,7 @@ import { Channel } from '../../../../configs/channels/channelConfig';
 import { FAMILY_META, NodeIconTile, PALETTE_GROUP_FAMILY, accentStyle } from '../nodes/nodeVisuals';
 import { pluginPaletteGroups, useLoadPluginNodes, usePluginNodeStore } from '../nodes/pluginNodes';
 import { tr } from '../../../../shared/i18n';
+import { Input } from '@/components/ui';
 
 interface Props {
   channel?: Channel;
@@ -43,21 +44,21 @@ export default function NodePalette({ channel }: Props) {
     <div className="w-60 wf-palette border-r flex flex-col h-full overflow-hidden flex-shrink-0">
       {/* Header + search */}
       <div className="px-3 pt-3 pb-2.5 flex-shrink-0">
-        <p className="text-[11px] font-semibold wf-muted mb-2">{tr('Kéo node vào sơ đồ')}</p>
+        <p className="text-11 font-semibold wf-muted mb-2">{tr('Kéo node vào sơ đồ')}</p>
         <div className="relative">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+          <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
             className="wf-faint absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
             <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
           </svg>
-          <input
+          <Input controlSize="sm"
             value={search}
             onChange={e => setSearch(e.target.value)}
             placeholder={tr('Tìm node...')}
-            className="wf-input wf-input--sm !pl-8 !pr-7"
+            className="!pl-8 !pr-7"
           />
           {search && (
             <button onClick={() => setSearch('')} className="wf-icon-btn absolute right-1 top-1/2 -translate-y-1/2 !w-6 !h-6">
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+              <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                 <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
               </svg>
             </button>
@@ -82,7 +83,7 @@ export default function NodePalette({ channel }: Props) {
                 <span className="truncate">{group.label}</span>
                 <span className="wf-palette-group__count">{group.items.length}</span>
                 <svg
-                  width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
+                  width="0.625rem" height="0.625rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
                   className={`flex-shrink-0 transition-transform ${collapsed[group.label] ? '-rotate-90' : ''}`}
                 >
                   <polyline points="6 9 12 15 18 9"/>

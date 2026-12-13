@@ -5,7 +5,7 @@
  * nothing; if no storage has been chosen yet → treated as R2 as before.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { CloudIcon } from '@/components/common/icons';
+import { BrandLogo } from '@/components/common/brand/BrandLogo';
 import { Button } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { storageLabel, type CloudStorageProvider, type MediaSyncStatus } from '../../../../shared/cloud/cloudContracts';
@@ -55,7 +55,7 @@ export default function CloudMediaSummary({ className }: { className?: string })
   if (!status?.enabled || !t) {
     return (
       <div className={cn('flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card px-4 py-3', className)}>
-        <CloudIcon className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
+        <BrandLogo brand={provider === 'gdrive' ? 'google-drive' : 'cloudflare'} size={16} className="flex-shrink-0" />
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-foreground">{tr('Media trên đám mây')}</p>
           <p className="text-xs text-muted-foreground">
@@ -72,7 +72,7 @@ export default function CloudMediaSummary({ className }: { className?: string })
   return (
     <div className={cn('space-y-2 rounded-xl border border-border bg-card px-4 py-3', className)}>
       <div className="flex flex-wrap items-center gap-3">
-        <CloudIcon className="h-4 w-4 flex-shrink-0 text-primary" />
+        <BrandLogo brand={provider === 'gdrive' ? 'google-drive' : 'cloudflare'} size={16} className="flex-shrink-0" />
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-foreground">{tr('Media trên đám mây')}</p>
           <p className="text-xs text-muted-foreground">

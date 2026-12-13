@@ -4,6 +4,7 @@
  */
 import React from 'react';
 import { cn } from '@/lib/cn';
+import { rem } from '@/lib/app/uiScale';
 import {
   loadZaloGifCategories,
   loadZaloGifs,
@@ -15,7 +16,7 @@ import {
 import { PanelMessage, SearchField } from '../telegram/stickers/TelegramStickerPanel';
 import { tr } from '../../../../shared/i18n';
 
-const TILE_HEIGHT = 92;
+const TILE_HEIGHT = 92; // design height at the 16px root, rendered via rem() in the style
 /** Fixed height: the panel does not jump while a list loads. */
 const PANEL_HEIGHT = '24.5rem';
 
@@ -77,8 +78,8 @@ export default function ZaloGifPanel({ getAuth, onPick }: {
               type="button"
               aria-pressed={category?.id === c.id}
               onClick={() => setCategory((previous) => (previous?.id === c.id ? null : c))}
-              className={cn(
-                'flex h-7 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium transition-colors',
+              className={cn('press', 
+                'flex h-7 shrink-0 items-center gap-1 rounded-full border px-2.5 text-11 font-medium transition-colors',
                 category?.id === c.id
                   ? 'border-blue-400 bg-blue-500/15 text-blue-400'
                   : 'border-border text-muted-foreground hover:bg-muted hover:text-foreground',
@@ -91,7 +92,7 @@ export default function ZaloGifPanel({ getAuth, onPick }: {
         </div>
       )}
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2">
-        <div className="flex h-7 items-center px-1 text-[11px] font-semibold text-muted-foreground">{title}</div>
+        <div className="flex h-7 items-center px-1 text-11 font-semibold text-muted-foreground">{title}</div>
         {results.gifs.length > 0 && !stale ? (
           <div className="grid grid-cols-3 gap-1 pb-1.5">
             {results.gifs.map((gif) => <GifTile key={gif.id} gif={gif} onPick={onPick} />)}
@@ -121,7 +122,7 @@ function GifTile({ gif, onPick }: { gif: ZaloGif; onPick: (gif: ZaloGif) => void
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
       className="relative overflow-hidden rounded-lg bg-muted"
-      style={{ height: TILE_HEIGHT }}
+      style={{ height: rem(TILE_HEIGHT) }}
     >
       <img
         src={still.url}

@@ -55,7 +55,7 @@ function Buttons({ buttons }: { buttons: ZinstantButton[] }) {
           disabled={!button.url}
           title={button.url || button.text}
           onClick={(e) => { e.stopPropagation(); openUrl(button.url); }}
-          className={`px-3 py-2 text-[13px] transition-colors truncate ${button.url ? 'text-primary hover:bg-foreground/5 cursor-pointer' : 'text-muted-foreground cursor-default'} ${button.primary ? 'font-semibold' : 'font-medium'}`}
+          className={`px-3 py-2 text-13 transition-colors truncate ${button.url ? 'text-primary hover:bg-foreground/5 cursor-pointer' : 'text-muted-foreground cursor-default'} ${button.primary ? 'font-semibold' : 'font-medium'}`}
         >
           {button.text}
         </button>
@@ -85,15 +85,15 @@ export default function ZaloOaCard({ msg, isSent }: { msg: any; isSent: boolean 
   const hasBody = !!(card.title || card.description || card.paragraphs.length);
 
   return (
-    <div className={`flex flex-col overflow-hidden rounded-lg w-[320px] max-w-full border text-left text-foreground ${tone}`} data-zalo-oa-card="1">
+    <div className={`flex flex-col overflow-hidden rounded-lg w-80 max-w-full border text-left text-foreground ${tone}`} data-zalo-oa-card="1">
       {card.imageUrl && <OaImage src={card.imageUrl} onClick={card.url ? () => openUrl(card.url) : undefined} />}
       <div className="px-3 pt-2.5 pb-2 flex flex-col gap-1 select-text">
         {card.title && <p className="text-sm font-semibold leading-snug break-words whitespace-pre-line">{card.title}</p>}
-        {card.description && <p className="text-[13px] leading-snug text-muted-foreground break-words whitespace-pre-line">{card.description}</p>}
+        {card.description && <p className="text-13 leading-snug text-muted-foreground break-words whitespace-pre-line">{card.description}</p>}
         {card.paragraphs.map((paragraph, index) => (
-          <p key={index} className="text-[13px] leading-snug break-words whitespace-pre-line">{paragraph}</p>
+          <p key={index} className="text-13 leading-snug break-words whitespace-pre-line">{paragraph}</p>
         ))}
-        {!hasBody && <p className="text-[13px] leading-snug break-words whitespace-pre-line">{card.text || tr('Tin từ Official Account')}</p>}
+        {!hasBody && <p className="text-13 leading-snug break-words whitespace-pre-line">{card.text || tr('Tin từ Official Account')}</p>}
       </div>
       {card.buttons.length > 0 && <Buttons buttons={card.buttons} />}
       <BubbleTime timestamp={msg?.timestamp} className="px-3 pb-2" />

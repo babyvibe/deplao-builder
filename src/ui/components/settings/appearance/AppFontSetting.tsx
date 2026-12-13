@@ -58,8 +58,8 @@ export default function AppFontSetting() {
   const submitOther = (e: React.FormEvent) => {
     e.preventDefault();
     const name = normalizeFontName(draft);
-    setInvalid(!name);
-    if (name) setFontFamily(name);
+    setInvalid(!name || name.length > 48);
+    if (name && name.length <= 48) setFontFamily(name);
   };
 
   return (
@@ -95,11 +95,11 @@ export default function AppFontSetting() {
               onChange={e => { setDraft(e.target.value); setInvalid(false); }}
               placeholder={tr('Tên phông, vd. Roboto Mono')}
               className="w-64"
-              maxLength={48}
+              limit={48}
               invalid={invalid}
             />
             <Button type="submit" size="sm" disabled={!draft.trim()}>{tr('Dùng')}</Button>
-            {invalid && <span className="text-xs text-destructive">{tr('Tên phông chỉ gồm chữ không dấu, số và dấu cách.')}</span>}
+            {invalid && <span className="text-xs text-destructive">{normalizeFontName(draft).length > 48 ? tr('Tên phông tối đa {{max}} ký tự.', { max: 48 }) : tr('Tên phông chỉ gồm chữ không dấu, số và dấu cách.')}</span>}
           </form>
         )}
       </SettingsRow>

@@ -49,16 +49,16 @@ export function ZaloReminderCard({ msg, card }: { msg: any; card: ZaloReminderCa
 
   return (
     <div className="flex justify-center w-full my-1">
-      <div className="bg-bubble-in rounded-2xl overflow-hidden max-w-[300px] w-full shadow-sm">
+      <div className="bg-bubble-in rounded-2xl overflow-hidden max-w-[18.75rem] w-full shadow-sm">
         <div className="flex gap-3 p-4">
           {date && (
             <div className="flex-shrink-0 w-14 rounded-xl overflow-hidden border border-input bg-muted flex flex-col items-center">
-              <div className="w-full bg-blue-600 py-0.5 text-center text-white text-[11px] font-bold tracking-wide">
+              <div className="w-full bg-blue-600 py-0.5 text-center text-white text-11 font-bold tracking-wide">
                 {tileWeekday(date)}
               </div>
               <div className="flex-1 flex flex-col items-center justify-center py-1">
                 <span className="text-foreground text-2xl font-bold leading-none">{date.getDate()}</span>
-                <span className="text-muted-foreground text-[11px] mt-0.5">{tileMonth(date)}</span>
+                <span className="text-muted-foreground text-11 mt-0.5">{tileMonth(date)}</span>
               </div>
             </div>
           )}
@@ -66,7 +66,7 @@ export function ZaloReminderCard({ msg, card }: { msg: any; card: ZaloReminderCa
             {/* pre-line: titles pasted with a tab or double spaces read as one space, line breaks stay */}
             <p className="text-foreground font-semibold text-sm whitespace-pre-line break-words">{card.emoji} {title}</p>
             <div className="flex items-center gap-1 mt-1 text-xs text-muted-foreground">
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="flex-shrink-0">
+              <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="flex-shrink-0">
                 <circle cx="12" cy="12" r="10" />
                 <polyline points="12 6 12 12 16 14" />
               </svg>
@@ -74,7 +74,7 @@ export function ZaloReminderCard({ msg, card }: { msg: any; card: ZaloReminderCa
             </div>
             {repeatText && (
               <div className="flex items-center gap-1 mt-0.5 text-xs text-orange-400">
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="flex-shrink-0">
+                <svg width="0.625rem" height="0.625rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="flex-shrink-0">
                   <path d="M17 1l4 4-4 4" />
                   <path d="M3 11V9a4 4 0 014-4h14" />
                   <path d="M7 23l-4-4 4-4" />

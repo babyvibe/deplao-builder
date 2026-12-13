@@ -18,7 +18,7 @@ const MAX_CACHED_TEMPLATES = 50;
 /** CSS added to the template: hides the phone app's part, fixes the height for the 300 x 230 frame. */
 const CARD_CSS = `<style>
   .mobile_element { display: none !important; }
-  .card_wrapper { height: 230px !important; min-height: 200px !important; }
+  .card_wrapper { height: 230px !important; min-height: 200px !important; } /* px-ok: the frame is 300 x 230 px in its own iframe, which has its own root font */
   body { margin: 0; padding: 0; overflow: hidden; background: transparent; }
 </style>`;
 

@@ -1,0 +1,38 @@
+[
+  {
+    "type": "lidMapping",
+    "data": {
+      "lid": "222222222222222@lid",
+      "phoneJid": "84912345678@s.whatsapp.net",
+      "phone": "84912345678"
+    }
+  },
+  {
+    "type": "message",
+    "data": {
+      "id": "3EB0CONTACTS0001",
+      "chat": "222222222222222@lid",
+      "chatType": "lid",
+      "sender": "222222222222222@lid",
+      "senderLid": "222222222222222@lid",
+      "senderPhone": "84912345678",
+      "pushName": "Lan Nguyễn",
+      "fromMe": false,
+      "chatLid": "222222222222222@lid",
+      "chatPhone": "84912345678",
+      "timestamp": 1765500000000,
+      "type": "contact",
+      "text": "2 liên hệ",
+      "contacts": [
+        {
+          "displayName": "Anh Tuấn",
+          "vcard": "BEGIN:VCARD\nVERSION:3.0\nFN:Anh Tuấn\nTEL;waid=84987000222:+84 987 000 222\nEND:VCARD"
+        },
+        {
+          "displayName": "Chị Hoa",
+          "vcard": "BEGIN:VCARD\nVERSION:3.0\nFN:Chị Hoa\nTEL;waid=6281234567890:+62 812 3456 7890\nEND:VCARD"
+        }
+      ]
+    }
+  }
+]

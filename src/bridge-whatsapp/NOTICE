@@ -1,0 +1,17 @@
+deplao-whatsapp-bridge
+======================
+
+This program links the following third-party code:
+
+- whatsmeow (go.mau.fi/whatsmeow), Copyright (c) Tulir Asokan,
+  licensed under the Mozilla Public License 2.0
+  (https://mozilla.org/MPL/2.0/). Used unmodified at the version pinned in
+  go.mod; its source is available at https://github.com/tulir/whatsmeow.
+- ncruces/go-sqlite3 (SQLite compiled to WebAssembly and the "adiantum"
+  encrypting VFS), MIT License; SQLite itself is in the public domain.
+- lukechampine.com/adiantum, MIT License.
+- golang.org/x/net, golang.org/x/crypto, golang.org/x/sys: BSD-3-Clause.
+- Other indirect modules listed in go.mod / go.sum under their own licenses.
+
+mautrix-whatsapp (AGPL-3.0) was read as a behaviour reference only. No code
+from mautrix-whatsapp is copied into this bridge.

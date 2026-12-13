@@ -7,20 +7,22 @@
  * the renderer shows "Ảnh/Video đã hết hạn" (Photo/Video expired) instead of retrying the download again and again.
  * Facebook: encrypted files Messenger no longer serves (signed link expired, 403 / 404 / 410) get the same flag from
  * FacebookMediaRepair.
+ * WhatsApp: the server no longer has the file and the phone could not upload it again (waMedia in the main process).
  */
 import React from 'react';
 import ipc from '@/lib/ipc';
 import {useChatStore} from '@/store/chat/chatStore';
-import {isFacebook, isZalo} from '@/lib/channels/channelHelper';
+import {isFacebook, isWhatsApp, isZalo} from '@/lib/channels/channelHelper';
 import {isTransferring, useMessageMediaProgress} from '@/lib/media/mediaProgress';
 import {VideoDownloadOverlay} from '../../media/MediaDownloadProgress';
+import { rem } from '@/lib/app/uiScale';
 import { tr } from '../../../../../shared/i18n';
 
 export type ExpiredMediaKind = 'image' | 'video';
 
-/** Zalo / Facebook message marked as having expired media. */
+/** Zalo / Facebook / WhatsApp message marked as having expired media. */
 export function isMediaExpired(msg: any): boolean {
-    return (isZalo(msg?.channel) || isFacebook(msg?.channel)) && Number(msg?.media_expired) === 1;
+    return (isZalo(msg?.channel) || isFacebook(msg?.channel) || isWhatsApp(msg?.channel)) && Number(msg?.media_expired) === 1;
 }
 
 /** Update the expired flag in the store so the message bubble re-renders at once. */
@@ -69,7 +71,7 @@ export function checkZaloMediaExpired(msg: any, urls: string[], force = false): 
 
 function ExpiredIcon({kind, size}: { kind: ExpiredMediaKind; size: number }) {
     return (
-        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"
+        <svg width={rem(size)} height={rem(size)} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"
              className="opacity-50">
             {kind === 'video' ? (
                 <>
@@ -102,14 +104,16 @@ export function ExpiredMediaPlaceholder({kind, compact = false, onRetry, retryin
     selected?: boolean;
 }) {
     const label = kind === 'video' ? tr('Video đã hết hạn') : tr('Ảnh đã hết hạn');
-    const hint = isFacebook(channel) ? tr('Messenger không còn lưu file này') : tr('Zalo không còn lưu file này');
+    const hint = isFacebook(channel) ? tr('Messenger không còn lưu file này')
+        : isWhatsApp(channel) ? tr('WhatsApp không còn lưu file này')
+            : tr('Zalo không còn lưu file này');
 
     if (compact) {
         return (
             <div onClick={onClick} title={`${label} — ${hint}${onClick ? tr(' (bấm để kiểm tra lại)') : ''}`}
                  className={`h-40 flex-1 min-w-0 bg-muted/50 flex flex-col gap-1 items-center justify-center text-muted-foreground select-none px-1 text-center${onClick ? ' cursor-pointer' : ''}${selected ? ' ring-2 ring-blue-500' : ''}`}>
                 <ExpiredIcon kind={kind} size={22}/>
-                <span className="text-[10px] leading-tight opacity-70">{retrying ? tr('Đang kiểm tra...') : label}</span>
+                <span className="text-10 leading-tight opacity-70">{retrying ? tr('Đang kiểm tra...') : label}</span>
             </div>
         );
     }
@@ -119,7 +123,7 @@ export function ExpiredMediaPlaceholder({kind, compact = false, onRetry, retryin
              className="flex flex-col items-center justify-center gap-1 w-[17.5rem] max-w-xs h-32 rounded-xl bg-muted/40 text-muted-foreground select-none ring-1 ring-black/[0.12]">
             <ExpiredIcon kind={kind} size={28}/>
             <span className="text-xs font-medium opacity-80">{label}</span>
-            <span className="text-[10px] opacity-50">{hint}</span>
+            <span className="text-10 opacity-50">{hint}</span>
             {onRetry && (
                 <button type="button"
                         onClick={(e) => {
@@ -127,7 +131,7 @@ export function ExpiredMediaPlaceholder({kind, compact = false, onRetry, retryin
                             onRetry();
                         }}
                         disabled={retrying}
-                        className="text-[11px] text-blue-400 hover:text-blue-300 hover:underline transition-colors disabled:opacity-50">
+                        className="text-11 text-blue-400 hover:text-blue-300 hover:underline transition-colors disabled:opacity-50">
                     {retrying ? tr('Đang kiểm tra...') : tr('Thử tải lại')}
                 </button>
             )}
@@ -208,7 +212,7 @@ export function ZaloRemoteVideoThumb({msg, onPlay}: { msg: any; onPlay: () => vo
                      }}/>
             ) : (
                 <div className="w-full h-full bg-card flex items-center justify-center">
-                    <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"
+                    <svg width="2.5rem" height="2.5rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"
                          className="text-muted-foreground">
                         <polygon points="23 7 16 12 23 17 23 7"/>
                         <rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
@@ -227,7 +231,7 @@ export function ZaloRemoteVideoThumb({msg, onPlay}: { msg: any; onPlay: () => vo
                         {checking ? (
                             <div className="w-6 h-6 rounded-full border-2 border-white/30 border-t-white animate-spin"/>
                         ) : (
-                            <svg width="22" height="22" viewBox="0 0 24 24" fill="white">
+                            <svg width="1.375rem" height="1.375rem" viewBox="0 0 24 24" fill="white">
                                 <polygon points="5 3 19 12 5 21 5 3"/>
                             </svg>
                         )}
@@ -236,7 +240,7 @@ export function ZaloRemoteVideoThumb({msg, onPlay}: { msg: any; onPlay: () => vo
             )}
 
             {durationSec > 0 && (
-                <span className="absolute bottom-2 right-2 text-[11px] text-white-important bg-black/60 rounded px-1.5 py-0.5">
+                <span className="absolute bottom-2 right-2 text-11 text-white-important bg-black/60 rounded px-1.5 py-0.5">
                     {formatDuration(durationSec)}
                 </span>
             )}

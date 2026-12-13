@@ -12,7 +12,7 @@ export interface PollPerson {
   avatar: string;
 }
 
-export function PollVoterAvatar({ person, className = 'h-4 w-4 text-[8px]' }: { person: PollPerson; className?: string }) {
+export function PollVoterAvatar({ person, className = 'h-4 w-4 text-8' }: { person: PollPerson; className?: string }) {
   const [broken, setBroken] = React.useState(false);
   return person.avatar && !broken ? (
     <img src={person.avatar} alt="" className={`${className} flex-none rounded-full object-cover ring-1 ring-card`} onError={() => setBroken(true)} />

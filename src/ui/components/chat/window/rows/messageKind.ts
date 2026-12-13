@@ -6,6 +6,8 @@
 import { isZinstantMsgType } from '../../../../../shared/zalo/zaloZinstant';
 import { FB_TEMPLATE_MSG_TYPE } from '../../../../../shared/facebook/facebookTemplate';
 import { isFacebook, isTelegram as isTelegramCh } from '@/lib/channels/channelHelper';
+import { waBubbleKind } from '../../whatsapp/waMessageView';
+import { igBubbleKind } from '../../instagram/igMessageView';
 import { parseContent } from '@/lib/chat/messages/messageParser';
 import { isBankCardType, isCardType, isEcardType, isFileType, isMediaType, isRtfMsg, isStickerType, isVideoType, isVoiceType } from '@/lib/chat/messages/messageTypeUtils';
 import type { MsgTypeInfo } from '@/lib/chat/messages/messageGrouping';
@@ -43,7 +45,21 @@ export interface MessageKind {
   content: string;
 }
 
+/** Kind flags of a WhatsApp message drawn by its own bubble: only isLocationMsg is set (the slot that leads to MessageBubble). */
+function waCustomKind(msg: any): MessageKind {
+  return {
+    isCardMsg: false, isEcardMsg: false, isStickerMsg: false, isRtf: false, isPollMsg: false, isVideoMsg: false, isVoiceMsg: false,
+    isBankCardMsg: false, isLocationMsg: true, isFbTemplateMsg: false, isZinstantMsg: false, isFbEmptyMsg: false,
+    isGroupMedia: false, groupMediaMsgs: null, isMediaMsg: false, isFileMsg: false, content: String(msg.content || ''),
+  };
+}
+
 export function classifyMessage(msg: any, cached: MsgTypeInfo | undefined, groupedFirstMsgs: Record<string, any[]>): MessageKind {
+  // WhatsApp poll / location / vCard / event / view-once / waiting / decorated text: one own bubble (whatsapp/WaMessageBubble) reached
+  // through the location branch of SharedMessageContent, so none of the shared kinds may claim the message first
+  if (waBubbleKind(msg)) return waCustomKind(msg);
+  // Instagram shared post / reel / story, view-once photo, unsupported or forwarded text: own bubble (instagram/IgMessageBubble), same slot
+  if (igBubbleKind(msg)) return waCustomKind(msg);
   const isCardMsg = cached?.isCard ?? isCardType(msg.msg_type, msg.content);
   const isEcardMsg = cached?.isEcard ?? isEcardType(msg.msg_type);
   const isStickerMsg = cached?.isSticker ?? isStickerType(msg.msg_type);

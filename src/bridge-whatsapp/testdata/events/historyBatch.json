@@ -1,0 +1,171 @@
+[
+  {
+    "type": "lidMapping",
+    "data": {
+      "lid": "555555555555555@lid",
+      "phoneJid": "84933333333@s.whatsapp.net",
+      "phone": "84933333333"
+    }
+  },
+  {
+    "type": "lidMapping",
+    "data": {
+      "lid": "222222222222222@lid",
+      "phoneJid": "84912345678@s.whatsapp.net",
+      "phone": "84912345678"
+    }
+  },
+  {
+    "type": "lidMapping",
+    "data": {
+      "lid": "111111111111111@lid",
+      "phoneJid": "84901234567@s.whatsapp.net",
+      "phone": "84901234567"
+    }
+  },
+  {
+    "type": "lidMapping",
+    "data": {
+      "lid": "333333333333333@lid",
+      "phoneJid": "14155550123@s.whatsapp.net",
+      "phone": "14155550123"
+    }
+  },
+  {
+    "type": "historyBatch",
+    "data": {
+      "syncType": "RECENT",
+      "chunkOrder": 1,
+      "progress": 40,
+      "part": 0,
+      "parts": 1,
+      "conversations": [
+        {
+          "chat": "222222222222222@lid",
+          "chatType": "lid",
+          "chatLid": "222222222222222@lid",
+          "chatPhone": "84912345678",
+          "unreadCount": 1,
+          "pinned": true,
+          "lastMessageAt": 1765400100000,
+          "messages": [
+            {
+              "id": "3EB0HIST00000001",
+              "chat": "222222222222222@lid",
+              "chatType": "lid",
+              "sender": "222222222222222@lid",
+              "senderLid": "222222222222222@lid",
+              "senderPhone": "84912345678",
+              "fromMe": false,
+              "chatLid": "222222222222222@lid",
+              "chatPhone": "84912345678",
+              "timestamp": 1765400000000,
+              "type": "text",
+              "text": "Còn size M không shop?",
+              "history": true
+            },
+            {
+              "id": "3EB0HIST00000002",
+              "chat": "222222222222222@lid",
+              "chatType": "lid",
+              "sender": "111111111111111@lid",
+              "senderLid": "111111111111111@lid",
+              "senderPhone": "84901234567",
+              "fromMe": true,
+              "chatLid": "222222222222222@lid",
+              "chatPhone": "84912345678",
+              "timestamp": 1765400100000,
+              "type": "text",
+              "text": "Có ạ, size M còn 3 cái",
+              "history": true
+            }
+          ]
+        },
+        {
+          "chat": "120363012345678901@g.us",
+          "chatType": "group",
+          "name": "Nhóm khách sỉ",
+          "archived": true,
+          "lastMessageAt": 1765400300000,
+          "messages": [
+            {
+              "id": "3EB0HIST00000003",
+              "chat": "120363012345678901@g.us",
+              "chatType": "group",
+              "sender": "333333333333333@lid",
+              "senderLid": "333333333333333@lid",
+              "senderPhone": "14155550123",
+              "pushName": "Mike",
+              "fromMe": false,
+              "isGroup": true,
+              "timestamp": 1765400300000,
+              "type": "text",
+              "text": "Chốt đơn 20 cái",
+              "history": true
+            },
+            {
+              "id": "3EB0HIST00000004",
+              "chat": "120363012345678901@g.us",
+              "chatType": "group",
+              "sender": "333333333333333@lid",
+              "senderLid": "333333333333333@lid",
+              "senderPhone": "14155550123",
+              "fromMe": false,
+              "isGroup": true,
+              "timestamp": 1765400000000,
+              "type": "system",
+              "system": {
+                "kind": "groupNotice",
+                "data": {
+                  "actor": "333333333333333@lid",
+                  "actorIsMe": false,
+                  "keyFromMe": false,
+                  "params": [
+                    "222222222222222@lid"
+                  ],
+                  "stubType": "GROUP_PARTICIPANT_ADD"
+                }
+              },
+              "history": true
+            }
+          ]
+        }
+      ],
+      "pushNames": [
+        {
+          "jid": "84912345678@s.whatsapp.net",
+          "pushName": "Lan Nguyễn"
+        }
+      ]
+    }
+  },
+  {
+    "type": "reaction",
+    "data": {
+      "chat": "222222222222222@lid",
+      "target": {
+        "chat": "222222222222222@lid",
+        "id": "3EB0HIST00000002",
+        "sender": "111111111111111@lid",
+        "fromMe": true
+      },
+      "sender": {
+        "jid": "222222222222222@lid",
+        "lid": "222222222222222@lid",
+        "phone": "84912345678"
+      },
+      "fromMe": false,
+      "emoji": "👍",
+      "timestamp": 1765400200000,
+      "history": true
+    }
+  },
+  {
+    "type": "historyProgress",
+    "data": {
+      "syncType": "RECENT",
+      "progress": 40,
+      "chunkOrder": 1
+    }
+  }
+]

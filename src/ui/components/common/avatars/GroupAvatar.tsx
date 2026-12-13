@@ -18,7 +18,7 @@ function MemberCell({ member, onFallback, className }: { member: Member; onFallb
           onError={() => { setImgFailed(true); onFallback?.(); }} />
       ) : (
         <div className={`w-full h-full chat-peer-${peerColorIndex(member.userId, member.displayName) ?? 5} chat-peer-avatar flex items-center justify-center font-bold`}
-          style={{ fontSize: 'clamp(6px, 35%, 12px)' }}>
+          style={{ fontSize: 'clamp(0.375rem, 35%, 0.75rem)' }}>
           {/^\d+$/.test(member.displayName) ? '?' : nameInitial(member.displayName)}
         </div>
       )}

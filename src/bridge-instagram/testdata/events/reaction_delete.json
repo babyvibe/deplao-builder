@@ -1,0 +1,27 @@
+{
+  "name": "reaction_delete",
+  "description": "Reaction removed, sender known",
+  "input": {
+    "kind": "delta",
+    "delta": {
+      "__typename": "SlideUQPPDeleteReaction",
+      "uq_seq_id": "100123",
+      "thread_fbid": "113546890001",
+      "message_id": "mid.$cAAAimg001",
+      "reaction": {
+        "sender_fbid": "100000000000002",
+        "reaction": ""
+      }
+    }
+  },
+  "events": [
+    {
+      "type": "reactionDelete",
+      "data": {
+        "threadId": "100000000000002",
+        "messageId": "mid.$cAAAimg001",
+        "senderId": "100000000000002"
+      }
+    }
+  ]
+}

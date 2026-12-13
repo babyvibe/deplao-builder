@@ -9,6 +9,7 @@ import { useAppStore } from '@/store/app/appStore';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { AlertIcon, CloseIcon } from '@/components/common/icons';
 import { Badge, btn, fmtTime, Toggle } from '@/components/settings/api/apiUi';
+import { useOverlayMotion } from '@/components/ui/dialog';
 import PluginAvatar from './PluginAvatar';
 import { PluginLogs, PluginSettingsForm, RUNTIME, RuntimeLine, STATUS, uninstallPlugin } from './pluginUi';
 import { tr } from '../../../../shared/i18n';
@@ -48,6 +49,7 @@ export default function PluginDetail({ plugin: p, pages, onClose, onChanged }: {
   const openPluginPage = useAppStore(s => s.openPluginPage);
   const accounts = useAccountStore(s => s.accounts);
   const [tab, setTab] = useState<Tab>('overview');
+  const motionRef = useOverlayMotion('drawer-right');
   const [busy, setBusy] = useState<string | null>(null);
 
   const enabled = p.status === 'enabled';
@@ -95,9 +97,10 @@ export default function PluginDetail({ plugin: p, pages, onClose, onChanged }: {
   ];
 
   return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-black/40" onClick={onClose}>
+    <div ref={motionRef} className="fixed inset-0 z-40 flex justify-end bg-black/40" onClick={onClose}>
       <aside
-        className="h-full w-full max-w-[560px] bg-background border-l border-border shadow-2xl flex flex-col"
+        data-overlay-panel
+        className="h-full w-full max-w-[35rem] bg-background border-l border-border shadow-2xl flex flex-col"
         onClick={e => e.stopPropagation()}
         aria-label={tr('Chi tiết ứng dụng {{name}}', { name: p.name })}
       >
@@ -113,13 +116,13 @@ export default function PluginDetail({ plugin: p, pages, onClose, onChanged }: {
                 <Badge tone="blue" title={RUNTIME[p.runtime].hint}>{RUNTIME[p.runtime].label}</Badge>
               </div>
             </div>
-            <button type="button" onClick={onClose} title={tr('Đóng')} className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-card hover:text-foreground">
+            <button type="button" onClick={onClose} title={tr('Đóng')} className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-card hover:text-foreground press-sm">
               <CloseIcon className="w-4 h-4" />
             </button>
           </div>
           <div className="flex items-center gap-3">
             {enabled && pages.length > 0 && (
-              <button type="button" onClick={() => { onClose(); openPluginPage(p.id, pages[0].id); }} className="px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-white text-sm font-medium">
+              <button type="button" onClick={() => { onClose(); openPluginPage(p.id, pages[0].id); }} className="px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-white text-sm font-medium press">
                 {trx('Mở {{v1}}', { v1: pages.length === 1 ? pages[0].title : tr('ứng dụng') })}
               </button>
             )}
@@ -135,7 +138,7 @@ export default function PluginDetail({ plugin: p, pages, onClose, onChanged }: {
           {p.status_reason && (
             <div className="bg-destructive/10 border border-destructive/30 rounded-lg px-3 py-2">
               <p className="text-xs text-destructive"><AlertIcon className="w-3.5 h-3.5 inline mr-1" />{p.status_reason}</p>
-              <p className="text-[11px] text-destructive/80 mt-0.5">{trx('{{hint}} Xem tab Nhật ký để biết chi tiết, sửa xong bật lại.', { hint: st.hint })}</p>
+              <p className="text-11 text-destructive/80 mt-0.5">{trx('{{hint}} Xem tab Nhật ký để biết chi tiết, sửa xong bật lại.', { hint: st.hint })}</p>
             </div>
           )}
         </div>
@@ -170,7 +173,7 @@ export default function PluginDetail({ plugin: p, pages, onClose, onChanged }: {
                         <ul className="mt-1 space-y-0.5">
                           {pl.items.map(it => <li key={it} className="text-xs text-foreground/80 break-all">• {it}</li>)}
                         </ul>
-                        {pl.hint && <p className="text-[11px] text-subtle-foreground mt-1">{pl.hint}</p>}
+                        {pl.hint && <p className="text-11 text-subtle-foreground mt-1">{pl.hint}</p>}
                       </div>
                     ))}
                   </div>
@@ -185,7 +188,7 @@ export default function PluginDetail({ plugin: p, pages, onClose, onChanged }: {
                   <div className="rounded-xl bg-card border border-border divide-y divide-border">
                     {permGroups.map(([group, perms]) => (
                       <div key={group} className="px-3 py-2">
-                        <p className="text-[11px] font-semibold text-subtle-foreground mb-0.5">{group}</p>
+                        <p className="text-11 font-semibold text-subtle-foreground mb-0.5">{group}</p>
                         {perms.map(perm => (
                           <p key={perm.id} className={`text-xs ${perm.risky ? 'text-warning' : 'text-foreground/80'}`} title={perm.id}>
                             {perm.risky ? '⚠ ' : '✓ '}{perm.label}
@@ -195,7 +198,7 @@ export default function PluginDetail({ plugin: p, pages, onClose, onChanged }: {
                     ))}
                   </div>
                 )}
-                <p className="text-[11px] text-subtle-foreground">
+                <p className="text-11 text-subtle-foreground">
                   {trx('Tài khoản: {{v1}}.', { v1: accountNames ? accountNames.join(', ') : tr('tất cả tài khoản trên máy') })}
                 </p>
               </section>
@@ -225,12 +228,12 @@ export default function PluginDetail({ plugin: p, pages, onClose, onChanged }: {
 
         <div className="px-5 py-3 border-t border-border flex flex-wrap items-center gap-2">
           {enabled && (
-            <button type="button" className={btn.secondary} disabled={!!busy} onClick={() => act('reload', () => ipc.plugins!.reload(p.id), tr('Đã tải lại ứng dụng'))}>
+            <button type="button" className={`press ${btn.secondary}`} disabled={!!busy} onClick={() => act('reload', () => ipc.plugins!.reload(p.id), tr('Đã tải lại ứng dụng'))}>
               {tr('Tải lại')}
             </button>
           )}
-          <button type="button" className={btn.secondary} onClick={() => ipc.plugins!.openFolder(p.id, 'code')}>{tr('Thư mục ứng dụng')}</button>
-          <button type="button" className={btn.secondary} onClick={() => ipc.plugins!.openFolder(p.id, 'data')}>{tr('Thư mục dữ liệu')}</button>
+          <button type="button" className={`press ${btn.secondary}`} onClick={() => ipc.plugins!.openFolder(p.id, 'code')}>{tr('Thư mục ứng dụng')}</button>
+          <button type="button" className={`press ${btn.secondary}`} onClick={() => ipc.plugins!.openFolder(p.id, 'data')}>{tr('Thư mục dữ liệu')}</button>
           <button type="button" className="ml-auto text-xs text-destructive hover:text-destructive/80 px-2 py-1.5" disabled={!!busy} onClick={remove}>
             {tr('Gỡ ứng dụng')}
           </button>

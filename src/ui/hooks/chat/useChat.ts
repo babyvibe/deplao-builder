@@ -148,6 +148,13 @@ export function useChat() {
       addMessage(activeAccountId, activeThreadId, tempMsg);
 
       try {
+        const sendChannel = (useChatStore.getState().contacts[activeAccountId]?.find(c => c.contact_id === activeThreadId)?.channel
+          || useAccountStore.getState().accounts.find(a => a.zalo_id === activeAccountId)?.channel || CHANNEL.ZALO) as any;
+        if (!isZalo(sendChannel)) {
+          // Other channels send through their adapter, never the Zalo API
+          const res: any = await channelIpc.sendMessage(sendChannel, { accountId: activeAccountId, threadId: activeThreadId, body: text, threadType: activeThreadType });
+          return res?.success !== false;
+        }
         await ipc.zalo?.sendMessage({
           auth,
           threadId: activeThreadId,

@@ -6,6 +6,16 @@ import {
 import { useAccountStore, type AccountInfo } from '@/store/accounts/accountStore';
 import { useAppStore } from '@/store/app/appStore';
 import AccountMultiDropdown from '@/components/common/accounts/AccountMultiDropdown';
+import {
+  Button,
+  DateInput,
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogHeader,
+  DialogTitle,
+  SegmentedControl,
+} from '@/components/ui';
 import EmployeeAnalyticsTab from './EmployeeAnalyticsTab';
 import PageLoading from '@/components/common/PageLoading';
 import { ActivityIcon, AlertIcon, AwardIcon, BarChartIcon, BotIcon, BrainIcon, CalendarIcon, CampaignIcon, ChartIcon, ChatIcon, CheckIcon, ClipboardIcon, ClipboardListIcon, ClockIcon, CloseIcon, InboxIcon, InfoIcon, LightningIcon, MailIcon, MessageIcon, PieChartIcon, RocketIcon, SearchIcon, SendIcon, StarIcon, SunIcon, TagIcon, TrendingUpIcon, UserCheckIcon, UserIcon, UsersIcon } from '@/components/common/icons';
@@ -27,6 +37,7 @@ import { engagementNotes, engagementPercents, formatRate } from '@/lib/analytics
 import type { OutreachStats } from '../../../shared/analytics/messageEngagement';
 import { tr, appLocale } from '../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { rem, scalePx, useUiScale } from '@/lib/app/uiScale';
 
 // ── Types (DB report shapes, shared with the multi-account merge) ──────────────
 type OverviewData = DashboardOverview;
@@ -58,7 +69,7 @@ function AccountName({ account, zaloId }: { account?: AccountInfo; zaloId: strin
       {account?.avatar_url ? (
         <img src={account.avatar_url} alt="" className="w-5 h-5 rounded-full object-cover shrink-0" />
       ) : (
-        <span className="w-5 h-5 rounded-full bg-muted text-muted-foreground flex items-center justify-center text-[9px] font-bold shrink-0">
+        <span className="w-5 h-5 rounded-full bg-muted text-muted-foreground flex items-center justify-center text-9 font-bold shrink-0">
           {name.charAt(0).toUpperCase()}
         </span>
       )}
@@ -70,7 +81,7 @@ function AccountName({ account, zaloId }: { account?: AccountInfo; zaloId: strin
 /** One-line note about how a block is computed (multi-account rules, account-independent data). */
 function Hint({ children }: { children: React.ReactNode }) {
   return (
-    <p className="flex items-start gap-1.5 text-[11px] text-muted-foreground">
+    <p className="flex items-start gap-1.5 text-11 text-muted-foreground">
       <InfoIcon className="w-3.5 h-3.5 shrink-0 mt-px" />
       <span>{children}</span>
     </p>
@@ -112,41 +123,43 @@ function ReportWarnings({ failedAccounts, failedSections, loadError, totalAccoun
 }
 
 // ── Shared UI Components ──────────────────────────────────────────────────────
+/** Icon colour per KPI tone. Only the icon is coloured; the card stays flat. */
+const KPI_ICON_COLOR: Record<string, string> = {
+  blue: 'text-primary',
+  cyan: 'text-info',
+  green: 'text-success',
+  orange: 'text-warning',
+  purple: 'text-violet-600 dark:text-violet-400',
+  red: 'text-destructive',
+  yellow: 'text-warning',
+};
+
 function KPICard({ icon, label, value, sub, trend, color = 'blue' }: {
   icon: React.ReactNode; label: string; value: string | number; sub?: string;
   trend?: { value: string; positive: boolean }; color?: string;
 }) {
-  const bg: Record<string, string> = {
-    blue: 'from-blue-500/10 to-blue-600/5 border-blue-500/20',
-    green: 'from-green-500/10 to-green-600/5 border-green-500/20',
-    purple: 'from-purple-500/10 to-purple-600/5 border-purple-500/20',
-    yellow: 'from-yellow-500/10 to-yellow-600/5 border-yellow-500/20',
-    red: 'from-red-500/10 to-red-600/5 border-red-500/20',
-    cyan: 'from-cyan-500/10 to-cyan-600/5 border-cyan-500/20',
-    orange: 'from-orange-500/10 to-orange-600/5 border-orange-500/20',
-  };
   return (
-    <div className={`bg-gradient-to-br ${bg[color] || bg.blue} border rounded-xl p-4 flex flex-col gap-1`}>
+    <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-5">
       <div className="flex items-center gap-2">
-        <span className="flex-shrink-0">{icon}</span>
-        <span className="text-xs text-muted-foreground font-medium">{label}</span>
+        <span className={`flex-shrink-0 ${KPI_ICON_COLOR[color] || KPI_ICON_COLOR.blue}`}>{icon}</span>
+        <span className="text-sm text-muted-foreground">{label}</span>
       </div>
       <div className="flex items-end gap-2">
-        <span className="text-2xl font-bold text-foreground">{typeof value === 'number' ? value.toLocaleString(appLocale()) : value}</span>
+        <span className="text-2xl font-semibold tabular-nums text-foreground">{typeof value === 'number' ? value.toLocaleString(appLocale()) : value}</span>
         {trend && (
           <span className={`text-xs font-semibold pb-0.5 ${trend.positive ? 'text-emerald-400' : 'text-red-400'}`}>
             {trend.positive ? '▲' : '▼'} {trend.value}
           </span>
         )}
       </div>
-      {sub && <span className="text-[11px] text-muted-foreground">{sub}</span>}
+      {sub && <span className="text-xs text-muted-foreground">{sub}</span>}
     </div>
   );
 }
 
 function Section({ title, children, className = '' }: { title: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
-    <div className={`bg-card border border-foreground/5 rounded-2xl p-5 ${className}`}>
+    <div className={`rounded-xl border border-border bg-card p-5 ${className}`}>
       <h3 className="text-sm font-semibold text-foreground mb-4 flex items-center gap-1.5">{title}</h3>
       {children}
     </div>
@@ -204,17 +217,17 @@ function HeatmapGrid({ data }: { data: HeatmapPoint[] }) {
   const hourLabels = [0, 3, 6, 9, 12, 15, 18, 21];
   return (
     <div className="overflow-x-auto">
-      <div className="min-w-[500px]">
+      <div className="min-w-[31.25rem]">
         <div className="flex gap-px mb-1 ml-8">
           {Array.from({ length: 24 }, (_, h) => (
-            <div key={h} className="flex-1 text-center text-[9px] text-muted-foreground">
+            <div key={h} className="flex-1 text-center text-9 text-muted-foreground">
               {hourLabels.includes(h) ? `${h}h` : ''}
             </div>
           ))}
         </div>
         {DAY_NAMES.map((day, d) => (
           <div key={d} className="flex items-center gap-px mb-px">
-            <span className="w-7 text-[10px] text-muted-foreground text-right pr-1 flex-shrink-0">{day}</span>
+            <span className="w-7 text-10 text-muted-foreground text-right pr-1 flex-shrink-0">{day}</span>
             {Array.from({ length: 24 }, (_, h) => {
               const count = grid.get(`${d}_${h}`) || 0;
               return (
@@ -227,11 +240,11 @@ function HeatmapGrid({ data }: { data: HeatmapPoint[] }) {
           </div>
         ))}
         <div className="flex items-center gap-1 mt-2 ml-8">
-          <span className="text-[9px] text-muted-foreground">{tr('Ít')}</span>
+          <span className="text-9 text-muted-foreground">{tr('Ít')}</span>
           {['bg-card', 'bg-blue-900/40', 'bg-blue-700/50', 'bg-blue-600/60', 'bg-blue-500/70', 'bg-blue-400/80'].map((c, i) => (
             <div key={i} className={`w-3 h-3 rounded-sm ${c}`} />
           ))}
-          <span className="text-[9px] text-muted-foreground">{tr('Nhiều')}</span>
+          <span className="text-9 text-muted-foreground">{tr('Nhiều')}</span>
         </div>
       </div>
     </div>
@@ -276,7 +289,7 @@ const GUIDE_CONTENT: Record<TabId, { title: string; sections: Array<{ heading: s
     title: tr('Hướng dẫn - Tin nhắn'),
     sections: [
       { heading: tr('KPI'), content: tr('Hôm nay: tin gửi + nhận từ 00:00 hôm nay. Tổng tin nhắn: trong khoảng thời gian đang chọn. TB/ngày: tổng tin chia số ngày của khoảng. Tỷ lệ gửi: % tin bạn gửi trên tổng.') },
-      { heading: tr('Tin gửi đi'), content: tr('Người nhận: số hội thoại 1-1 có tin bạn gửi trong khoảng, mỗi người tính một lần theo tin đầu tiên. Đã nhận: nền tảng báo đã nhận (Zalo, Facebook; Telegram không có). Đã xem: có báo đã xem hoặc khách đã trả lời. Đã phản hồi: khách nhắn lại sau tin của bạn (bỏ tin hệ thống). Zalo chỉ báo "đã xem" khi người nhận bật trạng thái Đã xem; Deplao cần đang mở để nhận các báo này. Chọn nhiều tài khoản thì có bảng theo tài khoản: tài khoản gửi nhiều mà ít người nhận / xem là dấu hiệu bị hạn chế.') },
+      { heading: tr('Tin gửi đi'), content: tr('Người nhận: số hội thoại 1-1 có tin bạn gửi trong khoảng, mỗi người tính một lần theo tin đầu tiên. Đã nhận: nền tảng báo đã nhận (Zalo, Facebook, WhatsApp; Telegram và Instagram không có). Đã xem: có báo đã xem hoặc khách đã trả lời. Đã phản hồi: khách nhắn lại sau tin của bạn (bỏ tin hệ thống). Zalo chỉ báo "đã xem" khi người nhận bật trạng thái Đã xem; Deplao cần đang mở để nhận các báo này. Chọn nhiều tài khoản thì có bảng theo tài khoản: tài khoản gửi nhiều mà ít người nhận / xem là dấu hiệu bị hạn chế.') },
       { heading: tr('Thời gian phản hồi'), content: tr('Đo từ lúc khách nhắn đến khi bạn trả lời, chỉ tính chat 1-1 và các lần trả lời trong vòng 7 ngày (bỏ qua hội thoại bị bỏ quên). Không hiện khi chọn loại hội thoại "Nhóm".\n\n• TB phản hồi: thời gian trả lời trung bình\n• Trung vị: một nửa số lần trả lời nhanh hơn con số này\n• Nhanh nhất / Chậm nhất: hai mức cực trị\n• Hội thoại: số chat 1-1 có ít nhất một lần trả lời') },
       { heading: tr('Phân bổ thời gian phản hồi'), content: tr('Số lần trả lời theo từng khoảng: < 1 phút, 1–5 phút, 5–15 phút … > 24 giờ (xanh = nhanh, đỏ = chậm), kèm % tin được phản hồi trong 15 phút.') },
       { heading: tr('Thời gian phản hồi TB theo giờ'), content: tr('Thời gian trả lời trung bình theo giờ khách nhắn đến (0h–23h), chỉ ra giờ bạn trả lời nhanh nhất và chậm nhất.') },
@@ -305,7 +318,7 @@ const GUIDE_CONTENT: Record<TabId, { title: string; sections: Array<{ heading: s
     title: tr('Hướng dẫn - Chiến dịch'),
     sections: [
       { heading: tr('KPI'), content: tr('Tổng chiến dịch, Đã gửi (kèm Gửi thành công % = đã gửi ÷ tổng liên hệ), Đã nhận %, Đã xem %, Phản hồi % (trên số đã gửi) và Lỗi, cộng trên mọi chiến dịch.') },
-      { heading: tr('Đã nhận, đã xem, phản hồi'), content: tr('Đã nhận: nền tảng báo đã nhận (Zalo, Facebook; Telegram không có). Đã xem: có báo đã xem hoặc khách đã trả lời. Đã phản hồi: khách nhắn lại sau tin của bạn (bỏ tin hệ thống). Zalo chỉ báo "đã xem" khi người nhận bật trạng thái Đã xem; Deplao cần đang mở để nhận các báo này. Chiến dịch chỉ kết bạn / mời nhóm không có tin để nhận / xem.') },
+      { heading: tr('Đã nhận, đã xem, phản hồi'), content: tr('Đã nhận: nền tảng báo đã nhận (Zalo, Facebook, WhatsApp; Telegram và Instagram không có). Đã xem: có báo đã xem hoặc khách đã trả lời. Đã phản hồi: khách nhắn lại sau tin của bạn (bỏ tin hệ thống). Zalo chỉ báo "đã xem" khi người nhận bật trạng thái Đã xem; Deplao cần đang mở để nhận các báo này. Chiến dịch chỉ kết bạn / mời nhóm không có tin để nhận / xem.') },
       { heading: tr('Top chiến dịch (theo số gửi)'), content: tr('Biểu đồ ngang so sánh Đã gửi, Đã xem, Phản hồi, Lỗi của 10 chiến dịch gửi nhiều nhất.') },
       { heading: tr('Chi tiết chiến dịch'), content: tr('Bảng 20 chiến dịch mới nhất với trạng thái, Tổng, Đã gửi, Đã nhận, Đã xem, Phản hồi, Lỗi; có thêm cột Tài khoản khi chọn nhiều tài khoản. Lọc người đã xem / chưa xem để gửi tiếp: mở chiến dịch ở CRM → Chiến dịch.') },
       { heading: tr('Phạm vi'), content: tr('Tab này tính trên mọi chiến dịch của các tài khoản đang chọn, không phụ thuộc khoảng thời gian.') },
@@ -350,33 +363,28 @@ const GUIDE_CONTENT: Record<TabId, { title: string; sections: Array<{ heading: s
 function GuideModal({ activeTab, onClose }: { activeTab: TabId; onClose: () => void }) {
   const guide = GUIDE_CONTENT[activeTab];
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={onClose}>
-      <div className="bg-card border border-input rounded-2xl shadow-2xl w-full max-w-lg max-h-[80vh] overflow-y-auto m-4"
-        onClick={e => e.stopPropagation()}>
-        <div className="sticky top-0 bg-card border-b border-border px-5 py-4 flex items-center justify-between rounded-t-2xl">
-          <h3 className="text-base font-bold text-foreground">{guide.title}</h3>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors p-1 rounded-lg hover:bg-muted/50">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
-          </button>
-        </div>
-        <div className="px-5 py-4 space-y-4">
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }} size="md">
+      <DialogHeader>
+        <DialogTitle>{guide.title}</DialogTitle>
+        <DialogClose />
+      </DialogHeader>
+      <DialogBody className="space-y-4">
           {guide.sections.map((s, i) => (
             <div key={i}>
-              <h4 className="text-sm font-semibold text-blue-400 mb-1">{s.heading}</h4>
+              <h4 className="text-sm font-semibold text-primary mb-1">{s.heading}</h4>
               <p className="text-xs text-foreground/80 leading-relaxed whitespace-pre-line">{s.content}</p>
             </div>
           ))}
           <div className="border-t border-border pt-3 mt-3">
-            <p className="text-[11px] text-muted-foreground">{trx('<0/> <1>Loại hội thoại:</1> "Cá nhân" = chat 1-1, "Nhóm" = nhóm chat, "Tất cả" = tổng hợp. Áp dụng cho số liệu tin nhắn (Tổng quan, Tin nhắn).', { 0: <SunIcon className="w-4 h-4 inline" />, 1: <strong className="text-muted-foreground" /> })}
+            <p className="text-11 text-muted-foreground">{trx('<0/> <1>Loại hội thoại:</1> "Cá nhân" = chat 1-1, "Nhóm" = nhóm chat, "Tất cả" = tổng hợp. Áp dụng cho số liệu tin nhắn (Tổng quan, Tin nhắn).', { 0: <SunIcon className="w-4 h-4 inline" />, 1: <strong className="text-muted-foreground" /> })}
             </p>
-            <p className="text-[11px] text-muted-foreground mt-1">{trx('<0/> <1>Thời gian:</1> "Hôm nay", "Hôm qua", 7 / 30 / 90 ngày hoặc Tuỳ chọn (mặc định 7 ngày), tính theo ngày lịch trên giờ máy.', { 0: <CalendarIcon className="w-4 h-4 inline" />, 1: <strong className="text-muted-foreground" /> })}
+            <p className="text-11 text-muted-foreground mt-1">{trx('<0/> <1>Thời gian:</1> "Hôm nay", "Hôm qua", 7 / 30 / 90 ngày hoặc Tuỳ chọn (mặc định 7 ngày), tính theo ngày lịch trên giờ máy.', { 0: <CalendarIcon className="w-4 h-4 inline" />, 1: <strong className="text-muted-foreground" /> })}
             </p>
-            <p className="text-[11px] text-muted-foreground mt-1">{trx('<0/> <1>Tài khoản:</1> Chọn một, nhiều tài khoản hoặc "Tất cả tài khoản" (lựa chọn được ghi nhớ). Số liệu được cộng gộp; tỷ lệ % và giá trị trung bình được tính lại từ tổng, không lấy trung bình các %. Liên hệ, bạn bè, nhóm được đếm theo từng tài khoản. Thống kê AI tính trên toàn ứng dụng.', { 0: <UsersIcon className="w-4 h-4 inline" />, 1: <strong className="text-muted-foreground" /> })}
+            <p className="text-11 text-muted-foreground mt-1">{trx('<0/> <1>Tài khoản:</1> Chọn một, nhiều tài khoản hoặc "Tất cả tài khoản" (lựa chọn được ghi nhớ). Số liệu được cộng gộp; tỷ lệ % và giá trị trung bình được tính lại từ tổng, không lấy trung bình các %. Liên hệ, bạn bè, nhóm được đếm theo từng tài khoản. Thống kê AI tính trên toàn ứng dụng.', { 0: <UsersIcon className="w-4 h-4 inline" />, 1: <strong className="text-muted-foreground" /> })}
             </p>
           </div>
-        </div>
-      </div>
-    </div>
+      </DialogBody>
+    </Dialog>
   );
 }
 
@@ -570,69 +578,66 @@ export default function AnalyticsPage() {
         />
 
         {/* Period presets */}
-        <div className="flex gap-1">
-          {(['today', 'yesterday', '7d', '30d', '90d', 'custom'] as TimePeriod[]).map(p => (
-            <button key={p} onClick={() => setPeriod(p)}
-              className={`px-3 py-1 text-xs rounded-lg transition-colors ${
-                period === p ? 'bg-blue-600 text-white' : 'bg-muted/50 text-muted-foreground hover:text-foreground hover:bg-muted'
-              }`}>
-              {p === 'today' ? tr('Hôm nay') : p === 'yesterday' ? tr('Hôm qua') : p === '7d' ? tr('7 ngày') : p === '30d' ? tr('30 ngày') : p === '90d' ? tr('90 ngày') : tr('Tuỳ chọn')}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl<TimePeriod>
+          size="sm"
+          aria-label={tr('Khoảng thời gian')}
+          value={period}
+          onValueChange={setPeriod}
+          items={(['today', 'yesterday', '7d', '30d', '90d', 'custom'] as TimePeriod[]).map(p => ({
+            value: p,
+            label: p === 'today' ? tr('Hôm nay') : p === 'yesterday' ? tr('Hôm qua') : p === '7d' ? tr('7 ngày') : p === '30d' ? tr('30 ngày') : p === '90d' ? tr('90 ngày') : tr('Tuỳ chọn'),
+          }))}
+        />
 
         {/* Contact type filter */}
-        <div className="flex gap-1 border-l border-border pl-3">
-          {([['all', tr('Tất cả')], ['user', tr('Cá nhân')], ['group', tr('Nhóm')]] as [ContactType, string][]).map(([ct, label]) => (
-            <button key={ct} onClick={() => setContactType(ct)}
-              className={`px-3 py-1 text-xs rounded-lg transition-colors ${
-                contactType === ct ? 'bg-purple-600 text-white' : 'bg-muted/50 text-muted-foreground hover:text-foreground hover:bg-muted'
-              }`}>
-              {label}
-            </button>
-          ))}
+        <div className="border-l border-border pl-3">
+          <SegmentedControl<ContactType>
+            size="sm"
+            aria-label={tr('Loại hội thoại')}
+            value={contactType}
+            onValueChange={setContactType}
+            items={([['all', tr('Tất cả')], ['user', tr('Cá nhân')], ['group', tr('Nhóm')]] as [ContactType, string][]).map(([ct, label]) => ({ value: ct, label }))}
+          />
         </div>
 
         {/* Custom date range inputs */}
         {period === 'custom' && (
           <div className="flex items-center gap-1.5">
-            <input
-              type="date"
+            <DateInput
+              controlSize="sm"
+              wrapperClassName="w-36"
               value={customFrom}
               max={customTo}
               onChange={e => setCustomFrom(e.target.value)}
-              className="bg-muted/60 border border-input rounded-lg text-xs text-foreground px-2 py-1 focus:outline-none focus:ring-1 focus:ring-blue-500"
             />
             <span className="text-muted-foreground text-xs">→</span>
-            <input
-              type="date"
+            <DateInput
+              controlSize="sm"
+              wrapperClassName="w-36"
               value={customTo}
               min={customFrom}
               max={toLocalDateInput(new Date())}
               onChange={e => setCustomTo(e.target.value)}
-              className="bg-muted/60 border border-input rounded-lg text-xs text-foreground px-2 py-1 focus:outline-none focus:ring-1 focus:ring-blue-500"
             />
           </div>
         )}
 
         {/* Help / Guide */}
-        <button onClick={() => setShowGuide(true)} title={tr('Hướng dẫn báo cáo')}
-          className="text-muted-foreground hover:text-blue-400 transition-colors p-1.5 rounded-lg hover:bg-muted/50">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <Button variant="ghost" size="icon-sm" onClick={() => setShowGuide(true)} title={tr('Hướng dẫn báo cáo')} aria-label={tr('Hướng dẫn báo cáo')}>
+          <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <circle cx="12" cy="12" r="10" />
             <path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3" />
             <line x1="12" y1="17" x2="12.01" y2="17" />
           </svg>
-        </button>
+        </Button>
 
         {/* Refresh */}
-        <button onClick={() => setRangeNonce(n => n + 1)} title={tr('Làm mới')}
-          className="text-muted-foreground hover:text-foreground transition-colors p-1.5 rounded-lg hover:bg-muted/50">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        <Button variant="ghost" size="icon-sm" onClick={() => setRangeNonce(n => n + 1)} title={tr('Làm mới')} aria-label={tr('Làm mới')}>
+          <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" />
             <path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15" />
           </svg>
-        </button>
+        </Button>
       </div>
 
       {/* ── Guide Modal ───────────────────────────────────────────── */}
@@ -713,6 +718,7 @@ function OverviewTab({ loading, overview, todayTrend, friendReqs, workflowData, 
   /** Per-account rows (only when several accounts are selected). */
   overviewByAccount: Array<AccountResult<OverviewData>>; accountsById: Map<string, AccountInfo>;
 }) {
+  useUiScale();
   if (loading) return <PageLoading variant="skeleton" skeletonVariant="cards" text={tr('Đang tải tổng quan...')} />;
   if (!overview) {
     return <div className="text-center py-16 text-muted-foreground text-sm">{tr('Chưa có dữ liệu tổng quan')}</div>;
@@ -761,10 +767,10 @@ function OverviewTab({ loading, overview, todayTrend, friendReqs, workflowData, 
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="#374151" vertical={false} />
-                  <XAxis dataKey="bucket" tick={{ fontSize: 10, fill: '#9ca3af' }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fontSize: 9, fill: '#6b7280' }} axisLine={false} tickLine={false} allowDecimals={false} />
+                  <XAxis dataKey="bucket" tick={{ fontSize: rem(10), fill: '#9ca3af' }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: rem(9), fill: '#6b7280' }} axisLine={false} tickLine={false} allowDecimals={false} />
                   <Tooltip content={ChartTooltip} />
-                  <Legend wrapperStyle={{ fontSize: 10, paddingTop: 4 }} />
+                  <Legend wrapperStyle={{ fontSize: rem(10), paddingTop: rem(4) }} />
                   <Area type="monotone" dataKey="sent" name={tr('Gửi')} stroke="#3b82f6" fill="url(#gSent)" strokeWidth={2} />
                   <Area type="monotone" dataKey="received" name={tr('Nhận')} stroke="#10b981" fill="url(#gRecv)" strokeWidth={2} />
                 </AreaChart>
@@ -788,10 +794,10 @@ function OverviewTab({ loading, overview, todayTrend, friendReqs, workflowData, 
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="#374151" vertical={false} />
-                  <XAxis dataKey="bucket" tick={{ fontSize: 10, fill: '#9ca3af' }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fontSize: 9, fill: '#6b7280' }} axisLine={false} tickLine={false} allowDecimals={false} />
+                  <XAxis dataKey="bucket" tick={{ fontSize: rem(10), fill: '#9ca3af' }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: rem(9), fill: '#6b7280' }} axisLine={false} tickLine={false} allowDecimals={false} />
                   <Tooltip content={ChartTooltip} />
-                  <Legend wrapperStyle={{ fontSize: 10, paddingTop: 4 }} />
+                  <Legend wrapperStyle={{ fontSize: rem(10), paddingTop: rem(4) }} />
                   <Area type="monotone" dataKey="newContacts" name={tr('Liên hệ mới')} stroke="#8b5cf6" fill="url(#gGrowthOv)" strokeWidth={2} />
                 </AreaChart>
               </ResponsiveContainer>
@@ -808,9 +814,9 @@ function OverviewTab({ loading, overview, todayTrend, friendReqs, workflowData, 
               <BarChart data={labelUsage.byLabel.slice(0, 30)} layout="vertical"
                 margin={{ top: 0, right: 8, bottom: 0, left: 8 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#374151" horizontal={false} />
-                <XAxis type="number" tick={{ fontSize: 9, fill: '#6b7280' }} axisLine={false} tickLine={false} allowDecimals={false} />
-                <YAxis dataKey="name" type="category" tick={{ fontSize: 9, fill: '#9ca3af' }} axisLine={false} tickLine={false}
-                  width={90} tickFormatter={(v: string) => v.length > 12 ? v.slice(0, 10) + '…' : v} />
+                <XAxis type="number" tick={{ fontSize: rem(9), fill: '#6b7280' }} axisLine={false} tickLine={false} allowDecimals={false} />
+                <YAxis dataKey="name" type="category" tick={{ fontSize: rem(9), fill: '#9ca3af' }} axisLine={false} tickLine={false}
+                  width={scalePx(90)} tickFormatter={(v: string) => v.length > 12 ? v.slice(0, 10) + '…' : v} />
                 <Tooltip content={({ active, payload }: any) => {
                   if (!active || !payload?.length) return null;
                   const d = payload[0].payload;
@@ -870,7 +876,7 @@ function AccountBreakdown({ rows, accountsById, periodLabel }: {
               const share = percent(data.totalMessages, grandTotal);
               return (
                 <tr key={zaloId} className="border-b border-border/50 hover:bg-muted/40 transition-colors">
-                  <td className="py-2 px-2 max-w-[220px]"><AccountName account={accountsById.get(zaloId)} zaloId={zaloId} /></td>
+                  <td className="py-2 px-2 max-w-[13.75rem]"><AccountName account={accountsById.get(zaloId)} zaloId={zaloId} /></td>
                   <td className="py-2 px-2 text-right font-semibold text-foreground">{fmt(data.totalMessages)}</td>
                   <td className="py-2 px-2 text-right text-foreground/80">{fmt(data.totalSent)}</td>
                   <td className="py-2 px-2 text-right text-foreground/80">{fmt(data.totalReceived)}</td>
@@ -944,7 +950,7 @@ function FunnelStat({ label, value, sub, bar, color }: {
     <div className="rounded-xl border border-border/60 bg-muted/30 px-4 py-3">
       <p className="text-xs font-medium text-muted-foreground">{label}</p>
       <p className="mt-1 text-2xl font-bold tabular-nums text-foreground">{typeof value === 'number' ? value.toLocaleString(appLocale()) : value}</p>
-      {sub && <p className="mt-0.5 text-[11px] text-muted-foreground">{sub}</p>}
+      {sub && <p className="mt-0.5 text-11 text-muted-foreground">{sub}</p>}
       {bar !== undefined && (
         <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-border/60">
           <div className="h-full rounded-full" style={{ width: `${Math.max(0, Math.min(100, bar ?? 0))}%`, backgroundColor: color }} />
@@ -986,11 +992,11 @@ function OutreachSection({ outreach, byAccount, accountsById, periodLabel }: {
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={timeline} margin={{ top: 4, right: 8, bottom: 0, left: -18 }} barGap={2}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#374151" vertical={false} />
-                  <XAxis dataKey="bucket" tick={{ fontSize: 10, fill: '#9ca3af' }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fontSize: 9, fill: '#6b7280' }} axisLine={false} tickLine={false} allowDecimals={false} />
+                  <XAxis dataKey="bucket" tick={{ fontSize: rem(10), fill: '#9ca3af' }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: rem(9), fill: '#6b7280' }} axisLine={false} tickLine={false} allowDecimals={false} />
                   <Tooltip content={ChartTooltip} />
                   {/* itemSorter null: legend in funnel order, not alphabetical */}
-                  <Legend wrapperStyle={{ fontSize: 10 }} itemSorter={null} />
+                  <Legend wrapperStyle={{ fontSize: rem(10) }} itemSorter={null} />
                   <Bar dataKey="Người nhận" name={tr('Người nhận')} fill="#3b82f6" radius={[2, 2, 0, 0]} maxBarSize={14} />
                   <Bar dataKey="Đã xem" name={tr('Đã xem')} fill="#06b6d4" radius={[2, 2, 0, 0]} maxBarSize={14} />
                   <Bar dataKey="Đã phản hồi" name={tr('Đã phản hồi')} fill="#10b981" radius={[2, 2, 0, 0]} maxBarSize={14} />
@@ -1018,7 +1024,7 @@ function OutreachSection({ outreach, byAccount, accountsById, periodLabel }: {
                     const low = (data.deliveredBase || 0) >= 20 && p.delivered !== null && p.delivered < 50;
                     return (
                       <tr key={zaloId} className="border-b border-border/50">
-                        <td className="max-w-[220px] px-2 py-2"><AccountName account={accountsById.get(zaloId)} zaloId={zaloId} /></td>
+                        <td className="max-w-[13.75rem] px-2 py-2"><AccountName account={accountsById.get(zaloId)} zaloId={zaloId} /></td>
                         <td className="px-2 py-2 text-right tabular-nums text-foreground/80">{(data.sent || 0).toLocaleString(appLocale())}</td>
                         <td className={`px-2 py-2 text-right tabular-nums ${low ? 'text-yellow-400' : 'text-foreground/80'}`}
                           title={low ? tr('Ít người nhận so với số đã gửi: tài khoản có thể bị hạn chế, hoặc Deplao không mở lúc khách nhận tin') : undefined}>
@@ -1045,6 +1051,7 @@ function OutreachSection({ outreach, byAccount, accountsById, periodLabel }: {
 }
 
 function MessagesTab({ loading, volume, heatmap, periodDays, periodLabel, overview, responseTime, contactType, outreach, outreachByAccount, accountsById }: MessagesTabProps) {
+  useUiScale();
   if (loading) return <PageLoading variant="skeleton" skeletonVariant="chart" />;
   const avgPerDay = overview && periodDays > 0
     ? Math.round(overview.totalMessages / periodDays) : 0;
@@ -1094,8 +1101,8 @@ function MessagesTab({ loading, volume, heatmap, periodDays, periodLabel, overvi
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={(responseTime?.distribution || []).filter((d: any) => d.count > 0)} margin={{ top: 4, right: 8, bottom: 0, left: -18 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#374151" vertical={false} />
-                    <XAxis dataKey="bucket" tick={{ fontSize: 9, fill: '#9ca3af' }} axisLine={false} tickLine={false} interval={0} angle={-20} textAnchor="end" height={45} />
-                    <YAxis tick={{ fontSize: 9, fill: '#6b7280' }} axisLine={false} tickLine={false} allowDecimals={false} />
+                    <XAxis dataKey="bucket" tick={{ fontSize: rem(9), fill: '#9ca3af' }} axisLine={false} tickLine={false} interval={0} angle={-20} textAnchor="end" height={scalePx(45)} />
+                    <YAxis tick={{ fontSize: rem(9), fill: '#6b7280' }} axisLine={false} tickLine={false} allowDecimals={false} />
                     <Tooltip content={({ active, payload }: any) => {
                       if (!active || !payload?.length) return null;
                       const d = payload[0].payload;
@@ -1121,7 +1128,7 @@ function MessagesTab({ loading, volume, heatmap, periodDays, periodLabel, overvi
                 const fast = responseTime.distribution.slice(0, 3).reduce((s, d) => s + d.count, 0);
                 const pct = responseTime.totalReplies > 0 ? Math.round(fast / responseTime.totalReplies * 100) : 0;
                 return (
-                  <p className="text-[11px] text-muted-foreground mt-2 text-center">
+                  <p className="text-11 text-muted-foreground mt-2 text-center">
                     {trx('<0/> <1>{{pct}}%</1> tin nhắn được phản hồi trong <2>15 phút</2> · Tổng <3>{{totalReplies}}</3> lượt', { 0: <CheckIcon className="w-4 h-4 inline" />, 1: <span className="text-green-400 font-semibold" />, pct, 2: <span className="text-foreground" />, 3: <span className="text-foreground" />, totalReplies: responseTime.totalReplies })}
                   </p>
                 );
@@ -1134,9 +1141,9 @@ function MessagesTab({ loading, volume, heatmap, periodDays, periodLabel, overvi
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={(responseTime?.byHour || []).filter((h: any) => h.count > 0)} margin={{ top: 4, right: 8, bottom: 0, left: -10 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#374151" vertical={false} />
-                    <XAxis dataKey="hour" tick={{ fontSize: 9, fill: '#9ca3af' }} axisLine={false} tickLine={false}
+                    <XAxis dataKey="hour" tick={{ fontSize: rem(9), fill: '#9ca3af' }} axisLine={false} tickLine={false}
                       tickFormatter={(h: number) => `${h}h`} />
-                    <YAxis tick={{ fontSize: 9, fill: '#6b7280' }} axisLine={false} tickLine={false}
+                    <YAxis tick={{ fontSize: rem(9), fill: '#6b7280' }} axisLine={false} tickLine={false}
                       tickFormatter={(v: number) => fmtDurationShort(v)} />
                     <Tooltip content={({ active, payload }: any) => {
                       if (!active || !payload?.length) return null;
@@ -1160,7 +1167,7 @@ function MessagesTab({ loading, volume, heatmap, periodDays, periodLabel, overvi
                 const fastest = active.reduce((a, b) => a.avgSeconds < b.avgSeconds ? a : b);
                 const slowest = active.reduce((a, b) => a.avgSeconds > b.avgSeconds ? a : b);
                 return (
-                  <p className="text-[11px] text-muted-foreground mt-2 text-center">{trx('<0/> Nhanh nhất lúc <1>{{hour}}h</1> ({{v1}}) · 🐢 Chậm nhất lúc <2>{{hour2}}h</2> ({{v3}})', { 0: <RocketIcon className="w-4 h-4 inline" />, 1: <span className="text-green-400 font-semibold" />, hour: fastest.hour, v1: fmtDuration(fastest.avgSeconds), 2: <span className="text-red-400 font-semibold" />, hour2: slowest.hour, v3: fmtDuration(slowest.avgSeconds) })}
+                  <p className="text-11 text-muted-foreground mt-2 text-center">{trx('<0/> Nhanh nhất lúc <1>{{hour}}h</1> ({{v1}}) · 🐢 Chậm nhất lúc <2>{{hour2}}h</2> ({{v3}})', { 0: <RocketIcon className="w-4 h-4 inline" />, 1: <span className="text-green-400 font-semibold" />, hour: fastest.hour, v1: fmtDuration(fastest.avgSeconds), 2: <span className="text-red-400 font-semibold" />, hour2: slowest.hour, v3: fmtDuration(slowest.avgSeconds) })}
                   </p>
                 );
               })()}
@@ -1195,10 +1202,10 @@ function MessagesTab({ loading, volume, heatmap, periodDays, periodLabel, overvi
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="#374151" vertical={false} />
-                <XAxis dataKey="bucket" tick={{ fontSize: 10, fill: '#9ca3af' }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 9, fill: '#6b7280' }} axisLine={false} tickLine={false} allowDecimals={false} />
+                <XAxis dataKey="bucket" tick={{ fontSize: rem(10), fill: '#9ca3af' }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fontSize: rem(9), fill: '#6b7280' }} axisLine={false} tickLine={false} allowDecimals={false} />
                 <Tooltip content={ChartTooltip} />
-                <Legend wrapperStyle={{ fontSize: 10, paddingTop: 4 }} />
+                <Legend wrapperStyle={{ fontSize: rem(10), paddingTop: rem(4) }} />
                 <Area type="monotone" dataKey="sent" name={tr('Gửi')} stroke="#3b82f6" fill="url(#gSent2)" strokeWidth={2} />
                 <Area type="monotone" dataKey="received" name={tr('Nhận')} stroke="#10b981" fill="url(#gRecv2)" strokeWidth={2} />
                 <Area type="monotone" dataKey="total" name={tr('Tổng')} stroke="#8b5cf6" fill="none" strokeWidth={1.5} strokeDasharray="4 2" />
@@ -1256,10 +1263,10 @@ function ContactsTab({ loading, overview, segmentation, pieData, tagPieData, con
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="#374151" vertical={false} />
-                <XAxis dataKey="bucket" tick={{ fontSize: 10, fill: '#9ca3af' }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 9, fill: '#6b7280' }} axisLine={false} tickLine={false} allowDecimals={false} />
+                <XAxis dataKey="bucket" tick={{ fontSize: rem(10), fill: '#9ca3af' }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fontSize: rem(9), fill: '#6b7280' }} axisLine={false} tickLine={false} allowDecimals={false} />
                 <Tooltip content={ChartTooltip} />
-                <Legend wrapperStyle={{ fontSize: 10, paddingTop: 4 }} />
+                <Legend wrapperStyle={{ fontSize: rem(10), paddingTop: rem(4) }} />
                 <Area type="monotone" dataKey="newContacts" name={tr('Mới')} stroke="#8b5cf6" fill="url(#gGrowth)" strokeWidth={2} />
               </AreaChart>
             </ResponsiveContainer>
@@ -1280,7 +1287,7 @@ function ContactsTab({ loading, overview, segmentation, pieData, tagPieData, con
                     {pieData.map((d, i) => <Cell key={i} fill={d.fill} />)}
                   </Pie>
                   <Tooltip content={PieTooltip} />
-                  <Legend wrapperStyle={{ fontSize: 10 }} />
+                  <Legend wrapperStyle={{ fontSize: rem(10) }} />
                 </PieChart>
               </ResponsiveContainer>
             </div>
@@ -1293,21 +1300,21 @@ function ContactsTab({ loading, overview, segmentation, pieData, tagPieData, con
           ) : (
             <div>
               <div className="flex gap-3 mb-3">
-                <div className="bg-blue-500/10 border border-blue-500/20 rounded-lg px-3 py-2 flex-1 text-center">
-                  <div className="text-lg font-bold text-blue-400">{friendReqs.totalSent}</div>
-                  <div className="text-[10px] text-muted-foreground">{tr('Đã gửi')}</div>
+                <div className="rounded-lg border border-border bg-muted/40 px-3 py-2 flex-1 text-center">
+                  <div className="text-lg font-semibold tabular-nums text-primary">{friendReqs.totalSent}</div>
+                  <div className="text-10 text-muted-foreground">{tr('Đã gửi')}</div>
                 </div>
-                <div className="bg-green-500/10 border border-green-500/20 rounded-lg px-3 py-2 flex-1 text-center">
-                  <div className="text-lg font-bold text-green-400">{friendReqs.totalReceived}</div>
-                  <div className="text-[10px] text-muted-foreground">{tr('Đã nhận')}</div>
+                <div className="rounded-lg border border-border bg-muted/40 px-3 py-2 flex-1 text-center">
+                  <div className="text-lg font-semibold tabular-nums text-success">{friendReqs.totalReceived}</div>
+                  <div className="text-10 text-muted-foreground">{tr('Đã nhận')}</div>
                 </div>
               </div>
               <div className="h-32">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={(friendReqs?.timeline || []).filter((t: any) => t.sent + t.received > 0).slice(-14)} margin={{ top: 0, right: 0, bottom: 0, left: -24 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#374151" vertical={false} />
-                    <XAxis dataKey="bucket" tick={{ fontSize: 8, fill: '#9ca3af' }} axisLine={false} tickLine={false} />
-                    <YAxis tick={{ fontSize: 8, fill: '#6b7280' }} axisLine={false} tickLine={false} allowDecimals={false} />
+                    <XAxis dataKey="bucket" tick={{ fontSize: rem(8), fill: '#9ca3af' }} axisLine={false} tickLine={false} />
+                    <YAxis tick={{ fontSize: rem(8), fill: '#6b7280' }} axisLine={false} tickLine={false} allowDecimals={false} />
                     <Tooltip content={ChartTooltip} />
                     <Bar dataKey="sent" name={tr('Gửi')} fill="#3b82f6" radius={[2, 2, 0, 0]} maxBarSize={12} />
                     <Bar dataKey="received" name={tr('Nhận')} fill="#10b981" radius={[2, 2, 0, 0]} maxBarSize={12} />
@@ -1328,13 +1335,14 @@ function ContactsTab({ loading, overview, segmentation, pieData, tagPieData, con
 function LabelsTab({ loading, labelUsage, periodDays }: {
   loading: boolean; labelUsage: LabelUsageData | null; periodDays: number;
 }) {
+  useUiScale();
   if (loading) return <PageLoading variant="skeleton" skeletonVariant="chart" />;
   return (
     <div className="space-y-5">
       {/* Info banner */}
-      <div className="flex items-center gap-2 bg-purple-500/10 border border-purple-500/20 rounded-xl px-4 py-2.5">
-        <span className="text-base"><TagIcon className="w-4 h-4" /></span>
-        <p className="text-xs text-purple-300">
+      <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/40 px-4 py-2.5">
+        <span className="flex-shrink-0 text-info"><TagIcon className="w-4 h-4" /></span>
+        <p className="text-xs text-muted-foreground">
           {trx('<0>Chỉ thống kê nhãn local</0> - Nhãn do bạn tự tạo và gắn cho hội thoại trong ứng dụng. Không bao gồm nhãn từ Zalo.', { 0: <strong /> })}
         </p>
       </div>
@@ -1365,8 +1373,8 @@ function LabelsTab({ loading, labelUsage, periodDays }: {
                         </linearGradient>
                       </defs>
                       <CartesianGrid strokeDasharray="3 3" stroke="#374151" vertical={false} />
-                      <XAxis dataKey="bucket" tick={{ fontSize: 9, fill: '#9ca3af' }} axisLine={false} tickLine={false} />
-                      <YAxis tick={{ fontSize: 9, fill: '#6b7280' }} axisLine={false} tickLine={false} allowDecimals={false} />
+                      <XAxis dataKey="bucket" tick={{ fontSize: rem(9), fill: '#9ca3af' }} axisLine={false} tickLine={false} />
+                      <YAxis tick={{ fontSize: rem(9), fill: '#6b7280' }} axisLine={false} tickLine={false} allowDecimals={false} />
                       <Tooltip content={({ active, payload }: any) => {
                         if (!active || !payload?.length) return null;
                         const d = payload[0].payload;
@@ -1394,9 +1402,9 @@ function LabelsTab({ loading, labelUsage, periodDays }: {
                     <BarChart data={labelUsage.byLabel.slice(0, 30)} layout="vertical"
                       margin={{ top: 0, right: 8, bottom: 0, left: 8 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#374151" horizontal={false} />
-                      <XAxis type="number" tick={{ fontSize: 9, fill: '#6b7280' }} axisLine={false} tickLine={false} allowDecimals={false} />
-                      <YAxis dataKey="name" type="category" tick={{ fontSize: 9, fill: '#9ca3af' }} axisLine={false} tickLine={false}
-                        width={90} tickFormatter={(v: string) => v.length > 12 ? v.slice(0, 10) + '…' : v} />
+                      <XAxis type="number" tick={{ fontSize: rem(9), fill: '#6b7280' }} axisLine={false} tickLine={false} allowDecimals={false} />
+                      <YAxis dataKey="name" type="category" tick={{ fontSize: rem(9), fill: '#9ca3af' }} axisLine={false} tickLine={false}
+                        width={scalePx(90)} tickFormatter={(v: string) => v.length > 12 ? v.slice(0, 10) + '…' : v} />
                       <Tooltip content={({ active, payload }: any) => {
                         if (!active || !payload?.length) return null;
                         const d = payload[0].payload;
@@ -1444,6 +1452,7 @@ function CampaignsTab({ loading, campaigns, overview, multiAccount, accountsById
   loading: boolean; campaigns: CampaignRow[]; overview: OverviewData | null;
   multiAccount: boolean; accountsById: Map<string, AccountInfo>;
 }) {
+  useUiScale();
   if (loading) return <PageLoading variant="skeleton" skeletonVariant="chart" />;
 
   // Rates from the summed counts of every campaign (not the mean of per-campaign rates)
@@ -1479,10 +1488,10 @@ function CampaignsTab({ loading, campaigns, overview, multiAccount, accountsById
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={barData} layout="vertical" margin={{ top: 0, right: 8, bottom: 0, left: 80 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#374151" horizontal={false} />
-                <XAxis type="number" tick={{ fontSize: 9, fill: '#6b7280' }} axisLine={false} tickLine={false} />
-                <YAxis dataKey="name" type="category" tick={{ fontSize: 9, fill: '#9ca3af' }} axisLine={false} tickLine={false} width={80} />
+                <XAxis type="number" tick={{ fontSize: rem(9), fill: '#6b7280' }} axisLine={false} tickLine={false} />
+                <YAxis dataKey="name" type="category" tick={{ fontSize: rem(9), fill: '#9ca3af' }} axisLine={false} tickLine={false} width={scalePx(80)} />
                 <Tooltip content={ChartTooltip} />
-                <Legend wrapperStyle={{ fontSize: 10 }} itemSorter={null} />
+                <Legend wrapperStyle={{ fontSize: rem(10) }} itemSorter={null} />
                 <Bar dataKey="sent" name={tr('Đã gửi')} fill="#3b82f6" radius={[0, 2, 2, 0]} maxBarSize={16} />
                 {hasEngagement && <Bar dataKey="seen" name={tr('Đã xem')} fill="#06b6d4" radius={[0, 2, 2, 0]} maxBarSize={16} />}
                 <Bar dataKey="replied" name={tr('Phản hồi')} fill="#10b981" radius={[0, 2, 2, 0]} maxBarSize={16} />
@@ -1514,21 +1523,21 @@ function CampaignsTab({ loading, campaigns, overview, multiAccount, accountsById
               <tbody>
                 {(campaigns || []).slice(0, 20).map(c => (
                   <tr key={c.id} className="border-b border-border/50 hover:bg-muted/20 transition-colors">
-                    <td className="py-2 px-2 text-foreground font-medium max-w-[200px] truncate">{c.name}</td>
+                    <td className="py-2 px-2 text-foreground font-medium max-w-[12.5rem] truncate">{c.name}</td>
                     {multiAccount && (
-                      <td className="py-2 px-2 max-w-[180px]">
+                      <td className="py-2 px-2 max-w-[11.25rem]">
                         {c.zaloId ? <AccountName account={accountsById.get(c.zaloId)} zaloId={c.zaloId} /> : '-'}
                       </td>
                     )}
                     <td className="py-2 px-2 text-center">
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${ST_CLS[c.status] || 'bg-muted text-muted-foreground'}`}>
+                      <span className={`px-2 py-0.5 rounded-full text-10 font-medium ${ST_CLS[c.status] || 'bg-muted text-muted-foreground'}`}>
                         {ST_LABEL[c.status] || c.status}
                       </span>
                     </td>
                     <td className="py-2 px-1 text-right text-foreground/80">{c.total}</td>
                     <td className="py-2 px-1 text-right" title={tr('Gửi thành công {{deliveryRate}}%', { deliveryRate: c.deliveryRate })}>
                       <span className="text-green-400">{c.sent}</span>
-                      <span className="ml-1 text-[10px] text-muted-foreground">{c.deliveryRate}%</span>
+                      <span className="ml-1 text-10 text-muted-foreground">{c.deliveryRate}%</span>
                     </td>
                     <td className="py-2 px-2 text-right text-foreground/80"
                       title={c.deliveredBase ? tr('{{delivered}}/{{deliveredBase}} người', { delivered: c.delivered, deliveredBase: c.deliveredBase }) : tr('Kênh không báo đã nhận')}>
@@ -1541,7 +1550,7 @@ function CampaignsTab({ loading, campaigns, overview, multiAccount, accountsById
                       <span className={c.replyRate >= 30 ? 'text-green-400' : c.replyRate >= 10 ? 'text-yellow-400' : 'text-muted-foreground'}>
                         {c.replyRate}%
                       </span>
-                      <span className="ml-1 text-[10px] text-muted-foreground">{c.replied}</span>
+                      <span className="ml-1 text-10 text-muted-foreground">{c.replied}</span>
                     </td>
                     <td className="py-2 px-1 text-right text-red-400">{c.failed || 0}</td>
                   </tr>
@@ -1608,10 +1617,10 @@ function WorkflowTab({ loading, workflowData, wfPieData, multiAccount }: {
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={workflowData.timeline} margin={{ top: 4, right: 8, bottom: 0, left: -18 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#374151" vertical={false} />
-                  <XAxis dataKey="bucket" tick={{ fontSize: 10, fill: '#9ca3af' }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fontSize: 9, fill: '#6b7280' }} axisLine={false} tickLine={false} allowDecimals={false} />
+                  <XAxis dataKey="bucket" tick={{ fontSize: rem(10), fill: '#9ca3af' }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: rem(9), fill: '#6b7280' }} axisLine={false} tickLine={false} allowDecimals={false} />
                   <Tooltip content={ChartTooltip} />
-                  <Legend wrapperStyle={{ fontSize: 10 }} />
+                  <Legend wrapperStyle={{ fontSize: rem(10) }} />
                   <Bar dataKey="success" name={tr('Thành công')} fill="#10b981" radius={[2, 2, 0, 0]} maxBarSize={16} stackId="wf" />
                   <Bar dataKey="error" name={tr('Lỗi')} fill="#ef4444" radius={[2, 2, 0, 0]} maxBarSize={16} stackId="wf" />
                 </BarChart>
@@ -1633,7 +1642,7 @@ function WorkflowTab({ loading, workflowData, wfPieData, multiAccount }: {
                     {wfPieData.map((d, i) => <Cell key={i} fill={d.fill} />)}
                   </Pie>
                   <Tooltip content={PieTooltip} />
-                  <Legend wrapperStyle={{ fontSize: 10 }} />
+                  <Legend wrapperStyle={{ fontSize: rem(10) }} />
                 </PieChart>
               </ResponsiveContainer>
             </div>
@@ -1711,11 +1720,11 @@ function AITab({ loading, aiData, aiModelPie }: {
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={aiData.timeline} margin={{ top: 4, right: 8, bottom: 0, left: -18 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#374151" vertical={false} />
-                  <XAxis dataKey="bucket" tick={{ fontSize: 10, fill: '#9ca3af' }} axisLine={false} tickLine={false} />
-                  <YAxis yAxisId="left" tick={{ fontSize: 9, fill: '#6b7280' }} axisLine={false} tickLine={false} allowDecimals={false} />
-                  <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 9, fill: '#6b7280' }} axisLine={false} tickLine={false} allowDecimals={false} />
+                  <XAxis dataKey="bucket" tick={{ fontSize: rem(10), fill: '#9ca3af' }} axisLine={false} tickLine={false} />
+                  <YAxis yAxisId="left" tick={{ fontSize: rem(9), fill: '#6b7280' }} axisLine={false} tickLine={false} allowDecimals={false} />
+                  <YAxis yAxisId="right" orientation="right" tick={{ fontSize: rem(9), fill: '#6b7280' }} axisLine={false} tickLine={false} allowDecimals={false} />
                   <Tooltip content={ChartTooltip} />
-                  <Legend wrapperStyle={{ fontSize: 10 }} />
+                  <Legend wrapperStyle={{ fontSize: rem(10) }} />
                   <Bar yAxisId="left" dataKey="requests" name="Requests" fill="#3b82f6" radius={[2, 2, 0, 0]} maxBarSize={16} />
                   <Line yAxisId="right" type="monotone" dataKey="tokens" name="Tokens" stroke="#f59e0b" strokeWidth={2} dot={false} />
                 </BarChart>
@@ -1737,7 +1746,7 @@ function AITab({ loading, aiData, aiModelPie }: {
                     {aiModelPie.map((d, i) => <Cell key={i} fill={d.fill} />)}
                   </Pie>
                   <Tooltip content={PieTooltip} />
-                  <Legend wrapperStyle={{ fontSize: 10 }} />
+                  <Legend wrapperStyle={{ fontSize: rem(10) }} />
                 </PieChart>
               </ResponsiveContainer>
             </div>

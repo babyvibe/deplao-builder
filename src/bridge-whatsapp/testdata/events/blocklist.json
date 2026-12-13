@@ -1,0 +1,24 @@
+[
+  {
+    "type": "lidMapping",
+    "data": {
+      "lid": "333333333333333@lid",
+      "phoneJid": "14155550123@s.whatsapp.net",
+      "phone": "14155550123"
+    }
+  },
+  {
+    "type": "blocklist",
+    "data": {
+      "action": "modify",
+      "changes": [
+        {
+          "jid": "14155550123@s.whatsapp.net",
+          "lid": "333333333333333@lid",
+          "phone": "14155550123",
+          "action": "block"
+        }
+      ]
+    }
+  }
+]

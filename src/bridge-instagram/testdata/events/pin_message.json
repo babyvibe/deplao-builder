@@ -1,0 +1,36 @@
+{
+  "name": "pin_message",
+  "description": "One message pinned, one unpinned",
+  "input": {
+    "kind": "delta",
+    "delta": {
+      "__typename": "SlideUQPPPinUnpinMessage",
+      "uq_seq_id": "100123",
+      "thread_fbid": "800000000000777",
+      "pinned_messages": [
+        "mid.$cAAAtext01"
+      ],
+      "unpinned_messages": [
+        "mid.$cAAAold001"
+      ]
+    }
+  },
+  "events": [
+    {
+      "type": "pinMessage",
+      "data": {
+        "threadId": "800000000000777",
+        "messageId": "mid.$cAAAtext01",
+        "pinned": true
+      }
+    },
+    {
+      "type": "pinMessage",
+      "data": {
+        "threadId": "800000000000777",
+        "messageId": "mid.$cAAAold001",
+        "pinned": false
+      }
+    }
+  ]
+}

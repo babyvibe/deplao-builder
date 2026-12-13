@@ -9,6 +9,9 @@ import PageLoading from '@/components/common/PageLoading';
 import { GlobeIcon, LockIcon, UsersIcon } from '@/components/common/icons';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import {
+  Button, Dialog, DialogBody, DialogClose, DialogFooter, DialogHeader, DialogTitle, Input, Select,
+} from '@/components/ui';
 
 
 interface Props {
@@ -72,24 +75,23 @@ export default function NoteShareModal({ note, onClose, onSaved }: Props) {
   };
 
   return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[9999]" onClick={onClose}>
-      <div className="bg-card border border-border rounded-2xl p-5 w-[520px] max-h-[80vh] flex flex-col shadow-2xl"
-           onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between mb-3">
-          <h3 className="text-base font-semibold text-foreground">{tr('Chia sẻ note')}</h3>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground text-lg">×</button>
-        </div>
-        <p className="text-xs text-muted-foreground mb-3 truncate">"{note.title}"</p>
+    <Dialog open onOpenChange={open => { if (!open) onClose(); }} size="md" className="max-h-[80vh]">
+      <DialogHeader>
+        <DialogTitle>{tr('Chia sẻ note')}</DialogTitle>
+        <DialogClose />
+      </DialogHeader>
+      <DialogBody className="flex min-h-0 flex-col">
+        <p className="text-xs text-muted-foreground mb-4 truncate">"{note.title}"</p>
 
         {/* Scope picker */}
-        <div className="grid grid-cols-3 gap-2 mb-3">
+        <div className="grid grid-cols-3 gap-2 mb-4">
           {(['private', 'workspace', 'custom'] as NoteShareScope[]).map(s => (
             <button
               key={s}
               onClick={() => setScope(s)}
-              className={`py-2 rounded-lg text-xs border transition-colors ${
+              className={`press h-10 rounded-lg text-sm border transition-colors ${
                 scope === s
-                  ? 'bg-blue-600/20 border-blue-500 text-blue-300'
+                  ? 'bg-primary/10 border-primary text-primary'
                   : 'border-input text-muted-foreground hover:bg-muted'
               }`}
             >
@@ -102,11 +104,10 @@ export default function NoteShareModal({ note, onClose, onSaved }: Props) {
         {scope === 'custom' && (
           <div className="flex-1 flex flex-col min-h-0 border border-border rounded-lg overflow-hidden">
             <div className="p-2 border-b border-border bg-card">
-              <input
+              <Input controlSize="sm"
                 value={search}
                 onChange={e => setSearch(e.target.value)}
                 placeholder={tr('Tìm nhân viên để thêm...')}
-                className="w-full bg-muted/60 border border-input rounded px-2 py-1.5 text-xs text-foreground focus:outline-none focus:border-blue-500"
               />
               {search && candidates.length > 0 && (
                 <div className="mt-1 max-h-32 overflow-y-auto space-y-0.5">
@@ -132,15 +133,14 @@ export default function NoteShareModal({ note, onClose, onSaved }: Props) {
                 <div key={r.employeeId} className="flex items-center gap-2 px-3 py-2 border-b border-border/40 last:border-b-0">
                   <EmployeeAvatar employeeId={r.employeeId} size={24} showName />
                   <span className="flex-1" />
-                  <select
+                  <Select controlSize="sm"
                     value={r.permission}
                     onChange={e => setPerm(r.employeeId, e.target.value as NoteSharePermission)}
-                    className="bg-muted border border-input rounded text-xs text-foreground px-2 py-1"
                   >
                     <option value="read">{tr('Xem')}</option>
                     <option value="edit">{tr('Sửa')}</option>
-                  </select>
-                  <button onClick={() => remove(r.employeeId)} className="text-muted-foreground hover:text-red-400 text-sm">×</button>
+                  </Select>
+                  <button onClick={() => remove(r.employeeId)} className="text-muted-foreground hover:text-destructive text-sm" aria-label={tr('Xoá')}>×</button>
                 </div>
               ))}
             </div>
@@ -154,19 +154,11 @@ export default function NoteShareModal({ note, onClose, onSaved }: Props) {
               : tr('Tất cả thành viên workspace có thể xem (chỉ người tạo được sửa).')}
           </p>
         )}
-
-        <div className="flex gap-2 justify-end mt-4">
-          <button onClick={onClose}
-            className="px-4 py-1.5 text-sm text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg">
-            {tr('Huỷ')}
-          </button>
-          <button onClick={save} disabled={saving}
-            className="px-4 py-1.5 text-sm bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-lg">
-            {saving ? tr('Đang lưu...') : tr('Lưu')}
-          </button>
-        </div>
-      </div>
-    </div>
+      </DialogBody>
+      <DialogFooter>
+        <Button variant="secondary" onClick={onClose}>{tr('Huỷ')}</Button>
+        <Button loading={saving} onClick={save}>{tr('Lưu')}</Button>
+      </DialogFooter>
+    </Dialog>
   );
 }
-

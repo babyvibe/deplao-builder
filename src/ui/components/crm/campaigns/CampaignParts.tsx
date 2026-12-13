@@ -17,6 +17,7 @@ import {
   isEmptyBlock,
   previewBlockPlan,
   tokenizeTemplate,
+  logMessageSegments,
   type CampaignStatus,
   type CampaignStep,
   type CampaignType,
@@ -85,8 +86,8 @@ export function CampaignProgressBar({ total, sent, failed, className }: {
       aria-valuemax={total}
       aria-valuenow={sent + failed}
     >
-      <div className="h-full bg-success transition-[width] duration-500" style={{ width: width(sent) }} />
-      <div className="h-full bg-destructive transition-[width] duration-500" style={{ width: width(failed) }} />
+      <div className="h-full bg-success transition-[width] duration-300" style={{ width: width(sent) }} />
+      <div className="h-full bg-destructive transition-[width] duration-300" style={{ width: width(failed) }} />
     </div>
   );
 }
@@ -141,6 +142,20 @@ export function TemplateText({ text, formatting, className }: { text: string; fo
   );
 }
 
+/** Send-log message with its formatting (bold, colour, size); plain text when the row has none. */
+export function StyledLogText({ log, className }: {
+  log: { message?: string; channel?: string; data_request?: string };
+  className?: string;
+}) {
+  const segments = useMemo(() => logMessageSegments(log), [log.message, log.channel, log.data_request]);
+  if (!segments) return <span className={className}>{log.message}</span>;
+  return (
+    <span className={className}>
+      {segments.map((segment, index) => <span key={index} style={segmentStyle(segment)}>{segment.text}</span>)}
+    </span>
+  );
+}
+
 // ── Content preview ──────────────────────────────────────────────────────────
 
 function ImageThumb({ path }: { path: string }) {
@@ -180,8 +195,8 @@ function MessageBlock({ block, formatting, channel, options }: {
     <div className="flex flex-wrap gap-1.5">
       {paths.map((path, i) => (
         <div key={`${kind}-${i}`} className="flex items-center gap-1.5 rounded-lg border border-bubble-out-border bg-bubble-out px-2 py-1">
-          <span className="text-[10px]">{kind === 'video' ? '▶' : '📄'}</span>
-          <span className="max-w-[10rem] truncate text-[11px] text-foreground/80" title={path}>
+          <span className="text-10">{kind === 'video' ? '▶' : '📄'}</span>
+          <span className="max-w-[10rem] truncate text-11 text-foreground/80" title={path}>
             {path.split(/[\\/]/).pop() || path}
           </span>
         </div>
@@ -193,7 +208,7 @@ function MessageBlock({ block, formatting, channel, options }: {
       {plan.steps.map((step, index) => {
         if (step.kind === 'text') {
           return (
-            <div key={`text-${index}`} className="rounded-lg border border-bubble-out-border bg-bubble-out px-3 py-2 text-[13px] leading-relaxed text-foreground">
+            <div key={`text-${index}`} className="rounded-lg border border-bubble-out-border bg-bubble-out px-3 py-2 text-13 leading-relaxed text-foreground">
               <TemplateText text={block.text} formatting={formatting} />
             </div>
           );
@@ -216,7 +231,7 @@ function MessageBlock({ block, formatting, channel, options }: {
             <div className="flex flex-wrap gap-1 p-1.5 pb-0">
               {step.images.map((path, i) => <ImageThumb key={`${path}-${i}`} path={path} />)}
             </div>
-            <div className="px-3 py-2 text-[13px] leading-relaxed text-foreground">
+            <div className="px-3 py-2 text-13 leading-relaxed text-foreground">
               {/* Photo caption: Zalo drops the formatting, Telegram sends it as is */}
               <TemplateText text={captionText(block.text, channel)} formatting={false} />
             </div>
@@ -224,9 +239,9 @@ function MessageBlock({ block, formatting, channel, options }: {
         );
       })}
       {combined && channel === 'zalo' && hasMarkupStyles(block.text) && (
-        <p className="text-[11px] text-subtle-foreground">{tr('Mô tả ảnh trên Zalo không giữ định dạng (đậm, màu…)')}</p>
+        <p className="text-11 text-subtle-foreground">{tr('Mô tả ảnh trên Zalo không giữ định dạng (đậm, màu…)')}</p>
       )}
-      {plan.fallback && <p className="text-[11px] text-warning">{COMBINE_FALLBACK_LABEL[plan.fallback]}</p>}
+      {plan.fallback && <p className="text-11 text-warning">{COMBINE_FALLBACK_LABEL[plan.fallback]}</p>}
       {block.tagAll && (
         <Badge size="sm" variant="outline" className="font-normal text-muted-foreground">
           {trx('Tag @{{v1}} khi gửi vào nhóm', { v1: block.tagAllText || 'all' })}
@@ -247,7 +262,7 @@ function MessageVariants({ content, formatting, channel, perMessageDelay }: {
   if (blocks.length === 1) return <MessageBlock block={blocks[0]} formatting={formatting} channel={channel} options={content} />;
   return (
     <div className="space-y-3">
-      <p className="flex items-start gap-1.5 text-[11px] leading-4 text-muted-foreground">
+      <p className="flex items-start gap-1.5 text-11 leading-4 text-muted-foreground">
         {mode === 'random'
           ? <ShuffleIcon className="mt-px h-3.5 w-3.5 shrink-0" />
           : <RepeatIcon className="mt-px h-3.5 w-3.5 shrink-0" />}
@@ -257,7 +272,7 @@ function MessageVariants({ content, formatting, channel, perMessageDelay }: {
       </p>
       {blocks.map((block, index) => (
         <div key={`${block.id}-${index}`}>
-          <p className="mb-1 text-[11px] font-medium text-subtle-foreground">
+          <p className="mb-1 text-11 font-medium text-subtle-foreground">
             {mode === 'random' ? tr('Biến thể {{v1}}', { v1: index + 1 }) : tr('Tin {{v1}}', { v1: index + 1 })}
           </p>
           <MessageBlock block={block} formatting={formatting} channel={channel} options={content} />
@@ -283,6 +298,11 @@ export function CampaignSendOptionsControl({ value, channel = 'zalo', disabled, 
 }) {
   const telegram = channel === 'telegram_user' || channel === 'telegram_bot';
   const facebook = channel === 'facebook';
+  const whatsapp = channel === 'whatsapp';
+  // Instagram media has no caption: the images always go first and the text follows, so there is nothing to choose
+  if (channel === 'instagram') {
+    return <p className="text-11 leading-4 text-muted-foreground">{tr('Instagram không có chú thích ảnh: ảnh luôn gửi trước, chữ gửi ngay sau đó thành tin riêng.')}</p>;
+  }
   return (
     <div className="space-y-2.5">
       <div className="flex flex-wrap items-center gap-2">
@@ -293,7 +313,7 @@ export function CampaignSendOptionsControl({ value, channel = 'zalo', disabled, 
             return (
               <button key={option.value} type="button" role="radio" aria-checked={active} disabled={disabled}
                 onClick={() => { if (!active) onChange({ order: option.value }); }}
-                className={cn(
+                className={cn('press', 
                   'h-7 rounded px-2.5 text-xs font-medium transition-colors disabled:pointer-events-none disabled:opacity-50',
                   active ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
                 )}>
@@ -309,12 +329,14 @@ export function CampaignSendOptionsControl({ value, channel = 'zalo', disabled, 
         onCheckedChange={combine => onChange({ combine })}
         label={<span className="text-xs font-medium">{tr('Gộp ảnh + chữ thành 1 tin')}</span>}
         description={(
-          <span className="text-[11px] leading-4">
+          <span className="text-11 leading-4">
             {telegram
               ? tr('Chữ thành chú thích của ảnh; nhiều ảnh gửi thành album. Chữ dài quá 1024 ký tự thì gửi riêng.')
               : facebook
                 ? tr('Chữ thành nội dung của tin gửi kèm ảnh. Facebook chỉ gộp được khi có 1 ảnh, nhiều ảnh sẽ gửi chữ riêng.')
-                : tr('Chữ thành mô tả của ảnh. Zalo chỉ hỗ trợ khi có 1 ảnh (jpg, png, webp) và không giữ định dạng chữ.')}
+                : whatsapp
+                  ? tr('Chữ thành chú thích của ảnh đầu tiên; chữ dài quá 1024 ký tự thì gửi riêng.')
+                  : tr('Chữ thành mô tả của ảnh. Zalo chỉ hỗ trợ khi có 1 ảnh (jpg, png, webp) và không giữ định dạng chữ.')}
             {value.combine && tr(' Không gộp được thì gửi riêng theo thứ tự ở trên.')}
           </span>
         )}
@@ -336,7 +358,7 @@ function InviteGroups({ groups }: { groups: CampaignGroupRef[] }) {
         {shown.map(group => (
           <span key={group.id} title={group.id}
             className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-muted/50 py-0.5 pl-0.5 pr-2.5 text-xs text-foreground">
-            <ContactAvatar src={group.avatar} name={group.name} className="h-5 w-5 text-[10px]" />
+            <ContactAvatar src={group.avatar} name={group.name} className="h-5 w-5 text-10" />
             <span className="truncate">{group.name}</span>
           </span>
         ))}
@@ -344,7 +366,7 @@ function InviteGroups({ groups }: { groups: CampaignGroupRef[] }) {
           <span className="self-center text-xs text-muted-foreground">{trx('+{{v1}} nhóm', { v1: groups.length - shown.length })}</span>
         )}
       </div>
-      <p className="text-[11px] text-subtle-foreground">{tr('Chỉ mời được người đã là bạn bè')}</p>
+      <p className="text-11 text-subtle-foreground">{tr('Chỉ mời được người đã là bạn bè')}</p>
     </div>
   );
 }
@@ -352,7 +374,7 @@ function InviteGroups({ groups }: { groups: CampaignGroupRef[] }) {
 function FriendRequestNote({ text }: { text: string }) {
   if (!text.trim()) return <p className="text-xs italic text-subtle-foreground">{tr('Không có lời nhắn kèm')}</p>;
   return (
-    <div className="rounded-lg border border-dashed border-border-strong bg-muted/40 px-3 py-2 text-[13px] leading-relaxed text-foreground">
+    <div className="rounded-lg border border-dashed border-border-strong bg-muted/40 px-3 py-2 text-13 leading-relaxed text-foreground">
       {/* The queue sends the friend-request note as plain text (no Zalo markup). */}
       <TemplateText text={text} formatting={false} />
     </div>
@@ -401,12 +423,12 @@ export function CampaignContentPreview({ steps, content, friendMessage, groups, 
             </span>
             <div className="mb-2 min-h-7">
               {(multiStep || step.fallback) && (
-                <p className="text-[10px] font-semibold uppercase tracking-wide text-subtle-foreground">
+                <p className="text-10 font-semibold uppercase tracking-wide text-subtle-foreground">
                   {step.fallback ? tr('Dự phòng') : tr('Bước {{stepNumber}}', { stepNumber })}
                 </p>
               )}
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <p className={cn('text-[13px] font-semibold text-foreground', !(multiStep || step.fallback) && 'leading-7')}>
+                <p className={cn('text-13 font-semibold text-foreground', !(multiStep || step.fallback) && 'leading-7')}>
                   {meta.title}
                   {step.kind === 'invite' && groups.length > 0 ? tr(' ({{count}} nhóm)', { count: groups.length }) : ''}
                 </p>
@@ -423,7 +445,7 @@ export function CampaignContentPreview({ steps, content, friendMessage, groups, 
                 )}
               </div>
               {step.fallback && (
-                <p className="mt-0.5 text-[11px] text-muted-foreground">{tr('Chỉ gửi khi người nhận chặn tin nhắn từ người lạ')}</p>
+                <p className="mt-0.5 text-11 text-muted-foreground">{tr('Chỉ gửi khi người nhận chặn tin nhắn từ người lạ')}</p>
               )}
             </div>
             {step.kind === 'message' && (

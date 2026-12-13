@@ -10,9 +10,10 @@ import { useAppStore } from '@/store/app/appStore';
 import {showConfirm} from "@/components/common/ConfirmDialog";
 import { Spinner } from '@/components/common/PageLoading';
 import PromptWizardModal from './PromptWizardModal';
+import NumberInput from '@/components/ui/number-input';
 import AIPlatformPicker from './AIPlatformPicker';
 import { PluginConnectionBox, PluginModelSelect } from './PluginAssistantFields';
-import { AI_PLATFORM_META } from './aiPlatformMeta';
+import { AI_PLATFORM_META, AIPlatformLogo } from './aiPlatformMeta';
 import { usePluginAiProviders } from '@/hooks/plugins/usePluginAiProviders';
 import { usePluginStore } from '@/store/plugins/pluginStore';
 import { useEmployeeStore } from '@/store/employee/employeeStore';
@@ -22,6 +23,7 @@ import { PLUGIN_AI_PLATFORM, parsePluginAiRef, type PluginAiProviderInfo } from 
 import { AlertIcon, BookIcon, BotIcon, ChartIcon, ChatIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, ClipboardListIcon, EditIcon, FileTextIcon, GlobeIcon, HardDriveIcon, KeyIcon, LightningIcon, LinkIcon, PackageIcon, PaperclipIcon, PinIcon, PluginIcon, RefreshIcon, SearchIcon, SettingsIcon, ShoppingCartIcon, ShuffleIcon, SparklesIcon, SunIcon, TargetIcon, TrashIcon } from '@/components/common/icons';
 import { tr, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { Select, Input, Switch, Textarea } from '@/components/ui';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -699,33 +701,28 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
       {/* Header */}
       <div className="px-6 py-3 border-b border-border flex-shrink-0 flex items-center gap-3">
         <button onClick={onBack} className="text-muted-foreground hover:text-foreground transition-colors">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <svg width="1.25rem" height="1.25rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M19 12H5M12 19l-7-7 7-7"/>
           </svg>
         </button>
-        <div className={`w-9 h-9 rounded-lg ${currentPlatform.color} flex items-center justify-center text-lg text-white-important`}>
-          {currentPlatform.icon}
-        </div>
+        <AIPlatformLogo platform={platform} size={36} className="rounded-lg" />
         <div className="flex-1 min-w-0">
           <h1 className="text-base font-semibold text-foreground truncate">
             {savedId ? name || tr('Chỉnh sửa trợ lý') : tr('Tạo trợ lý AI mới')}
           </h1>
           <p className="text-xs text-muted-foreground">{currentPlatform.label} - {isPluginPlatform ? (model || tr('Mặc định của ứng dụng')) : model === '__custom__' ? (customModelInput || tr('tự nhập...')) : model}</p>
         </div>
-        <label className="flex items-center gap-2 cursor-pointer flex-shrink-0">
+        <div className="flex items-center gap-2 flex-shrink-0">
           <span className="text-xs text-muted-foreground">{tr('Kích hoạt')}</span>
-          <div className={`relative w-10 h-5 rounded-full transition-colors ${enabled ? 'bg-blue-600' : 'bg-accent'}`}
-            onClick={() => setEnabled(!enabled)}>
-            <div className={`absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${enabled ? 'translate-x-5' : ''}`}/>
-          </div>
-        </label>
+          <Switch checked={enabled} onCheckedChange={setEnabled} aria-label={tr('Kích hoạt')} />
+        </div>
         <button
           onClick={() => { setShowChatPanel(!showChatPanel); if (!showChatPanel) setShowReport(false); }}
           className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-colors flex-shrink-0 border ${
             showChatPanel
               ? 'bg-blue-600/20 text-blue-400 border-blue-600/40'
               : 'text-muted-foreground hover:text-foreground border-input hover:border-border-strong'
-          }`}
+          } press`}
           title={showChatPanel ? tr('Ẩn chat thử') : tr('Hiện chat thử')}
         >{trx('<0/> Chat thử', { 0: <ChatIcon className="w-4 h-4 inline" /> })}
         </button>
@@ -736,7 +733,7 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
               showReport
                 ? 'bg-purple-600/20 text-purple-400 border-purple-600/40'
                 : 'text-muted-foreground hover:text-foreground border-input hover:border-border-strong'
-            }`}
+            } press`}
             title={tr('Báo cáo sử dụng')}
           >{trx('<0/> Báo cáo', { 0: <ChartIcon className="w-4 h-4 inline" /> })}
           </button>
@@ -754,9 +751,9 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
             <div className="space-y-3 bg-card rounded-xl p-4">
               <div>
                 <label className="block text-xs text-muted-foreground mb-1">{tr('Tên trợ lý *')}</label>
-                <input type="text" value={name} onChange={e => setName(e.target.value)}
+                <Input type="text" value={name} onChange={e => setName(e.target.value)}
                   placeholder={tr('VD: Trợ lý bán hàng...')}
-                  className="w-full bg-muted border border-input rounded-lg px-3 py-2 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500"/>
+                  className="w-full"/>
               </div>
               <div>
                 <label className="block text-xs text-muted-foreground mb-1.5">{tr('Nền tảng AI')}</label>
@@ -777,7 +774,7 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
                   <label className="block text-xs text-muted-foreground mb-1">{tr('Model')}</label>
                   {(platform === '9router' || platform === 'openrouter') ? (
                     <div className="space-y-1.5">
-                      <select value={isCustomModel && model !== '__custom__' ? '__custom__' : model}
+                      <Select value={isCustomModel && model !== '__custom__' ? '__custom__' : model}
                         onChange={e => {
                           if (e.target.value === '__custom__') {
                             setModel('__custom__');
@@ -786,35 +783,35 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
                             setModel(e.target.value);
                           }
                         }}
-                        className="w-full bg-muted border border-input rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:border-blue-500">
+ wrapperClassName="w-full">
                         {currentModels.map(m => (
                           <option key={m.value} value={m.value}>{m.label}</option>
                         ))}
-                      </select>
+                      </Select>
                       {isCustomModel && (
-                        <input type="text" value={customModelInput}
+                        <Input type="text" value={customModelInput}
                           onChange={e => { setCustomModelInput(e.target.value); setModel(e.target.value); }}
                           placeholder={tr('Nhập model name bất kỳ, VD: oc/llama-4, vertex/gemini-3-flash...')}
-                          className="w-full bg-muted border border-blue-600/50 rounded-lg px-3 py-2 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500"/>
+                          className="w-full"/>
                       )}
                     </div>
                   ) : (
-                    <select value={model} onChange={e => setModel(e.target.value)}
-                      className="w-full bg-muted border border-input rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:border-blue-500">
+                    <Select value={model} onChange={e => setModel(e.target.value)}
+ wrapperClassName="w-full">
                       {currentModels.map(m => (
                         <option key={m.value} value={m.value}>{m.label}</option>
                       ))}
-                    </select>
+                    </Select>
                   )}
                 </div>
               )}
               {isPluginPlatform && (
-                <p className="text-[10px] text-muted-foreground">{tr('Không cần API key. Ứng dụng dùng tài khoản đã đăng nhập trên máy này.')}</p>
+                <p className="text-10 text-muted-foreground">{tr('Không cần API key. Ứng dụng dùng tài khoản đã đăng nhập trên máy này.')}</p>
               )}
               <div>
                 <label className="block text-xs text-muted-foreground mb-1">{tr('Trợ lý dự phòng')}</label>
-                <select value={fallbackAssistantId} onChange={e => setFallbackAssistantId(e.target.value)}
-                  className="w-full bg-muted border border-input rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:border-blue-500">
+                <Select value={fallbackAssistantId} onChange={e => setFallbackAssistantId(e.target.value)}
+ wrapperClassName="w-full">
                   <option value="">{tr('Không dùng')}</option>
                   {fallbackAssistantId && !fallbackChoices.some(x => x.id === fallbackAssistantId) && (
                     <option value={fallbackAssistantId}>{tr('Trợ lý không còn')}</option>
@@ -822,8 +819,8 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
                   {fallbackChoices.map(x => (
                     <option key={x.id} value={x.id}>{x.enabled ? x.name : tr('{{name}} (đã tắt)', { name: x.name })}</option>
                   ))}
-                </select>
-                <p className="text-[10px] text-muted-foreground mt-1">
+                </Select>
+                <p className="text-10 text-muted-foreground mt-1">
                   {tr('Trả lời thay, một lần, khi trợ lý này lỗi: hết lượt, chưa đăng nhập, mất mạng hoặc ứng dụng đang tắt.')}
                 </p>
               </div>
@@ -843,17 +840,17 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
             <h2 className="text-sm font-semibold text-foreground/80 mb-2">{trx('<0/> API Key', { 0: <KeyIcon className="w-4 h-4 inline" /> })}</h2>
             <div className="bg-card rounded-xl p-4">
               <div className="relative">
-                <input type={showApiKey ? 'text' : 'password'}
+                <Input type={showApiKey ? 'text' : 'password'}
                   value={apiKey} onChange={e => setApiKey(e.target.value)}
                   placeholder={savedId && savedPlatform !== PLUGIN_AI_PLATFORM ? tr('••••••••  (để trống = giữ cũ)') : tr('Nhập API Key...')}
-                  className="w-full bg-muted border border-input rounded-lg px-3 py-2 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500 pr-10"/>
+                  className="pr-10" />
                 <button type="button"
                   className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground text-sm"
                   onClick={() => setShowApiKey(!showApiKey)}>
                   {showApiKey ? '🙈' : '👁'}
                 </button>
               </div>
-              <p className="text-[10px] text-muted-foreground mt-1.5">
+              <p className="text-10 text-muted-foreground mt-1.5">
                 {platform === 'openai' && tr('Lấy tại: platform.openai.com/api-keys')}
                 {platform === 'gemini' && tr('Lấy tại: aistudio.google.com/apikey')}
                 {platform === 'claude' && tr('Lấy tại: console.anthropic.com/settings/keys')}
@@ -873,13 +870,13 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
                         detail: { tab: 'introduction', subtab: 'ai-assistant' },
                       })), 80);
                     }}
-                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-cyan-600/20 text-cyan-400 hover:bg-cyan-600/30 border border-cyan-600/40 transition-colors"
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-cyan-600/20 text-cyan-400 hover:bg-cyan-600/30 border border-cyan-600/40 transition-colors press"
                   >{trx('<0/> Hướng dẫn tích hợp 9Router', { 0: <BookIcon className="w-4 h-4 inline" /> })}
                   </button>
                   <button
                     type="button"
                     onClick={() => ipc.shell?.openExternal('http://localhost:20128')}
-                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-muted hover:bg-accent text-foreground/80 transition-colors"
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-muted hover:bg-accent text-foreground/80 transition-colors press"
                   >{trx('<0/> Mở Dashboard 9Router', { 0: <LinkIcon className="w-4 h-4 inline" /> })}
                   </button>
                 </div>
@@ -895,21 +892,21 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
               <div className="flex items-center gap-1.5">
                 {systemPrompt.trim().length > 20 && (
                   <button onClick={() => setShowPromptWizard(true)}
-                    className="px-2.5 py-1 text-[10px] rounded-lg bg-purple-600/20 text-purple-400 hover:bg-purple-600/30 border border-purple-600/30 transition-colors">
+                    className="px-2.5 py-1 text-10 rounded-lg bg-purple-600/20 text-purple-400 hover:bg-purple-600/30 border border-purple-600/30 transition-colors press">
                     {trx('<0/> Cải thiện prompt', { 0: <SparklesIcon className="w-3.5 h-3.5 inline" /> })}
                   </button>
                 )}
                 <button onClick={() => setShowPromptWizard(true)}
-                  className="px-2.5 py-1 text-[10px] rounded-lg bg-gradient-to-r from-blue-600/20 to-purple-600/20 text-blue-400 hover:from-blue-600/30 hover:to-purple-600/30 border border-blue-600/30 transition-colors font-medium">
+                  className="px-2.5 py-1 text-10 rounded-lg bg-gradient-to-r from-blue-600/20 to-purple-600/20 text-blue-400 hover:from-blue-600/30 hover:to-purple-600/30 border border-blue-600/30 transition-colors font-medium press">
                   {trx('<0/> Gợi ý bằng AI', { 0: <SparklesIcon className="w-3.5 h-3.5 inline" /> })}
                 </button>
               </div>
             </div>
             <div className="bg-card rounded-xl p-4">
-              <textarea value={systemPrompt} onChange={e => setSystemPrompt(e.target.value)}
+              <Textarea value={systemPrompt} onChange={e => setSystemPrompt(e.target.value)}
                 rows={10}
                 placeholder={tr('VD: Bạn là trợ lý bán hàng chuyên nghiệp...')}
-                className="w-full bg-muted border border-input rounded-lg px-3 py-2 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500 resize-y min-h-[80px]"/>
+                className="w-full resize-y min-h-20"/>
             </div>
           </div>
 
@@ -917,35 +914,35 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
           <div>
             <h2 className="text-sm font-semibold text-foreground/80 mb-2">{trx('<0/> Liên kết POS', { 0: <ShoppingCartIcon className="w-4 h-4 inline" /> })}</h2>
             <div className="bg-card rounded-xl p-4 space-y-3">
-              <select value={posIntegrationId} onChange={e => {
+              <Select value={posIntegrationId} onChange={e => {
                 setPosIntegrationId(e.target.value);
                 setPosProducts([]);
                 setPosPage(1);
                 setPosSearchQuery('');
                 setSelectedPosIds(new Set());
-              }} className="w-full bg-muted border border-input rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:border-blue-500">
+              }} wrapperClassName="w-full">
                 <option value="">{tr('- Bạn chưa liên kết POS -')}</option>
                 {posIntegrations.map(p => (
                   <option key={p.id} value={p.id}>{p.name} ({p.type})</option>
                 ))}
-              </select>
+              </Select>
 
               {posIntegrationId && (
                 <div className="space-y-2">
                   {/* Search + Load */}
                   <div className="flex gap-2">
-                    <input
+                    <Input controlSize="sm"
                       type="text"
                       value={posSearchQuery}
                       onChange={e => setPosSearchQuery(e.target.value)}
                       onKeyDown={e => { if (e.key === 'Enter') { setPosPage(1); handleSearchPosProducts(posSearchQuery, 1); } }}
                       placeholder={tr('Tìm theo tên, mã sản phẩm...')}
-                      className="flex-1 bg-muted border border-input rounded-lg px-3 py-1.5 text-xs text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500"
+                      className="flex-1"
                     />
                     <button
                       onClick={() => { setPosPage(1); handleSearchPosProducts(posSearchQuery, 1); }}
                       disabled={posProductsLoading}
-                      className="px-3 py-1.5 text-xs bg-muted hover:bg-accent text-foreground rounded-lg transition-colors disabled:opacity-50 flex-shrink-0">
+                      className="px-3 py-1.5 text-xs bg-muted hover:bg-accent text-foreground rounded-lg transition-colors disabled:opacity-50 flex-shrink-0 press">
                       {posProductsLoading ? <Spinner size={3} /> : <>{trx('<0/> Tải', { 0: <SearchIcon className="w-3.5 h-3.5 inline" /> })}</>}
                     </button>
                   </div>
@@ -963,10 +960,10 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
                               setSelectedPosIds(new Set(posProducts.map(p => p._id)));
                             }
                           }}
-                          className="text-[10px] text-blue-400 hover:text-blue-300 transition-colors">
+                          className="text-10 text-blue-400 hover:text-blue-300 transition-colors">
                           {selectedPosIds.size === posProducts.length ? tr('☑ Bỏ chọn tất cả') : tr('☐ Chọn tất cả trang này')}
                         </button>
-                        <span className="text-[10px] text-muted-foreground">
+                        <span className="text-10 text-muted-foreground">
                           {selectedPosIds.size > 0 ? tr('{{count}} đã chọn · ', { count: selectedPosIds.size }) : ''}
                           {posTotal != null ? tr('~{{posTotal}} SP', { posTotal }) : tr('{{count}} SP', { count: posProducts.length })}
                         </span>
@@ -989,7 +986,7 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
                               }`}
                             >
                               {/* Checkbox */}
-                              <div className={`w-3.5 h-3.5 rounded border flex-shrink-0 flex items-center justify-center text-[9px] ${
+                              <div className={`w-3.5 h-3.5 rounded border flex-shrink-0 flex items-center justify-center text-9 ${
                                 isSelected ? 'bg-blue-600 border-blue-500 text-white' : 'border-border-strong'
                               }`}>
                                 {isSelected && '✓'}
@@ -1004,9 +1001,9 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
                               {/* Info */}
                               <div className="flex-1 min-w-0">
                                 <p className="text-xs text-foreground truncate">{p._name || '-'}</p>
-                                <p className="text-[10px] text-muted-foreground truncate">{p._code}</p>
+                                <p className="text-10 text-muted-foreground truncate">{p._code}</p>
                               </div>
-                              <span className="text-[11px] text-green-400 flex-shrink-0 font-medium">
+                              <span className="text-11 text-green-400 flex-shrink-0 font-medium">
                                 {p._price ? tr('{{v1}}đ', { v1: (p._price.toLocaleString(appLocale())) }) : ''}
                               </span>
                             </div>
@@ -1016,18 +1013,18 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
 
                       {/* Pagination */}
                       {(posPage > 1 || posHasNext) && (
-                        <div className="flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
+                        <div className="flex items-center justify-between gap-2 text-10 text-muted-foreground">
                           <button
                             onClick={() => { const p = Math.max(1, posPage - 1); setPosPage(p); handleSearchPosProducts(posSearchQuery, p); }}
                             disabled={posPage <= 1 || posProductsLoading}
-                            className="px-2.5 py-1 rounded bg-muted border border-input disabled:opacity-40 hover:border-blue-500/40">
+                            className="px-2.5 py-1 rounded bg-muted border border-input disabled:opacity-40 hover:border-blue-500/40 press">
                             {tr('← Trang trước')}
                           </button>
                           <span>{trx('Trang {{posPage}}', { posPage })}</span>
                           <button
                             onClick={() => { const p = posPage + 1; setPosPage(p); handleSearchPosProducts(posSearchQuery, p); }}
                             disabled={!posHasNext || posProductsLoading}
-                            className="px-2.5 py-1 rounded bg-muted border border-input disabled:opacity-40 hover:border-blue-500/40">
+                            className="px-2.5 py-1 rounded bg-muted border border-input disabled:opacity-40 hover:border-blue-500/40 press">
                             {tr('Trang sau →')}
                           </button>
                         </div>
@@ -1041,7 +1038,7 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
                             : posProducts;
                           handlePinProducts(toAdd);
                         }}
-                        className="w-full py-2 text-xs bg-blue-600/20 hover:bg-blue-600/30 text-blue-400 rounded-lg transition-colors border border-blue-600/30 font-medium">{trx('<0/> Ghim', { 0: <PinIcon className="w-4 h-4 inline" /> })} {selectedPosIds.size > 0 ? tr('{{count}} SP đã chọn', { count: selectedPosIds.size }) : tr('{{count}} SP trang này', { count: posProducts.length })} {tr('cho AI')}
+                        className="w-full py-2 text-xs bg-blue-600/20 hover:bg-blue-600/30 text-blue-400 rounded-lg transition-colors border border-blue-600/30 font-medium press">{trx('<0/> Ghim', { 0: <PinIcon className="w-4 h-4 inline" /> })} {selectedPosIds.size > 0 ? tr('{{count}} SP đã chọn', { count: selectedPosIds.size }) : tr('{{count}} SP trang này', { count: posProducts.length })} {tr('cho AI')}
                       </button>
                     </>
                   )}
@@ -1051,31 +1048,31 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
                     <div className="bg-card rounded-xl border border-green-700/30 p-3 space-y-2">
                       <div className="flex items-center justify-between">
                         <p className="text-xs font-semibold text-green-400">{trx('<0/> Sản phẩm đã ghim cho AI ({{count}})', { 0: <PinIcon className="w-4 h-4 inline" />, count: pinnedProducts.length })}</p>
-                        <button onClick={handleUnpinAll} className="text-[10px] text-red-400/70 hover:text-red-400 transition-colors">{tr('Xóa tất cả')}</button>
+                        <button onClick={handleUnpinAll} className="text-10 text-red-400/70 hover:text-red-400 transition-colors">{tr('Xóa tất cả')}</button>
                       </div>
                       <div className="space-y-1 max-h-48 overflow-y-auto pr-0.5">
                         {pinnedProducts.map((p: any) => (
                           <div key={p.id} className="flex items-center gap-2 bg-card rounded-lg px-2 py-1.5 group">
-                            <div className="w-7 h-7 rounded bg-muted flex-shrink-0 overflow-hidden border border-input/30 flex items-center justify-center text-[10px]">
+                            <div className="w-7 h-7 rounded bg-muted flex-shrink-0 overflow-hidden border border-input/30 flex items-center justify-center text-10">
                               {p.image
                                 ? <img src={p.image} alt="" className="w-full h-full object-cover" onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }} />
                                 : '📦'}
                             </div>
                             <div className="flex-1 min-w-0">
-                              <p className="text-[11px] text-foreground truncate">{p.name || '-'}</p>
-                              <p className="text-[10px] text-muted-foreground">{p.code}</p>
+                              <p className="text-11 text-foreground truncate">{p.name || '-'}</p>
+                              <p className="text-10 text-muted-foreground">{p.code}</p>
                             </div>
-                            <span className="text-[10px] text-green-400 flex-shrink-0">{p.price ? tr('{{v1}}đ', { v1: (Number(p.price).toLocaleString(appLocale())) }) : ''}</span>
+                            <span className="text-10 text-green-400 flex-shrink-0">{p.price ? tr('{{v1}}đ', { v1: (Number(p.price).toLocaleString(appLocale())) }) : ''}</span>
                             <button onClick={() => handleUnpinProduct(p.id)}
                               className="text-muted-foreground hover:text-red-400 transition-colors flex-shrink-0 text-xs opacity-0 group-hover:opacity-100">✕</button>
                           </div>
                         ))}
                       </div>
-                      <p className="text-[10px] text-muted-foreground">{trx('<0/> AI sẽ dùng danh sách này khi tư vấn. Nhớ bấm <1>Lưu</1> để áp dụng.', { 0: <SunIcon className="w-4 h-4 inline" />, 1: <strong className="text-muted-foreground" /> })}</p>
+                      <p className="text-10 text-muted-foreground">{trx('<0/> AI sẽ dùng danh sách này khi tư vấn. Nhớ bấm <1>Lưu</1> để áp dụng.', { 0: <SunIcon className="w-4 h-4 inline" />, 1: <strong className="text-muted-foreground" /> })}</p>
                     </div>
                   )}
 
-                  <p className="text-[10px] text-muted-foreground">
+                  <p className="text-10 text-muted-foreground">
                     {tr('Tìm & ghim sản phẩm để AI biết thông tin khi tư vấn. Bấm ✕ để hủy sản phẩm đã ghim.')}
                   </p>
                 </div>
@@ -1087,7 +1084,7 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
           <div>
             <h2 className="text-sm font-semibold text-foreground/80 mb-2">{tr('📚 File kiến thức')}</h2>
             <div className="bg-card rounded-xl p-4 space-y-2">
-              <p className="text-[10px] text-muted-foreground leading-relaxed">
+              <p className="text-10 text-muted-foreground leading-relaxed">
                 {trx('ℹ️ File được <0>trích xuất nội dung text</0> và lưu tại máy. Khi AI trả lời, nội dung text sẽ được nạp vào system prompt - <1>không gửi file gốc lên AI</1>. Hỗ trợ: TXT, MD, CSV, JSON, HTML, XML, YAML, LOG (tối đa ~100KB text/file).', { 0: <strong className="text-muted-foreground" />, 1: <strong className="text-muted-foreground" /> })}
               </p>
               {files.length > 0 && (
@@ -1096,7 +1093,7 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
                     <div key={f.id} className="flex items-center gap-2 bg-muted/50 rounded-lg px-3 py-2">
                       <span className="text-sm"><FileTextIcon className="w-4 h-4" /></span>
                       <span className="text-xs text-foreground flex-1 truncate">{f.fileName}</span>
-                      <span className="text-[10px] text-muted-foreground flex-shrink-0">{formatFileSize(f.fileSize)}</span>
+                      <span className="text-10 text-muted-foreground flex-shrink-0">{formatFileSize(f.fileSize)}</span>
                       {f.contentText ? (
                         <span className="text-green-500 flex-shrink-0"><CheckIcon className="w-3.5 h-3.5" /></span>
                       ) : (
@@ -1109,7 +1106,7 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
                 </div>
               )}
               <button onClick={handleUploadFile} disabled={uploadingFile || !savedId}
-                className="w-full py-2 border-2 border-dashed border-input hover:border-blue-500 rounded-lg text-xs text-muted-foreground hover:text-blue-400 transition-colors disabled:opacity-50">
+                className="w-full py-2 border-2 border-dashed border-input hover:border-blue-500 rounded-lg text-xs text-muted-foreground hover:text-blue-400 transition-colors disabled:opacity-50 press">
                 {uploadingFile ? <>{trx('<0/> Đang tải...', { 0: <Spinner size={3} /> })}</> : savedId ? <>{trx('<0/> Chọn file để tải lên', { 0: <PaperclipIcon className="w-3.5 h-3.5 inline" /> })}</> : tr('Lưu trợ lý trước')}
               </button>
             </div>
@@ -1128,7 +1125,7 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
                 <input type="range" min="0" max="2" step="0.1" value={temperature}
                   onChange={e => setTemperature(parseFloat(e.target.value))}
                   className="w-full accent-blue-500"/>
-                <div className="flex justify-between text-[10px] text-muted-foreground">
+                <div className="flex justify-between text-10 text-muted-foreground">
                   <span>{tr('Chính xác (0)')}</span><span>{tr('Sáng tạo (2)')}</span>
                 </div>
               </div>
@@ -1136,18 +1133,18 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
               {/* Max tokens */}
               <div>
                 <label className="block text-xs text-muted-foreground mb-1">{tr('Max tokens')}</label>
-                <input type="number" min={50} max={8000} step={50} value={maxTokens}
-                  onChange={e => setMaxTokens(Math.max(50, parseInt(e.target.value) || 1000))}
+                <NumberInput value={String(maxTokens)}
+                  onChange={digits => setMaxTokens(Math.min(8000, Math.max(50, Number(digits) || 1000)))}
                   className="w-full bg-muted border border-input rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:border-blue-500"/>
               </div>
 
               {/* Context message count */}
               <div>
                 <label className="block text-xs text-muted-foreground mb-1">{tr('Số tin nhắn lịch sử (ngữ cảnh)')}</label>
-                <input type="number" min={1} max={100} step={1} value={contextMessageCount}
-                  onChange={e => setContextMessageCount(Math.max(1, Math.min(100, parseInt(e.target.value) || 30)))}
+                <NumberInput value={String(contextMessageCount)}
+                  onChange={digits => setContextMessageCount(Math.max(1, Math.min(100, Number(digits) || 30)))}
                   className="w-full bg-muted border border-input rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:border-blue-500"/>
-                <p className="text-[10px] text-muted-foreground mt-1">
+                <p className="text-10 text-muted-foreground mt-1">
                   {tr('Số tin nhắn gần nhất được nạp làm ngữ cảnh cho AI khi gợi ý và trả lời. Mặc định 30.')}
                 </p>
               </div>
@@ -1156,26 +1153,23 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
               {!isPluginPlatform && (
               <div>
                 <label className="block text-xs text-muted-foreground mb-1">{tr('Base URL (tuỳ chọn)')}</label>
-                <input type="text" value={baseUrl} onChange={e => setBaseUrl(e.target.value)}
+                <Input type="text" value={baseUrl} onChange={e => setBaseUrl(e.target.value)}
                   placeholder={platform === '9router' ? 'http://localhost:20128' : platform === 'openrouter' ? 'https://openrouter.ai/api' : 'https://api.custom-proxy.com'}
-                  className="w-full bg-muted border border-input rounded-lg px-3 py-2 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500"/>
-                <p className="text-[10px] text-muted-foreground mt-1">
+                  className="w-full"/>
+                <p className="text-10 text-muted-foreground mt-1">
                   {tr('Ghi đè endpoint API. Để trống để dùng URL mặc định. Hữu ích khi dùng proxy như 9Router, OpenRouter, hoặc các API gateway khác.')}
                 </p>
               </div>
               )}
 
               {/* Default toggle */}
-              <label className="flex items-center gap-3 cursor-pointer py-1">
-                <div className={`relative w-10 h-5 rounded-full transition-colors ${isDefault ? 'bg-blue-600' : 'bg-accent'}`}
-                  onClick={() => setIsDefault(!isDefault)}>
-                  <div className={`absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${isDefault ? 'translate-x-5' : ''}`}/>
-                </div>
-                <div>
-                  <span className="text-sm text-foreground">{tr('Đặt làm trợ lý mặc định')}</span>
-                  <p className="text-[10px] text-muted-foreground">{tr('Dùng khi tài khoản chưa được gán trợ lý riêng')}</p>
-                </div>
-              </label>
+              <Switch
+                className="py-1"
+                checked={isDefault}
+                onCheckedChange={setIsDefault}
+                label={tr('Đặt làm trợ lý mặc định')}
+                description={tr('Dùng khi tài khoản chưa được gán trợ lý riêng')}
+              />
             </div>
           </div>
 
@@ -1191,18 +1185,18 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
 
         {/* ─── RIGHT: Chat Preview (collapsible) ───────────────────── */}
         {showChatPanel && (
-        <div className="w-[320px] flex-shrink-0 border-l border-border flex flex-col bg-card">
+        <div className="w-80 flex-shrink-0 border-l border-border flex flex-col bg-card">
           {/* Chat header */}
           <div className="px-4 py-3 border-b border-border flex-shrink-0">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-foreground">{trx('<0/> Chat thử', { 0: <ChatIcon className="w-4 h-4 inline" /> })}</h3>
               {chatMessages.length > 0 && (
                 <button onClick={() => setChatMessages([])}
-                  className="text-[10px] text-muted-foreground hover:text-foreground/80 transition-colors">{trx('<0/> Xóa', { 0: <TrashIcon className="w-4 h-4 inline" /> })}
+                  className="text-10 text-muted-foreground hover:text-foreground/80 transition-colors">{trx('<0/> Xóa', { 0: <TrashIcon className="w-4 h-4 inline" /> })}
                 </button>
               )}
             </div>
-            <p className="text-[10px] text-muted-foreground mt-0.5">
+            <p className="text-10 text-muted-foreground mt-0.5">
               {savedId ? tr('Trò chuyện trực tiếp để kiểm tra trợ lý') : tr('Lưu trợ lý trước để chat thử')}
             </p>
           </div>
@@ -1211,7 +1205,7 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
           <div ref={chatScrollRef} className="flex-1 overflow-y-auto p-3 space-y-3">
             {chatMessages.length === 0 && savedId && (
               <div className="text-center py-10">
-                <div className="text-3xl mb-2">{currentPlatform.icon}</div>
+                <div className="mb-2 flex justify-center"><AIPlatformLogo platform={platform} size={48} className="rounded-xl" /></div>
                 <p className="text-xs text-muted-foreground">{tr('Gửi tin nhắn để test trợ lý AI')}</p>
               </div>
             )}
@@ -1251,7 +1245,7 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
                     <div className="mt-1.5 pt-1.5 border-t border-border/50 space-y-1">
                       {/* Token details */}
                       {(msg.totalTokens || 0) > 0 && (
-                        <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[9px] font-mono">
+                        <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-9 font-mono">
                           <span className="text-blue-400">{trx('Prompt: {{v1}} tk', { v1: msg.promptTokens?.toLocaleString() })}</span>
                           <span className="text-green-400">{trx('Response: {{v1}} tk', { v1: msg.completionTokens?.toLocaleString() })}</span>
                           <span className="text-muted-foreground">{trx('Tổng: {{v1}} tk', { v1: msg.totalTokens?.toLocaleString() })}</span>
@@ -1264,17 +1258,17 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
                             : msg.content;
                           navigator.clipboard.writeText(textToCopy);
                         }}
-                          className="text-[10px] px-2 py-0.5 rounded bg-muted text-muted-foreground hover:text-foreground transition-colors">{trx('<0/> Copy', { 0: <ClipboardListIcon className="w-4 h-4 inline" /> })}
+                          className="text-10 px-2 py-0.5 rounded bg-muted text-muted-foreground hover:text-foreground transition-colors press">{trx('<0/> Copy', { 0: <ClipboardListIcon className="w-4 h-4 inline" /> })}
                         </button>
                         <button onClick={() => setExpandedMsgIdx(expandedMsgIdx === i ? null : i)}
-                          className="text-[10px] px-2 py-0.5 rounded bg-muted text-muted-foreground hover:text-foreground transition-colors">
+                          className="text-10 px-2 py-0.5 rounded bg-muted text-muted-foreground hover:text-foreground transition-colors press">
                           {expandedMsgIdx === i ? <>{trx('<0/> Ẩn chi tiết', { 0: <ChevronUpIcon className="w-3 h-3 inline" /> })}</> : <>{trx('<0/> Chi tiết', { 0: <ChevronDownIcon className="w-3 h-3 inline" /> })}</>}
                         </button>
                       </div>
                       {expandedMsgIdx === i && (
-                        <div className="mt-1 p-2 rounded bg-card border border-border text-[10px] space-y-1 max-h-40 overflow-y-auto">
+                        <div className="mt-1 p-2 rounded bg-card border border-border text-10 space-y-1 max-h-40 overflow-y-auto">
                           <p className="text-muted-foreground font-semibold">{tr('Prompt đã gửi:')}</p>
-                          <pre className="text-muted-foreground whitespace-pre-wrap break-word text-[9px]">
+                          <pre className="text-muted-foreground whitespace-pre-wrap break-word text-9">
                             {chatMessages.slice(0, i).map(m => `[${m.role}] ${m.content}`).join('\n')}
                           </pre>
                         </div>
@@ -1311,8 +1305,8 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
                   style={{ minHeight: '1.5rem' }}
                 />
                 <button onClick={handleChatSend} disabled={chatLoading || !chatInput.trim()}
-                  className="w-7 h-7 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 flex items-center justify-center text-white transition-colors flex-shrink-0">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                  className="w-7 h-7 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 flex items-center justify-center text-white transition-colors flex-shrink-0 press-sm">
+                  <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="currentColor">
                     <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/>
                   </svg>
                 </button>
@@ -1324,14 +1318,14 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
 
         {/* ─── RIGHT: Usage Report Panel ───────────────────────────── */}
         {showReport && savedId && (
-        <div className="w-[420px] flex-shrink-0 border-l border-border flex flex-col bg-card">
+        <div className="w-[26.25rem] flex-shrink-0 border-l border-border flex flex-col bg-card">
           <div className="px-4 py-3 border-b border-border flex-shrink-0">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-foreground">{trx('<0/> Báo cáo sử dụng', { 0: <ChartIcon className="w-4 h-4 inline" /> })}</h3>
-              <button onClick={() => loadReport()} className="text-[10px] text-muted-foreground hover:text-foreground/80 transition-colors">{trx('<0/> Tải lại', { 0: <RefreshIcon className="w-4 h-4 inline" /> })}
+              <button onClick={() => loadReport()} className="text-10 text-muted-foreground hover:text-foreground/80 transition-colors">{trx('<0/> Tải lại', { 0: <RefreshIcon className="w-4 h-4 inline" /> })}
               </button>
             </div>
-            <p className="text-[10px] text-muted-foreground mt-0.5">{tr('Token sử dụng theo ngày (30 ngày gần nhất)')}</p>
+            <p className="text-10 text-muted-foreground mt-0.5">{tr('Token sử dụng theo ngày (30 ngày gần nhất)')}</p>
           </div>
 
           <div className="flex-1 overflow-y-auto p-3 space-y-3">
@@ -1346,15 +1340,15 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
                   <div className="grid grid-cols-3 gap-2">
                     <div className="bg-card rounded-lg p-2.5 text-center">
                       <p className="text-lg font-bold text-foreground">{usageStats.reduce((s, r) => s + r.request_count, 0).toLocaleString()}</p>
-                      <p className="text-[10px] text-muted-foreground">{tr('Tổng requests')}</p>
+                      <p className="text-10 text-muted-foreground">{tr('Tổng requests')}</p>
                     </div>
                     <div className="bg-card rounded-lg p-2.5 text-center">
                       <p className="text-lg font-bold text-blue-400">{usageStats.reduce((s, r) => s + r.total_prompt_tokens, 0).toLocaleString()}</p>
-                      <p className="text-[10px] text-muted-foreground">{tr('Prompt tokens')}</p>
+                      <p className="text-10 text-muted-foreground">{tr('Prompt tokens')}</p>
                     </div>
                     <div className="bg-card rounded-lg p-2.5 text-center">
                       <p className="text-lg font-bold text-green-400">{usageStats.reduce((s, r) => s + r.total_completion_tokens, 0).toLocaleString()}</p>
-                      <p className="text-[10px] text-muted-foreground">{tr('Response tokens')}</p>
+                      <p className="text-10 text-muted-foreground">{tr('Response tokens')}</p>
                     </div>
                   </div>
                 )}
@@ -1368,9 +1362,9 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
                     <div className="space-y-1">
                       {usageStats.map((s, i) => (
                         <div key={i} className="flex items-center gap-2 bg-card rounded-lg px-3 py-2">
-                          <span className="text-[11px] text-muted-foreground font-mono w-20 flex-shrink-0">{s.day}</span>
+                          <span className="text-11 text-muted-foreground font-mono w-20 flex-shrink-0">{s.day}</span>
                           <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2 text-[10px]">
+                            <div className="flex items-center gap-2 text-10">
                               <span className="text-foreground font-medium">{trx('{{request_count}} req', { request_count: s.request_count })}</span>
                               <span className="text-blue-400">{trx('{{v1}} in', { v1: s.total_prompt_tokens.toLocaleString() })}</span>
                               <span className="text-green-400">{trx('{{v1}} out', { v1: s.total_completion_tokens.toLocaleString() })}</span>
@@ -1393,21 +1387,21 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
                       {usageLogs.map((log: any, i: number) => (
                         <details key={i} className="bg-card rounded-lg overflow-hidden group">
                           <summary className="flex items-center gap-2 px-3 py-2 cursor-pointer hover:bg-card transition-colors">
-                            <span className="text-[10px] text-muted-foreground font-mono flex-shrink-0">
+                            <span className="text-10 text-muted-foreground font-mono flex-shrink-0">
                               {new Date(log.created_at).toLocaleString(appLocale(), { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })}
                             </span>
-                            <span className="text-[10px] text-muted-foreground flex-1 truncate">{log.model}</span>
-                            <span className="text-[10px] text-blue-400 flex-shrink-0">{log.prompt_tokens}→</span>
-                            <span className="text-[10px] text-green-400 flex-shrink-0">←{log.completion_tokens}</span>
+                            <span className="text-10 text-muted-foreground flex-1 truncate">{log.model}</span>
+                            <span className="text-10 text-blue-400 flex-shrink-0">{log.prompt_tokens}→</span>
+                            <span className="text-10 text-green-400 flex-shrink-0">←{log.completion_tokens}</span>
                           </summary>
                           <div className="px-3 pb-2 space-y-1.5">
                             <div>
-                              <p className="text-[9px] text-muted-foreground font-semibold">{tr('Prompt:')}</p>
-                              <pre className="text-[9px] text-muted-foreground whitespace-pre-wrap break-word bg-card rounded p-1.5 max-h-24 overflow-y-auto">{log.prompt_text?.substring(0, 500)}</pre>
+                              <p className="text-9 text-muted-foreground font-semibold">{tr('Prompt:')}</p>
+                              <pre className="text-9 text-muted-foreground whitespace-pre-wrap break-word bg-card rounded p-1.5 max-h-24 overflow-y-auto">{log.prompt_text?.substring(0, 500)}</pre>
                             </div>
                             <div>
-                              <p className="text-[9px] text-muted-foreground font-semibold">{tr('Response:')}</p>
-                              <pre className="text-[9px] text-foreground/80 whitespace-pre-wrap break-word bg-card rounded p-1.5 max-h-24 overflow-y-auto">{log.response_text?.substring(0, 500)}</pre>
+                              <p className="text-9 text-muted-foreground font-semibold">{tr('Response:')}</p>
+                              <pre className="text-9 text-foreground/80 whitespace-pre-wrap break-word bg-card rounded p-1.5 max-h-24 overflow-y-auto">{log.response_text?.substring(0, 500)}</pre>
                             </div>
                           </div>
                         </details>
@@ -1426,19 +1420,19 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
       <div className="px-6 py-3 border-t border-border flex-shrink-0 flex items-center gap-3">
         {savedId && (
           <button onClick={handleDelete} disabled={deleting}
-            className="px-3 py-2 text-sm rounded-lg text-red-400 hover:bg-red-900/30 border border-red-800/40 transition-colors">
+            className="px-3 py-2 text-sm rounded-lg text-red-400 hover:bg-red-900/30 border border-red-800/40 transition-colors press">
             {deleting ? tr('Đang xóa...') : <>{trx('<0/> Xóa', { 0: <TrashIcon className="w-4 h-4 inline" /> })}</>}
           </button>
         )}
         <div className="flex-1"/>
         {savedId && (
           <button onClick={handleTest} disabled={testing}
-            className="px-4 py-2 text-sm rounded-lg bg-muted hover:bg-accent text-foreground transition-colors flex">
+            className="px-4 py-2 text-sm rounded-lg bg-muted hover:bg-accent text-foreground transition-colors flex press">
             {testing ? <>{trx('<0/> Đang test...', { 0: <Spinner size={3} className="mr-1" /> })}</> : <>{trx('<0/> Test kết nối', { 0: <SearchIcon className="w-4 h-4 inline mr-1" /> })}</>}
           </button>
         )}
         <button onClick={handleSave} disabled={saving}
-          className="px-4 py-2 text-sm rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition-colors">
+          className="px-4 py-2 text-sm rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition-colors press">
           {saving ? tr('Đang lưu...') : savedId ? tr('Cập nhật') : tr('Tạo trợ lý')}
         </button>
       </div>

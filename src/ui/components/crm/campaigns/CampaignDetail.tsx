@@ -7,7 +7,7 @@ import DataAccessor from '@/lib/data/DataAccessor';
 import ipc from '@/lib/ipc';
 import { cn } from '@/lib/cn';
 import { showConfirm } from '@/components/common/ConfirmDialog';
-import { Badge, Button, EmptyState, Input, Tooltip } from '@/components/ui';
+import { Badge, Button, Card, EmptyState, Input, Tabs, TabsContent, TabsList, TabsTrigger, Tooltip } from '@/components/ui';
 import {
   AlertIcon, CalendarIcon, ChartIcon, ClockIcon, DownloadIcon, EditIcon, PauseIcon, PlayIcon, PlusIcon,
   RefreshIcon, SearchIcon, TrashIcon, UsersIcon,
@@ -49,6 +49,9 @@ import { engagementNotes, engagementPercents, formatRate } from '@/lib/analytics
 import type { CampaignEngagementReport, EngagementFilter } from '../../../../shared/analytics/messageEngagement';
 import TargetSelector from './TargetSelector';
 import CampaignCreateModal from './CampaignCreateModal';
+import CampaignSendLog from './CampaignSendLog';
+import { DailySendChart, StatusDonut, TopErrors, type SendDayCount } from './CampaignOverviewCharts';
+import { useFrameRem } from '@/hooks/layout/useFrameRem';
 import {
   CampaignContentPreview, CampaignProgressBar, CampaignSendOptionsControl, CampaignTypeTile, ContactAvatar,
   type CampaignGroupRef,
@@ -114,7 +117,7 @@ const CONTACT_FILTERS: Array<{ value: ContactFilter; label: string; count: (stat
 
 function MetaItem({ icon, title, children }: { icon?: React.ReactNode; title?: string; children: React.ReactNode }) {
   return (
-    <span className="inline-flex items-center gap-1.5" title={title}>
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap" title={title}>
       {icon && <span className="text-subtle-foreground">{icon}</span>}
       {children}
     </span>
@@ -123,16 +126,16 @@ function MetaItem({ icon, title, children }: { icon?: React.ReactNode; title?: s
 
 function StatTile({ label, value, tone, note }: { label: string; value: number; tone?: 'success' | 'destructive'; note?: string }) {
   return (
-    <div className="rounded-lg bg-muted/60 px-3 py-2">
-      <p className="text-[11px] text-muted-foreground">{label}</p>
+    <Card className="px-4 py-3">
+      <p className="text-11 text-muted-foreground">{label}</p>
       <p className={cn(
         'mt-0.5 text-lg font-semibold leading-6 tabular-nums',
         tone === 'success' ? 'text-success' : tone === 'destructive' ? 'text-destructive' : 'text-foreground',
       )}>
         {value.toLocaleString(appLocale())}
-        {note && <span className="ml-1.5 text-[11px] font-normal text-info">{note}</span>}
+        {note && <span className="ml-1.5 text-11 font-normal text-info">{note}</span>}
       </p>
-    </div>
+    </Card>
   );
 }
 
@@ -141,18 +144,18 @@ function EngagementTile({ label, percent, count, base, barClass }: {
   label: string; percent: number | null; count: number; base: number; barClass: string;
 }) {
   return (
-    <div className="rounded-lg bg-muted/60 px-3 py-2">
+    <Card className="px-4 py-3">
       <div className="flex items-baseline justify-between gap-2">
-        <p className="text-[11px] text-muted-foreground">{label}</p>
-        <p className="text-[11px] tabular-nums text-subtle-foreground">
+        <p className="text-11 text-muted-foreground">{label}</p>
+        <p className="text-11 tabular-nums text-subtle-foreground">
           {count.toLocaleString(appLocale())}/{base.toLocaleString(appLocale())}
         </p>
       </div>
       <p className="mt-0.5 text-lg font-semibold leading-6 tabular-nums text-foreground">{formatRate(percent)}</p>
       <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-border/60">
-        <div className={cn('h-full rounded-full transition-all', barClass)} style={{ width: `${Math.max(0, Math.min(100, percent ?? 0))}%` }} />
+        <div className={cn('h-full rounded-full transition-[width]', barClass)} style={{ width: `${Math.max(0, Math.min(100, percent ?? 0))}%` }} />
       </div>
-    </div>
+    </Card>
   );
 }
 
@@ -175,23 +178,23 @@ const ContactRow = React.memo(function ContactRow({ contact, engagementLevel, re
     <li className="group flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-muted/50">
       <ContactAvatar src={contact.avatar} name={name} className="h-8 w-8" />
       <div className="min-w-0 flex-1">
-        <p className="truncate text-[13px] font-medium text-foreground">{name}</p>
-        {secondary && <p className="truncate font-mono text-[11px] text-subtle-foreground">{secondary}</p>}
+        <p className="truncate text-13 font-medium text-foreground">{name}</p>
+        {secondary && <p className="truncate font-mono text-11 text-subtle-foreground">{secondary}</p>}
         {status === 'failed' && contact.error && (
-          <p className="mt-0.5 line-clamp-2 text-[11px] text-destructive" title={contact.error}>{contact.error}</p>
+          <p className="mt-0.5 line-clamp-2 text-11 text-destructive" title={contact.error}>{contact.error}</p>
         )}
         {partialError && (
-          <p className="mt-0.5 line-clamp-2 text-[11px] text-warning" title={partialError}>{partialError}</p>
+          <p className="mt-0.5 line-clamp-2 text-11 text-warning" title={partialError}>{partialError}</p>
         )}
       </div>
       <div className="flex shrink-0 flex-col items-end gap-0.5">
         <Badge size="sm" variant={meta.tone} dot className={status === 'sending' ? 'animate-pulse' : undefined}>{meta.label}</Badge>
-        {contact.sent_at > 0 && <span className="text-[11px] tabular-nums text-subtle-foreground">{formatSentAt(contact.sent_at)}</span>}
+        {contact.sent_at > 0 && <span className="text-11 tabular-nums text-subtle-foreground">{formatSentAt(contact.sent_at)}</span>}
       </div>
       {removable && (
         <button type="button" onClick={() => onRemove(contact.contact_id)} disabled={disabled}
           aria-label={tr('Xoá khỏi chiến dịch')} title={tr('Xoá khỏi chiến dịch')}
-          className="shrink-0 rounded-md p-1.5 text-subtle-foreground opacity-0 transition hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100 disabled:pointer-events-none">
+          className="shrink-0 rounded-md p-1.5 text-subtle-foreground opacity-0 transition hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100 disabled:pointer-events-none press-sm">
           <TrashIcon className="h-3.5 w-3.5" />
         </button>
       )}
@@ -200,6 +203,12 @@ const ContactRow = React.memo(function ContactRow({ contact, engagementLevel, re
 });
 
 export default function CampaignDetail({ campaign, zaloId, channel, allLabels, localLabels, localLabelThreadMap, onStatusChange, onAddContacts, onUpdate, onCreateFromContacts }: CampaignDetailProps) {
+  // Columns follow the frame width (in rem), not the screen: the detail panel sits beside the campaign list
+  const [frameRef, frameRem] = useFrameRem<HTMLDivElement>();
+  const wideTiles = frameRem >= 34;
+  const wideCharts = frameRem >= 46;
+  // Narrow frame: no type tile, actions on their own row under the badges, name may wrap to 2 lines
+  const narrow = frameRem < 30;
   const [contacts, setContacts] = useState<any[]>([]);
   /** Campaign the `contacts` array belongs to (avoids showing the previous campaign's rows while switching). */
   const [contactsFor, setContactsFor] = useState<number | null>(null);
@@ -208,6 +217,8 @@ export default function CampaignDetail({ campaign, zaloId, channel, allLabels, l
   const [showTargetSelector, setShowTargetSelector] = useState(false);
   const [showEdit, setShowEdit] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  // Selected detail tab: kept while switching between campaigns
+  const [tab, setTab] = useState('overview');
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<ContactFilter>('all');
   const [visibleCount, setVisibleCount] = useState(CONTACT_PAGE);
@@ -240,6 +251,30 @@ export default function CampaignDetail({ campaign, zaloId, channel, allLabels, l
     }
   }, [campaign.id]);
 
+  // Per-day send counts (sent + failed) come from the send log: failed contacts carry no sent_at
+  const [sendByDay, setSendByDay] = useState<SendDayCount[] | null>(null);
+  const countsSeq = useRef(0);
+  const countsTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const loadSendCounts = useCallback(async () => {
+    const seq = ++countsSeq.current;
+    try {
+      const res = await DataAccessor.getSendLog({ zaloId, opts: { campaignId: campaign.id, withCounts: true, countsOnly: true } });
+      if (seq !== countsSeq.current) return;
+      setSendByDay(res?.success && res.counts?.byDay ? res.counts.byDay : null);
+    } catch {
+      if (seq === countsSeq.current) setSendByDay(null);
+    }
+  }, [zaloId, campaign.id]);
+  const scheduleSendCounts = useCallback(() => {
+    if (countsTimer.current) return;
+    countsTimer.current = setTimeout(() => { countsTimer.current = null; void loadSendCounts(); }, 1500);
+  }, [loadSendCounts]);
+  useEffect(() => {
+    setSendByDay(null);
+    void loadSendCounts();
+    return () => { if (countsTimer.current) { clearTimeout(countsTimer.current); countsTimer.current = null; } };
+  }, [loadSendCounts]);
+
   const loadEngagement = useCallback(async () => {
     const seq = ++engagementSeq.current;
     setEngagementLoading(true);
@@ -269,6 +304,7 @@ export default function CampaignDetail({ campaign, zaloId, channel, allLabels, l
   useEffect(() => {
     const unsubUpdate = ipc.on?.('crm:queueUpdate', (data: any) => {
       if (data.campaignId !== campaign.id) return;
+      scheduleSendCounts();
       setContacts(prev => prev.map(c =>
         c.contact_id === data.contactId
           ? { ...c, status: data.status, sent_at: data.status === 'sent' ? Date.now() : c.sent_at, error: data.error || '' }
@@ -276,10 +312,10 @@ export default function CampaignDetail({ campaign, zaloId, channel, allLabels, l
       ));
     });
     const unsubDone = ipc.on?.('crm:campaignDone', (data: any) => {
-      if (data.campaignId === campaign.id) { loadContacts(); void loadEngagement(); }
+      if (data.campaignId === campaign.id) { loadContacts(); void loadEngagement(); scheduleSendCounts(); }
     });
     return () => { unsubUpdate?.(); unsubDone?.(); };
-  }, [campaign.id, loadContacts, loadEngagement]);
+  }, [campaign.id, loadContacts, loadEngagement, scheduleSendCounts]);
 
   const contactsReady = contactsFor === campaign.id;
   const status = campaignStatusOf(campaign.status);
@@ -520,18 +556,37 @@ export default function CampaignDetail({ campaign, zaloId, channel, allLabels, l
     );
   };
 
+  const headerActions = (
+    <div className={narrow ? 'mt-2 flex flex-wrap items-center gap-2' : 'flex flex-shrink-0 items-center gap-2'}>
+            {editable && onUpdate && (
+              <Button variant="outline" size="sm" leftIcon={<EditIcon className="h-4 w-4" />} onClick={() => setShowEdit(true)}>{tr('Sửa')}</Button>
+            )}
+            {status === 'draft' && (
+              <Button size="sm" leftIcon={<PlayIcon className="h-4 w-4" />} onClick={() => onStatusChange(campaign.id, 'active')}>{tr('Bắt đầu')}</Button>
+            )}
+            {status === 'active' && (
+              <Button variant="secondary" size="sm" leftIcon={<PauseIcon className="h-4 w-4" />} onClick={() => onStatusChange(campaign.id, 'paused')}>{tr('Tạm dừng')}</Button>
+            )}
+            {status === 'paused' && (
+              <Button size="sm" leftIcon={<PlayIcon className="h-4 w-4" />} onClick={() => onStatusChange(campaign.id, 'active')}>{tr('Tiếp tục')}</Button>
+            )}
+    </div>
+  );
+
   return (
-    <div className="flex flex-1 flex-col overflow-hidden bg-background">
-      {/* ── Header: name, settings, actions, progress ── */}
-      <div className="flex-shrink-0 border-b border-border bg-card px-5 py-4">
+    <div ref={frameRef} className="flex flex-1 flex-col overflow-hidden bg-background">
+      <Tabs value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col">
+      {/* ── Header: name, settings, actions ── */}
+      <div className="flex-shrink-0 bg-card px-5 pt-4">
         <div className="flex items-start gap-3">
-          <CampaignTypeTile type={type} status={status} className="h-10 w-10 rounded-xl" iconClassName="h-5 w-5" />
+          {!narrow && <CampaignTypeTile type={type} status={status} className="h-10 w-10 rounded-xl" iconClassName="h-5 w-5" />}
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="min-w-0 truncate text-base font-semibold text-foreground" title={campaign.name}>{campaign.name}</h3>
+              <h3 className={cn('min-w-0 text-base font-semibold text-foreground', narrow ? 'line-clamp-2 break-words' : 'truncate')} title={campaign.name}>{campaign.name}</h3>
               <Badge size="sm" variant={statusMeta.tone} dot>{statusMeta.label}</Badge>
               <Badge size="sm" variant="outline" className="font-normal text-muted-foreground">{CAMPAIGN_TYPE_LABEL[type]}</Badge>
             </div>
+            {narrow && headerActions}
             <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
               <MetaItem icon={<ClockIcon className="h-3.5 w-3.5" />} title={tr('Thời gian chờ ngẫu nhiên giữa hai liên hệ')}>
                 {trx('Giãn cách {{v1}}', { v1: formatDelayRange(delayMin, delayMax) })}
@@ -548,20 +603,7 @@ export default function CampaignDetail({ campaign, zaloId, channel, allLabels, l
               {campaign.created_at > 0 && <span className="text-subtle-foreground">{trx('Tạo {{v1}}', { v1: formatDay(campaign.created_at) })}</span>}
             </div>
           </div>
-          <div className="flex flex-shrink-0 items-center gap-2">
-            {editable && onUpdate && (
-              <Button variant="outline" size="sm" leftIcon={<EditIcon className="h-4 w-4" />} onClick={() => setShowEdit(true)}>{tr('Sửa')}</Button>
-            )}
-            {status === 'draft' && (
-              <Button size="sm" leftIcon={<PlayIcon className="h-4 w-4" />} onClick={() => onStatusChange(campaign.id, 'active')}>{tr('Bắt đầu')}</Button>
-            )}
-            {status === 'active' && (
-              <Button variant="secondary" size="sm" leftIcon={<PauseIcon className="h-4 w-4" />} onClick={() => onStatusChange(campaign.id, 'paused')}>{tr('Tạm dừng')}</Button>
-            )}
-            {status === 'paused' && (
-              <Button size="sm" leftIcon={<PlayIcon className="h-4 w-4" />} onClick={() => onStatusChange(campaign.id, 'active')}>{tr('Tiếp tục')}</Button>
-            )}
-          </div>
+          {!narrow && headerActions}
         </div>
 
         {autoStopped && (
@@ -576,136 +618,126 @@ export default function CampaignDetail({ campaign, zaloId, channel, allLabels, l
           </div>
         )}
 
-        <div className="mt-4 grid grid-cols-2 gap-2 md:grid-cols-4">
-          <StatTile label={tr('Tổng liên hệ')} value={stats.total} />
-          <StatTile label={tr('Đã gửi')} value={stats.sent} tone={stats.sent > 0 ? 'success' : undefined}
-            note={stats.partial > 0 ? tr('{{partial}} lỗi một phần', { partial: stats.partial }) : undefined} />
-          <StatTile label={tr('Đang chờ')} value={stats.waiting} note={stats.sending > 0 ? tr('{{sending}} đang gửi', { sending: stats.sending }) : undefined} />
-          <StatTile label={tr('Lỗi')} value={stats.failed} tone={stats.failed > 0 ? 'destructive' : undefined} />
-        </div>
-
-        {stats.total > 0 && (
-          <div className="mt-3">
-            <div className="mb-1.5 flex items-center justify-between gap-3 text-[11px] text-muted-foreground">
-              <span className="min-w-0 truncate">
-                {trx('Đã xử lý {{v1}}/{{v2}} liên hệ', { v1: (stats.sent + stats.failed).toLocaleString(appLocale()), v2: stats.total.toLocaleString(appLocale()) })}
-                {dailyLimit > 0 && <> {trx('· Hôm nay {{sentToday}}/{{dailyLimit}}', { sentToday: stats.sentToday, dailyLimit })}</>}
-                {dailyLimitReached && <span className="text-warning"> {trx('· Đủ giới hạn hôm nay, chạy tiếp lúc {{startTime}} ngày mai', { startTime })}</span>}
-              </span>
-              <span className="shrink-0 font-semibold tabular-nums text-foreground">{stats.processedPercent}%</span>
-            </div>
-            <CampaignProgressBar total={stats.total} sent={stats.sent} failed={stats.failed} className="h-2" />
-          </div>
-        )}
-
-        {engagementReady && engagement && engagement.counts.sent > 0 && (() => {
-          const counts = engagement.counts;
-          const percents = engagementPercents(counts);
-          return (
-            <div className="mt-3 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-subtle-foreground">{tr('Hiệu quả tin đã gửi')}</p>
-                <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" disabled={engagementLoading}
-                  leftIcon={<RefreshIcon className={cn('h-3.5 w-3.5', engagementLoading && 'animate-spin')} />}
-                  onClick={() => { void loadEngagement(); }}>
-                  {tr('Cập nhật')}
-                </Button>
-              </div>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                {engagement.sendsMessage && engagement.support.delivered && (
-                  <EngagementTile label={tr('Đã nhận')} percent={percents.delivered} count={counts.delivered} base={counts.deliveredBase} barClass="bg-primary" />
-                )}
-                {engagement.sendsMessage && (
-                  <EngagementTile label={tr('Đã xem')} percent={percents.seen} count={counts.seen} base={counts.sent} barClass="bg-info" />
-                )}
-                <EngagementTile label={tr('Đã phản hồi')} percent={percents.replied} count={counts.replied} base={counts.sent} barClass="bg-success" />
-              </div>
-              <p className="text-[11px] leading-relaxed text-subtle-foreground">
-                {engagementNotes([engagement.channel], { sendsMessage: engagement.sendsMessage }).join(' ')}
-              </p>
-            </div>
-          );
-        })()}
+        <TabsList className="-mx-5 mt-3 px-5">
+          <TabsTrigger value="overview">{tr('Tổng quan')}</TabsTrigger>
+          <TabsTrigger value="contacts" count={(contactsReady ? contacts.length : stats.total).toLocaleString(appLocale())}>{tr('Danh sách gửi')}</TabsTrigger>
+          <TabsTrigger value="content">{tr('Nội dung gửi')}</TabsTrigger>
+          <TabsTrigger value="log">{tr('Log gửi tin')}</TabsTrigger>
+        </TabsList>
       </div>
 
-      {/* ── Body: content preview + contacts (side by side from xl, stacked + scrollable below) ── */}
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 xl:flex-row xl:overflow-hidden">
-        <section className="flex max-h-72 flex-shrink-0 flex-col overflow-hidden rounded-xl border border-border bg-card xl:max-h-none xl:min-h-0 xl:w-80">
-          <header className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
-            <h4 className="text-sm font-semibold text-foreground">{tr('Nội dung gửi')}</h4>
-            {actionSteps > 1 && <span className="text-[11px] text-muted-foreground">{trx('{{actionSteps}} bước cho mỗi liên hệ', { actionSteps })}</span>}
-          </header>
-          <div className="min-h-0 flex-1 overflow-y-auto p-4">
-            <CampaignContentPreview
-              steps={steps}
-              content={content}
-              friendMessage={campaign.friend_request_message || ''}
-              groups={groups}
-              formatting={formatting}
-              channel={channel || 'zalo'}
-              perMessageDelay={perMessageDelay}
-            />
+      {/* ── Tổng quan ── */}
+      <TabsContent value="overview" className="min-h-0 flex-1 overflow-y-auto">
+        {contactsReady && contacts.length === 0 ? (
+          <EmptyState icon={<UsersIcon className="h-6 w-6" />} title={tr('Chưa có liên hệ nào')}
+            description={editable ? tr('Thêm liên hệ từ CRM, nhãn hoặc danh sách số điện thoại để chiến dịch có người nhận.') : undefined}
+            action={<Button size="sm" leftIcon={editable ? <PlusIcon className="h-4 w-4" /> : undefined} onClick={() => { if (editable) setShowTargetSelector(true); else setTab('contacts'); }}>{editable ? tr('Thêm liên hệ') : tr('Danh sách gửi')}</Button>} />
+        ) : (
+        <div className="space-y-5 p-5">
+          <div className={cn('grid gap-2', wideTiles ? 'grid-cols-4' : 'grid-cols-2')}>
+            <StatTile label={tr('Tổng liên hệ')} value={stats.total} />
+            <StatTile label={tr('Đã gửi')} value={stats.sent} tone={stats.sent > 0 ? 'success' : undefined}
+              note={stats.partial > 0 ? tr('{{partial}} lỗi một phần', { partial: stats.partial }) : undefined} />
+            <StatTile label={tr('Đang chờ')} value={stats.waiting} note={stats.sending > 0 ? tr('{{sending}} đang gửi', { sending: stats.sending }) : undefined} />
+            <StatTile label={tr('Lỗi')} value={stats.failed} tone={stats.failed > 0 ? 'destructive' : undefined} />
           </div>
-          {showSendOptions && (
-            <div className="flex-shrink-0 space-y-2 border-t border-border px-4 py-3">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-subtle-foreground">{tr('Ảnh kèm chữ')}</p>
-                {savingSendOptions && <span className="text-[11px] text-muted-foreground">{tr('Đang lưu…')}</span>}
+          {stats.total > 0 && (
+            <div>
+              <div className="mb-1.5 flex items-center justify-between gap-3 text-11 text-muted-foreground">
+                <span className="min-w-0 truncate">
+                  {trx('Đã xử lý {{v1}}/{{v2}} liên hệ', { v1: (stats.sent + stats.failed).toLocaleString(appLocale()), v2: stats.total.toLocaleString(appLocale()) })}
+                  {dailyLimit > 0 && <> {trx('· Hôm nay {{sentToday}}/{{dailyLimit}}', { sentToday: stats.sentToday, dailyLimit })}</>}
+                  {dailyLimitReached && <span className="text-warning"> {trx('· Đủ giới hạn hôm nay, chạy tiếp lúc {{startTime}} ngày mai', { startTime })}</span>}
+                </span>
+                <span className="shrink-0 font-semibold tabular-nums text-foreground">{stats.processedPercent}%</span>
               </div>
-              <CampaignSendOptionsControl
-                value={content}
-                channel={channel || 'zalo'}
-                disabled={!editable || savingSendOptions}
-                onChange={patch => { void handleSendOptionsChange(patch); }}
-              />
-              {!editable && <p className="text-[11px] text-subtle-foreground">{tr('Tạm dừng chiến dịch để thay đổi')}</p>}
+              <CampaignProgressBar total={stats.total} sent={stats.sent} failed={stats.failed} className="h-2" />
             </div>
           )}
-        </section>
+          {stats.total > 0 && (
+            <div className={cn('grid gap-3', wideCharts ? 'grid-cols-3' : 'grid-cols-1')}>
+              <DailySendChart byDay={sendByDay} running={status === 'active' || status === 'paused'} className={wideCharts ? 'col-span-2' : undefined} />
+              <StatusDonut stats={stats} className={wideCharts && !sendByDay ? 'col-span-3' : undefined} />
+            </div>
+          )}
+          {engagementReady && engagement && engagement.counts.sent > 0 && (() => {
+            const counts = engagement.counts;
+            const percents = engagementPercents(counts);
+            return (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-11 font-semibold uppercase tracking-wide text-subtle-foreground">{tr('Hiệu quả tin đã gửi')}</p>
+                  <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" disabled={engagementLoading}
+                    leftIcon={<RefreshIcon className={cn('h-3.5 w-3.5', engagementLoading && 'animate-spin')} />}
+                    onClick={() => { void loadEngagement(); }}>
+                    {tr('Cập nhật')}
+                  </Button>
+                </div>
+                <div className={cn('grid gap-2', frameRem >= 30 ? 'grid-cols-3' : 'grid-cols-1')}>
+                  {engagement.sendsMessage && engagement.support.delivered && (
+                    <EngagementTile label={tr('Đã nhận')} percent={percents.delivered} count={counts.delivered} base={counts.deliveredBase} barClass="bg-primary" />
+                  )}
+                  {engagement.sendsMessage && (
+                    <EngagementTile label={tr('Đã xem')} percent={percents.seen} count={counts.seen} base={counts.sent} barClass="bg-info" />
+                  )}
+                  <EngagementTile label={tr('Đã phản hồi')} percent={percents.replied} count={counts.replied} base={counts.sent} barClass="bg-success" />
+                </div>
+                <p className="text-11 leading-relaxed text-subtle-foreground">
+                  {engagementNotes([engagement.channel], { sendsMessage: engagement.sendsMessage }).join(' ')}
+                </p>
+              </div>
+            );
+          })()}
+          {contactsReady && stats.failed > 0 && (
+            <TopErrors contacts={contacts} onPick={() => { setFilter('failed'); setTab('contacts'); }} />
+          )}
+        </div>
+        )}
+      </TabsContent>
 
-        <section className="flex min-h-[24rem] min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card xl:min-h-0">
-          <header className="flex items-center gap-2 border-b border-border px-4 py-2.5">
-            <h4 className="truncate text-sm font-semibold text-foreground">{tr('Danh sách liên hệ')}</h4>
-            <Badge size="sm" className="shrink-0">{(contactsReady ? contacts.length : stats.total).toLocaleString(appLocale())}</Badge>
-            <div className="flex flex-1 items-center justify-end gap-1">
-              {contactsReady && contacts.length > 0 && (
+      {/* ── Danh sách gửi ── */}
+      <TabsContent value="contacts" className={cn('flex min-h-0 flex-1 flex-col', narrow ? 'p-3' : 'p-4')}>
+        <Card className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          {contactsReady && contacts.length > 0 && (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-2 border-b border-border px-4 py-2">
+              <div className="relative w-full max-w-80 min-w-0 flex-1">
+                <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-subtle-foreground" />
+                <Input value={query} onChange={e => setQuery(e.target.value)} placeholder={tr('Tìm tên, UID, số điện thoại...')}
+                  className="h-8 pl-8 text-13" />
+              </div>
+              <div className="ml-auto flex shrink-0 items-center gap-1">
                 <Tooltip content={tr('Xuất danh sách ra file CSV')}>
                   <Button variant="ghost" size="icon" aria-label={tr('Xuất danh sách ra file CSV')} onClick={handleExport}
                     className="h-8 w-8 text-muted-foreground hover:text-foreground">
                     <DownloadIcon className="h-4 w-4" />
                   </Button>
                 </Tooltip>
-              )}
-              {editable && contactsReady && contacts.length > 0 && (
-                <Tooltip content={tr('Xoá tất cả liên hệ')}>
-                  <Button variant="ghost" size="icon" aria-label={tr('Xoá tất cả liên hệ')} disabled={deleting} onClick={handleDeleteAllContacts}
-                    className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive">
-                    <TrashIcon className="h-4 w-4" />
+                {editable && (
+                  <Tooltip content={tr('Xoá tất cả liên hệ')}>
+                    <Button variant="ghost" size="icon" aria-label={tr('Xoá tất cả liên hệ')} disabled={deleting} onClick={handleDeleteAllContacts}
+                      className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive">
+                      <TrashIcon className="h-4 w-4" />
+                    </Button>
+                  </Tooltip>
+                )}
+                {editable && (
+                  <Button variant="secondary" size="sm" leftIcon={<PlusIcon className="h-4 w-4" />} disabled={!contactsReady || loadError} title={!contactsReady || loadError ? tr('Chưa tải được danh sách liên hệ của chiến dịch — thử lại trước khi thêm') : undefined} onClick={() => setShowTargetSelector(true)}
+                    className="ml-1 shrink-0">
+                    {tr('Thêm liên hệ')}
                   </Button>
-                </Tooltip>
-              )}
-              {editable && (
-                <Button variant="secondary" size="sm" leftIcon={<PlusIcon className="h-4 w-4" />} disabled={!contactsReady || loadError} title={!contactsReady || loadError ? tr('Chưa tải được danh sách liên hệ của chiến dịch — thử lại trước khi thêm') : undefined} onClick={() => setShowTargetSelector(true)}
-                  className="ml-1 shrink-0">
-                  {tr('Thêm liên hệ')}
-                </Button>
-              )}
+                )}
+              </div>
             </div>
-          </header>
+          )}
 
           {contactsReady && contacts.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2">
-              <div className="relative w-full sm:w-60">
-                <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-subtle-foreground" />
-                <Input value={query} onChange={e => setQuery(e.target.value)} placeholder={tr('Tìm tên, UID, số điện thoại...')}
-                  className="h-8 pl-8 text-[13px]" />
-              </div>
               <div className="flex flex-wrap items-center gap-1">
                 {CONTACT_FILTERS.filter(option => !option.optional || option.count(stats) > 0 || filter === option.value).map(option => {
                   const active = filter === option.value;
                   return (
                     <button key={option.value} type="button" onClick={() => setFilter(option.value)} aria-pressed={active}
-                      className={cn(
+                      className={cn('press', 
                         'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors',
                         active ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
                       )}>
@@ -721,7 +753,7 @@ export default function CampaignDetail({ campaign, zaloId, channel, allLabels, l
                   const active = filter === value;
                   return (
                     <button key={value} type="button" onClick={() => setFilter(value)} aria-pressed={active}
-                      className={cn(
+                      className={cn('press', 
                         'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors',
                         active ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
                       )}>
@@ -743,8 +775,49 @@ export default function CampaignDetail({ campaign, zaloId, channel, allLabels, l
           )}
 
           <div className="min-h-0 flex-1 overflow-y-auto">{renderContactList()}</div>
-        </section>
-      </div>
+        </Card>
+      </TabsContent>
+
+      {/* ── Nội dung gửi ── */}
+      <TabsContent value="content" className="min-h-0 flex-1 overflow-y-auto">
+        <div className="max-w-2xl space-y-5 p-5">
+          {actionSteps > 1 && <p className="text-11 text-muted-foreground">{trx('{{actionSteps}} bước cho mỗi liên hệ', { actionSteps })}</p>}
+          <Card className="p-4">
+          <CampaignContentPreview
+            steps={steps}
+            content={content}
+            friendMessage={campaign.friend_request_message || ''}
+            groups={groups}
+            formatting={formatting}
+            channel={channel || 'zalo'}
+            perMessageDelay={perMessageDelay}
+          />
+          </Card>
+          {showSendOptions && (
+            <Card className="space-y-2 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-11 font-semibold uppercase tracking-wide text-subtle-foreground">{tr('Ảnh kèm chữ')}</p>
+                {savingSendOptions && <span className="text-11 text-muted-foreground">{tr('Đang lưu…')}</span>}
+              </div>
+              <CampaignSendOptionsControl
+                value={content}
+                channel={channel || 'zalo'}
+                disabled={!editable || savingSendOptions}
+                onChange={patch => { void handleSendOptionsChange(patch); }}
+              />
+              {!editable && <p className="text-11 text-subtle-foreground">{tr('Tạm dừng chiến dịch để thay đổi')}</p>}
+            </Card>
+          )}
+        </div>
+      </TabsContent>
+
+      {/* ── Log gửi tin ── */}
+      <TabsContent value="log" className={cn('flex min-h-0 flex-1 flex-col', narrow ? 'p-3' : 'p-4')}>
+        <Card className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <CampaignSendLog campaignId={campaign.id} zaloId={zaloId} contacts={contacts} />
+        </Card>
+      </TabsContent>
+      </Tabs>
 
       {/* TargetSelector modal */}
       {showTargetSelector && (

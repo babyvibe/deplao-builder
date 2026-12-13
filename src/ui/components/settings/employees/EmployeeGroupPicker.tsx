@@ -7,7 +7,7 @@ import React, { useState } from 'react';
 import ipc from '@/lib/ipc';
 import { cn } from '@/lib/cn';
 import { useAppStore } from '@/store/app/appStore';
-import { Button, Input } from '@/components/ui';
+import { Button, Dialog, DialogBody, DialogClose, DialogFooter, DialogHeader, DialogTitle, Input } from '@/components/ui';
 import { PlusIcon } from '@/components/common/icons';
 import { groupNameTaken, type EmployeeGroupRecord } from '@/lib/employee/employeeSettingsView';
 import { showConfirm } from '../../common/ConfirmDialog';
@@ -116,7 +116,7 @@ export default function EmployeeGroupPicker({
     return (
       <button key={groupId || '_none'} type="button" role="radio" aria-checked={active} disabled={locked}
         onClick={() => { if (!active) onChange(groupId); }}
-        className={cn(
+        className={cn('press', 
           'max-w-[12rem] truncate rounded-full border px-3 py-1 text-xs font-medium transition-colors disabled:opacity-60',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
           active ? 'border-primary bg-primary/10 text-primary' : 'border-border text-muted-foreground hover:bg-muted hover:text-foreground',
@@ -141,19 +141,26 @@ export default function EmployeeGroupPicker({
       <div role="radiogroup" aria-label={tr('Nhóm')} className="flex flex-wrap items-center gap-1.5">
         {chip('', tr('Không có nhóm'))}
         {list.map((group) => chip(group.group_id, group.name))}
-        {mode === 'create' ? (
-          <span className="flex items-center gap-1.5">
-            {nameInput(() => { void create(); }, tr('Tên nhóm, vd CSKH'), tr('Tên nhóm mới'))}
-            <Button size="sm" className="h-7" onClick={() => { void create(); }} disabled={!draft.trim()} loading={busy}>{tr('Tạo')}</Button>
-            <Button size="sm" variant="ghost" className="h-7" onClick={cancel} disabled={busy}>{tr('Huỷ')}</Button>
-          </span>
-        ) : (
-          <button type="button" onClick={() => { setMode('create'); setDraft(''); }} disabled={locked}
-            className="flex items-center gap-1 rounded-full border border-dashed border-border px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:border-primary hover:text-primary disabled:opacity-60">
-            {trx('<0/> Nhóm mới', { 0: <PlusIcon className="h-3 w-3" /> })}
+        <button type="button" onClick={() => { setMode('create'); setDraft(''); }} disabled={locked}
+            className="flex items-center gap-1 rounded-full border border-dashed border-border px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:border-primary hover:text-primary disabled:opacity-60 press">
+            {trx('<0/> Nhóm mới…', { 0: <PlusIcon className="h-3 w-3" /> })}
           </button>
-        )}
       </div>
+      <Dialog open={mode === 'create'} onOpenChange={(open) => { if (!open) cancel(); }} size="sm" dirty={draft !== ''}>
+        <DialogHeader>
+          <DialogTitle>{tr('Nhóm mới')}</DialogTitle>
+          <DialogClose />
+        </DialogHeader>
+        <DialogBody>
+          <Input autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={tr('Tên nhóm, vd CSKH')}
+            aria-label={tr('Tên nhóm mới')} disabled={busy}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void create(); } }} />
+        </DialogBody>
+        <DialogFooter>
+          <Button variant="secondary" onClick={cancel} disabled={busy}>{tr('Huỷ')}</Button>
+          <Button loading={busy} disabled={!draft.trim()} onClick={() => { void create(); }}>{tr('Tạo')}</Button>
+        </DialogFooter>
+      </Dialog>
 
       {manage && selected && mode !== 'create' && (
         mode === 'rename' ? (
@@ -163,7 +170,7 @@ export default function EmployeeGroupPicker({
             <Button size="sm" variant="ghost" className="h-7" onClick={cancel} disabled={busy}>{tr('Huỷ')}</Button>
           </div>
         ) : (
-          <p className="flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground">
+          <p className="flex flex-wrap items-center gap-x-2 text-11 text-muted-foreground">
             <span className="max-w-[14rem] truncate">{trx('Nhóm {{name}}:', { name: selected.name })}</span>
             <button type="button" disabled={locked} onClick={() => { setMode('rename'); setDraft(selected.name); }}
               className="font-medium text-primary hover:underline disabled:opacity-60">{tr('Đổi tên')}</button>

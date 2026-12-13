@@ -12,9 +12,10 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
+import { scalePx } from '@/lib/app/uiScale';
 import DataAccessor from '../../../lib/data/DataAccessor';
 import ipc from '../../../lib/ipc';
-import { Channel, getChannelLabel } from '../../../../configs/channels/channelConfig';
+import { Channel, getChannelLabel, getChannelLabelRaw } from '../../../../configs/channels/channelConfig';
 import { useAppStore } from '@/store/app/appStore';
 import { useAccountStore, AccountInfo } from '@/store/accounts/accountStore';
 import { showConfirm } from '@/components/common/ConfirmDialog';
@@ -36,6 +37,8 @@ import {
 } from './aiCopilot';
 import { tr, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { Select } from '@/components/ui';
+import { useOverlayMotion } from '@/components/ui/dialog';
 
 interface WorkflowAIDialogProps {
   workflowId: string;
@@ -185,7 +188,7 @@ function MarkdownLite({ text }: { text: string }) {
 // ─── Small pieces ─────────────────────────────────────────────────────────────
 
 function StopGlyph() {
-  return <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2.5" /></svg>;
+  return <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2.5" /></svg>;
 }
 
 /** Collapsible system row (tool result / automatic check), content visible on demand. */
@@ -219,23 +222,23 @@ function ProposalCard({ item, selected, onSelect }: { item: CopilotItem; selecte
   return (
     <button type="button" className="wf-proposal-card mt-2 w-full text-left" data-selected={String(selected)} onClick={onSelect}>
       <div className="flex items-center gap-2">
-        <span className="wf-badge !h-[18px]" data-tone="green">v{item.version}</span>
-        <span className="text-[13px] font-semibold wf-text truncate flex-1">{proposal.title || tr('Đề xuất workflow')}</span>
-        {item.appliedMode && <span className="wf-badge !h-[18px]" data-tone="gray">{tr('✓ Đã áp dụng')}</span>}
+        <span className="wf-badge !h-[1.125rem]" data-tone="green">v{item.version}</span>
+        <span className="text-13 font-semibold wf-text truncate flex-1">{proposal.title || tr('Đề xuất workflow')}</span>
+        {item.appliedMode && <span className="wf-badge !h-[1.125rem]" data-tone="gray">{tr('✓ Đã áp dụng')}</span>}
       </div>
       {(shown.length > 0 || edits > 0) && (
         <div className="mt-2 flex items-center gap-1.5 flex-wrap">
           {shown.map(node => (
             <span key={node.id} className="inline-flex items-center gap-1.5 max-w-[11rem] pr-1" title={`${node.label || getNodeLabel(node.type)} · ${node.type}`}>
               <NodeIconTile type={node.type} size="sm" showChannel={false} />
-              <span className="text-[11.5px] wf-text-2 truncate">{node.label || getNodeLabel(node.type)}</span>
+              <span className="text-11.5 wf-text-2 truncate">{node.label || getNodeLabel(node.type)}</span>
             </span>
           ))}
-          {extra > 0 && <span className="text-[11px] wf-faint">{trx('+{{extra}} node', { extra })}</span>}
-          {edits > 0 && <span className="wf-badge !h-[18px]" data-tone="yellow">{trx('sửa {{edits}} node cũ', { edits })}</span>}
+          {extra > 0 && <span className="text-11 wf-faint">{trx('+{{extra}} node', { extra })}</span>}
+          {edits > 0 && <span className="wf-badge !h-[1.125rem]" data-tone="yellow">{trx('sửa {{edits}} node cũ', { edits })}</span>}
         </div>
       )}
-      <p className="mt-2 text-[11.5px] font-semibold" style={{ color: 'var(--wf-focus)' }}>
+      <p className="mt-2 text-11.5 font-semibold" style={{ color: 'var(--wf-focus)' }}>
         {selected ? tr('Đang xem trước →') : tr('Xem trước & áp dụng →')}
       </p>
     </button>
@@ -245,12 +248,15 @@ function ProposalCard({ item, selected, onSelect }: { item: CopilotItem; selecte
 // ─── Dialog ───────────────────────────────────────────────────────────────────
 
 export default function WorkflowAIDialog({ workflowId, currentNodes, currentEdges, channel, pageIds, onApply, onClose }: WorkflowAIDialogProps) {
+  const motionRef = useOverlayMotion('dialog');
   const theme = useAppStore(s => s.theme);
   const showNotification = useAppStore(s => s.showNotification);
   const accounts = useAccountStore(s => s.accounts);
   const isLight = theme === 'light';
   const conversationKey = workflowId || 'draft';
   const channelLabel = getChannelLabel(channel);
+  // Untranslated name for the AI prompt context.
+  const channelLabelRaw = getChannelLabelRaw(channel);
 
   const [items, setItemsState] = useState<CopilotItem[]>(() => loadConversation(conversationKey));
   const itemsRef = useRef(items);
@@ -283,13 +289,13 @@ export default function WorkflowAIDialog({ workflowId, currentNodes, currentEdge
     : []), [accounts, pageIds]);
   const ctx: CopilotContext = useMemo(() => ({
     channel,
-    channelLabel,
+    channelLabel: channelLabelRaw,
     schema: CONFIG_SCHEMA as CopilotSchema,
     currentNodes,
     currentEdges,
     accountNames,
     defaultAssistant,
-  }), [channel, channelLabel, currentNodes, currentEdges, accountNames, defaultAssistant]);
+  }), [channel, channelLabelRaw, currentNodes, currentEdges, accountNames, defaultAssistant]);
   const ctxRef = useRef(ctx);
   ctxRef.current = ctx;
   const accountsRef = useRef(accounts);
@@ -575,7 +581,7 @@ export default function WorkflowAIDialog({ workflowId, currentNodes, currentEdge
     setInput(event.target.value);
     const el = event.target;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 168)}px`;
+    el.style.height = `${Math.min(el.scrollHeight, scalePx(168))}px`;
   };
 
   // ── Render ──
@@ -596,7 +602,7 @@ export default function WorkflowAIDialog({ workflowId, currentNodes, currentEdge
             <div className="min-w-0 flex-1">
               {text && <div className="wf-msg wf-msg--ai"><MarkdownLite text={text} /></div>}
               {item.parseError && !item.draft && (
-                <p className="mt-1.5 text-[11.5px]" style={{ color: '#dc2626' }}>{trx('Không đọc được đề xuất: {{parseError}}', { parseError: item.parseError })}</p>
+                <p className="mt-1.5 text-11.5" style={{ color: '#dc2626' }}>{trx('Không đọc được đề xuất: {{parseError}}', { parseError: item.parseError })}</p>
               )}
               {item.proposal && <ProposalCard item={item} selected={selected?.id === item.id} onSelect={() => setSelectedId(item.id)} />}
             </div>
@@ -611,7 +617,7 @@ export default function WorkflowAIDialog({ workflowId, currentNodes, currentEdge
         return (
           <div key={item.id} className="flex items-center gap-2 py-1">
             <span className="flex-1 h-px" style={{ background: 'var(--wf-panel-border)' }} />
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold" style={{ color: '#16a34a' }}>
+            <span className="inline-flex items-center gap-1.5 text-11 font-semibold" style={{ color: '#16a34a' }}>
               <CheckCircleIcon className="w-3.5 h-3.5" /> {item.label || tr('Đã áp dụng')}
             </span>
             <span className="flex-1 h-px" style={{ background: 'var(--wf-panel-border)' }} />
@@ -625,10 +631,10 @@ export default function WorkflowAIDialog({ workflowId, currentNodes, currentEdge
   };
 
   return (
-    <div className="fixed inset-0 z-[9000] flex items-center justify-center p-4" onMouseDown={e => { if (e.target === e.currentTarget && !busy) close(); }}>
+    <div ref={motionRef} className="fixed inset-0 z-[9000] flex items-center justify-center p-4" onMouseDown={e => { if (e.target === e.currentTarget && !busy) close(); }}>
       <div className="absolute inset-0 bg-black/55 backdrop-blur-sm pointer-events-none" />
-      <div className="relative wf-panel border rounded-2xl shadow-2xl flex flex-col overflow-hidden"
-        style={{ width: 'min(1240px, 96vw)', height: 'min(860px, 94vh)' }}>
+      <div data-overlay-panel className="relative wf-panel border rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+        style={{ width: 'min(77.5rem, 96vw)', height: 'min(53.75rem, 94vh)' }}>
         {/* Header */}
         <div className="wf-panel__header flex items-center gap-3 px-5 py-3">
           <span className="wf-copilot-tile w-10 h-10 flex-shrink-0"><SparklesIcon className="w-5 h-5" /></span>
@@ -640,11 +646,11 @@ export default function WorkflowAIDialog({ workflowId, currentNodes, currentEdge
           </div>
           <div className="flex items-center gap-2 flex-shrink-0">
             <div className="flex flex-col items-end">
-              <select value={assistantId} onChange={e => chooseAssistant(e.target.value)} disabled={busy || assistants.length === 0}
-                className="wf-select wf-input--sm !w-56" title={tr('Trợ lý AI dùng để thiết kế. Nên chọn model mạnh (GPT-5, Claude, Gemini Pro…) để kết quả chính xác hơn.')}>
+              <Select controlSize="sm" value={assistantId} onChange={e => chooseAssistant(e.target.value)} disabled={busy || assistants.length === 0}
+ wrapperClassName="!w-56" title={tr('Trợ lý AI dùng để thiết kế. Nên chọn model mạnh (GPT-5, Claude, Gemini Pro…) để kết quả chính xác hơn.')}>
                 {assistants.length === 0 && <option value="">{loadingAssistants ? tr('Đang tải trợ lý…') : tr('Chưa có trợ lý AI')}</option>}
                 {assistants.map(a => <option key={a.id} value={a.id}>{a.name}{a.model ? ` · ${a.model}` : ''}</option>)}
-              </select>
+              </Select>
             </div>
             <button type="button" className="wf-btn" onClick={newConversation} disabled={busy || items.length === 0} title={tr('Xoá cuộc trò chuyện, bắt đầu lại')}>
               {trx('<0/> Trò chuyện mới', { 0: <PlusIcon className="w-3.5 h-3.5" /> })}
@@ -662,7 +668,7 @@ export default function WorkflowAIDialog({ workflowId, currentNodes, currentEdge
                   <div className="flex items-center gap-3">
                     <span className="wf-copilot-tile w-11 h-11"><SparklesIcon className="w-5 h-5" /></span>
                     <div>
-                      <p className="text-[15px] font-semibold wf-text">{tr('Bạn muốn tự động hoá việc gì?')}</p>
+                      <p className="text-15 font-semibold wf-text">{tr('Bạn muốn tự động hoá việc gì?')}</p>
                       <p className="text-xs wf-muted mt-0.5">{tr('Mô tả bằng lời thường - AI sẽ hỏi lại chỗ chưa rõ rồi đề xuất kịch bản.')}</p>
                     </div>
                   </div>
@@ -705,7 +711,7 @@ export default function WorkflowAIDialog({ workflowId, currentNodes, currentEdge
                 <textarea ref={inputRef} value={input} rows={1} onChange={onInputChange} onKeyDown={onInputKeyDown}
                   disabled={noAssistant}
                   placeholder={items.length ? tr('Trả lời AI hoặc yêu cầu chỉnh sửa…') : tr('VD: Khách hỏi giá thì AI trả lời, khách muốn mua thì gắn nhãn "Đặt hàng"…')}
-                  className="flex-1 min-w-0 text-[13px] leading-5 py-1.5 max-h-[168px]" />
+                  className="flex-1 min-w-0 text-13 leading-5 py-1.5 max-h-[10.5rem]" />
                 {busy ? (
                   <button type="button" className="wf-btn !h-9 !px-3" onClick={stop} title={tr('Dừng lượt trả lời này')}>{trx('<0/> Dừng', { 0: <StopGlyph /> })}</button>
                 ) : (
@@ -714,7 +720,7 @@ export default function WorkflowAIDialog({ workflowId, currentNodes, currentEdge
                   </button>
                 )}
               </div>
-              <p className="mt-1.5 text-[11px] wf-faint flex items-center gap-2">
+              <p className="mt-1.5 text-11 wf-faint flex items-center gap-2">
                 <span>{tr('Enter để gửi · Shift+Enter xuống dòng')}</span>
                 {assistant && <span className="truncate">· {assistant.name}{assistant.model ? ` (${assistant.model})` : ''}</span>}
                 {totalTokens > 0 && <span className="ml-auto flex-shrink-0">{trx('{{v1}} token', { v1: totalTokens.toLocaleString(appLocale()) })}</span>}
@@ -723,7 +729,7 @@ export default function WorkflowAIDialog({ workflowId, currentNodes, currentEdge
           </section>
 
           {/* Preview */}
-          <aside className="w-[45%] min-w-[360px] max-w-[560px] flex flex-col border-l border-[color:var(--wf-panel-border)]" style={{ background: 'var(--wf-section)' }}>
+          <aside className="w-[45%] min-w-[22.5rem] max-w-[35rem] flex flex-col border-l border-[color:var(--wf-panel-border)]" style={{ background: 'var(--wf-section)' }}>
             <CopilotPreview item={selected} versions={versions} ctx={ctx} isLight={isLight} busy={busy}
               onSelect={setSelectedId} onApply={apply} onAskFix={askFix} />
           </aside>

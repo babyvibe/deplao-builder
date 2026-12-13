@@ -179,7 +179,7 @@ function GroupEditor({ employee, groups, memberCount, onSaved }: {
     <div className="space-y-2">
       <EmployeeGroupPicker groups={groups} value={value} onChange={(groupId) => { void change(groupId); }}
         onGroupsChanged={onSaved} manage memberCount={memberCount} disabled={saving} />
-      <p className="text-[11px] text-muted-foreground">{tr('Nhóm chỉ để chia danh sách (vd CSKH, Kho), không đổi quyền.')}</p>
+      <p className="text-11 text-muted-foreground">{tr('Nhóm chỉ để chia danh sách (vd CSKH, Kho), không đổi quyền.')}</p>
     </div>
   );
 }

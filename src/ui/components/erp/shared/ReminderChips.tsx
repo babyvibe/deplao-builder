@@ -27,9 +27,9 @@ export default function ReminderChips({ value, onChange, labelledBy }: {
             aria-pressed={on}
             title={minutes === 0 ? tr('Popup nhắc đúng giờ hẹn') : tr('Thông báo trước giờ hẹn {{v1}}', { v1: erpDurationText(minutes) })}
             onClick={() => onChange(normalizeErpReminderMinutes(on ? value.filter(v => v !== minutes) : [...value, minutes]))}
-            className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${on
+            className={`rounded-full border px-2.5 py-1 text-11 font-medium transition-colors ${on
               ? 'border-primary bg-primary/15 text-primary'
-              : 'border-border text-muted-foreground hover:bg-muted hover:text-foreground'}`}
+              : 'border-border text-muted-foreground hover:bg-muted hover:text-foreground'} press`}
           >
             {erpReminderChoiceLabel(minutes)}
           </button>

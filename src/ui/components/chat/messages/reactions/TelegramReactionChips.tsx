@@ -58,7 +58,7 @@ function ReactorPicture({ id, peerOf }: { id: string; peerOf: (id: string) => Re
   const common = 'h-[1.125rem] w-[1.125rem] rounded-full ring-1 ring-card';
   return peer.avatarUrl && !broken
     ? <img src={peer.avatarUrl} alt="" title={peer.name} className={`${common} object-cover`} onError={() => setBroken(true)} draggable={false} />
-    : <PeerInitials id={id} name={peer.name} fallback="?" className={`${common} text-[8px]`} title={peer.name} />;
+    : <PeerInitials id={id} name={peer.name} fallback="?" className={`${common} text-8`} title={peer.name} />;
 }
 
 export function TelegramReactionChips({ chips, peerOf, onToggle, className = '', trailingSpacerClass }: {

@@ -79,7 +79,7 @@ export default function TelegramContactsDialog({ account, onClose, onOpenConvers
             <div className="relative flex-1">
               <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-subtle-foreground" />
               <Input autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder={tr('Tìm theo tên, @tên, số điện thoại…')}
-                aria-label={tr('Tìm liên hệ')} className="h-9 pl-8 text-[13px]" />
+                aria-label={tr('Tìm liên hệ')} className="h-9 pl-8 text-13" />
             </div>
             <Button size="icon" variant="outline" onClick={() => void contacts.reload()} title={tr('Tải lại')} aria-label={tr('Tải lại danh bạ')}>
               <RefreshIcon className={cn('h-4 w-4', contacts.loading && 'animate-spin')} />
@@ -109,17 +109,17 @@ export default function TelegramContactsDialog({ account, onClose, onOpenConvers
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="flex items-center gap-1.5">
-                          <span className="truncate text-[13px] font-medium text-foreground">{contact.name}</span>
+                          <span className="truncate text-13 font-medium text-foreground">{contact.name}</span>
                           {contact.mutual && <Badge size="sm" variant="primary">{tr('Lưu nhau')}</Badge>}
                           {contact.bot && <Badge size="sm">{tr('Bot')}</Badge>}
                         </span>
-                        <span className={cn('block truncate text-[11px]', presence.online ? 'text-primary' : 'text-muted-foreground')}>
+                        <span className={cn('block truncate text-11', presence.online ? 'text-primary' : 'text-muted-foreground')}>
                           {[presence.text, contact.username ? `@${contact.username}` : '', contact.phone ? `+${contact.phone}` : ''].filter(Boolean).join(' · ')}
                         </span>
                       </span>
                       {confirming ? (
                         <span className="flex shrink-0 items-center gap-1">
-                          <span className="text-[11px] text-muted-foreground">{tr('Xoá khỏi danh bạ?')}</span>
+                          <span className="text-11 text-muted-foreground">{tr('Xoá khỏi danh bạ?')}</span>
                           <Button size="sm" variant="destructive" loading={deleting === contact.id} onClick={() => void remove(contact.id, contact.name)}>{tr('Xoá')}</Button>
                           <Button size="sm" variant="ghost" onClick={() => setConfirmId(null)} disabled={deleting === contact.id}>{tr('Huỷ')}</Button>
                         </span>
@@ -128,7 +128,7 @@ export default function TelegramContactsDialog({ account, onClose, onOpenConvers
                           <Button size="sm" variant="ghost" onClick={() => openChat(contact.id, contact.name, contact.avatar)}
                             leftIcon={<MessageIcon className="h-3.5 w-3.5" />}>{tr('Nhắn tin')}</Button>
                           <button type="button" onClick={() => setConfirmId(contact.id)} title={tr('Xoá khỏi danh bạ')} aria-label={tr('Xoá {{name}} khỏi danh bạ', { name: contact.name })}
-                            className="rounded-md p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive">
+                            className="rounded-md p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive press-sm">
                             <TrashIcon className="h-3.5 w-3.5" />
                           </button>
                         </span>
@@ -139,7 +139,7 @@ export default function TelegramContactsDialog({ account, onClose, onOpenConvers
               </ul>
             )}
           </div>
-          <p className="text-[11px] leading-4 text-subtle-foreground">
+          <p className="text-11 leading-4 text-subtle-foreground">
             {tr('Xoá khỏi danh bạ không xoá hội thoại. "Lưu nhau" = hai bên đã lưu số của nhau.')}
           </p>
         </DialogBody>

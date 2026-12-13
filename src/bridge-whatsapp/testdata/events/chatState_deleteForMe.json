@@ -1,0 +1,12 @@
+[
+  {
+    "type": "chatState",
+    "data": {
+      "chat": "222222222222222@lid",
+      "action": "deleteForMe",
+      "timestamp": 1765500000000,
+      "messageId": "3EB0OWN000000000001",
+      "fromMe": true
+    }
+  }
+]

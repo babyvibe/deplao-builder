@@ -6,15 +6,23 @@
  * contact card → sendCard, sticker → sendSticker, voice message → sendVoice, video → sendVideo, photo / GIF → sendImage,
  * file → sendFile. Types Zalo does not allow to be forwarded (calls, polls, notification cards, OA news, interactive content /
  * bank cards, system messages...) → `unsupported` to hide the "Chuyển tiếp" (Forward) button.
+ *
+ * WhatsApp / Instagram: view-once media, WhatsApp polls / events and messages Deplao cannot show stay unsupported; a WhatsApp
+ * location / contact card and an Instagram shared post go out as text on other channels; WhatsApp text loses its *bold* markers
+ * outside WhatsApp (Zalo keeps the bold / italic / strike as styles).
  */
-import { isZalo } from '../../channels/channelHelper';
+import { isInstagram, isWhatsApp, isZalo } from '../../channels/channelHelper';
 import { extractMsgText } from '../messages/messageParser';
 import { isFileType, isMediaType, isStickerType, isVideoType, isVoiceType } from '../messages/messageTypeUtils';
 import { tr } from '../../../../shared/i18n';
+import { fromWhatsAppText } from '../../../../shared/whatsapp/formatting';
+import { igSharePreviewText, igShareTargetUrl } from '../../../../shared/instagram/xma';
 
 export type ForwardKind =
   | 'text' | 'rtf' | 'location' | 'link' | 'card' | 'sticker'
   | 'image' | 'gif' | 'video' | 'voice' | 'file' | 'animation'
+  /** Instagram message with photos and videos together */
+  | 'album'
   | 'unsupported';
 
 export interface ForwardPlan {
@@ -68,9 +76,62 @@ const firstText = (...values: unknown[]): string => {
 
 const isHttpUrl = (value: unknown): value is string => typeof value === 'string' && /^https?:\/\//i.test(value);
 
+/** messages.attachments as a list (JSON text or already parsed). */
+export function parseAttachmentList(raw: unknown): any[] {
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw !== 'string' || !raw.trimStart().startsWith('[')) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+/** WhatsApp row types that cannot be re-sent (Vietnamese reason keys, translated when shown). */
+const WA_UNSUPPORTED_MSG_TYPES: Record<string, () => string> = {
+  poll: () => tr('Bình chọn'),
+  event: () => tr('Sự kiện'),
+  unsupported: () => tr('Tin chưa hỗ trợ'),
+  unavailable: () => tr('Tin chưa hỗ trợ'),
+};
+
+const IG_SHARE = 'ig.share';
+const IG_MEDIA_TYPES = new Set(['image', 'video', 'gif', 'sticker', 'voice', 'audio']);
+
+/** Media attachments of an Instagram message, with their index in the attachments list (the download index). */
+export function instagramMediaAttachments(msg: any): Array<{ index: number; type: string }> {
+  if (!isInstagram(msg?.channel)) return [];
+  return parseAttachmentList(msg?.attachments)
+    .map((att, index) => ({ index, type: String(att?.type || '') }))
+    .filter((att) => IG_MEDIA_TYPES.has(att.type));
+}
+
+/** WhatsApp / Instagram rules; null = the generic classification below applies. */
+function bridgeForwardPlan(msg: any, msgType: string): ForwardPlan | null {
+  const attachments = parseAttachmentList(msg?.attachments);
+  // View-once photo / video (WhatsApp keeps the flag on its meta item, Instagram on the attachment)
+  if (attachments.some((att) => att?.viewOnce)) return { kind: 'unsupported', reason: tr('Ảnh / video xem một lần') };
+  if (isWhatsApp(msg?.channel)) {
+    const blocked = WA_UNSUPPORTED_MSG_TYPES[msgType];
+    if (blocked) return { kind: 'unsupported', reason: blocked() };
+    if (msgType === 'location') return { kind: 'location' };
+    if (msgType === 'contact') return { kind: 'card' };
+    return null;
+  }
+  if (attachments.some((att) => att?.type === 'ig.unsupported')) return { kind: 'unsupported', reason: tr('Tin chưa hỗ trợ') };
+  if (msgType === IG_SHARE) return { kind: 'link' };
+  if (msgType === 'album') return { kind: 'album' };
+  return null;
+}
+
 export function getForwardPlan(msg: any): ForwardPlan {
   const msgType = String(msg?.msg_type || '');
   if (msg?.is_recalled === 1 || msg?.status === 'recalled') return { kind: 'unsupported', reason: tr('Tin đã thu hồi') };
+  if (isWhatsApp(msg?.channel) || isInstagram(msg?.channel)) {
+    const plan = bridgeForwardPlan(msg, msgType);
+    if (plan) return plan;
+  }
   const obj = parseContentObject(msg?.content);
   const action = String(obj?.action || '');
   if (action === 'zinstant.bankcard') return { kind: 'unsupported', reason: tr('Thẻ ngân hàng') };
@@ -118,12 +179,82 @@ function legacyForwardText(msg: any): string {
   return text === '[Tin nhắn]' ? '' : text;
 }
 
+export interface ForwardTextOptions {
+  /** Channel of the account sending the forward: WhatsApp keeps its own *bold* markers, other channels get plain text. */
+  targetChannel?: string;
+  /** Name of a mentioned WhatsApp user (JID), for the "@<number>" tokens of the text. */
+  nameOf?: (jid: string) => string | undefined | null;
+}
+
+const waMeta = (msg: any): Record<string, any> | null =>
+  parseAttachmentList(msg?.attachments).find((att) => att?.type === 'wa') || null;
+
+const mapsLink = (lat: number, lng: number) => `https://www.google.com/maps?q=${lat},${lng}`;
+
+/** Phone numbers of a vCard ("TEL;type=CELL;waid=84901234567:+84 90 123 4567", also "item1.TEL:..."). */
+export function vcardPhones(vcard: unknown): string[] {
+  const phones = [...String(vcard || '').matchAll(/^(?:item\d+\.)?TEL[^:\r\n]*:(.+)$/gim)].map((m) => m[1].trim());
+  return [...new Set(phones.filter(Boolean))];
+}
+
+/** WhatsApp text as Deplao rich text: markers removed, bold / italic / strike as styles, mentions by name. */
+export function getWhatsAppRichText(msg: any, nameOf?: ForwardTextOptions['nameOf']): { text: string; styles: ZaloTextStyle[] } {
+  const raw = typeof msg?.content === 'string' ? msg.content : '';
+  if (!raw.trim()) return { text: '', styles: [] };
+  const rich = fromWhatsAppText(raw, { mentions: waMeta(msg)?.mentions, nameOf });
+  // Trim the ends and move the styles with the text (a style may not reach past the end)
+  const lead = rich.text.length - rich.text.trimStart().length;
+  const text = rich.text.trim();
+  const styles: ZaloTextStyle[] = [];
+  for (const style of rich.styles) {
+    const start = Math.max(0, style.start - lead);
+    const len = Math.min(style.start + style.len - lead, text.length) - start;
+    if (len > 0) styles.push({ start, len, st: style.st });
+  }
+  return { text, styles };
+}
+
+function whatsAppForwardText(msg: any, kind: ForwardKind, opts: ForwardTextOptions): string {
+  const meta = waMeta(msg);
+  if (kind === 'location') {
+    const loc = meta?.location;
+    const lat = Number(loc?.latitude);
+    const lng = Number(loc?.longitude);
+    const lines = [loc?.name, loc?.address].map((v) => String(v || '').trim()).filter(Boolean);
+    if (loc && Number.isFinite(lat) && Number.isFinite(lng)) lines.push(mapsLink(lat, lng));
+    return [...new Set(lines)].join('\n') || String(msg?.content || '').trim();
+  }
+  if (kind === 'card') {
+    const cards = (Array.isArray(meta?.contacts) ? meta.contacts : [])
+      .map((c: any) => [c?.displayName && `👤 ${String(c.displayName).trim()}`, ...vcardPhones(c?.vcard)].filter(Boolean).join('\n'))
+      .filter(Boolean);
+    return cards.join('\n\n') || String(msg?.content || '').trim();
+  }
+  if (isWhatsApp(opts.targetChannel)) return String(msg?.content || '').trim();
+  return getWhatsAppRichText(msg, opts.nameOf).text;
+}
+
+/** Instagram shared post / reel / story / profile: the message text, the card line, then the link. */
+function instagramForwardText(msg: any, kind: ForwardKind): string {
+  const text = String(msg?.content || '').trim();
+  if (kind !== 'link') return text;
+  const share = parseAttachmentList(msg?.attachments).find((att) => att?.type === IG_SHARE);
+  if (!share) return text;
+  const card = { ...share, type: share.shareType };
+  const url = igShareTargetUrl(card);
+  const lines = [text, igSharePreviewText(card, 200)];
+  if (url && !text.includes(url)) lines.push(url);
+  return [...new Set(lines.filter(Boolean))].join('\n');
+}
+
 /**
  * Text sent along when forwarding: the text of a text message, or the caption of a photo / video (sent as a separate message after the media).
  * Zalo: the `title` of a file is the file name, of a link / contact card it is the card's content → nothing extra is sent
  * (it used to wrongly send "File: <title>").
  */
-export function getForwardCaption(msg: any, kind: ForwardKind = getForwardPlan(msg).kind): string {
+export function getForwardCaption(msg: any, kind: ForwardKind = getForwardPlan(msg).kind, opts: ForwardTextOptions = {}): string {
+  if (isWhatsApp(msg?.channel)) return whatsAppForwardText(msg, kind, opts);
+  if (isInstagram(msg?.channel)) return instagramForwardText(msg, kind);
   if (!isZalo(msg?.channel)) return legacyForwardText(msg);
   const obj = parseContentObject(msg?.content);
   switch (kind) {

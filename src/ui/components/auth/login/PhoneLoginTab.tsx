@@ -16,6 +16,7 @@ import { Spinner } from '@/components/common/PageLoading';
 import { CheckIcon, AlertIcon, SmartphoneIcon } from '@/components/common/icons';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { Select, Input } from '@/components/ui';
 
 interface Props {
   onSuccess: () => void;
@@ -208,7 +209,7 @@ export default function PhoneLoginTab({ onSuccess, onBack }: Props) {
         <>
           <div className="bg-blue-900/20 border border-blue-700/30 rounded-xl p-4">
             <p className="text-blue-300 text-xs font-semibold mb-2">{tr('📱 Đăng nhập Telegram cá nhân')}</p>
-            <p className="text-blue-400 text-[11px] leading-relaxed">
+            <p className="text-blue-400 text-11 leading-relaxed">
               {tr('Nhập số điện thoại đã đăng ký Telegram. Mã OTP sẽ được gửi đến ứng dụng Telegram trên điện thoại của bạn.')}
             </p>
           </div>
@@ -216,10 +217,10 @@ export default function PhoneLoginTab({ onSuccess, onBack }: Props) {
           <div>
             <label className="text-foreground/80 text-xs font-medium mb-1.5 block">{tr('Số điện thoại')}</label>
             <div className="relative">
-              <select
+              <Select
                 value={countryCode}
                 onChange={e => setCountryCode(e.target.value)}
-                className="absolute left-0 top-0 bottom-0 bg-accent border-r border-border-strong rounded-l-lg px-2 text-sm text-foreground focus:outline-none"
+
               >
                 <option value="+84">+84</option>
                 <option value="+1">+1</option>
@@ -227,13 +228,13 @@ export default function PhoneLoginTab({ onSuccess, onBack }: Props) {
                 <option value="+86">+86</option>
                 <option value="+81">+81</option>
                 <option value="+82">+82</option>
-              </select>
-              <input
+              </Select>
+              <Input
                 type="tel"
                 value={phoneNumber}
                 onChange={e => setPhoneNumber(e.target.value.replace(/[^0-9]/g, ''))}
                 placeholder="901234567"
-                className="w-full bg-muted border border-input rounded-lg pl-16 pr-3 py-2.5 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500 transition-colors"
+                className="w-full pl-16 pr-3"
                 disabled={loading}
               />
             </div>
@@ -246,20 +247,21 @@ export default function PhoneLoginTab({ onSuccess, onBack }: Props) {
         <>
           <div className="bg-green-900/20 border border-green-700/30 rounded-xl p-4">
             <p className="text-green-300 text-xs font-semibold mb-2">{tr('✉️ Kiểm tra Telegram')}</p>
-            <p className="text-green-400 text-[11px] leading-relaxed">
+            <p className="text-green-400 text-11 leading-relaxed">
               {tr('Mã OTP đã được gửi đến ứng dụng Telegram của bạn. Nhập mã gồm 5 chữ số bên dưới.')}
             </p>
           </div>
 
           <div>
             <label className="text-foreground/80 text-xs font-medium mb-1.5 block">{tr('Mã OTP')}</label>
-            <input
+            {/* Fixed-length OTP: maxLength stays on purpose. */}
+            <Input controlSize="lg"
               type="text"
               value={code}
               onChange={e => setCode(e.target.value.replace(/[^0-9]/g, '').slice(0, 5))}
               placeholder="12345"
               maxLength={5}
-              className="w-full bg-muted border border-input rounded-lg px-3 py-2.5 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500 transition-colors text-center text-lg tracking-widest"
+              className="w-full text-center tracking-widest"
               disabled={loading}
               autoFocus
             />
@@ -272,19 +274,19 @@ export default function PhoneLoginTab({ onSuccess, onBack }: Props) {
         <>
           <div className="bg-yellow-900/20 border border-yellow-700/30 rounded-xl p-4">
             <p className="text-yellow-300 text-xs font-semibold mb-2">{tr('🔒 Xác thực 2 lớp')}</p>
-            <p className="text-yellow-400 text-[11px] leading-relaxed">
+            <p className="text-yellow-400 text-11 leading-relaxed">
               {tr('Tài khoản Telegram của bạn có bật xác thực 2 lớp. Nhập mật khẩu cloud password.')}
             </p>
           </div>
 
           <div>
             <label className="text-foreground/80 text-xs font-medium mb-1.5 block">{tr('Mật khẩu')}</label>
-            <input
+            <Input
               type="password"
               value={password}
               onChange={e => setPassword(e.target.value)}
               placeholder={tr('Nhập mật khẩu 2FA')}
-              className="w-full bg-muted border border-input rounded-lg px-3 py-2.5 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500 transition-colors"
+              className="w-full"
               disabled={loading}
               autoFocus
             />
@@ -315,7 +317,7 @@ export default function PhoneLoginTab({ onSuccess, onBack }: Props) {
       <div className="flex gap-3 pt-2">
         <button
           onClick={step === 'phone' ? onBack : () => { setStep('phone'); setError(''); }}
-          className="flex-1 px-4 py-2.5 bg-muted hover:bg-accent text-foreground/80 text-sm rounded-lg transition-colors"
+          className="flex-1 px-4 py-2.5 bg-muted hover:bg-accent text-foreground/80 text-sm rounded-lg transition-colors press"
         >
           {step === 'phone' ? tr('Quay lại') : tr('Sửa SĐT')}
         </button>
@@ -324,7 +326,7 @@ export default function PhoneLoginTab({ onSuccess, onBack }: Props) {
           <button
             onClick={handleSendCode}
             disabled={!phoneNumber.trim() || loading}
-            className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white text-sm rounded-lg transition-colors disabled:opacity-50"
+            className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white text-sm rounded-lg transition-colors disabled:opacity-50 press"
           >
             {loading ? <>{trx('<0/> Đang gửi...', { 0: <Spinner size={4} /> })}</> : tr('Gửi mã OTP')}
           </button>
@@ -334,7 +336,7 @@ export default function PhoneLoginTab({ onSuccess, onBack }: Props) {
           <button
             onClick={handleSignIn}
             disabled={code.length < 5 || loading}
-            className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white text-sm rounded-lg transition-colors disabled:opacity-50"
+            className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white text-sm rounded-lg transition-colors disabled:opacity-50 press"
           >
             {loading ? <>{trx('<0/> Đang xác nhận...', { 0: <Spinner size={4} /> })}</> : tr('Xác nhận')}
           </button>
@@ -344,7 +346,7 @@ export default function PhoneLoginTab({ onSuccess, onBack }: Props) {
           <button
             onClick={handleSignIn2FA}
             disabled={!password.trim() || loading}
-            className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white text-sm rounded-lg transition-colors disabled:opacity-50"
+            className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white text-sm rounded-lg transition-colors disabled:opacity-50 press"
           >
             {loading ? <>{trx('<0/> Đang xác nhận...', { 0: <Spinner size={4} /> })}</> : tr('Xác nhận')}
           </button>

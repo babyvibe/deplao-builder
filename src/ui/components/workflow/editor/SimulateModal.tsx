@@ -16,6 +16,8 @@ import {
 import { getNodeLabel } from '../nodes/workflowConfig';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { Input, Textarea } from '@/components/ui';
+import { useOverlayMotion } from '@/components/ui/dialog';
 
 interface SimMessage { nodeId: string; label: string; type: string; text: string; threadId?: string }
 interface SimResult {
@@ -37,7 +39,7 @@ interface Props {
 const MESSAGE_TRIGGERS = new Set([
   'trigger.message', 'trigger.manual', 'fb.trigger.message', 'fb.trigger.image', 'fb.trigger.video',
   'fb.trigger.file', 'fb.trigger.sticker', 'tg.trigger.message', 'tgbot.trigger.message',
-  'tgbot.trigger.command', 'tgbot.trigger.callback',
+  'tgbot.trigger.command', 'tgbot.trigger.callback', 'wa.trigger.message', 'ig.trigger.message',
 ]);
 
 const CHANNEL_ACCENT: Record<string, string> = {
@@ -45,6 +47,8 @@ const CHANNEL_ACCENT: Record<string, string> = {
   facebook: '#0084ff',
   telegram_user: '#2aabee',
   telegram_bot: '#2aabee',
+  whatsapp: '#25d366',
+  instagram: '#d6249f',
 };
 
 function buildMockTrigger(channel: string, triggerType: string, name: string, content: string): { triggeredBy: string; data: any } {
@@ -70,6 +74,16 @@ function buildMockTrigger(channel: string, triggerType: string, name: string, co
   if (channel === 'telegram_bot') {
     return { triggeredBy, data: { accountId: 'mock-bot', chatId: 'mock-chat', fromId: 'mock-friend', fromName: name, content, isSelf: false, timestamp: Date.now() } };
   }
+  if (channel === 'whatsapp' || channel === 'instagram') {
+    // Same envelope as the live event:message of the channel
+    return {
+      triggeredBy,
+      data: {
+        zaloId: 'mock-account', channel,
+        message: { channel, type: 0, threadId: 'mock-thread', isSelf: false, data: { uidFrom: 'mock-friend', idTo: 'mock-thread', msgId: 'mock-msg-1', content, msgType: 'text', channel, ts: String(Date.now()), dName: name } },
+      },
+    };
+  }
   if (channel === 'telegram_user') {
     return { triggeredBy, data: { zaloId: 'mock-account', accountId: 'mock-account', threadId: 'mock-thread', chatId: 'mock-chat', fromId: 'mock-friend', fromName: name, content, isGroup: false, isSelf: false, timestamp: Date.now() } };
   }
@@ -81,6 +95,7 @@ const EXAMPLES = [tr('bao nhiêu tiền vậy shop?'), tr('còn hàng không?'),
 const MARKER_TYPES = ['logic.if', 'logic.switch', 'logic.wait', 'ai.generateText', 'ai.classify', 'data.randomPick', 'logic.setVariable', 'logic.stopIf'];
 
 export default function SimulateModal({ workflowId, channel, triggerType, triggerLabel, onClose }: Props) {
+  const motionRef = useOverlayMotion('dialog');
   const theme = useAppStore(s => s.theme);
   const showNotification = useAppStore(s => s.showNotification);
   const isLight = theme === 'light';
@@ -137,10 +152,10 @@ export default function SimulateModal({ workflowId, channel, triggerType, trigge
   const initial = (name || 'K').trim().charAt(0).toUpperCase();
 
   return (
-    <div className="fixed inset-0 z-[9000] flex items-center justify-center p-4" onMouseDown={e => { if (e.target === e.currentTarget && !running) onClose(); }}>
+    <div ref={motionRef} className="fixed inset-0 z-[9000] flex items-center justify-center p-4" onMouseDown={e => { if (e.target === e.currentTarget && !running) onClose(); }}>
       <div className="absolute inset-0 bg-black/55 backdrop-blur-sm pointer-events-none" />
-      <div className="relative wf-panel border rounded-2xl shadow-2xl flex flex-col overflow-hidden"
-        style={{ width: 'min(700px, 94vw)', height: 'min(600px, 90vh)' }}>
+      <div data-overlay-panel className="relative wf-panel border rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+        style={{ width: 'min(43.75rem, 94vw)', height: 'min(37.5rem, 90vh)' }}>
         {/* Header */}
         <div className="wf-panel__header flex items-center gap-3 px-5 py-3">
           <span className="wf-copilot-tile w-10 h-10 flex-shrink-0"><PlayIcon className="w-5 h-5" /></span>
@@ -153,16 +168,16 @@ export default function SimulateModal({ workflowId, channel, triggerType, trigge
 
         <div className="flex flex-1 min-h-0">
           {/* Left: controls */}
-          <div className="w-[250px] flex-shrink-0 border-r border-[color:var(--wf-panel-border)] flex flex-col overflow-y-auto px-3.5 py-3.5 gap-3">
+          <div className="w-[15.625rem] flex-shrink-0 border-r border-[color:var(--wf-panel-border)] flex flex-col overflow-y-auto px-3.5 py-3.5 gap-3">
             {hasInput ? (
               <>
                 <div>
                   <label className="wf-label !mb-1">{tr('Tên khách')}</label>
-                  <input value={name} onChange={e => setName(e.target.value)} className="wf-input" placeholder={tr('Khách Minh')} />
+                  <Input value={name} onChange={e => setName(e.target.value)} placeholder={tr('Khách Minh')} />
                 </div>
                 <div>
                   <label className="wf-label !mb-1">{tr('Tin nhắn khách gửi đến')}</label>
-                  <textarea value={content} onChange={e => setContent(e.target.value)} rows={3} className="wf-input wf-textarea"
+                  <Textarea value={content} onChange={e => setContent(e.target.value)} rows={3}
                     placeholder={tr('VD: bao nhiêu tiền vậy shop?')} />
                 </div>
                 <div className="flex flex-wrap gap-1.5">

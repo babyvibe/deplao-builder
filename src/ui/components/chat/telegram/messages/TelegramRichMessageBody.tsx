@@ -158,13 +158,13 @@ export default function TelegramRichMessageBody({ msg, onOpenImages, highlight, 
   const renderBlock = (block: RichBlock): React.ReactNode => {
     switch (block.t) {
       case 'h1':
-        return text(block.text, 'text-[17px] font-bold leading-snug');
+        return text(block.text, 'text-[1.0625rem] font-bold leading-snug');
       case 'h2':
-        return text(block.text, 'text-[15px] font-semibold leading-snug');
+        return text(block.text, 'text-15 font-semibold leading-snug');
       case 'h3':
         return text(block.text, 'text-sm font-semibold');
       case 'kicker':
-        return <div className="text-[11px] font-semibold uppercase tracking-wide text-primary">{block.text}</div>;
+        return <div className="text-11 font-semibold uppercase tracking-wide text-primary">{block.text}</div>;
       case 'p':
         return text(block.text, 'text-sm whitespace-pre-wrap break-words');
       case 'footer':
@@ -241,10 +241,10 @@ export default function TelegramRichMessageBody({ msg, onOpenImages, highlight, 
                     {busy[block.id] ? (
                       <span className="h-5 w-5 animate-spin rounded-full border-2 border-white/40 border-t-white" />
                     ) : (
-                      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden><polygon points="6 4 20 12 6 20 6 4" /></svg>
+                      <svg width="1.25rem" height="1.25rem" viewBox="0 0 24 24" fill="currentColor" aria-hidden><polygon points="6 4 20 12 6 20 6 4" /></svg>
                     )}
                   </span>
-                  <span className="rounded bg-black/55 px-1.5 py-0.5 text-[11px]">
+                  <span className="rounded bg-black/55 px-1.5 py-0.5 text-11">
                     {failed[block.id] ? tr('Không tải được video — bấm để thử lại') : busy[block.id] ? tr('Đang tải video…') : meta || tr('Video')}
                   </span>
                 </button>
@@ -279,7 +279,7 @@ export default function TelegramRichMessageBody({ msg, onOpenImages, highlight, 
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm">{label}</span>
-                <span className="block text-[11px] text-muted-foreground">
+                <span className="block text-11 text-muted-foreground">
                   {failed[block.id] ? tr('Không tải được — bấm để thử lại') : busy[block.id] ? tr('Đang tải…') : [formatBytes(block.size), path ? tr('Bấm để mở') : tr('Bấm để tải')].filter(Boolean).join(' · ')}
                 </span>
               </span>

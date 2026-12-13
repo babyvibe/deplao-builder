@@ -19,6 +19,7 @@ import * as fs from 'fs';
 import { google } from 'googleapis';
 import { parseStructuredResponse, isValidStructuredResponse } from '../../shared/ai/aiUtils';
 import { CHANNEL } from '../../ui/lib/channels/channelHelper';
+import { getAllChannels, type Channel } from '../../configs/channels/channelConfig';
 import { Reactions } from 'zca-js';
 import { requestAICompletion } from '../ai/AIProviderAdapter';
 import { automationsPausedAfterRestore } from '../cloudflare/restoreGate';
@@ -28,6 +29,7 @@ import {
   parseCooldownMs, zaloMessageText,
 } from './triggerFilters';
 import { posLookupNode, posLookupQuery, refusedPosLookup, vietnamLocalPhone } from './posLookupGuard';
+import { retiredIntegrationOfNode, retiredStepMessage } from '../../shared/integrations/retiredIntegrations';
 import { evaluateCondition, isBotCommandText, looseText, matchCategory, parseBotCommand, workflowLocale } from './workflowText';
 import { MAX_LOOP_ITERATIONS_PER_RUN, forEachBodyNodeIds, forEachItemLimit, forEachVariableName, parseForEachList } from './forEachLoop';
 import { paymentFromEvent } from '../integrations/paymentWebhook';
@@ -96,8 +98,6 @@ export type NodeType =
   | 'nhanh.lookupCustomer'   | 'nhanh.lookupOrder'   | 'nhanh.createOrder'   | 'nhanh.lookupProduct'
   | 'pancake.lookupCustomer' | 'pancake.lookupOrder' | 'pancake.createOrder' | 'pancake.lookupProduct'
   | 'payment.getTransactions'
-  | 'ghn.createOrder' | 'ghn.getTracking' | 'ghn.getProvinces' | 'ghn.getDistricts' | 'ghn.getWards' | 'ghn.getServices'
-  | 'ghtk.createOrder' | 'ghtk.getTracking'
   // Facebook
   | 'fb.trigger.message' | 'fb.trigger.image' | 'fb.trigger.video' | 'fb.trigger.file' | 'fb.trigger.sticker' | 'fb.trigger.reaction'
   | 'fb.trigger.unsend' | 'fb.trigger.groupEvent'
@@ -126,9 +126,67 @@ export type NodeType =
   | 'tgbot.action.editMessage' | 'tgbot.action.deleteMessage' | 'tgbot.action.pinMessage'
   | 'tgbot.action.unpinMessage' | 'tgbot.action.addReaction' | 'tgbot.action.sendPoll'
   | 'tgbot.action.sendChatAction' | 'tgbot.action.banMember' | 'tgbot.action.restrictMember'
-  | 'tgbot.action.answerCallback';
+  | 'tgbot.action.answerCallback'
+  // WhatsApp / Instagram node families, contributed by registerWorkflowNodeFamily
+  | `wa.${string}` | `ig.${string}`;
 
-export type WorkflowChannel = 'zalo' | 'facebook' | 'telegram_user' | 'telegram_bot';
+/** Every channel can own workflows (same list as channelConfig). */
+export type WorkflowChannel = Channel;
+export const WORKFLOW_CHANNELS: readonly WorkflowChannel[] = getAllChannels();
+
+/**
+ * A per-channel node family (fb.*, tg.*, tgbot.*, wa.*, ig.*). A new channel adds one module exporting a family and one
+ * registerWorkflowNodeFamily(...) line; the engine routes the family's nodes to `execute` and fires `messageTrigger` for
+ * event:message of that channel.
+ */
+export interface WorkflowNodeFamily {
+  /** Node type prefix including the dot, e.g. 'wa.'. */
+  prefix: string;
+  channel: WorkflowChannel;
+  /** Trigger fired for every event:message of `channel` (e.g. 'wa.trigger.message'); absent = none. */
+  messageTrigger?: string;
+  /** Filters of the family's trigger nodes (config of the trigger node vs the event); absent = the trigger always matches. */
+  matchesTrigger?: (triggerType: string, cfg: Record<string, any>, data: any) => boolean;
+  /** $trigger.* of the family's trigger events; absent = the event as it is. */
+  flattenTrigger?: (triggerType: string, data: any) => Record<string, any>;
+  /** Runs the family's nodes; absent = handled by the built-in switch of WorkflowEngineService. */
+  execute?: (node: WorkflowNode, cfg: Record<string, any>, ctx: WorkflowExecutionContext, wf: Workflow) => Promise<Record<string, any>>;
+}
+
+/** Families whose nodes live in the engine's switch: behaviour unchanged, listed for channel lookups. */
+const BUILT_IN_NODE_FAMILIES: WorkflowNodeFamily[] = [
+  { prefix: 'fb.', channel: 'facebook' },
+  { prefix: 'tg.', channel: 'telegram_user' },
+  { prefix: 'tgbot.', channel: 'telegram_bot' },
+];
+const nodeFamilies: WorkflowNodeFamily[] = [...BUILT_IN_NODE_FAMILIES];
+
+/** Adds (or replaces, same prefix) a node family. Built-in families cannot be replaced. */
+export function registerWorkflowNodeFamily(family: WorkflowNodeFamily): void {
+  if (!family?.prefix || !family.prefix.endsWith('.')) throw new Error(`Invalid workflow node family prefix: ${family?.prefix}`);
+  if (BUILT_IN_NODE_FAMILIES.some(f => f.prefix === family.prefix)) throw new Error(`Built-in workflow node family: ${family.prefix}`);
+  const index = nodeFamilies.findIndex(f => f.prefix === family.prefix);
+  if (index >= 0) nodeFamilies[index] = family;
+  else nodeFamilies.push(family);
+}
+
+/** Family of a node type ('' prefix never matches); undefined for channel-neutral nodes (trigger.*, action.*, ai.*…). */
+export function workflowNodeFamilyOf(nodeType: string): WorkflowNodeFamily | undefined {
+  return nodeFamilies.find(f => String(nodeType || '').startsWith(f.prefix));
+}
+
+export function workflowNodeFamilies(): readonly WorkflowNodeFamily[] {
+  return nodeFamilies;
+}
+
+/** Test hook: drops the families registered at runtime. */
+export function resetWorkflowNodeFamiliesForTest(): void {
+  nodeFamilies.splice(0, nodeFamilies.length, ...BUILT_IN_NODE_FAMILIES);
+}
+
+export function isWorkflowChannel(value: unknown): value is WorkflowChannel {
+  return typeof value === 'string' && (WORKFLOW_CHANNELS as readonly string[]).includes(value);
+}
 
 export interface WorkflowNode {
   id: string;
@@ -215,6 +273,7 @@ interface ExecutionContext {
   /** The conversation that started the run was already marked unread after an AI reply (once per run). */
   aiReplyMarked?: boolean;
 }
+export type WorkflowExecutionContext = ExecutionContext;
 
 /** State of one run, shared between the main node chain and the bodies of the logic.forEach loops. */
 interface WorkflowRunState {
@@ -363,8 +422,7 @@ class WorkflowEngineService {
   }
 
   private isRunnableWorkflow(wf: Workflow): boolean {
-    const ch = this.normalizeWorkflowChannel(wf.channel);
-    return ch === 'zalo' || ch === 'facebook' || ch === 'telegram_user' || ch === 'telegram_bot';
+    return isWorkflowChannel(this.normalizeWorkflowChannel(wf.channel));
   }
 
   /** Channel an event says it comes from ('' = not stated: Zalo events and channel-less triggers). */
@@ -372,7 +430,7 @@ class WorkflowEngineService {
     const raw = data?.channel || data?.message?.channel || data?.message?.data?.channel || data?.data?.channel || '';
     if (!raw || typeof raw !== 'string') return '';
     const ch = this.normalizeWorkflowChannel(raw);
-    return ch === 'zalo' || ch === 'facebook' || ch === 'telegram_user' || ch === 'telegram_bot' ? ch : '';
+    return isWorkflowChannel(ch) ? ch : '';
   }
 
   /**
@@ -521,6 +579,18 @@ class WorkflowEngineService {
     this.registerZaloEventListeners();
     this.registerFacebookEventListeners();
     this.registerTelegramEventListeners();
+    this.registerNodeFamilyEventListeners();
+  }
+
+  /** Message triggers of the registered node families (wa.trigger.message…), read at event time so late registrations work. */
+  private registerNodeFamilyEventListeners(): void {
+    this.onEvent('event:message', (data: any) => {
+      const ch = data?.channel || data?.message?.channel || data?.message?.data?.channel || data?.data?.channel;
+      if (!ch) return;
+      for (const family of workflowNodeFamilies()) {
+        if (family.messageTrigger && family.channel === ch) this.triggerMessageOnce(family.messageTrigger, data);
+      }
+    });
   }
 
   private registerZaloEventListeners(): void {
@@ -866,7 +936,7 @@ class WorkflowEngineService {
 
     // ─── Debounce for message triggers: batch consecutive messages ────────
     const debounceSeconds = Number(triggerNode.config.debounceSeconds || 0);
-    if ((triggerType === 'trigger.message' || triggerType === 'fb.trigger.message' || triggerType === 'tg.trigger.message' || triggerType === 'tgbot.trigger.message') && debounceSeconds > 0) {
+    if ((triggerType === 'trigger.message' || triggerType === 'fb.trigger.message' || triggerType === 'tg.trigger.message' || triggerType === 'tgbot.trigger.message' || this.isFamilyMessageTrigger(triggerType)) && debounceSeconds > 0) {
       const envelope = eventData.message || eventData;
       const msg = envelope.data || eventData.data || envelope;
       // fb:onMessage has no threadId (the conversation id is in message.replyToID) → previously all conversations
@@ -950,11 +1020,16 @@ class WorkflowEngineService {
    * null = off (not configured / another trigger / conversation cannot be determined).
    */
   private getMessageCooldown(wf: Workflow, triggerNode: WorkflowNode, triggerType: string, eventData: any): { key: string; ms: number } | null {
-    if (triggerType !== 'trigger.message' && triggerType !== 'fb.trigger.message' && triggerType !== 'tg.trigger.message' && triggerType !== 'tgbot.trigger.message') return null;
+    if (triggerType !== 'trigger.message' && triggerType !== 'fb.trigger.message' && triggerType !== 'tg.trigger.message' && triggerType !== 'tgbot.trigger.message' && !this.isFamilyMessageTrigger(triggerType)) return null;
     const ms = parseCooldownMs(triggerNode.config?.cooldownMinutes);
     if (ms <= 0) return null;
     const threadId = this.getMessageThreadId(triggerType, eventData);
     return threadId ? { key: `${wf.id}:${threadId}`, ms } : null;
+  }
+
+  /** wa.trigger.message, ig.trigger.message…: the message trigger of a registered node family. */
+  private isFamilyMessageTrigger(triggerType: string): boolean {
+    return workflowNodeFamilies().some(f => !!f.messageTrigger && f.messageTrigger === triggerType);
   }
 
   /** Thread id of the message event - read the same way as matchesTriggerFilter in each channel */
@@ -1243,6 +1318,10 @@ class WorkflowEngineService {
     if ((cfg as any)?.__plugin && (cfg as any)?.__kind === 'trigger') {
       return require('../plugins/PluginNodeRegistry').default.getInstance().matchesTrigger(cfg, data);
     }
+
+    // Registered channel families (wa.*, ig.*) filter their own triggers
+    const triggerFamily = workflowNodeFamilyOf(triggerNode.type);
+    if (triggerFamily?.matchesTrigger) return triggerFamily.matchesTrigger(triggerNode.type, cfg || {}, data);
 
     // Public API v1: POST /api/v1/workflows/events/{eventName}
     if (triggerNode.type === 'trigger.api') {
@@ -1934,6 +2013,8 @@ class WorkflowEngineService {
 
   private flattenTriggerData(data: any, triggerType: string): Record<string, any> {
     if (!data) return {};
+    const triggerFamily = workflowNodeFamilyOf(triggerType);
+    if (triggerFamily?.flattenTrigger) return triggerFamily.flattenTrigger(triggerType, data);
     if (triggerType === 'trigger.message' || triggerType.startsWith('event:message')) {
       // data = { zaloId, message } where message is zca-js UserMessage | GroupMessage:
       //   { type: 0|1 (ThreadType), data: TMessage, threadId: string, isSelf: boolean }
@@ -2307,6 +2388,11 @@ class WorkflowEngineService {
     ctx: ExecutionContext,
     _wf: Workflow
   ): Promise<Record<string, any>> {
+    // Step of a removed integration (direct GHN / GHTK) in a workflow saved by an older version: fail with a clear error.
+    // The default case would skip it as an unknown node and later steps would run on empty data (a reply with blanks).
+    const retired = retiredIntegrationOfNode(node.type);
+    if (retired) throw new Error(retiredStepMessage(retired));
+
     // POS customer / order lookup with an empty phone number and order code: the API is not called (some platforms return an unfiltered list
     // → the workflow would reply with someone else's order / customer, see posLookupGuard.ts.
     const posLookup = posLookupNode(node.type);
@@ -2314,6 +2400,10 @@ class WorkflowEngineService {
       Logger.info(`[WorkflowEngine] ${node.type}: SĐT / mã đơn trống → không tra cứu (workflow "${ctx._wfName}")`);
       return refusedPosLookup(posLookup.kind);
     }
+
+    // Registered channel families (wa.*, ig.*): their own module runs the node
+    const family = workflowNodeFamilyOf(node.type);
+    if (family?.execute) return family.execute(node, cfg, ctx, _wf);
 
     switch (node.type) {
 
@@ -3543,101 +3633,6 @@ class WorkflowEngineService {
           toDate: cfg.toDate,
         });
         return { transactions: result.transactions || [], total: result.total || 0 };
-      }
-
-      // ── P0: GHN Express ──────────────────────────────────────────────────
-      case 'ghn.createOrder': {
-        let orderObj: any = {};
-        try {
-          orderObj = typeof cfg.order === 'string' ? JSON.parse(cfg.order) : (cfg.order || {});
-        } catch {}
-        orderObj = {
-          ...orderObj,
-          ...(cfg.toName ? { to_name: cfg.toName } : {}),
-          ...(cfg.toPhone ? { to_phone: cfg.toPhone } : {}),
-          ...(cfg.toAddress ? { to_address: cfg.toAddress } : {}),
-          // GHN addresses by name (developer.ghn.vn): ward + province; a district name means an old 3-level address
-          // (GHNAdapter.prepareGhnOrder sets is_new_to_address)
-          ...(cfg.toWardName ? { to_ward_name: cfg.toWardName } : {}),
-          ...(cfg.toDistrictName ? { to_district_name: cfg.toDistrictName } : {}),
-          ...(cfg.toProvinceName ? { to_province_name: cfg.toProvinceName } : {}),
-          // Legacy id fields of older workflows
-          ...(cfg.toDistrictId ? { to_district_id: Number(cfg.toDistrictId) } : {}),
-          ...(cfg.toWardCode ? { to_ward_code: cfg.toWardCode } : {}),
-          ...(cfg.weight ? { weight: Number(cfg.weight) } : {}),
-          ...(cfg.serviceTypeId ? { service_type_id: Number(cfg.serviceTypeId) } : {}),
-          ...(cfg.codAmount != null && String(cfg.codAmount) !== '' ? { cod_amount: Number(cfg.codAmount) } : {}),
-        };
-        // Required by GHN; the advanced JSON wins when it already has them
-        if (orderObj.required_note == null && cfg.requiredNote) orderObj.required_note = cfg.requiredNote;
-        if (orderObj.payment_type_id == null && cfg.paymentTypeId) orderObj.payment_type_id = Number(cfg.paymentTypeId);
-        if (!orderObj.content && !(Array.isArray(orderObj.items) && orderObj.items.length) && cfg.content) orderObj.content = cfg.content;
-        const result = await IntegrationRegistry.executeActionByType('ghn', 'createOrder', {
-          order: orderObj,
-        });
-        return { order: result.order || {}, orderCode: result.order?.order_code || '', success: true };
-      }
-
-      case 'ghn.getTracking': {
-        const result = await IntegrationRegistry.executeActionByType('ghn', 'getTracking', {
-          orderCode: cfg.orderCode,
-        });
-        const tracking = result.tracking || {};
-        return {
-          tracking,
-          status: tracking.status || '',
-          orderCode: tracking.order_code || cfg.orderCode,
-          updatedDate: tracking.updated_date || '',
-        };
-      }
-
-      case 'ghn.getProvinces': {
-        const result = await IntegrationRegistry.executeActionByType('ghn', 'getProvinces', {});
-        return { provinces: result.provinces || [] };
-      }
-
-      case 'ghn.getDistricts': {
-        const result = await IntegrationRegistry.executeActionByType('ghn', 'getDistricts', {
-          provinceId: Number(cfg.provinceId || 0),
-        });
-        return { districts: result.districts || [] };
-      }
-
-      case 'ghn.getWards': {
-        const result = await IntegrationRegistry.executeActionByType('ghn', 'getWards', {
-          districtId: Number(cfg.districtId || 0),
-        });
-        return { wards: result.wards || [] };
-      }
-
-      case 'ghn.getServices': {
-        const result = await IntegrationRegistry.executeActionByType('ghn', 'getServices', {
-          fromDistrict: Number(cfg.fromDistrict || 0),
-          toDistrict: Number(cfg.toDistrict || 0),
-        });
-        return { services: result.services || [] };
-      }
-
-      // ── P0: GHTK ─────────────────────────────────────────────────────────
-      case 'ghtk.createOrder': {
-        let orderObj: any = {};
-        try {
-          orderObj = typeof cfg.order === 'string' ? JSON.parse(cfg.order) : cfg.order;
-        } catch {}
-        const result = await IntegrationRegistry.executeActionByType('ghtk', 'createOrder', orderObj);
-        return { order: result.order || {}, trackingCode: result.order?.label || '', success: true };
-      }
-
-      case 'ghtk.getTracking': {
-        const result = await IntegrationRegistry.executeActionByType('ghtk', 'getTracking', {
-          trackingCode: cfg.trackingCode,
-        });
-        const tracking = result.tracking || {};
-        return {
-          tracking,
-          status: tracking.status_text || tracking.status || '',
-          trackingCode: tracking.label || cfg.trackingCode,
-        };
       }
 
       // ── Facebook ─────────────────────────────────────────────────────────────

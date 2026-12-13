@@ -100,11 +100,19 @@ Test: `src/__tests__/database/unreadWindow.test.ts`, `src/__tests__/chat/message
    - `fetchGroupMembers` / `membersNeedRefresh`: thành viên nhóm từ server
    - `resolveUnknownSenders`: tên + ảnh người gửi chưa biết
 
-   Kênh không đăng ký: khung chat chỉ đọc DB.
+   Kênh không đăng ký: khung chat chỉ đọc DB (không mượn phần của Zalo). WhatsApp / Instagram đã có mục `DB_ONLY` ghi rõ trong `channels/index.ts`.
 4. Việc riêng khi mở hội thoại (nếu có): hook trong `channels/<kênh>/`, gọi trong `useChannelThreadSync`
    (`channels/index.ts`). Hook luôn được gọi và tự bỏ qua khi không phải kênh của mình.
 5. Loại tin riêng của kênh: cờ trong `rows/messageKind.ts` + nhánh vẽ ở `SharedMessageContent` / `rows/MessageRow.tsx`.
-6. Test: thêm trường hợp vào `src/__tests__/chat/chatWindowChannels.test.ts`.
+6. Không viết nhánh "không phải Facebook / Telegram thì là Zalo" (hoặc ngược lại). Mỗi chỗ rẽ kênh dùng đúng một trong ba cách: cờ khả năng
+   (`channelSupports`, `getCapability`), adapter (`getAdapter(kênh)`, `channelIpc`), hoặc kiểm tra kênh cụ thể (`isZalo`, `isFacebook`…) kèm
+   nhánh cuối `return` / báo "Kênh này chưa hỗ trợ". Cờ phải ẩn được nút thật: `supportsAudio` (ghi âm), `supportsSticker`,
+   `supportsTypingIndicator`, `supportsQuickMessages`, `supportsGroupLink` / `supportsGroupLock` / `supportsGroupReload` (khung nhóm).
+   Bảng danh sách mở rộng của riêng kênh (cảm xúc, thao tác nhanh): `lib/chat/reactions/reactionChoices.ts`,
+   `quick/quickActions.ts` (`SUPPORTED_CHANNELS`: kênh không có tên trong bảng = chưa hỗ trợ), `lib/chat/read/readSyncRules.ts`,
+   `lib/chat/messages/messageStatus.ts` (`receiptSupport`), `lib/media/mediaResolver.ts` (`usesAttachmentJson`).
+7. Test: thêm trường hợp vào `src/__tests__/chat/chatWindowChannels.test.ts` và `src/__tests__/chat/channelBranches.test.ts`
+   (kênh mới không rơi vào hành vi Zalo / Facebook / Telegram).
 
 ## Kiểm tra
 

@@ -10,6 +10,7 @@ import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import { addLocalDays } from '../../../shared/analytics/localTimeBuckets';
 import { ActivityIcon, ChartIcon, ChatIcon, ClipboardListIcon, ClockIcon, FolderIcon, InboxIcon, InfoIcon, PieChartIcon, RefreshIcon, TrendingUpIcon, UsersIcon } from '@/components/common/icons';
 import { tr, appLocale } from '../../../shared/i18n';
+import { rem, scalePx, useUiScale } from '@/lib/app/uiScale';
 
 // Radar metric ids stay Vietnamese (compared in radarData); the axis shows the name in the UI language
 const RADAR_METRIC_LABEL: Record<string, string> = {
@@ -19,6 +20,7 @@ const RADAR_METRIC_LABEL: Record<string, string> = {
   'Tốc độ PH': tr('Tốc độ PH'),
 };
 import { trx } from '@/lib/i18n/trx';
+import { MultiSelect } from '@/components/ui';
 
 
 
@@ -54,34 +56,36 @@ interface Props {
 }
 
 // ── Shared UI ───────────────────────────────────────────────────────────────
+/** Icon colour per KPI tone. Only the icon is coloured; the card stays flat. */
+const KPI_ICON_COLOR: Record<string, string> = {
+  amber: 'text-warning',
+  blue: 'text-primary',
+  cyan: 'text-info',
+  green: 'text-success',
+  orange: 'text-warning',
+  purple: 'text-violet-600 dark:text-violet-400',
+  red: 'text-destructive',
+  yellow: 'text-warning',
+};
+
 function KPICard({ icon, label, value, sub, color = 'blue' }: {
   icon: React.ReactNode; label: string; value: string | number; sub?: string; color?: string;
 }) {
-  const bg: Record<string, string> = {
-    blue: 'from-blue-500/10 to-blue-600/5 border-blue-500/20',
-    green: 'from-green-500/10 to-green-600/5 border-green-500/20',
-    purple: 'from-purple-500/10 to-purple-600/5 border-purple-500/20',
-    yellow: 'from-yellow-500/10 to-yellow-600/5 border-yellow-500/20',
-    red: 'from-red-500/10 to-red-600/5 border-red-500/20',
-    cyan: 'from-cyan-500/10 to-cyan-600/5 border-cyan-500/20',
-    orange: 'from-orange-500/10 to-orange-600/5 border-orange-500/20',
-    amber: 'from-amber-500/10 to-amber-600/5 border-amber-500/20',
-  };
   return (
-    <div className={`bg-gradient-to-br ${bg[color] || bg.blue} border rounded-xl p-4 flex flex-col gap-1`}>
+    <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-5">
       <div className="flex items-center gap-2">
-        <span className="text-lg">{icon}</span>
-        <span className="text-xs text-muted-foreground font-medium">{label}</span>
+        <span className={`flex-shrink-0 ${KPI_ICON_COLOR[color] || KPI_ICON_COLOR.blue}`}>{icon}</span>
+        <span className="text-sm text-muted-foreground">{label}</span>
       </div>
-      <span className="text-2xl font-bold text-foreground">{typeof value === 'number' ? value.toLocaleString(appLocale()) : value}</span>
-      {sub && <span className="text-[11px] text-muted-foreground">{sub}</span>}
+      <span className="text-2xl font-semibold tabular-nums text-foreground">{typeof value === 'number' ? value.toLocaleString(appLocale()) : value}</span>
+      {sub && <span className="text-xs text-muted-foreground">{sub}</span>}
     </div>
   );
 }
 
 function Section({ title, children, className = '' }: { title: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
-    <div className={`bg-card border border-foreground/5 rounded-2xl p-5 ${className}`}>
+    <div className={`rounded-xl border border-border bg-card p-5 ${className}`}>
       <h3 className="text-sm font-semibold text-foreground mb-4 flex items-center gap-1.5">{title}</h3>
       {children}
     </div>
@@ -97,6 +101,7 @@ function formatResponseTime(ms: number): string {
 
 // ── MAIN COMPONENT ─────────────────────────────────────────────────────────
 export default function EmployeeAnalyticsTab({ sinceTs, untilTs, periodDays, zaloIds, refreshKey = 0 }: Props) {
+  useUiScale();
   const [loading, setLoading] = useState(true);
   const loadSeqRef = useRef(0);
   // Content key: a new array holding the same accounts must not reload.
@@ -109,28 +114,7 @@ export default function EmployeeAnalyticsTab({ sinceTs, untilTs, periodDays, zal
 
   // Multi-select: empty = all employees selected
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [filterOpen, setFilterOpen] = useState(false);
-  const filterRef = useRef<HTMLDivElement>(null);
-
-  // Close dropdown on outside click
-  useEffect(() => {
-    if (!filterOpen) return;
-    const handler = (e: MouseEvent) => {
-      if (filterRef.current && !filterRef.current.contains(e.target as Node)) setFilterOpen(false);
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, [filterOpen]);
-
-  const toggleEmployee = (id: string) => {
-    setSelectedIds(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id); else next.add(id);
-      return next;
-    });
-  };
-
-  // "all" means selectedIds is empty
+  // "all" means selectedIds is empty; picking every employee also maps to empty
   const isAll = selectedIds.size === 0;
   const filteredComparison = isAll ? comparison : comparison.filter(e => selectedIds.has(e.employee_id));
 
@@ -363,89 +347,34 @@ export default function EmployeeAnalyticsTab({ sinceTs, untilTs, periodDays, zal
     <div className="space-y-5">
       {/* ── Filter bar ───────────────────────────────────────────── */}
       <div className="flex items-center gap-3 flex-wrap">
-        {/* Multi-select employee filter */}
-        <div className="relative" ref={filterRef}>
-          <button
-            onClick={() => setFilterOpen(o => !o)}
-            className="flex items-center gap-2 bg-muted/60 border border-input rounded-lg px-2.5 py-1.5 text-xs text-foreground hover:border-blue-500 transition-colors focus:outline-none"
-          >
-            <span className="text-muted-foreground">{tr('Nhân viên:')}</span>
-            {/* Stacked avatars */}
-            <div className="flex -space-x-1.5">
-              {(isAll ? comparison : comparison.filter(e => selectedIds.has(e.employee_id))).slice(0, 4).map((emp) => (
-                <div key={emp.employee_id}
-                  className="w-5 h-5 rounded-full border border-border bg-accent flex items-center justify-center text-[9px] overflow-hidden flex-shrink-0"
-                  style={{ borderColor: empColorMap[emp.employee_id] }}>
-                  {emp.avatar_url
-                    ? <img src={emp.avatar_url} className="w-full h-full object-cover" alt="" />
-                    : <span className="text-foreground/80">{emp.display_name?.charAt(0)?.toUpperCase()}</span>}
-                </div>
-              ))}
-            </div>
-            <span className="font-medium text-foreground">{filterLabel}</span>
-            <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" className="text-muted-foreground ml-0.5">
-              <path d="M1 3l4 4 4-4" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinecap="round"/>
-            </svg>
-          </button>
-
-          {filterOpen && (
-            <div className="absolute left-0 top-full mt-1.5 w-64 bg-card border border-input rounded-xl shadow-2xl z-50 overflow-hidden">
-              <div className="px-3 py-2 border-b border-border flex items-center justify-between">
-                <span className="text-[11px] text-muted-foreground font-semibold uppercase tracking-wide">{tr('Lọc nhân viên')}</span>
-                <button onClick={() => setSelectedIds(new Set())}
-                  className="text-[10px] text-blue-400 hover:text-blue-300 transition-colors">
-                  {tr('Tất cả')}
-                </button>
-              </div>
-              <div className="max-h-56 overflow-y-auto py-1">
-                {comparison.map(emp => {
-                  const checked = isAll || selectedIds.has(emp.employee_id);
-                  return (
-                    <button
-                      key={emp.employee_id}
-                      onClick={() => toggleEmployee(emp.employee_id)}
-                      className={`w-full flex items-center gap-2.5 px-3 py-2 hover:bg-muted/60 transition-colors ${checked && !isAll ? 'bg-blue-600/10' : ''}`}
-                    >
-                      {/* Checkbox */}
-                      <div className={`w-4 h-4 rounded flex items-center justify-center flex-shrink-0 border ${selectedIds.has(emp.employee_id) ? 'bg-blue-600 border-blue-600' : 'border-border-strong bg-transparent'}`}>
-                        {selectedIds.has(emp.employee_id) && (
-                          <svg width="9" height="9" viewBox="0 0 10 10" fill="white">
-                            <path d="M1.5 5.5l2.5 2.5 5-5" stroke="white" strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round"/>
-                          </svg>
-                        )}
-                      </div>
-                      {/* Avatar */}
-                      <div className="w-7 h-7 rounded-full bg-accent flex items-center justify-center text-[10px] flex-shrink-0 overflow-hidden"
-                        style={{ borderLeft: `3px solid ${empColorMap[emp.employee_id]}` }}>
-                        {emp.avatar_url
-                          ? <img src={emp.avatar_url} className="w-full h-full object-cover" alt="" />
-                          : <span className="text-foreground/80">{emp.display_name?.charAt(0)?.toUpperCase()}</span>}
-                      </div>
-                      {/* Name + role */}
-                      <div className="flex-1 text-left min-w-0">
-                        <p className="text-xs text-foreground font-medium truncate">{emp.display_name}</p>
-                        <p className="text-[9px] text-muted-foreground">{emp.role === 'boss' ? 'Boss' : tr('Nhân viên')}{!emp.is_active ? tr(' · Tắt') : ''}</p>
-                      </div>
-                      {/* Color dot */}
-                      <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: empColorMap[emp.employee_id] }} />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </div>
+        {/* Multi-select employee filter: all employees selected = "all" */}
+        <MultiSelect
+          id="employee-analytics-filter"
+          wrapperClassName="w-64"
+          controlSize="sm"
+          items={comparison.map(emp => ({
+            value: emp.employee_id,
+            label: emp.display_name,
+            description: `${emp.role === 'boss' ? 'Boss' : tr('Nhân viên')}${!emp.is_active ? tr(' · Tắt') : ''}`,
+            icon: <span className="size-2.5 rounded-full" style={{ backgroundColor: empColorMap[emp.employee_id] }} />,
+          }))}
+          value={isAll ? comparison.map(emp => emp.employee_id) : Array.from(selectedIds)}
+          onChange={(values) => setSelectedIds(values.length === comparison.length ? new Set() : new Set(values))}
+          allLabel={tr('Tất cả nhân viên')}
+          placeholder={tr('Chọn nhân viên')}
+          summary={(count) => tr('Đã chọn {{count}} nhân viên', { count })}
+        />
 
         <div className="flex-1" />
         <button
           onClick={handleExportCSV}
-          className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground px-2.5 py-1.5 rounded-lg hover:bg-muted border border-border transition-colors"
+          className="flex items-center gap-1 text-11 text-muted-foreground hover:text-foreground px-2.5 py-1.5 rounded-lg hover:bg-muted border border-border transition-colors press"
         >{trx('<0/> Xuất CSV', { 0: <InboxIcon className="w-4 h-4 inline" /> })}
         </button>
         <button
           onClick={loadData}
           disabled={loading}
-          className="text-[11px] text-muted-foreground hover:text-foreground px-2 py-1.5 rounded-lg hover:bg-muted transition-colors"
+          className="text-11 text-muted-foreground hover:text-foreground px-2 py-1.5 rounded-lg hover:bg-muted transition-colors press-sm"
           title={tr('Làm mới')}
         >
           {loading ? <Spinner size={3} /> : <RefreshIcon className="w-4 h-4" />}
@@ -453,7 +382,7 @@ export default function EmployeeAnalyticsTab({ sinceTs, untilTs, periodDays, zal
       </div>
 
       {zaloIds && (
-        <p className="flex items-start gap-1.5 text-[11px] text-muted-foreground">
+        <p className="flex items-start gap-1.5 text-11 text-muted-foreground">
           <InfoIcon className="w-3.5 h-3.5 shrink-0 mt-px" />
           <span>
             {trx('Tin gửi, hội thoại, thời gian phản hồi và hoạt động theo giờ chỉ tính trên {{count}} tài khoản đã chọn. Giờ online tính theo phiên đăng nhập của nhân viên, không tách theo tài khoản.', { count: zaloIds.length })}
@@ -486,8 +415,8 @@ export default function EmployeeAnalyticsTab({ sinceTs, untilTs, periodDays, zal
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={barCompData} layout="vertical" margin={{ top: 4, right: 16, bottom: 0, left: 8 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#374151" horizontal={false} />
-                  <XAxis type="number" tick={{ fill: '#9ca3af', fontSize: 10 }} />
-                  <YAxis type="category" dataKey="name" tick={{ fill: '#d1d5db', fontSize: 11 }} width={80} />
+                  <XAxis type="number" tick={{ fill: '#9ca3af', fontSize: rem(10) }} />
+                  <YAxis type="category" dataKey="name" tick={{ fill: '#d1d5db', fontSize: rem(11) }} width={scalePx(80)} />
                   <Tooltip content={({ active, payload }: any) => {
                     if (!active || !payload?.length) return null;
                     const d = payload[0].payload;
@@ -533,7 +462,7 @@ export default function EmployeeAnalyticsTab({ sinceTs, untilTs, periodDays, zal
                         </div>
                       );
                     }} />
-                    <Legend formatter={(v: string) => <span className="text-[10px] text-muted-foreground">{v}</span>} />
+                    <Legend formatter={(v: string) => <span className="text-10 text-muted-foreground">{v}</span>} />
                   </PieChart>
                 </ResponsiveContainer>
               </div>
@@ -563,7 +492,7 @@ export default function EmployeeAnalyticsTab({ sinceTs, untilTs, periodDays, zal
                         </div>
                       );
                     }} />
-                    <Legend formatter={(v: string) => <span className="text-[10px] text-muted-foreground">{v}</span>} />
+                    <Legend formatter={(v: string) => <span className="text-10 text-muted-foreground">{v}</span>} />
                   </PieChart>
                 </ResponsiveContainer>
               </div>
@@ -582,8 +511,8 @@ export default function EmployeeAnalyticsTab({ sinceTs, untilTs, periodDays, zal
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={msgTimelineChart} margin={{ top: 4, right: 8, bottom: 0, left: -18 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
-                  <XAxis dataKey="day" tick={{ fill: '#9ca3af', fontSize: 10 }} />
-                  <YAxis tick={{ fill: '#9ca3af', fontSize: 10 }} allowDecimals={false} />
+                  <XAxis dataKey="day" tick={{ fill: '#9ca3af', fontSize: rem(10) }} />
+                  <YAxis tick={{ fill: '#9ca3af', fontSize: rem(10) }} allowDecimals={false} />
                   <Tooltip content={({ active, payload, label }: any) => {
                     if (!active || !payload?.length) return null;
                     return (
@@ -618,8 +547,8 @@ export default function EmployeeAnalyticsTab({ sinceTs, untilTs, periodDays, zal
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={onlineTimelineChart} margin={{ top: 4, right: 8, bottom: 0, left: -18 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
-                  <XAxis dataKey="day" tick={{ fill: '#9ca3af', fontSize: 10 }} />
-                  <YAxis tick={{ fill: '#9ca3af', fontSize: 10 }} unit="h" />
+                  <XAxis dataKey="day" tick={{ fill: '#9ca3af', fontSize: rem(10) }} />
+                  <YAxis tick={{ fill: '#9ca3af', fontSize: rem(10) }} unit="h" />
                   <Tooltip content={({ active, payload, label }: any) => {
                     if (!active || !payload?.length) return null;
                     return (
@@ -657,9 +586,9 @@ export default function EmployeeAnalyticsTab({ sinceTs, untilTs, periodDays, zal
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={responseBarData} layout="vertical" margin={{ top: 4, right: 16, bottom: 0, left: 8 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#374151" horizontal={false} />
-                  <XAxis type="number" tick={{ fill: '#9ca3af', fontSize: 10 }}
+                  <XAxis type="number" tick={{ fill: '#9ca3af', fontSize: rem(10) }}
                     tickFormatter={(v: number) => formatResponseTime(v)} />
-                  <YAxis type="category" dataKey="name" tick={{ fill: '#d1d5db', fontSize: 11 }} width={80} />
+                  <YAxis type="category" dataKey="name" tick={{ fill: '#d1d5db', fontSize: rem(11) }} width={scalePx(80)} />
                   <Tooltip content={({ active, payload }: any) => {
                     if (!active || !payload?.length) return null;
                     const d = payload[0].payload;
@@ -691,7 +620,7 @@ export default function EmployeeAnalyticsTab({ sinceTs, untilTs, periodDays, zal
               <ResponsiveContainer width="100%" height="100%">
                 <RadarChart data={radarData} cx="50%" cy="50%" outerRadius="70%">
                   <PolarGrid stroke="#374151" />
-                  <PolarAngleAxis dataKey="metric" tickFormatter={(metric: string) => RADAR_METRIC_LABEL[metric] ?? metric} tick={{ fill: '#9ca3af', fontSize: 10 }} />
+                  <PolarAngleAxis dataKey="metric" tickFormatter={(metric: string) => RADAR_METRIC_LABEL[metric] ?? metric} tick={{ fill: '#9ca3af', fontSize: rem(10) }} />
                   <PolarRadiusAxis angle={30} domain={[0, 100]} tick={false} />
                   {filteredComparison.slice(0, 6).map(emp => (
                     <Radar key={emp.employee_id} name={emp.display_name}
@@ -700,7 +629,7 @@ export default function EmployeeAnalyticsTab({ sinceTs, untilTs, periodDays, zal
                       fill={empColorMap[emp.employee_id]}
                       fillOpacity={0.15} strokeWidth={2} />
                   ))}
-                  <Legend formatter={(v: string) => <span className="text-[10px] text-muted-foreground">{v}</span>} />
+                  <Legend formatter={(v: string) => <span className="text-10 text-muted-foreground">{v}</span>} />
                   <Tooltip content={({ active, payload, label }: any) => {
                     if (!active || !payload?.length) return null;
                     return (
@@ -733,8 +662,8 @@ export default function EmployeeAnalyticsTab({ sinceTs, untilTs, periodDays, zal
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={responseDistChart} margin={{ top: 4, right: 8, bottom: 0, left: -18 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
-                  <XAxis dataKey="bucket" tick={{ fill: '#9ca3af', fontSize: 10 }} />
-                  <YAxis tick={{ fill: '#9ca3af', fontSize: 10 }} allowDecimals={false} />
+                  <XAxis dataKey="bucket" tick={{ fill: '#9ca3af', fontSize: rem(10) }} />
+                  <YAxis tick={{ fill: '#9ca3af', fontSize: rem(10) }} allowDecimals={false} />
                   <Tooltip content={({ active, payload, label }: any) => {
                     if (!active || !payload?.length) return null;
                     return (
@@ -764,8 +693,8 @@ export default function EmployeeAnalyticsTab({ sinceTs, untilTs, periodDays, zal
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={hourlyChart} margin={{ top: 4, right: 8, bottom: 0, left: -18 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
-                  <XAxis dataKey="hour" tick={{ fill: '#9ca3af', fontSize: 10 }} />
-                  <YAxis tick={{ fill: '#9ca3af', fontSize: 10 }} allowDecimals={false} />
+                  <XAxis dataKey="hour" tick={{ fill: '#9ca3af', fontSize: rem(10) }} />
+                  <YAxis tick={{ fill: '#9ca3af', fontSize: rem(10) }} allowDecimals={false} />
                   <Tooltip content={({ active, payload, label }: any) => {
                     if (!active || !payload?.length) return null;
                     return (
@@ -809,7 +738,7 @@ export default function EmployeeAnalyticsTab({ sinceTs, untilTs, periodDays, zal
                     <td className="py-2.5 px-3 text-muted-foreground font-mono">{idx + 1}</td>
                     <td className="py-2.5 px-3">
                       <div className="flex items-center gap-2">
-                        <div className="w-7 h-7 rounded-full bg-accent flex items-center justify-center text-[10px] flex-shrink-0 overflow-hidden"
+                        <div className="w-7 h-7 rounded-full bg-accent flex items-center justify-center text-10 flex-shrink-0 overflow-hidden"
                           style={{ borderLeft: `3px solid ${empColorMap[emp.employee_id]}` }}>
                           {emp.avatar_url ? (
                             <img src={toLocalMediaUrl(emp.avatar_url)} className="w-full h-full object-cover" alt="" />
@@ -819,12 +748,12 @@ export default function EmployeeAnalyticsTab({ sinceTs, untilTs, periodDays, zal
                         </div>
                         <div>
                           <span className="text-foreground font-medium">{emp.display_name}</span>
-                          {!emp.is_active && <span className="ml-1.5 text-[9px] px-1 py-0.5 rounded bg-red-600/25 text-red-400">{tr('Tắt')}</span>}
+                          {!emp.is_active && <span className="ml-1.5 text-9 px-1 py-0.5 rounded bg-red-600/25 text-red-400">{tr('Tắt')}</span>}
                         </div>
                       </div>
                     </td>
                     <td className="py-2.5 px-3">
-                      <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium ${emp.role === 'boss' ? 'bg-amber-600/25 text-amber-400' : 'bg-accent/40 text-muted-foreground'}`}>
+                      <span className={`text-10 px-1.5 py-0.5 rounded-full font-medium ${emp.role === 'boss' ? 'bg-amber-600/25 text-amber-400' : 'bg-accent/40 text-muted-foreground'}`}>
                         {emp.role === 'boss' ? 'Boss' : tr('NV')}
                       </span>
                     </td>
@@ -839,10 +768,10 @@ export default function EmployeeAnalyticsTab({ sinceTs, untilTs, periodDays, zal
                     <td className="text-right py-2.5 px-3">
                       <div className="flex items-center justify-end gap-2">
                         <div className="w-16 h-1.5 bg-muted rounded-full overflow-hidden">
-                          <div className="h-full rounded-full transition-all"
+                          <div className="h-full rounded-full transition-[width]"
                             style={{ width: `${perf}%`, backgroundColor: empColorMap[emp.employee_id] }} />
                         </div>
-                        <span className="text-[10px] text-muted-foreground font-mono w-8 text-right">{perf}%</span>
+                        <span className="text-10 text-muted-foreground font-mono w-8 text-right">{perf}%</span>
                       </div>
                     </td>
                   </tr>

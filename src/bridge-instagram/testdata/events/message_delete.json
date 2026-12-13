@@ -1,0 +1,22 @@
+{
+  "name": "message_delete",
+  "description": "Unsent message",
+  "input": {
+    "kind": "delta",
+    "delta": {
+      "__typename": "SlideUQPPDeleteMessage",
+      "uq_seq_id": "100123",
+      "thread_fbid": "113546890001",
+      "message_id": "mid.$cAAAtext09"
+    }
+  },
+  "events": [
+    {
+      "type": "messageDelete",
+      "data": {
+        "threadId": "100000000000002",
+        "messageId": "mid.$cAAAtext09"
+      }
+    }
+  ]
+}

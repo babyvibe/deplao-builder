@@ -308,6 +308,13 @@ interface ChatStore {
   setMessages: (zaloId: string, threadId: string, messages: MessageItem[], topicRootMessageId?: string | null, opts?: { window?: Partial<MessageWindowState> | null }) => void;
   addMessage: (zaloId: string, threadId: string, message: MessageItem, topicRootMessageId?: string | null) => void;
   /**
+   * Ship Nhanh order card from main (nhanhship:cardAdded): only into an already loaded conversation list, chronological,
+   * deduped by msg_id, and never while the slice is detached from the newest message (same rule as addMessage).
+   * The same card with a later timestamp is moved (its status changed); an equal or older one is ignored.
+   * Does not touch the conversation list row (preview / last message / unread).
+   */
+  insertShipOrderCard: (payload: { accountId: string; threadId: string; threadType?: number | null; message: MessageItem }) => void;
+  /**
    * A page of newer messages added below a detached slice (scrolling down). `hasNewer`: more remain after the page. The oldest
    * rows past MESSAGE_WINDOW_MAX are dropped; returns how many (the caller keeps the scroll position and re-enables older pages).
    */
@@ -645,6 +652,39 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       const updated = [...filtered, message];
       // Sort by timestamp ASC to maintain chronological order
       // (needed when old messages arrive after new ones, e.g. getGroupChatHistory)
+      updated.sort(compareMessagesChronologically);
+      return { messages: { ...state.messages, [key]: updated } };
+    });
+  },
+
+  insertShipOrderCard: ({ accountId, threadId, message }) => {
+    if (!accountId || !threadId || !message?.msg_id) return;
+    const key = getMessageCacheKey(accountId, threadId, message.topic_id);
+    set((state) => {
+      const existing = state.messages[key];
+      // Conversation not loaded (or evicted from the cache): opening it reads the card from the DB.
+      if (!existing) return state;
+      const detached = !!state.messageWindows[key]?.hasNewer;
+      const msgId = String(message.msg_id);
+      const index = existing.findIndex((m) => String(m.msg_id) === msgId);
+      if (index >= 0) {
+        // The same card again with a later time: its status changed and main moved it down (bumpShipOrderCard).
+        if (Number(message.timestamp) <= Number(existing[index].timestamp)) return state;
+        const moved = { ...existing[index], ...message };
+        const rest = existing.filter((_, i) => i !== index);
+        // A slice that does not reach the newest message keeps the card only if its new time is still inside the
+        // slice; otherwise it left this range and scrolling down loads it at its new place.
+        const last = rest[rest.length - 1];
+        if (detached && (!last || compareMessagesChronologically(moved, last) > 0)) {
+          return { messages: { ...state.messages, [key]: rest } };
+        }
+        const updated = [...rest, moved];
+        updated.sort(compareMessagesChronologically);
+        return { messages: { ...state.messages, [key]: updated } };
+      }
+      // A slice that does not reach the newest message: inserting here would leave a gap (scrolling down loads it).
+      if (detached) return state;
+      const updated = [...existing, message];
       updated.sort(compareMessagesChronologically);
       return { messages: { ...state.messages, [key]: updated } };
     });

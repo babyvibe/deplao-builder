@@ -41,8 +41,8 @@ export function CopyLinkRow({ link, label = 'Link', compact }: { link: string; l
   return (
     <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/40 py-1.5 pl-3 pr-1.5">
       <span className="min-w-0 flex-1">
-        <span className="block text-[10px] uppercase tracking-wide text-subtle-foreground">{label}</span>
-        <span className="block truncate font-mono text-[13px] text-foreground">{link}</span>
+        <span className="block text-10 uppercase tracking-wide text-subtle-foreground">{label}</span>
+        <span className="block truncate font-mono text-13 text-foreground">{link}</span>
       </span>
       {compact ? (
         <Button size="icon" variant={copied ? 'secondary' : 'ghost'} onClick={() => void copy()} className="h-8 w-8"
@@ -128,13 +128,14 @@ export function UsernameInput({ id, value, onChange, state, disabled }: {
         'flex items-center overflow-hidden rounded-lg border bg-muted/50 transition-colors focus-within:border-primary',
         state.status === 'taken' || state.status === 'error' ? 'border-destructive/60' : state.status === 'available' ? 'border-success/60' : 'border-input',
       )}>
-        <span className="select-none pl-3 pr-0.5 font-mono text-[13px] text-muted-foreground">t.me/</span>
-        <input id={id} value={value} disabled={disabled} maxLength={40} spellCheck={false} autoComplete="off"
+        <span className="select-none pl-3 pr-0.5 font-mono text-13 text-muted-foreground">t.me/</span>
+        {/* Borderless kit Input: the box above is the visible control. Telegram usernames are ID-like (max 32 chars), so maxLength stays */}
+        <Input id={id} value={value} disabled={disabled} maxLength={40} spellCheck={false} autoComplete="off"
           onChange={e => onChange(normalizeTelegramUsernameInput(e.target.value))}
-          className="h-9 min-w-0 flex-1 bg-transparent pr-3 font-mono text-[13px] text-foreground outline-none placeholder:text-subtle-foreground"
+          className="h-9 min-w-0 flex-1 border-0 bg-transparent pl-0 pr-3 font-mono text-13 shadow-none hover:border-0 focus-visible:border-0 focus-visible:ring-0"
           placeholder="ten_kenh" />
       </div>
-      <p className={cn('min-h-[16px] text-[11px]',
+      <p className={cn('min-h-4 text-11',
         state.status === 'available' ? 'text-success' : state.status === 'taken' || state.status === 'error' ? 'text-destructive' : 'text-muted-foreground')}>
         {state.message || tr('Chữ a–z, số 0–9, dấu gạch dưới; tối thiểu 5 ký tự')}
       </p>
@@ -157,6 +158,12 @@ export default function TelegramNewChannelDialog({ account, onClose, onOpenConve
   const [subscribers, setSubscribers] = useState<SelectedPerson[]>([]);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
+  // Long text is checked on save or on Tiếp, not while typing (form-kit)
+  const checkInfoLengths = (): boolean => {
+    if (title.trim().length > 128) { setError(tr('Tên kênh tối đa 128 ký tự.')); return false; }
+    if (about.length > 255) { setError(tr('Mô tả tối đa 255 ký tự.')); return false; }
+    return true;
+  };
   const [result, setResult] = useState<TelegramCreateChannelResult | null>(null);
   const usernameState = useUsernameCheck(accountId, null, username, isPublic && step === 'type');
 
@@ -171,7 +178,7 @@ export default function TelegramNewChannelDialog({ account, onClose, onOpenConve
   };
 
   const create = async () => {
-    if (creating) return;
+    if (creating || !checkInfoLengths()) return;
     setCreating(true);
     setError('');
     try {
@@ -223,17 +230,17 @@ export default function TelegramNewChannelDialog({ account, onClose, onOpenConve
             <div className="flex items-center gap-4">
               <TelegramPhotoField value={photo} onChange={setPhoto} />
               <div className="min-w-0 flex-1 space-y-1.5">
-                <FieldLabel htmlFor="tg-channel-title" hint={`${title.trim().length}/128`}>{tr('Tên kênh')}</FieldLabel>
-                <Input id="tg-channel-title" autoFocus value={title} maxLength={128} onChange={e => setTitle(e.target.value)}
-                  onKeyDown={e => { if (e.key === 'Enter' && title.trim()) setStep('type'); }} placeholder={tr('Ví dụ: Hoa Lan — giá sỉ mỗi ngày')} />
+                <FieldLabel htmlFor="tg-channel-title">{tr('Tên kênh')}</FieldLabel>
+                <Input id="tg-channel-title" autoFocus value={title} limit={128} onChange={e => { setTitle(e.target.value); setError(''); }}
+                  onKeyDown={e => { if (e.key === 'Enter' && title.trim() && checkInfoLengths()) setStep('type'); }} placeholder={tr('Ví dụ: Hoa Lan — giá sỉ mỗi ngày')} />
               </div>
             </div>
             <div className="space-y-1.5">
-              <FieldLabel htmlFor="tg-channel-about" hint={`${about.length}/255`}>{tr('Mô tả (không bắt buộc)')}</FieldLabel>
-              <Textarea id="tg-channel-about" value={about} maxLength={255} onChange={e => setAbout(e.target.value)} className="min-h-[72px]"
+              <FieldLabel htmlFor="tg-channel-about">{tr('Mô tả (không bắt buộc)')}</FieldLabel>
+              <Textarea id="tg-channel-about" value={about} limit={255} onChange={e => { setAbout(e.target.value); setError(''); }} className="min-h-[4.5rem]"
                 placeholder={tr('Kênh nói về gì, đăng gì, khi nào…')} />
             </div>
-            <p className="text-[11px] leading-4 text-subtle-foreground">
+            <p className="text-11 leading-4 text-subtle-foreground">
               {tr('Kênh dùng để phát tin tới nhiều người: chỉ quản trị viên đăng bài, người theo dõi không thấy nhau.')}
             </p>
           </>
@@ -253,7 +260,7 @@ export default function TelegramNewChannelDialog({ account, onClose, onOpenConve
         {step === 'subscribers' && (
           <>
             <TelegramPeoplePicker accountId={accountId} selected={subscribers} onChange={setSubscribers} />
-            <p className="text-[11px] leading-4 text-subtle-foreground">
+            <p className="text-11 leading-4 text-subtle-foreground">
               {tr('Telegram chỉ cho mời tối đa 200 người theo dõi đầu tiên theo cách này; sau đó chia sẻ link kênh.')}
             </p>
           </>
@@ -289,7 +296,7 @@ export default function TelegramNewChannelDialog({ account, onClose, onOpenConve
         {step === 'info' && (
           <>
             <Button variant="outline" onClick={onClose}>{tr('Huỷ')}</Button>
-            <Button onClick={() => setStep('type')} disabled={!title.trim()}>{tr('Tiếp')}</Button>
+            <Button onClick={() => { if (checkInfoLengths()) setStep('type'); }} disabled={!title.trim()}>{tr('Tiếp')}</Button>
           </>
         )}
         {step === 'type' && (

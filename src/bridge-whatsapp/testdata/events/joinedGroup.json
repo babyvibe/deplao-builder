@@ -1,0 +1,61 @@
+[
+  {
+    "type": "lidMapping",
+    "data": {
+      "lid": "333333333333333@lid",
+      "phoneJid": "14155550123@s.whatsapp.net",
+      "phone": "14155550123"
+    }
+  },
+  {
+    "type": "lidMapping",
+    "data": {
+      "lid": "111111111111111@lid",
+      "phoneJid": "84901234567@s.whatsapp.net",
+      "phone": "84901234567"
+    }
+  },
+  {
+    "type": "joinedGroup",
+    "data": {
+      "group": {
+        "jid": "120363012345678901@g.us",
+        "name": "Nhóm khách sỉ",
+        "topic": "Nhóm báo giá sỉ",
+        "owner": {
+          "jid": "333333333333333@lid",
+          "lid": "333333333333333@lid",
+          "phone": "14155550123"
+        },
+        "createdAt": 1765500000000,
+        "memberAddMode": "admin_add",
+        "addressingMode": "lid",
+        "size": 3,
+        "participants": [
+          {
+            "jid": "333333333333333@lid",
+            "lid": "333333333333333@lid",
+            "phone": "14155550123",
+            "isAdmin": true,
+            "isSuperAdmin": true
+          },
+          {
+            "jid": "111111111111111@lid",
+            "lid": "111111111111111@lid",
+            "phone": "84901234567"
+          },
+          {
+            "jid": "222222222222222@lid",
+            "lid": "222222222222222@lid"
+          }
+        ]
+      },
+      "reason": "invite",
+      "sender": {
+        "jid": "333333333333333@lid",
+        "lid": "333333333333333@lid",
+        "phone": "14155550123"
+      }
+    }
+  }
+]

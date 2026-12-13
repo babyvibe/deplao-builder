@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useOverlayMotion } from '@/components/ui/dialog';
 import ipc from '@/lib/ipc';
 import DataAccessor, { isReadFailure } from '@/lib/data/DataAccessor';
+import { scalePx } from '@/lib/app/uiScale';
 import { useEmployeeResync } from '@/hooks/accounts/useEmployeeResync';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import { useAppStore } from '@/store/app/appStore';
@@ -58,7 +60,7 @@ export default function PinnedBar({ zaloId, threadId, pins, onPinsChange, onScro
 
   return (
     <>
-      <div className="flex items-center gap-2 px-3 py-1.5 bg-card border-b border-border z-20 flex-shrink-0 min-h-[44px]">
+      <div className="flex items-center gap-2 px-3 py-1.5 bg-card border-b border-border z-20 flex-shrink-0 min-h-11">
 
         {/* Left accent bar - blue for msg, yellow for note */}
         <div className={`w-0.5 self-stretch rounded-full flex-shrink-0 ${effectiveTab === 'note' ? 'bg-yellow-400' : 'bg-blue-500'}`} />
@@ -67,14 +69,14 @@ export default function PinnedBar({ zaloId, threadId, pins, onPinsChange, onScro
         {effectiveTab === 'msg' ? (
           <div className="w-6 h-6 flex-shrink-0 flex items-center justify-center text-blue-400">
             {/* 📌 pushpin-style icon */}
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
               <path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/>
             </svg>
           </div>
         ) : (
           <div className="w-6 h-6 flex-shrink-0 flex items-center justify-center text-yellow-400">
             {/* 📝 note icon */}
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
               <polyline points="14 2 14 8 20 8"/>
               <line x1="16" y1="13" x2="8" y2="13"/>
@@ -87,7 +89,7 @@ export default function PinnedBar({ zaloId, threadId, pins, onPinsChange, onScro
         {/* Content */}
         {effectiveTab === 'msg' && pins.length > 0 ? (
           <button className="flex-1 min-w-0 text-left" onClick={() => onScrollToMsg(pins[0].msg_id)}>
-            <p className="text-[11px] font-semibold text-blue-400 leading-tight">{tr('Tin nhắn đã ghim')}</p>
+            <p className="text-11 font-semibold text-blue-400 leading-tight">{tr('Tin nhắn đã ghim')}</p>
             <p className="pv-message text-xs text-foreground/80 truncate leading-tight mt-0.5">
               {pins[0].sender_name ? <span className="pv-name text-muted-foreground">{pins[0].sender_name}: </span> : null}
               {renderPreviewLabel(pins[0])}
@@ -95,7 +97,7 @@ export default function PinnedBar({ zaloId, threadId, pins, onPinsChange, onScro
           </button>
         ) : effectiveTab === 'note' && pinnedNotes.length > 0 ? (
           <button className="flex-1 min-w-0 text-left" onClick={() => onNoteClick?.(pinnedNotes[0])}>
-            <p className="text-[11px] font-semibold text-yellow-400 leading-tight">{tr('Ghi chú nhóm')}</p>
+            <p className="text-11 font-semibold text-yellow-400 leading-tight">{tr('Ghi chú nhóm')}</p>
             <p className="pv-message text-xs text-foreground/80 truncate leading-tight mt-0.5">{pinnedNotes[0].title}</p>
           </button>
         ) : null}
@@ -110,7 +112,7 @@ export default function PinnedBar({ zaloId, threadId, pins, onPinsChange, onScro
                 title={tr('Tin nhắn đã ghim')}
                 className={`px-1.5 py-1 transition-colors ${effectiveTab === 'msg' ? 'bg-blue-600 text-white' : 'text-muted-foreground hover:text-foreground/80 hover:bg-muted'}`}
               >
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
                   <path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/>
                 </svg>
               </button>
@@ -119,7 +121,7 @@ export default function PinnedBar({ zaloId, threadId, pins, onPinsChange, onScro
                 title={tr('Ghi chú nhóm')}
                 className={`px-1.5 py-1 transition-colors ${effectiveTab === 'note' ? 'bg-yellow-600 text-white' : 'text-muted-foreground hover:text-foreground/80 hover:bg-muted'}`}
               >
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                   <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
                   <polyline points="14 2 14 8 20 8"/>
                   <line x1="16" y1="13" x2="8" y2="13"/>
@@ -169,7 +171,7 @@ export default function PinnedBar({ zaloId, threadId, pins, onPinsChange, onScro
               multiple pinned messages, so do not show a Zalo-only warning. */}
           {effectiveTab === 'msg' && showsZaloPinLimit && (
             <div className="relative group">
-              <span className="w-4 h-4 rounded-full border border-input text-muted-foreground hover:border-blue-400 hover:text-blue-400 flex items-center justify-center text-[11px] font-bold cursor-default select-none transition-colors">
+              <span className="w-4 h-4 rounded-full border border-input text-muted-foreground hover:border-blue-400 hover:text-blue-400 flex items-center justify-center text-11 font-bold cursor-default select-none transition-colors">
                 ?
               </span>
               <div className="absolute right-0 top-full mt-1.5 w-72 bg-popover border border-border rounded-xl shadow-2xl p-3.5 text-xs text-foreground/80 leading-relaxed z-[60] hidden group-hover:block pointer-events-none">
@@ -224,6 +226,7 @@ function PinnedListModal({ pins, notes, zaloId, threadId, onClose, onScrollToMsg
   onNoteClick?: (note: PinnedNote) => void;
   channel?: string;
 }) {
+  const overlayRef = useOverlayMotion('dialog');
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -253,14 +256,14 @@ function PinnedListModal({ pins, notes, zaloId, threadId, onClose, onScrollToMsg
   const totalCount = pins.length + notes.length;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-16 bg-black/40 backdrop-blur-sm">
-      <div ref={ref} className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-lg mx-4 flex flex-col" style={{ maxHeight: '70vh' }}>
+    <div ref={overlayRef} className="fixed inset-0 z-50 flex items-start justify-center pt-16 bg-black/40 backdrop-blur-sm">
+      <div ref={ref} data-overlay-panel className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-lg mx-4 flex flex-col" style={{ maxHeight: '70vh' }}>
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-border flex-shrink-0">
           <span className="font-semibold text-foreground">{trx('Danh sách ghim ({{totalCount}})', { totalCount })}</span>
           <div className="flex items-center gap-2">
             <button onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors p-1 rounded-lg hover:bg-muted">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
               </svg>
             </button>
@@ -277,7 +280,7 @@ function PinnedListModal({ pins, notes, zaloId, threadId, onClose, onScrollToMsg
             >
               {/* Note icon - orange */}
               <div className="w-9 h-9 flex-shrink-0 flex items-center justify-center bg-orange-500/15 text-orange-400 rounded-xl">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <svg width="1.125rem" height="1.125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
                   <polyline points="14 2 14 8 20 8"/>
                   <line x1="16" y1="13" x2="8" y2="13"/>
@@ -293,7 +296,7 @@ function PinnedListModal({ pins, notes, zaloId, threadId, onClose, onScrollToMsg
                 onClick={e => { e.stopPropagation(); onNoteClick?.(note); onClose(); }}
                 className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-accent transition-colors flex-shrink-0"
               >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="currentColor">
                   <circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>
                 </svg>
               </button>
@@ -313,7 +316,7 @@ function PinnedListModal({ pins, notes, zaloId, threadId, onClose, onScrollToMsg
                     onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }}
                   />
                 ) : (
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                  <svg width="1.125rem" height="1.125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
                     <path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/>
                   </svg>
                 )}
@@ -324,7 +327,7 @@ function PinnedListModal({ pins, notes, zaloId, threadId, onClose, onScrollToMsg
                   {pin.sender_name ? <span className="pv-name text-muted-foreground">{pin.sender_name}: </span> : null}
                   {renderPreviewLabel(pin)}
                 </p>
-                <p className="text-[11px] text-subtle-foreground mt-1">
+                <p className="text-11 text-subtle-foreground mt-1">
                   {trx('Gửi lúc {{v1}}', { v1: formatPinnedMessageTime(pin.timestamp) })}
                 </p>
               </button>
@@ -350,7 +353,7 @@ function PinnedListModal({ pins, notes, zaloId, threadId, onClose, onScrollToMsg
             className="w-full py-3 flex items-center justify-center gap-1.5 text-sm text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors rounded-b-2xl"
           >
             {tr('Xem tất cả ở bảng tin nhóm')}
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <polyline points="9 18 15 12 9 6"/>
             </svg>
           </button>
@@ -367,9 +370,11 @@ function PinItemMenu({ pin, isFirst, onUnpin, onCopy, onBringToTop, useFixed }: 
   useFixed?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const [pos, setPos] = useState<{ top: number; left: number; up: boolean } | null>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  // Popover motion for the menu; the ref also keeps menuRef for the outside-click check
+  const menuMotionRef = useOverlayMotion('popover', menuRef);
 
   useEffect(() => {
     if (!open) return;
@@ -388,11 +393,11 @@ function PinItemMenu({ pin, isFirst, onUnpin, onCopy, onBringToTop, useFixed }: 
       const rect = btnRef.current.getBoundingClientRect();
       // Open the dropdown upward if near the bottom of the screen
       const spaceBelow = window.innerHeight - rect.bottom;
-      const dropdownH = 120;
+      const dropdownH = scalePx(120);
       if (spaceBelow < dropdownH) {
-        setPos({ top: rect.top - dropdownH - 4, left: rect.right - 160 });
+        setPos({ top: rect.top - dropdownH - scalePx(4), left: rect.right - scalePx(160), up: true });
       } else {
-        setPos({ top: rect.bottom + 4, left: rect.right - 160 });
+        setPos({ top: rect.bottom + scalePx(4), left: rect.right - scalePx(160), up: false });
       }
     }
     setOpen(v => !v);
@@ -407,7 +412,7 @@ function PinItemMenu({ pin, isFirst, onUnpin, onCopy, onBringToTop, useFixed }: 
         onClick={handleOpen}
         className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
       >
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+        <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="currentColor">
           <circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>
         </svg>
       </button>
@@ -416,9 +421,9 @@ function PinItemMenu({ pin, isFirst, onUnpin, onCopy, onBringToTop, useFixed }: 
         useFixed && pos ? (
           // FIX #3: use fixed positioning so overflow does not clip it
           <div
-            ref={menuRef}
+            ref={menuMotionRef}
             style={{ position: 'fixed', top: pos.top, left: pos.left, zIndex: 9999 }}
-            className="bg-card border border-input rounded-xl shadow-2xl w-40 py-1"
+            className={`${pos.up ? 'origin-bottom-right' : 'origin-top-right'} bg-card border border-input rounded-xl shadow-2xl w-40 py-1`}
           >
             {hasText && <DropItem label={tr('Copy')} onClick={() => { onCopy(); setOpen(false); }} />}
             {!isFirst && onBringToTop && <DropItem label={tr('Đưa lên đầu')} onClick={() => { onBringToTop(); setOpen(false); }} />}
@@ -426,8 +431,8 @@ function PinItemMenu({ pin, isFirst, onUnpin, onCopy, onBringToTop, useFixed }: 
           </div>
         ) : (
           <div
-            ref={menuRef}
-            className="absolute right-0 top-full mt-1 bg-card border border-input rounded-xl shadow-2xl z-50 w-40 py-1"
+            ref={menuMotionRef}
+            className="absolute right-0 top-full mt-1 origin-top-right bg-card border border-input rounded-xl shadow-2xl z-50 w-40 py-1"
           >
             {hasText && <DropItem label={tr('Copy')} onClick={() => { onCopy(); setOpen(false); }} />}
             {!isFirst && onBringToTop && <DropItem label={tr('Đưa lên đầu')} onClick={() => { onBringToTop(); setOpen(false); }} />}

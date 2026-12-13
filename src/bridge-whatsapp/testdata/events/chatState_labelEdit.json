@@ -1,0 +1,13 @@
+[
+  {
+    "type": "chatState",
+    "data": {
+      "chat": "",
+      "action": "labelEdit",
+      "timestamp": 1765500000000,
+      "labelId": "5",
+      "labelName": "Khách VIP",
+      "labelColor": 3
+    }
+  }
+]

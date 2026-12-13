@@ -44,5 +44,11 @@ export function validateCampaignForChannel(accountId: string, campaign: any): CR
   if (decision.channel === 'facebook' && (campaign?.campaign_type || 'message') !== 'message') {
     return { allowed: false, channel: decision.channel, reason: tr('Facebook chỉ hỗ trợ chiến dịch gửi tin nhắn trong CRM') };
   }
+  if (decision.channel === 'whatsapp' && (campaign?.campaign_type || 'message') !== 'message') {
+    return { allowed: false, channel: decision.channel, reason: tr('WhatsApp chỉ hỗ trợ chiến dịch gửi tin nhắn trong CRM') };
+  }
+  if (decision.channel === 'instagram' && (campaign?.campaign_type || 'message') !== 'message') {
+    return { allowed: false, channel: decision.channel, reason: tr('Instagram chỉ hỗ trợ chiến dịch gửi tin nhắn trong CRM') };
+  }
   return decision;
 }

@@ -15,7 +15,10 @@ import {
   isTranslationShown, toggleMessageTranslation, translationKey, translationSource, useMessageTranslationStore,
 } from '@/lib/chat/translate/messageTranslation';
 import { useChatDisplayStore } from '@/store/chat/chatDisplayStore';
+import { scalePx } from '@/lib/app/uiScale';
 import { tr } from '../../../../shared/i18n';
+import { canEditWaMessage, canRevokeWaMessage } from '../whatsapp/waMessageView';
+import { canEditIgMessage } from '../instagram/igMessageView';
 
 
 interface MessageContextMenuProps {
@@ -61,6 +64,8 @@ interface MessageContextMenuProps {
   onAddToCalendar?: (msg: any) => void;
   /** Task management: save the message to Notes; only passed when a note can be created. */
   onSaveToNote?: (msg: any) => void;
+  /** The notes of this conversation (notes panel): the message (album: all its photos) goes into the note being written. */
+  onAddToConversationNote?: (msg: any) => void;
   /** Task management: create a task from the message (its text + image become the task content); only passed when a task can be created. */
   onCreateTask?: (msg: any) => void;
   showNotification?: (msg: string, type: 'success' | 'error' | 'info') => void;
@@ -142,7 +147,7 @@ function getDefaultFilename(msg: any): string {
 
 export default function MessageContextMenu({
   x, y, msg, mediaMsg, albumMsgs, isSent, isGroupAdmin, channelCap, onClose, onReply, onForward, onSelectMessages, onUndo, onDelete, onDeleteFromDb, onReact, onPin, onEdit,
-  isStarred, onToggleStar, onSaveToMyDocuments, onAddToCalendar, onSaveToNote, onCreateTask, showNotification, recalled = false, readOnlyNote, readReceipts,
+  isStarred, onToggleStar, onSaveToMyDocuments, onAddToCalendar, onSaveToNote, onAddToConversationNote, onCreateTask, showNotification, recalled = false, readOnlyNote, readReceipts,
   onCancelReact, reactionChoices, myReaction = null, reactionMode = 'toggle', reactionTotal = 0, onShowReactions,
 }: MessageContextMenuProps) {
   const quickReactions = reactionChoices?.quick ?? QUICK_REACTIONS;
@@ -182,15 +187,15 @@ export default function MessageContextMenu({
   }, [onClose]);
 
   // Keep the whole menu inside the viewport (its height depends on the items shown)
-  const [top, setTop] = useState(() => Math.min(y, window.innerHeight - 360));
+  const [top, setTop] = useState(() => Math.min(y, window.innerHeight - scalePx(360)));
   useLayoutEffect(() => {
     const height = menuRef.current?.offsetHeight || 0;
-    if (height) setTop(Math.max(8, Math.min(y, window.innerHeight - height - 8)));
+    if (height) setTop(Math.max(scalePx(8), Math.min(y, window.innerHeight - height - scalePx(8))));
   }, [y, reactionsExpanded]);
-  const menuWidth = reactionsExpanded ? 296 : canExpandReactions ? 256 : 224;
+  const menuWidth = scalePx(reactionsExpanded ? 296 : canExpandReactions ? 256 : 224);
   const style: React.CSSProperties = {
     position: 'fixed',
-    left: Math.max(8, Math.min(x, window.innerWidth - menuWidth - 8)),
+    left: Math.max(scalePx(8), Math.min(x, window.innerWidth - menuWidth - scalePx(8))),
     top,
     width: menuWidth,
     zIndex: 9999,
@@ -306,7 +311,7 @@ export default function MessageContextMenu({
     <div ref={menuRef} style={style}
       className="bg-popover border border-border rounded-xl shadow-2xl py-1 text-sm select-none">
       {(recalled || readOnlyNote) && (
-        <div className="px-4 py-2 text-[11px] leading-snug text-muted-foreground border-b border-border">
+        <div className="px-4 py-2 text-11 leading-snug text-muted-foreground border-b border-border">
           {recalled ? tr('Tin đã thu hồi · chỉ thao tác trên máy này') : readOnlyNote}
         </div>
       )}
@@ -334,7 +339,7 @@ export default function MessageContextMenu({
                 title={tr('Gỡ cảm xúc của bạn')}
                 aria-label={tr('Gỡ cảm xúc của bạn')}
               >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                   <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
                 </svg>
               </button>
@@ -347,7 +352,7 @@ export default function MessageContextMenu({
                 title={tr('Xem tất cả cảm xúc')}
                 aria-label={tr('Xem tất cả cảm xúc')}
               >
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <svg width="1.125rem" height="1.125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                   <polyline points="6 9 12 15 18 9" />
                 </svg>
               </button>
@@ -397,7 +402,7 @@ export default function MessageContextMenu({
       {isLink && (
         <MenuItem
           icon={
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
               strokeLinecap="round" strokeLinejoin="round">
               <path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/>
               <path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/>
@@ -412,7 +417,7 @@ export default function MessageContextMenu({
       {isMedia && (
         <MenuItem
           icon={
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/>
             </svg>
           }
@@ -425,7 +430,7 @@ export default function MessageContextMenu({
       {(isFile || isMedia || isVideo) && (
         <MenuItem
           icon={
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/>
             </svg>
           }
@@ -438,7 +443,7 @@ export default function MessageContextMenu({
       {(isFile || isMedia || isVideo) && (
         <MenuItem
           icon={
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
               <polyline points="7 10 12 15 17 10"/>
               <line x1="12" y1="15" x2="12" y2="3"/>
@@ -453,7 +458,7 @@ export default function MessageContextMenu({
       {platform && (channelCap?.supportsPin ?? true) && onPin && (
         <MenuItem
           icon={
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+            <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none"
                  stroke="currentColor" strokeWidth="2"
                  strokeLinecap="round" strokeLinejoin="round">
               <path d="M14 3l7 7"/>
@@ -484,15 +489,19 @@ export default function MessageContextMenu({
       {onAddToCalendar && (
         <MenuItem icon={<CalendarIcon className="w-4 h-4" />} label={tr('Thêm vào lịch')} onClick={() => { onAddToCalendar(msg); onClose(); }} />
       )}
+      {onAddToConversationNote && (
+        <MenuItem icon={<FileTextIcon className="w-4 h-4" />} label={tr('Thêm vào ghi chú hội thoại')} onClick={() => { onAddToConversationNote(msg); onClose(); }} />
+      )}
       {onSaveToNote && (
         <MenuItem icon={<FileTextIcon className="w-4 h-4" />} label={tr('Lưu vào ghi chú')} onClick={() => { onSaveToNote(msg); onClose(); }} />
       )}
 
       {/* Edit message: only for sent text messages on channels that support it */}
-      {platform && isSent && onEdit && (channelCap?.supportsEdit ?? false) && (msg.msg_type === 'text' || msg.msg_type === 'chat.text') && !isFile && !isMedia && !isVideo && (
+      {platform && isSent && onEdit && (channelCap?.supportsEdit ?? false) && (msg.msg_type === 'text' || msg.msg_type === 'chat.text') && !isFile && !isMedia && !isVideo
+        && (msg.channel !== 'whatsapp' || canEditWaMessage(msg)) && (msg.channel !== 'instagram' || canEditIgMessage(msg)) && (
         <MenuItem
           icon={
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/>
               <path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/>
             </svg>
@@ -502,10 +511,10 @@ export default function MessageContextMenu({
         />
       )}
 
-      {platform && (channelCap?.supportsUnsend ?? true) && isSent && (
+      {platform && (channelCap?.supportsUnsend ?? true) && isSent && (msg.channel !== 'whatsapp' || canRevokeWaMessage(msg)) && (
         <MenuItem icon="↺" label={tr('Thu hồi tin nhắn')} onClick={() => { onUndo(msg); onClose(); }} danger />
       )}
-      {platform && (channelCap?.supportsUnsend ?? true) && !isSent && isGroupAdmin && (
+      {platform && (channelCap?.supportsUnsend ?? true) && !isSent && isGroupAdmin && msg.channel !== 'instagram' && (msg.channel !== 'whatsapp' || canRevokeWaMessage(msg, { isGroupAdmin })) && (
         <MenuItem
           icon="↺"
           label={tr('Xoá tin nhắn của thành viên')}
@@ -517,7 +526,7 @@ export default function MessageContextMenu({
       {onDeleteFromDb && (
         <MenuItem
           icon={
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
               strokeLinecap="round" strokeLinejoin="round">
               <polyline points="3 6 5 6 21 6"/>
               <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>

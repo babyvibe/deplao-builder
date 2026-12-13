@@ -6,7 +6,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import ipc from '@/lib/ipc';
 import { cn } from '@/lib/cn';
 import { ChevronDownIcon, HashIcon, KeyIcon, LockIcon, ShieldIcon } from '@/components/common/icons';
-import { Button, Input } from '@/components/ui';
+import { Button, Checkbox, Input } from '@/components/ui';
 import { Notice, SettingsPage, SettingsSection } from '../settingsUi';
 import { tr } from '../../../../shared/i18n';
 
@@ -48,7 +48,7 @@ function ExpandLine({ icon, title, description, open, onToggle, danger, children
   return (
     <div>
       <button type="button" onClick={onToggle} aria-expanded={open}
-        className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-lg px-2 py-3 text-left transition-colors hover:bg-muted">
+        className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-lg px-2 py-3 text-left transition-colors hover:bg-muted press">
         <span className={cn('flex-shrink-0', danger ? 'text-destructive' : 'text-muted-foreground')}>{icon}</span>
         <span className="min-w-0 flex-1">
           <span className={cn('block text-sm font-medium', danger ? 'text-destructive' : 'text-foreground')}>{title}</span>
@@ -228,10 +228,7 @@ export default function LockScreenSettings() {
   );
 
   const showPasswordToggle = (
-    <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-      <input type="checkbox" checked={showPassword} onChange={e => setShowPassword(e.target.checked)} className="rounded accent-primary" />
-      {tr('Hiện mật khẩu')}
-    </label>
+    <Checkbox checked={showPassword} onCheckedChange={setShowPassword} label={tr('Hiện mật khẩu')} />
   );
 
   // ─── Just enabled: show the recovery code once ─────────────────────────────────
@@ -243,10 +240,7 @@ export default function LockScreenSettings() {
             {tr('Lưu mã khôi phục dưới đây ở nơi an toàn. Quên mật khẩu thì cần mã này để mở lại.')}
           </p>
           <RecoveryKeyBox value={savedRecoveryKey} onCopy={() => handleCopyKey(savedRecoveryKey)} />
-          <label className="flex cursor-pointer items-start gap-2 text-sm text-foreground">
-            <input type="checkbox" checked={keySavedConfirm} onChange={e => setKeySavedConfirm(e.target.checked)} className="mt-0.5 rounded accent-primary" />
-            <span>{tr('Tôi đã lưu mã khôi phục')}</span>
-          </label>
+          <Checkbox checked={keySavedConfirm} onCheckedChange={setKeySavedConfirm} label={tr('Tôi đã lưu mã khôi phục')} />
           <div className="flex justify-end">
             <Button
               disabled={!keySavedConfirm}

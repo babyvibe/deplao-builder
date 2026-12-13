@@ -5,7 +5,9 @@
  * height cut the last items off with more items or a larger font).
  */
 import React, { useLayoutEffect, useState } from 'react';
+import { scalePx } from '@/lib/app/uiScale';
 
+/** Gap to the window edge at the default 16 px root; scaled with the font size at use time. */
 const MARGIN = 8;
 
 export function menuPlacement(opts: {
@@ -17,7 +19,7 @@ export function menuPlacement(opts: {
   viewportHeight: number;
   margin?: number;
 }): { top: number; left: number; maxHeight?: number } {
-  const margin = opts.margin ?? MARGIN;
+  const margin = opts.margin ?? scalePx(MARGIN);
   const maxHeight = Math.max(0, opts.viewportHeight - margin * 2);
   const height = Math.min(opts.height, maxHeight);
   let top = opts.y;

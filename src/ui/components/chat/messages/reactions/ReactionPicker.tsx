@@ -2,13 +2,14 @@ import React from 'react';
 import { displayReactionEmoji } from './ReactionComponents';
 import { sameReaction } from '@/lib/chat/reactions/reactionChoices';
 import { tr } from '../../../../../shared/i18n';
+import { scalePx } from '@/lib/app/uiScale';
 
 /** Show up to 6 reactions: all 6 types of every channel; Telegram scrolls the rest. */
 const VISIBLE_COUNT = 6;
 /** Minimum still usable (2 reactions + scroll). */
 const MIN_VISIBLE = 2;
 /** Keep a gap between the bar and the chat frame edge (header above / compose box below). */
-const EDGE_GAP = 8;
+const EDGE_GAP = 8; // 16 px root value: scalePx() where it is used
 
 /**
  * Real size of the bar: reaction cells, gap between cells, padding + top/bottom border of the bar, padding joining the bar to the button (`pb-1.5` /
@@ -18,10 +19,16 @@ const EDGE_GAP = 8;
 export interface ReactionPickerMetrics { item: number; gap: number; chrome: number; bridge: number }
 
 /** Default font size 16 px: cell 32, gap 2, padding 2 × 4 + border 2 × 1, join 6. */
-export const DEFAULT_REACTION_PICKER_METRICS: ReactionPickerMetrics = { item: 32, gap: 2, chrome: 10, bridge: 6 };
+export const DEFAULT_REACTION_PICKER_METRICS: ReactionPickerMetrics = { item: 32, gap: 2, chrome: 10, bridge: 6 }; // 16 px root values: currentReactionPickerMetrics() scales them
+
+/** The default metrics at the current root font size, in real px for layout math. */
+export function currentReactionPickerMetrics(): ReactionPickerMetrics {
+  const d = DEFAULT_REACTION_PICKER_METRICS;
+  return { item: scalePx(d.item), gap: scalePx(d.gap), chrome: scalePx(d.chrome), bridge: scalePx(d.bridge) };
+}
 
 /** Height that fits exactly `count` full reactions. */
-export function reactionPickerHeight(count: number, metrics: ReactionPickerMetrics = DEFAULT_REACTION_PICKER_METRICS): number {
+export function reactionPickerHeight(count: number, metrics: ReactionPickerMetrics = currentReactionPickerMetrics()): number {
   const rows = Math.max(0, count);
   return Math.ceil(metrics.chrome + rows * metrics.item + Math.max(0, rows - 1) * metrics.gap);
 }
@@ -29,7 +36,7 @@ export function reactionPickerHeight(count: number, metrics: ReactionPickerMetri
 /** Measure the bar being drawn; if no cells exist yet (static render in tests) → default size. */
 export function measureReactionPicker(wrapper: HTMLElement, list: HTMLElement): ReactionPickerMetrics {
   const item = (list.firstElementChild as HTMLElement | null)?.offsetHeight || 0;
-  if (!item) return DEFAULT_REACTION_PICKER_METRICS;
+  if (!item) return currentReactionPickerMetrics();
   const px = (value: string | undefined) => parseFloat(value || '') || 0;
   const listStyle = getComputedStyle(list);
   const wrapperStyle = getComputedStyle(wrapper);
@@ -50,9 +57,9 @@ export function placeReactionPicker(
   spaceAbove: number,
   spaceBelow: number,
   count: number,
-  metrics: ReactionPickerMetrics = DEFAULT_REACTION_PICKER_METRICS,
+  metrics: ReactionPickerMetrics = currentReactionPickerMetrics(),
 ): { side: 'above' | 'below'; maxHeight: number } {
-  const reserve = EDGE_GAP + metrics.bridge;
+  const reserve = scalePx(EDGE_GAP) + metrics.bridge;
   const above = Math.max(0, Math.floor(spaceAbove - reserve));
   const below = Math.max(0, Math.floor(spaceBelow - reserve));
   const shown = Math.min(count, VISIBLE_COUNT);
@@ -160,7 +167,7 @@ export function ReactionGrid({ emojis, myEmoji, onPick }: {
             role="menuitem"
             onClick={() => onPick(emoji)}
             title={mine ? tr('Bấm lần nữa để gỡ') : emoji}
-            className={`flex h-8 w-8 items-center justify-center rounded-lg text-[22px] leading-none transition-transform hover:scale-110 hover:bg-muted ${mine ? 'bg-muted ring-1 ring-primary' : ''}`}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg text-[1.375rem] leading-none transition-transform hover:scale-110 hover:bg-muted ${mine ? 'bg-muted ring-1 ring-primary' : ''}`}
           >
             {displayReactionEmoji(emoji)}
           </button>

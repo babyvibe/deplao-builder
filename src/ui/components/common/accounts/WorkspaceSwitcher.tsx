@@ -4,8 +4,12 @@ import ipc from '@/lib/ipc';
 import { useAppStore } from '@/store/app/appStore';
 import { useShallow } from 'zustand/react/shallow';
 import { Spinner } from '@/components/common/PageLoading';
-import { HomeIcon, UserIcon, SettingsIcon } from '@/components/common/icons';
+import { CheckIcon, ChevronDownIcon, HomeIcon, PlusIcon, SettingsIcon, UserIcon } from '@/components/common/icons';
+import { cn } from '@/lib/cn';
+import WorkspaceIcon from './WorkspaceIcon';
 import { tr } from '../../../../shared/i18n';
+import { Button, Dialog, DialogBody, DialogClose, DialogFooter, DialogHeader, DialogTitle, FormField, Input, Select } from '@/components/ui';
+import { useOverlayMotion } from '@/components/ui/dialog';
 
 
 /** Build normalized Boss URL - handles both IP:Port and full tunnel URL */
@@ -32,6 +36,7 @@ export default function WorkspaceSwitcher() {
     const [open, setOpen] = useState(false);
     const [showCreateForm, setShowCreateForm] = useState(false);
     const dropdownRef = useRef<HTMLDivElement>(null);
+    const menuMotionRef = useOverlayMotion('popover');
 
     // ─── Load workspaces on mount ────────────────────────────────────
     const loadWorkspaces = useCallback(async () => {
@@ -62,7 +67,8 @@ export default function WorkspaceSwitcher() {
     // ─── Click outside to close ──────────────────────────────────────
     useEffect(() => {
         const handler = (e: MouseEvent) => {
-            if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+            const target = e.target as Element;
+            if (dropdownRef.current && !dropdownRef.current.contains(target) && !target.closest?.('[data-ws-create]')) {
                 setOpen(false);
                 setShowCreateForm(false);
             }
@@ -101,23 +107,23 @@ export default function WorkspaceSwitcher() {
         <div ref={dropdownRef} className="relative">
             {/* Trigger button */}
             <button
+                type="button"
                 onClick={() => setOpen(!open)}
                 disabled={isSwitching}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition-all
-                    ${isSwitching
-                        ? 'bg-muted/50 text-muted-foreground cursor-wait'
-                        : 'bg-card hover:bg-muted text-foreground border border-input/50'
-                    }`}
+                aria-haspopup="menu"
+                aria-expanded={open}
+                className={cn(
+                    'press flex items-center gap-1.5 rounded-lg py-1 pl-1 pr-2 text-xs font-medium transition-[background-color,color,border-color]',
+                    isSwitching ? 'cursor-wait bg-muted/50 text-muted-foreground' : 'border border-input/50 bg-card text-foreground hover:bg-muted',
+                )}
             >
                 {isSwitching ? (
-                    <Spinner size={3} />
+                    <span className="flex size-5 items-center justify-center"><Spinner size={3} /></span>
                 ) : (
-                    <span className="text-sm flex items-center gap-1">{activeWs?.icon || <HomeIcon className="w-4 h-4" />}</span>
+                    <WorkspaceIcon icon={activeWs?.icon} type={activeWs?.type} size="xs" />
                 )}
-                <span className="max-w-[100px] truncate">{activeWs?.name || tr('Workspace')}</span>
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="opacity-50">
-                    <path d="M6 9l6 6 6-6" />
-                </svg>
+                <span className="max-w-[6.25rem] truncate">{activeWs?.name || tr('Workspace')}</span>
+                <ChevronDownIcon className="size-3 text-muted-foreground" />
 
                 {/* Badge for other workspaces with unread */}
                 {(() => {
@@ -126,7 +132,7 @@ export default function WorkspaceSwitcher() {
                         .reduce((sum, [, count]) => sum + count, 0);
                     if (totalOtherUnread <= 0) return null;
                     return (
-                        <span className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 text-[9px] text-white rounded-full flex items-center justify-center font-bold">
+                        <span className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 text-9 text-white rounded-full flex items-center justify-center font-bold">
                             {totalOtherUnread > 9 ? '9+' : totalOtherUnread}
                         </span>
                     );
@@ -135,9 +141,9 @@ export default function WorkspaceSwitcher() {
 
             {/* Dropdown */}
             {open && (
-                <div className="absolute top-full left-0 mt-1.5 w-64 bg-card border border-input/60 rounded-xl shadow-2xl z-50 overflow-hidden animate-in fade-in slide-in-from-top-1 duration-150">
+                <div ref={menuMotionRef} role="menu" className="absolute left-0 top-full z-50 mt-1.5 w-72 origin-top-left rounded-xl border border-border bg-popover p-1.5 text-foreground shadow-lg">
                     {/* Workspace list */}
-                    <div className="py-1.5 max-h-64 overflow-y-auto">
+                    <div className="flex max-h-72 flex-col gap-0.5 overflow-y-auto">
                         {workspaces.map(ws => (
                             <WorkspaceRow
                                 key={ws.id}
@@ -145,36 +151,41 @@ export default function WorkspaceSwitcher() {
                                 isActive={ws.id === activeWorkspaceId}
                                 connectionStatus={connectionStatuses[ws.id]}
                                 unreadCount={unreadCounts[ws.id] || 0}
-                                onClick={() => handleSwitch(ws.id)}
+                                onClick={() => (ws.id === activeWorkspaceId ? setOpen(false) : handleSwitch(ws.id))}
                             />
                         ))}
                     </div>
 
+                    {showCreateForm ? (
+                        <CreateWorkspaceDialog
+                            onCreated={() => { setShowCreateForm(false); loadWorkspaces(); }}
+                            onCancel={() => setShowCreateForm(false)}
+                        />
+                    ) : null}
                     {/* Footer actions */}
-                    <div className="border-t border-border px-2 py-1.5 space-y-0.5">
-                        {showCreateForm ? (
-                            <CreateWorkspaceInline
-                                onCreated={() => { setShowCreateForm(false); loadWorkspaces(); }}
-                                onCancel={() => setShowCreateForm(false)}
-                            />
-                        ) : (
+                    <div className="mt-1.5 flex flex-col gap-0.5 border-t border-border pt-1.5">
+                        {!showCreateForm && (
                             <>
                                 <button
+                                    type="button"
+                                    role="menuitem"
                                     onClick={() => setShowCreateForm(true)}
-                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-lg transition-colors"
+                                    className={MENU_ACTION_ROW}
                                 >
-                                    <span>➕</span>
-                                    <span>{tr('Thêm workspace...')}</span>
+                                    <PlusIcon className="size-4 text-muted-foreground" />
+                                    <span>{tr('Thêm workspace…')}</span>
                                 </button>
                                 <button
+                                    type="button"
+                                    role="menuitem"
                                     onClick={() => {
                                         setOpen(false);
                                         window.dispatchEvent(new CustomEvent('nav:view', { detail: { view: 'settings' } }));
                                         setTimeout(() => window.dispatchEvent(new CustomEvent('nav:settings', { detail: { tab: 'workspace' } })), 80);
                                     }}
-                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-lg transition-colors"
+                                    className={MENU_ACTION_ROW}
                                 >
-                                    <SettingsIcon className="w-4 h-4" />
+                                    <SettingsIcon className="size-4 text-muted-foreground" />
                                     <span>{tr('Quản lý workspace')}</span>
                                 </button>
                             </>
@@ -188,6 +199,11 @@ export default function WorkspaceSwitcher() {
 
 // ── Workspace Row ─────────────────────────────────────────────────────────────
 
+/** Footer actions of the menu (add, manage). */
+const MENU_ACTION_ROW =
+    'press flex min-h-9 w-full items-center gap-3 rounded-lg px-3 py-1.5 text-left text-sm text-foreground transition-[background-color] duration-150 hover:bg-muted focus-visible:bg-muted focus-visible:outline-none';
+
+/** One workspace: glyph tile, name, where it lives (this machine / employee + connection dot); the open one has the check. */
 function WorkspaceRow({ workspace, isActive, connectionStatus, unreadCount, onClick }: {
     workspace: WorkspaceInfo;
     isActive: boolean;
@@ -195,51 +211,47 @@ function WorkspaceRow({ workspace, isActive, connectionStatus, unreadCount, onCl
     unreadCount: number;
     onClick: () => void;
 }) {
+    const isRemote = workspace.type === 'remote';
+    const where = isRemote
+        ? (workspace.employeeName ? tr('Nhân viên {{name}}', { name: workspace.employeeName }) : tr('Nhân viên'))
+        : tr('Trên máy này');
     return (
         <button
+            type="button"
+            role="menuitemradio"
+            aria-checked={isActive}
             onClick={onClick}
-            disabled={isActive}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 text-left transition-colors
-                ${isActive
-                    ? 'bg-blue-600/10 border-l-2 border-blue-500'
-                    : 'hover:bg-muted/40 border-l-2 border-transparent'
-                }`}
+            className={cn(
+                'flex min-h-12 w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left transition-[background-color] duration-150 focus-visible:outline-none',
+                isActive ? 'bg-selected' : 'hover:bg-muted focus-visible:bg-muted',
+            )}
         >
-            <span className="text-base flex-shrink-0">{workspace.icon || (workspace.type === 'local' ? <HomeIcon className="w-4 h-4" /> : <UserIcon className="w-4 h-4" />)}</span>
-            <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-1.5">
-                    <span className={`text-xs font-medium truncate ${isActive ? 'text-blue-300' : 'text-foreground'}`}>
-                        {workspace.name}
-                    </span>
-                    {isActive && (
-                        <span className="text-[9px] px-1 py-0.5 rounded bg-blue-600/30 text-blue-300 font-medium">{tr('Active')}</span>
-                    )}
-                </div>
-                <div className="flex items-center gap-2 mt-0.5">
-                    <span className="text-[10px] text-muted-foreground">
-                        {workspace.type === 'local' ? 'Boss' : tr('Nhân viên')}
-                    </span>
-                    {workspace.type === 'remote' && connectionStatus && (
-                        <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${connectionStatus.connected ? 'bg-green-400' : 'bg-red-400'}`} />
-                    )}
-                    {workspace.type === 'remote' && workspace.employeeName && (
-                        <span className="text-[10px] text-muted-foreground truncate">→ {workspace.employeeName}</span>
-                    )}
-                </div>
-            </div>
-            {/* Unread badge */}
-            {!isActive && unreadCount > 0 && (
-                <span className="flex-shrink-0 w-5 h-5 bg-red-500 text-[10px] text-white rounded-full flex items-center justify-center font-bold">
+            <WorkspaceIcon icon={workspace.icon} type={workspace.type} size="md" />
+            <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate text-sm font-medium text-foreground">{workspace.name}</span>
+                <span className="flex min-w-0 items-center gap-1.5 text-13 text-muted-foreground">
+                    {isRemote && connectionStatus ? (
+                        <span
+                            className={cn('size-1.5 shrink-0 rounded-full', connectionStatus.connected ? 'bg-success' : 'bg-destructive')}
+                            title={connectionStatus.connected ? tr('Đã kết nối') : tr('Mất kết nối')}
+                        />
+                    ) : null}
+                    <span className="truncate">{where}</span>
+                </span>
+            </span>
+            {!isActive && unreadCount > 0 ? (
+                <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-destructive px-1.5 text-11 font-semibold tabular-nums text-white">
                     {unreadCount > 9 ? '9+' : unreadCount}
                 </span>
-            )}
+            ) : null}
+            {isActive ? <CheckIcon className="size-4 shrink-0 text-primary" /> : null}
         </button>
     );
 }
 
-// ── Inline Create Form ────────────────────────────────────────────────────────
+// ── Create workspace dialog (opened by the add-workspace button) ──
 
-function CreateWorkspaceInline({ onCreated, onCancel }: { onCreated: () => void; onCancel: () => void }) {
+function CreateWorkspaceDialog({ onCreated, onCancel }: { onCreated: () => void; onCancel: () => void }) {
     const { showNotification } = useAppStore(useShallow(s => ({
       showNotification: s.showNotification,
     })));
@@ -251,9 +263,13 @@ function CreateWorkspaceInline({ onCreated, onCancel }: { onCreated: () => void;
     const [password, setPassword] = useState('');
     const [creating, setCreating] = useState(false);
     const [step, setStep] = useState<'idle' | 'logging-in' | 'connecting'>('idle');
+    const [nameError, setNameError] = useState<string | null>(null);
 
     const handleCreate = async () => {
-        if (!name.trim()) return;
+        if (!name.trim()) {
+            setNameError(tr('Nhập tên workspace.'));
+            return;
+        }
         setCreating(true);
         try {
             if (type === 'remote') {
@@ -309,78 +325,79 @@ function CreateWorkspaceInline({ onCreated, onCancel }: { onCreated: () => void;
         setStep('idle');
     };
 
-    const btnLabel = step === 'logging-in' ? '...' : step === 'connecting' ? '...' : creating ? '...' : tr('Tạo');
-
     return (
-        <div className="space-y-2 p-1">
-            <input
-                autoFocus
-                value={name}
-                onChange={e => setName(e.target.value)}
-                onKeyDown={e => { if (e.key === 'Escape') onCancel(); }}
-                placeholder={tr('Tên workspace...')}
-                className="w-full text-xs bg-muted border border-input rounded-lg px-2.5 py-1.5 text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500"
-            />
-            <div className="flex items-center gap-2">
-                <select
+        <Dialog
+            open
+            onOpenChange={(next) => { if (!next) onCancel(); }}
+            size="sm"
+            dirty={[name, ip, username, password].some((value) => value.trim() !== '')}
+            data-ws-create="true"
+        >
+            <DialogHeader>
+                <DialogTitle>{tr('Thêm workspace')}</DialogTitle>
+                <DialogClose />
+            </DialogHeader>
+            <DialogBody>
+                <FormField label={tr('Tên workspace')} htmlFor="ws-create-name" error={nameError ?? undefined}>
+                    <Input
+                        id="ws-create-name"
+                        autoFocus
+                        value={name}
+                        onChange={e => { setName(e.target.value); if (nameError) setNameError(null); }}
+                        invalid={!!nameError}
+                        placeholder={tr('Tên workspace...')}
+                    />
+                </FormField>
+                <Select
                     value={type}
                     onChange={e => setType(e.target.value as any)}
-                    className="text-[11px] bg-muted border border-input rounded-lg px-2 py-1 text-foreground/80 focus:outline-none"
                 >
                     <option value="local"><HomeIcon className="w-4 h-4 inline" /> Local (Boss)</option>
                     <option value="remote"><UserIcon className="w-4 h-4 inline" /> Remote (Nhân viên)</option>
-                </select>
-            </div>
-            {type === 'remote' && (
-                <>
-                    <div className="flex gap-1.5">
-                        <input
-                            value={ip}
-                            onChange={e => setIp(e.target.value)}
-                            placeholder={tr('IP:Port hoặc https://xxxx.loca.lt')}
-                            className="flex-1 text-xs bg-muted border border-input rounded-lg px-2.5 py-1.5 text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500"
+                </Select>
+                {type === 'remote' && (
+                    <>
+                        <div className="flex gap-1.5">
+                            <Input
+                                value={ip}
+                                onChange={e => setIp(e.target.value)}
+                                placeholder={tr('IP:Port hoặc https://xxxx.loca.lt')}
+                                className="flex-1"
+                            />
+                            {!ip.startsWith('http') && (
+                            <Input
+                                value={port}
+                                onChange={e => setPort(e.target.value)}
+                                placeholder={tr('Port')}
+                                className="w-14"
+                            />
+                            )}
+                        </div>
+                        <Input
+                            value={username}
+                            onChange={e => setUsername(e.target.value)}
+                            placeholder={tr('Tên đăng nhập')}
+                            className="w-full"
                         />
-                        {!ip.startsWith('http') && (
-                        <input
-                            value={port}
-                            onChange={e => setPort(e.target.value)}
-                            placeholder={tr('Port')}
-                            className="w-14 text-xs bg-muted border border-input rounded-lg px-2 py-1.5 text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500"
+                        <Input
+                            value={password}
+                            onChange={e => setPassword(e.target.value)}
+                            placeholder={tr('Mật khẩu')}
+                            type="password"
+                            onKeyDown={e => { if (e.key === 'Enter') handleCreate(); }}
+                            className="w-full"
                         />
-                        )}
-                    </div>
-                    <input
-                        value={username}
-                        onChange={e => setUsername(e.target.value)}
-                        placeholder={tr('Tên đăng nhập')}
-                        className="w-full text-xs bg-muted border border-input rounded-lg px-2.5 py-1.5 text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500"
-                    />
-                    <input
-                        value={password}
-                        onChange={e => setPassword(e.target.value)}
-                        placeholder={tr('Mật khẩu')}
-                        type="password"
-                        onKeyDown={e => { if (e.key === 'Enter') handleCreate(); }}
-                        className="w-full text-xs bg-muted border border-input rounded-lg px-2.5 py-1.5 text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500"
-                    />
-                </>
-            )}
-            <div className="flex items-center gap-2 justify-end">
-                <button
-                    onClick={onCancel}
-                    className="text-[11px] text-muted-foreground hover:text-foreground px-2 py-1 rounded transition-colors"
-                >
-                    {tr('Hủy')}
-                </button>
-                <button
-                    onClick={handleCreate}
-                    disabled={!name.trim() || creating}
-                    className="text-[11px] font-medium text-white bg-blue-600 hover:bg-blue-500 px-3 py-1 rounded-lg transition-colors disabled:opacity-40"
-                >
-                    {btnLabel}
-                </button>
-            </div>
-        </div>
+                    </>
+                )}
+            </DialogBody>
+            <DialogFooter>
+                <Button variant="secondary" onClick={onCancel}>
+                    {tr('Huỷ')}
+                </Button>
+                <Button loading={creating} onClick={handleCreate}>
+                    {tr('Tạo')}
+                </Button>
+            </DialogFooter>
+        </Dialog>
     );
 }
-

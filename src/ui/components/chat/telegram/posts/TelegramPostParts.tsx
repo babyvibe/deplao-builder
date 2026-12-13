@@ -34,7 +34,7 @@ export function TelegramPostReactions({ counts, myEmoji, onToggle }: {
             className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-xs transition-colors select-none ${
               // Same chips as Telegram messages (TelegramReactionChips): readable on the dark theme too
               mine ? 'bg-primary text-primary-foreground' : 'bg-primary/20 text-foreground ring-1 ring-inset ring-primary/35 hover:bg-primary/30'
-            }`}
+            } press`}
           >
             <span>{displayReactionEmoji(emoji)}</span>
             <span className="font-medium">{formatTelegramPostCount(count)}</span>
@@ -53,11 +53,11 @@ export function TelegramPostFooter({ postAuthor, views, edited, timestamp }: {
   timestamp?: number | string | null;
 }) {
   return (
-    <div className="flex items-center justify-end gap-1.5 px-3 pb-1.5 pt-1 text-[11px] leading-4 text-subtle-foreground select-none">
+    <div className="flex items-center justify-end gap-1.5 px-3 pb-1.5 pt-1 text-11 leading-4 text-subtle-foreground select-none">
       {postAuthor && <span className="min-w-0 truncate">{postAuthor}</span>}
       {views > 0 && (
         <span className="inline-flex shrink-0 items-center gap-0.5" title={tr('{{v1}} lượt xem', { v1: views.toLocaleString(appLocale()) })}>
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z" />
             <circle cx="12" cy="12" r="3" />
           </svg>
@@ -88,7 +88,7 @@ export function TelegramPostCommentsBar({ count, repliers, peers, isSent, unread
         event.stopPropagation();
         onOpen();
       }}
-      className="flex w-full items-center gap-2 border-t border-foreground/10 px-3 py-2 text-left text-[13px] font-medium text-primary transition-colors hover:bg-foreground/[0.04]"
+      className="flex w-full items-center gap-2 border-t border-foreground/10 px-3 py-2 text-left text-13 font-medium text-primary transition-colors hover:bg-foreground/[0.04]"
     >
       {repliers.length ? (
         <span className="flex shrink-0 -space-x-1.5">
@@ -98,12 +98,12 @@ export function TelegramPostCommentsBar({ count, repliers, peers, isSent, unread
             return avatar ? (
               <img key={id} src={avatar} alt="" className={`h-6 w-6 rounded-full object-cover ring-2 ${ring}`} />
             ) : (
-              <PeerInitials key={id} id={id} name={peer?.name || ''} single className={`h-6 w-6 text-[10px] ring-2 ${ring}`} />
+              <PeerInitials key={id} id={id} name={peer?.name || ''} single className={`h-6 w-6 text-10 ring-2 ${ring}`} />
             );
           })}
         </span>
       ) : (
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0" aria-hidden>
+        <svg width="1.125rem" height="1.125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0" aria-hidden>
           <path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5z" />
         </svg>
       )}
@@ -111,7 +111,7 @@ export function TelegramPostCommentsBar({ count, repliers, peers, isSent, unread
         {count > 0 ? tr('{{v1}} bình luận', { v1: formatTelegramPostCount(count) }) : tr('Để lại bình luận')}
       </span>
       {unread && <span className="h-2 w-2 shrink-0 rounded-full bg-primary" title={tr('Có bình luận mới')} aria-label={tr('Có bình luận mới')} />}
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 opacity-70" aria-hidden>
+      <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 opacity-70" aria-hidden>
         <polyline points="9 6 15 12 9 18" />
       </svg>
     </button>

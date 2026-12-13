@@ -61,7 +61,7 @@ export function TtlMark({ ttl, sentAt, className = '' }: { ttl?: number | null; 
       ? tr('{{ZALO_TTL_EXPIRED_LABEL}} (sau {{v1}}) — Deplao vẫn giữ tin này trên máy', { ZALO_TTL_EXPIRED_LABEL, v1: zaloAutoDeleteLabel(value) })
       : tr('Zalo tự xoá tin này sau {{v1}} — Deplao vẫn giữ trên máy này', { v1: zaloAutoDeleteLabel(value) });
   return (
-    <svg viewBox="0 0 12 12" width="10" height="10" aria-label={label} className={`inline-block flex-shrink-0 ${className}`}
+    <svg viewBox="0 0 12 12" width="0.625rem" height="0.625rem" aria-label={label} className={`inline-block flex-shrink-0 ${className}`}
       fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round">
       <title>{label}</title>
       <circle cx="6" cy="6.6" r="4.4" />
@@ -78,14 +78,14 @@ export function TtlExpiredNote({ ttl, sentAt }: { ttl?: number | null; sentAt?: 
   if (!expired) return null;
   if (messenger) {
     return (
-      <span className="ml-1 text-[10px] opacity-60 select-none font-normal"
+      <span className="ml-1 text-10 opacity-60 select-none font-normal"
         title={tr('Messenger đã xóa tin này theo hẹn tự hủy; Deplao vẫn giữ trên máy này')}>
         ({tr('đã tự xóa trên Messenger')})
       </span>
     );
   }
   return (
-    <span className="ml-1 text-[10px] opacity-60 select-none font-normal"
+    <span className="ml-1 text-10 opacity-60 select-none font-normal"
       title={tr('Zalo đã xoá tin này trên điện thoại và Zalo PC theo hẹn tự xoá; Deplao vẫn giữ trên máy này')}>
       ({ZALO_TTL_EXPIRED_LABEL.charAt(0).toLowerCase() + ZALO_TTL_EXPIRED_LABEL.slice(1)})
     </span>
@@ -131,7 +131,7 @@ export function StatusTicks({ status, mono = false, className = '' }: {
   const label = outgoingStatusLabel(status);
   if (status === 'sending') {
     return (
-      <svg viewBox="0 0 12 12" width="11" height="11" aria-label={label} className={`inline-block flex-shrink-0 ${className}`}
+      <svg viewBox="0 0 12 12" width="0.6875rem" height="0.6875rem" aria-label={label} className={`inline-block flex-shrink-0 ${className}`}
         fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
         <title>{label}</title>
         <circle cx="6" cy="6" r="4.8" />
@@ -141,7 +141,7 @@ export function StatusTicks({ status, mono = false, className = '' }: {
   }
   if (status === 'failed') {
     return (
-      <svg viewBox="0 0 12 12" width="11" height="11" aria-label={label} className={`inline-block flex-shrink-0 text-destructive ${className}`}
+      <svg viewBox="0 0 12 12" width="0.6875rem" height="0.6875rem" aria-label={label} className={`inline-block flex-shrink-0 text-destructive ${className}`}
         fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
         <title>{label}</title>
         <circle cx="6" cy="6" r="4.8" />
@@ -151,7 +151,7 @@ export function StatusTicks({ status, mono = false, className = '' }: {
   }
   const double = status === 'delivered' || status === 'read';
   return (
-    <svg viewBox="0 0 16 11" width="16" height="11" aria-label={label}
+    <svg viewBox="0 0 16 11" width="1rem" height="0.6875rem" aria-label={label}
       className={`inline-block flex-shrink-0 ${status === 'read' && !mono ? 'chat-tick-read' : ''} ${className}`}
       fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
       <title>{label}</title>
@@ -174,7 +174,7 @@ export function BubbleTime({ timestamp, className = '' }: { timestamp?: number |
   const t = formatBubbleTime(timestamp);
   if (!t || elsewhere) return null;
   return (
-    <div className={`mt-1 flex items-center gap-0.5 text-[11px] leading-none text-subtle-foreground select-none cursor-default ${className}`}
+    <div className={`mt-1 flex items-center gap-0.5 text-11 leading-none text-subtle-foreground select-none cursor-default ${className}`}
       title={formatFullDateTime(timestamp)}>
       <TtlMark ttl={ttl} sentAt={timestamp} />
       {t}
@@ -199,7 +199,7 @@ export function TextWithInlineTime({ timestamp, children, className = '' }: {
       {children}
       {t && <span aria-hidden="true" className={`inline-block ${inlineTimeSpacerClass(!!status, ttl)} select-none`} />}
       {t && (
-        <span className="absolute -bottom-0.5 right-0 inline-flex items-center gap-0.5 text-[11px] leading-none text-subtle-foreground select-none cursor-default"
+        <span className="absolute -bottom-0.5 right-0 inline-flex items-center gap-0.5 text-11 leading-none text-subtle-foreground select-none cursor-default"
           title={formatFullDateTime(timestamp)}>
           <TtlMark ttl={ttl} sentAt={timestamp} />
           {t}
@@ -218,7 +218,7 @@ export function MediaTimeBadge({ timestamp, className = '' }: { timestamp?: numb
   if (!t || elsewhere) return null;
   return (
     <span
-      className={`pointer-events-none absolute bottom-1.5 right-1.5 z-[1] inline-flex items-center gap-0.5 rounded-full bg-black/45 px-1.5 py-[3px] text-[11px] leading-none text-white select-none ${className}`}
+      className={`pointer-events-none absolute bottom-1.5 right-1.5 z-[1] inline-flex items-center gap-0.5 rounded-full bg-black/45 px-1.5 py-[0.1875rem] text-11 leading-none text-white select-none ${className}`}
     >
       <TtlMark ttl={ttl} sentAt={timestamp} />
       {t}

@@ -8,6 +8,7 @@ import { cn } from '@/lib/cn';
 import { useInView } from '@/lib/media/inView';
 import { loadTgsJson } from '@/lib/media/tgs';
 import { useStickerFile, type TelegramStickerItem } from '@/lib/chat/telegram/telegramStickerStore';
+import { rem } from '@/lib/app/uiScale';
 import { tr } from '../../../../../shared/i18n';
 
 /** Lottie (.tgs). `playing` = false → stays on the first frame. `onReady`: the first frame has been drawn. */
@@ -125,7 +126,7 @@ export function TelegramStickerTile({ accountId, item, size = 64, cover = false,
       onMouseLeave={() => setHover(false)}
       onFocus={() => setHover(true)}
       onBlur={() => setHover(false)}
-      style={cover ? { height: size } : { width: size, height: size }}
+      style={cover ? { height: rem(size) } : { width: rem(size), height: rem(size) }}
       className={cn(
         'group relative flex shrink-0 items-center justify-center overflow-hidden rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
         cover ? 'w-full bg-muted/60' : 'p-1 hover:bg-muted',

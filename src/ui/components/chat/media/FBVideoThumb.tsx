@@ -3,6 +3,7 @@ import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import ipc from '@/lib/ipc';
 import { claimInlineSound, releaseInlineSound, useInlineAutoplay } from '@/lib/media/inlineAutoplay';
 import { fitMediaBox, getKnownDims, rememberDims, type MediaDims } from '@/lib/chat/media/mediaDims';
+import { rem } from '@/lib/app/uiScale';
 import { isTransferring, useMessageMediaProgress } from '@/lib/media/mediaProgress';
 import { VideoDownloadOverlay } from './MediaDownloadProgress';
 import { TelegramPostLayoutContext, telegramPostMediaAspect } from '../telegram/posts/telegramPostLayout';
@@ -27,7 +28,7 @@ interface FBVideoThumbProps {
 
 /** Video frame like an image: sized to the true ratio (portrait 9:16 → 203 × 360), so no part of the video is cropped. */
 export function fitVideoBox(dims: MediaDims | null): { width: number; height: number } {
-  return dims ? fitMediaBox(dims, { maxW: 280, maxH: 360, minW: 120, minH: 90 }) : { width: 280, height: 160 };
+  return dims ? fitMediaBox(dims, { maxW: 280, maxH: 360, minW: 120, minH: 90 }) : { width: 280, height: 160 }; // 16 px root values; the caller applies rem()
 }
 
 function formatClock(seconds: number): string {
@@ -226,7 +227,7 @@ export default function FBVideoThumb({ videoPath, onPlay, width, height, dimsMsg
       ref={boxRef}
       onClick={handlePlay}
       className={`relative group/video overflow-hidden bg-black select-none ${postBox ? '' : 'rounded-xl ring-1 ring-black/[0.12] '}${transferring ? 'cursor-progress' : 'cursor-pointer'}`}
-      style={postBox ? { width: '100%', aspectRatio: String(postBox.box) } : { width: box.width, height: box.height, maxWidth: '100%' }}
+      style={postBox ? { width: '100%', aspectRatio: String(postBox.box) } : { width: rem(box.width), height: rem(box.height), maxWidth: '100%' }}
       title={transferring ? tr('Đang tải video — xem được khi tải xong') : playingInline ? tr('Bấm để xem toàn màn hình') : undefined}
     >
       {/* Channel post, portrait video: the sides are filled by the blurred frame itself (as in Telegram) */}
@@ -240,7 +241,7 @@ export default function FBVideoThumb({ videoPath, onPlay, width, height, dimsMsg
         <img src={placeholderSrc} alt="" className="w-full h-full object-cover blur-md scale-110" />
       ) : (
         <div className="w-full h-full bg-card flex items-center justify-center">
-          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-muted-foreground">
+          <svg width="2.5rem" height="2.5rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-muted-foreground">
             <polygon points="23 7 16 12 23 17 23 7" />
             <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
           </svg>
@@ -278,16 +279,16 @@ export default function FBVideoThumb({ videoPath, onPlay, width, height, dimsMsg
           title={soundOn ? tr('Tắt tiếng') : tr('Bật tiếng')}
           aria-label={soundOn ? tr('Tắt tiếng') : tr('Bật tiếng')}
           aria-pressed={soundOn}
-          className="absolute top-2 left-2 flex items-center gap-1 rounded-full bg-black/55 hover:bg-black/75 px-2 py-0.5 text-[11px] font-medium text-white-important transition-colors"
+          className="absolute top-2 left-2 flex items-center gap-1 rounded-full bg-black/55 hover:bg-black/75 px-2 py-0.5 text-11 font-medium text-white-important transition-colors press"
         >
           {(remaining ?? duration ?? 0) > 0 && <span>{formatClock(remaining ?? duration ?? 0)}</span>}
           {soundOn ? (
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
               <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor"/>
               <path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/>
             </svg>
           ) : (
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
               <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor"/>
               <line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>
             </svg>
@@ -303,7 +304,7 @@ export default function FBVideoThumb({ videoPath, onPlay, width, height, dimsMsg
           {/* Centered play button */}
           <div className="absolute inset-0 flex items-center justify-center">
             <div className="w-14 h-14 bg-black/60 backdrop-blur-sm rounded-full flex items-center justify-center group-hover/video:bg-black/80 transition-colors shadow-lg">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="white">
+              <svg width="1.375rem" height="1.375rem" viewBox="0 0 24 24" fill="white">
                 <polygon points="5 3 19 12 5 21 5 3" />
               </svg>
             </div>
@@ -314,14 +315,14 @@ export default function FBVideoThumb({ videoPath, onPlay, width, height, dimsMsg
       {/* Action buttons - top right, on hover */}
       <div className="absolute top-2 right-2 flex gap-1 opacity-0 group-hover/video:opacity-100 transition-opacity">
         <button onClick={handleOpenFolder} title={tr('Mở thư mục')}
-          className="w-7 h-7 bg-black/60 hover:bg-black/80 rounded-lg flex items-center justify-center text-white-important transition-colors">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          className="w-7 h-7 bg-black/60 hover:bg-black/80 rounded-lg flex items-center justify-center text-white-important transition-colors press-sm">
+          <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/>
           </svg>
         </button>
         <button onClick={handleSaveAs} title={tr('Lưu về máy')}
-          className="w-7 h-7 bg-black/60 hover:bg-black/80 rounded-lg flex items-center justify-center text-white-important transition-colors">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          className="w-7 h-7 bg-black/60 hover:bg-black/80 rounded-lg flex items-center justify-center text-white-important transition-colors press-sm">
+          <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
             <polyline points="7 10 12 15 17 10"/>
             <line x1="12" y1="15" x2="12" y2="3"/>

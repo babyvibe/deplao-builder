@@ -1,0 +1,27 @@
+{
+  "name": "reaction_delete_log_only",
+  "description": "Reaction removed, only the reaction log id is given (unknown to this process)",
+  "input": {
+    "kind": "delta",
+    "delta": {
+      "__typename": "SlideUQPPDeleteReaction",
+      "uq_seq_id": "100123",
+      "thread_fbid": "113546890001",
+      "message_id": "mid.$cAAAreact8",
+      "reaction": {
+        "log_message_id": "mid.$cAAAreact8"
+      }
+    }
+  },
+  "events": [
+    {
+      "type": "reactionDelete",
+      "data": {
+        "threadId": "100000000000002",
+        "messageId": "",
+        "senderId": "",
+        "reactionId": "mid.$cAAAreact8"
+      }
+    }
+  ]
+}

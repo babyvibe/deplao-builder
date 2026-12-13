@@ -128,7 +128,7 @@ export function SettingLine({ panelId, icon, title, summary, summaryTone, open, 
       <button type="button" onClick={onToggle} aria-expanded={open} aria-controls={open ? panelId : undefined}
         className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-muted">
         <span className="flex-shrink-0 text-muted-foreground">{icon}</span>
-        <span className="flex-shrink-0 text-[13px] text-foreground">{title}</span>
+        <span className="flex-shrink-0 text-13 text-foreground">{title}</span>
         <span className={cn('ml-auto min-w-0 truncate text-right text-xs', summaryTone === 'warning' ? 'text-warning' : 'text-muted-foreground')}>
           {summary}
         </span>
@@ -167,7 +167,7 @@ export function SegmentedControl<T extends string>({ value, options, onChange, l
             role="tab"
             aria-selected={active}
             onClick={() => { if (!active) onChange(opt.value); }}
-            className={cn(
+            className={cn('press', 
               'inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
               active ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
@@ -175,7 +175,7 @@ export function SegmentedControl<T extends string>({ value, options, onChange, l
           >
             {opt.label}
             {opt.count != null && opt.count > 0 && (
-              <span className={cn('rounded-full px-1.5 text-[10px] leading-4', active ? 'bg-primary/10 text-primary' : 'bg-accent text-muted-foreground')}>
+              <span className={cn('rounded-full px-1.5 text-10 leading-4', active ? 'bg-primary/10 text-primary' : 'bg-accent text-muted-foreground')}>
                 {opt.count}
               </span>
             )}

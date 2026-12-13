@@ -63,7 +63,7 @@ export function MessageTranslationBlock({ msg, text, isSent }: { msg: any; text:
   if (t?.status !== 'done') return null;
   return (
     <div className={box}>
-      <div className="mb-0.5 select-none text-[10px] text-muted-foreground">
+      <div className="mb-0.5 select-none text-10 text-muted-foreground">
         {t.from ? tr('Dịch từ {{lang}}', { lang: languageName(t.from) }) : tr('Bản dịch')}
       </div>
       <div className="whitespace-pre-wrap break-words">{t.text}</div>

@@ -166,7 +166,7 @@ function RenderErrorDetails({ text }: { text: string }) {
   return (
     <details className="mt-4 text-xs text-muted-foreground">
       <summary className="cursor-pointer select-none text-center">{tr('Chi tiết lỗi')}</summary>
-      <pre className="mt-2 max-h-40 select-text overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-2 text-left font-mono text-[11px]">
+      <pre className="mt-2 max-h-40 select-text overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-2 text-left font-mono text-11">
         {text}
       </pre>
     </details>
@@ -176,7 +176,7 @@ function RenderErrorDetails({ text }: { text: string }) {
 /** Drag area + window buttons, like TopBar, without its stores (the fallback must render even when they are broken). */
 function FallbackTitleBar() {
   const isMac = typeof window !== 'undefined' && (window as any).electronAPI?.platform === 'darwin';
-  const buttonClass = 'flex h-9 w-9 items-center justify-center text-muted-foreground transition-colors hover:bg-muted hover:text-foreground';
+  const buttonClass = 'press-sm flex h-9 w-9 items-center justify-center text-muted-foreground transition-colors hover:bg-muted hover:text-foreground';
   return (
     <div className="flex h-9 flex-shrink-0 items-center justify-between border-b border-border bg-card"
       style={{ WebkitAppRegion: 'drag' } as any}>
@@ -184,10 +184,10 @@ function FallbackTitleBar() {
       {!isMac && (
         <div className="flex" style={{ WebkitAppRegion: 'no-drag' } as any}>
           <button type="button" className={buttonClass} title={tr('Thu nhỏ')} onClick={() => ipc.window?.minimize()}>
-            <svg width="10" height="1" viewBox="0 0 10 1" fill="currentColor" aria-hidden="true"><rect width="10" height="1" /></svg>
+            <svg width="0.625rem" height="0.0625rem" viewBox="0 0 10 1" fill="currentColor" aria-hidden="true"><rect width="10" height="1" /></svg>
           </button>
           <button type="button" className={buttonClass} title={tr('Phóng to')} onClick={() => ipc.window?.maximize()}>
-            <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1" aria-hidden="true">
+            <svg width="0.625rem" height="0.625rem" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1" aria-hidden="true">
               <rect x="0" y="0" width="10" height="10" />
             </svg>
           </button>
@@ -214,7 +214,7 @@ function WarningIcon({ className = 'h-6 w-6' }: { className?: string }) {
 
 function CloseIcon() {
   return (
-    <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden="true">
+    <svg width="0.625rem" height="0.625rem" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden="true">
       <line x1="0" y1="0" x2="10" y2="10" />
       <line x1="10" y1="0" x2="0" y2="10" />
     </svg>

@@ -22,7 +22,7 @@ export function ForumTopicBar({ activeForumTopicId, activeTopicTitle }: ForumTop
         className="flex items-center gap-1 text-muted-foreground hover:text-foreground transition-colors"
         title={tr('Quay lại danh sách chủ đề')}
       >
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
           <polyline points="15 18 9 12 15 6" />
         </svg>
         <span>{activeForumTopicId ? tr('Chủ đề') : tr('Bài đăng')}</span>

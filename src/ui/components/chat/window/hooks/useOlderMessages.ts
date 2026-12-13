@@ -159,15 +159,18 @@ export function useOlderMessages(list: MessageListState, deps: {
     const spinnerTimer = setTimeout(() => {
       if (loadSeqRef.current === seq) setLoadingMore(true);
     }, 250);
-    // Safety: reset loadingMore if it's been stuck for > 10 seconds
+    // Safety: reset loadingMore if it's been stuck too long (a channel that waits for the phone, like WhatsApp, gets its own longer
+    // window: dropping its answer at 10 s threw away pages that arrived a few seconds later)
+    const serverTimeoutMs = chatWindowChannel(getActiveAccount()?.channel).olderFromServerTimeoutMs || 0;
+    const safetyMs = Math.max(LOAD_MORE_TIMEOUT_MS, serverTimeoutMs + 2_000);
     const safetyTimer = setTimeout(() => {
       if (loadSeqRef.current === seq && loadingMoreRef.current) {
-        console.warn('[LOADMORE] Safety reset: loadingMore stuck for >10s');
+        console.warn(`[LOADMORE] Safety reset: loadingMore stuck for >${Math.round(safetyMs / 1000)}s`);
         loadSeqRef.current++;
         loadingMoreRef.current = false;
         setLoadingMore(false);
       }
-    }, LOAD_MORE_TIMEOUT_MS);
+    }, safetyMs);
 
     try {
       // `confirmed`: the DB returned an extra row → there are certainly older messages (the button is shown). `maybe`: there may be more (keep auto-loading).

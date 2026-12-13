@@ -209,7 +209,7 @@ export function R2CleanupOptions({ form, onChange, accounts, scopeText, scopeIsA
             checked={form.includeCloudOnly}
             disabled={disabled}
             onCheckedChange={includeCloudOnly => set({ includeCloudOnly })}
-            label={<span className="text-destructive">{tr('Xoá cả file chỉ còn trên {{label}} (đã dọn khỏi máy) — mất hẳn', { label })}</span>}
+            label={<span className="text-destructive">{tr('Xoá cả file chỉ còn trên {{label}} (đã dọn khỏi máy): mất hẳn', { label })}</span>}
             description={tr('Mặc định giữ lại: các file này không còn bản nào trên máy.')}
           />
         </div>
@@ -283,13 +283,13 @@ export function R2CleanupPreviewView({ preview, request }: { preview: R2CleanupP
       {preview.files > 0 && samples.length > 0 && (
         <div className="space-y-1">
           <p className="text-xs font-medium text-foreground">{tr('Ví dụ')}</p>
-          <ul className="max-h-36 overflow-y-auto rounded-lg bg-muted px-3 py-2 font-mono text-[11px] leading-relaxed text-muted-foreground">
+          <ul className="max-h-36 overflow-y-auto rounded-lg bg-muted px-3 py-2 font-mono text-11 leading-relaxed text-muted-foreground">
             {samples.map(path => <li key={path} className="truncate" title={path}>{path}</li>)}
           </ul>
         </div>
       )}
       {preview.scannedAt > 0 && (
-        <p className="text-[11px] text-subtle-foreground">{trx('Quét lúc {{v1}} · kết quả dùng được trong 15 phút.', { v1: fmtHm(preview.scannedAt) })}</p>
+        <p className="text-11 text-subtle-foreground">{trx('Quét lúc {{v1}} · kết quả dùng được trong 15 phút.', { v1: fmtHm(preview.scannedAt) })}</p>
       )}
     </div>
   );

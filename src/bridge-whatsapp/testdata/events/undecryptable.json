@@ -1,0 +1,26 @@
+[
+  {
+    "type": "lidMapping",
+    "data": {
+      "lid": "333333333333333@lid",
+      "phoneJid": "14155550123@s.whatsapp.net",
+      "phone": "14155550123"
+    }
+  },
+  {
+    "type": "undecryptable",
+    "data": {
+      "chat": "120363012345678901@g.us",
+      "id": "3EB0UNDECRYPT001",
+      "sender": {
+        "jid": "333333333333333@lid",
+        "lid": "333333333333333@lid",
+        "phone": "14155550123"
+      },
+      "isGroup": true,
+      "timestamp": 1765500000000,
+      "isUnavailable": true,
+      "unavailableType": "view_once"
+    }
+  }
+]

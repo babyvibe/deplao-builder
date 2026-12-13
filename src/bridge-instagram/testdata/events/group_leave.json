@@ -1,0 +1,70 @@
+{
+  "name": "group_leave",
+  "description": "Member removed by an admin",
+  "input": {
+    "kind": "delta",
+    "delta": {
+      "__typename": "SlideUQPPParticipantLeftGroupThread",
+      "uq_seq_id": "100123",
+      "thread_fbid": "800000000000777",
+      "actor_fbid": "100000000000003",
+      "left_participant_fbid": "100000000000002",
+      "viewer_fbid": "100000000000001",
+      "thread": {
+        "id": "800000000000777",
+        "as_ig_direct_thread": {
+          "id": "800000000000777",
+          "thread_title": "Khách VIP Tết"
+        }
+      },
+      "message": {
+        "id": "mid.$cAAAglv001",
+        "message_id": "mid.$cAAAglv001",
+        "thread_fbid": "800000000000777",
+        "sender_fbid": "100000000000003",
+        "timestamp_ms": "1796999995000",
+        "offline_threading_id": "74000000000glv001",
+        "content": {
+          "__typename": "SlideMessageAdminText",
+          "text_fragments": [
+            {
+              "plaintext": "Lan Nguyen removed Hoa Shop from the group."
+            }
+          ]
+        },
+        "content_type": "",
+        "text_body": "",
+        "sender": {
+          "name": "Lan Nguyen",
+          "id": "100000000000003",
+          "igid": "5550003",
+          "user_dict": {
+            "interop_messaging_user_fbid": "100000000000003",
+            "username": "lan.nguyen",
+            "full_name": "Lan Nguyen",
+            "id": "5550003",
+            "profile_pic_url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550003.jpg?stp=dst-jpg&_nc_ht=x&oe=6960A1B2&oh=00_AbC",
+            "is_verified": false,
+            "pk": "5550003"
+          }
+        }
+      }
+    }
+  },
+  "events": [
+    {
+      "type": "groupLeave",
+      "data": {
+        "threadId": "800000000000777",
+        "actorId": "100000000000003",
+        "name": "Khách VIP Tết",
+        "userIds": [
+          "100000000000002"
+        ],
+        "timestamp": 1796999995000,
+        "messageId": "mid.$cAAAglv001",
+        "text": "Lan Nguyen removed Hoa Shop from the group."
+      }
+    }
+  ]
+}

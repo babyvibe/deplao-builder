@@ -1,0 +1,20 @@
+[
+  {
+    "type": "lidMapping",
+    "data": {
+      "lid": "222222222222222@lid",
+      "phoneJid": "84912345678@s.whatsapp.net",
+      "phone": "84912345678"
+    }
+  },
+  {
+    "type": "contact",
+    "data": {
+      "jid": "84912345678@s.whatsapp.net",
+      "lid": "222222222222222@lid",
+      "phone": "84912345678",
+      "fullName": "Lan Nguyễn (Khách sỉ)",
+      "firstName": "Lan"
+    }
+  }
+]

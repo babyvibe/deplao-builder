@@ -11,6 +11,9 @@ import { CHANNEL } from '@/lib/channels/channelHelper';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
 import { tr } from '../../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import {
+  Button, Dialog, DialogBody, DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogTitle, FormField, Textarea,
+} from '@/components/ui';
 
 type FriendStatus =
   | 'loading'
@@ -20,6 +23,9 @@ type FriendStatus =
   | 'received';        // the other side has sent a request to me
 
 // Show the friend bar below the pinned bar when chatting with someone who is not a friend yet
+
+/** Longest friend-request note Zalo accepts (characters). */
+const SEND_MSG_MAX = 150;
 
 export default function FriendRequestBar({ zaloId, userId, contact, getAuth, onReady }: {
   zaloId: string;
@@ -31,6 +37,7 @@ export default function FriendRequestBar({ zaloId, userId, contact, getAuth, onR
   const [status, setStatus] = React.useState<FriendStatus>('loading');
   const [sendPopupOpen, setSendPopupOpen] = React.useState(false);
   const [sendMsg, setSendMsg] = React.useState('');
+  const [sendMsgError, setSendMsgError] = React.useState('');
   const [sending, setSending] = React.useState(false);
   const { showNotification } = useAppStore(useShallow(s => ({
     showNotification: s.showNotification,
@@ -133,6 +140,8 @@ export default function FriendRequestBar({ zaloId, userId, contact, getAuth, onR
 
   const handleSendRequest = async () => {
     if (sending) return;
+    // The note may be longer than the field counts: check on save, like the other forms
+    if (sendMsg.length > SEND_MSG_MAX) { setSendMsgError(tr('Lời nhắn tối đa {{max}} ký tự.', { max: SEND_MSG_MAX })); return; }
     setSending(true);
     try {
       const auth = getAuth();
@@ -201,7 +210,7 @@ export default function FriendRequestBar({ zaloId, userId, contact, getAuth, onR
       <div className="flex items-center gap-3 px-4 py-2.5 bg-card/80 border-b border-border/60 flex-shrink-0">
         {/* Icon */}
         <div className="w-7 h-7 rounded-full bg-blue-500/20 flex items-center justify-center flex-shrink-0">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-blue-400">
+          <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-blue-400">
             <path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/>
             <circle cx="9" cy="7" r="4"/>
             <line x1="19" y1="8" x2="19" y2="14"/>
@@ -234,9 +243,9 @@ export default function FriendRequestBar({ zaloId, userId, contact, getAuth, onR
             <button
               onClick={() => setSendPopupOpen(true)}
               disabled={sending}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-lg transition-colors disabled:opacity-50"
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-lg transition-colors disabled:opacity-50 press"
             >
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
               {tr('Kết bạn')}
             </button>
           )}
@@ -244,11 +253,11 @@ export default function FriendRequestBar({ zaloId, userId, contact, getAuth, onR
             <button
               onClick={handleUndo}
               disabled={sending}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-muted hover:bg-accent text-foreground/80 hover:text-foreground text-xs font-medium rounded-lg transition-colors disabled:opacity-50"
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-muted hover:bg-accent text-foreground/80 hover:text-foreground text-xs font-medium rounded-lg transition-colors disabled:opacity-50 press"
             >
               {sending
                 ? <Spinner size={3} />
-                : <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                : <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
               }
               {tr('Huỷ yêu cầu')}
             </button>
@@ -258,18 +267,18 @@ export default function FriendRequestBar({ zaloId, userId, contact, getAuth, onR
               <button
                 onClick={handleReject}
                 disabled={sending}
-                className="px-3 py-1.5 bg-muted hover:bg-accent text-foreground/80 hover:text-foreground text-xs font-medium rounded-lg transition-colors disabled:opacity-50"
+                className="px-3 py-1.5 bg-muted hover:bg-accent text-foreground/80 hover:text-foreground text-xs font-medium rounded-lg transition-colors disabled:opacity-50 press"
               >
                 {tr('Từ chối')}
               </button>
               <button
                 onClick={handleAccept}
                 disabled={sending}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-lg transition-colors disabled:opacity-50"
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-lg transition-colors disabled:opacity-50 press"
               >
                 {sending
                   ? <Spinner size={3} />
-                  : <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+                  : <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12"/></svg>
                 }
                 {tr('Chấp nhận')}
               </button>
@@ -279,71 +288,49 @@ export default function FriendRequestBar({ zaloId, userId, contact, getAuth, onR
       </div>
 
       {/* Send friend request popup */}
-      {sendPopupOpen && (
-        <div
-          className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 backdrop-blur-sm"
-          onClick={() => setSendPopupOpen(false)}
-        >
-          <div
-            className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-sm mx-4 flex flex-col"
-            onClick={e => e.stopPropagation()}
-          >
-            {/* Header */}
-            <div className="flex items-center justify-between px-5 py-4 border-b border-border">
-              <div className="flex items-center gap-3">
-                {contact?.avatar_url ? (
-                  <img src={toLocalMediaUrl(contact.avatar_url)} alt="" className="w-10 h-10 rounded-full object-cover"
-                    onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
-                ) : (
-                  <PeerInitials id={userId} name={displayName} fallback="U" className="w-10 h-10 text-sm" />
-                )}
-                <div>
-                  <p className="font-semibold text-foreground text-sm">{displayName}</p>
-                  <p className="text-xs text-muted-foreground">{tr('Gửi yêu cầu kết bạn')}</p>
-                </div>
-              </div>
-              <button onClick={() => setSendPopupOpen(false)}
-                className="w-7 h-7 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-              </button>
-            </div>
-
-            {/* Body */}
-            <div className="px-5 py-4 space-y-3">
-              <div>
-                <label className="text-xs text-muted-foreground font-medium block mb-1.5">{tr('Lời nhắn kèm theo (tùy chọn)')}</label>
-                <textarea
-                  autoFocus
-                  value={sendMsg}
-                  onChange={e => setSendMsg(e.target.value)}
-                  maxLength={150}
-                  placeholder={tr('Xin chào, tôi muốn kết bạn với bạn!')}
-                  rows={3}
-                  className="w-full bg-muted border border-input focus:border-blue-500 rounded-xl px-3 py-2.5 text-sm text-foreground placeholder-subtle-foreground focus:outline-none resize-none transition-colors"
-                  onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) handleSendRequest(); }}
-                />
-                <p className="text-right text-[11px] text-muted-foreground mt-0.5">{sendMsg.length}/150</p>
-              </div>
-            </div>
-
-            {/* Footer */}
-            <div className="flex gap-3 px-5 pb-5 pt-1">
-              <button onClick={() => setSendPopupOpen(false)}
-                className="flex-1 py-2.5 rounded-xl bg-muted hover:bg-accent text-sm text-foreground/80 transition-colors">
-                {tr('Huỷ')}
-              </button>
-              <button
-                onClick={handleSendRequest}
-                disabled={sending}
-                className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-sm text-white font-semibold transition-colors flex items-center justify-center gap-2"
-              >
-                {sending && <Spinner size={4} />}
-                {tr('Gửi yêu cầu')}
-              </button>
+      <Dialog
+        open={sendPopupOpen}
+        onOpenChange={open => { if (!open) setSendPopupOpen(false); }}
+        size="sm"
+        dirty={sendMsg.trim() !== ''}
+      >
+        <DialogHeader className="pl-5">
+          <div className="flex items-center gap-3 min-w-0">
+            {contact?.avatar_url ? (
+              <img src={toLocalMediaUrl(contact.avatar_url)} alt="" className="w-10 h-10 rounded-full object-cover"
+                onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
+            ) : (
+              <PeerInitials id={userId} name={displayName} fallback="U" className="w-10 h-10 text-sm" />
+            )}
+            <div className="min-w-0">
+              <DialogTitle className="text-sm">{displayName}</DialogTitle>
+              <DialogDescription className="mt-0.5 text-xs">{tr('Gửi yêu cầu kết bạn')}</DialogDescription>
             </div>
           </div>
-        </div>
-      )}
+          <DialogClose />
+        </DialogHeader>
+
+        <DialogBody>
+          <FormField label={tr('Lời nhắn kèm theo (tùy chọn)')} htmlFor="friend-request-msg" error={sendMsgError || undefined}>
+            <Textarea
+              id="friend-request-msg"
+              autoFocus
+              value={sendMsg}
+              onChange={e => { setSendMsg(e.target.value); setSendMsgError(''); }}
+              limit={SEND_MSG_MAX}
+              placeholder={tr('Xin chào, tôi muốn kết bạn với bạn!')}
+              rows={3}
+              className="w-full resize-none"
+              onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) handleSendRequest(); }}
+            />
+          </FormField>
+        </DialogBody>
+
+        <DialogFooter className="gap-3">
+          <Button variant="secondary" onClick={() => setSendPopupOpen(false)} className="flex-1">{tr('Huỷ')}</Button>
+          <Button onClick={handleSendRequest} loading={sending} className="flex-1">{tr('Gửi yêu cầu')}</Button>
+        </DialogFooter>
+      </Dialog>
     </>
   );
 }

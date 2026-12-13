@@ -22,8 +22,6 @@ export const INTEGRATION_TYPES: Array<{ type: string; name: string; category: st
     { type: 'pancake', name: 'Pancake POS', category: 'pos', credentials: ['accessToken', 'shopId', 'webhookSecret'] },
     { type: 'casso', name: 'Casso', category: 'payment', credentials: ['apiKey', 'secretKey'] },
     { type: 'sepay', name: 'SePay', category: 'payment', credentials: ['apiKey', 'webhookSecretKey'] },
-    { type: 'ghn', name: 'GHN Express', category: 'shipping', credentials: ['token', 'shopId'], settings: ['environment'] },
-    { type: 'ghtk', name: 'GHTK', category: 'shipping', credentials: ['token', 'partnerCode'] },
     { type: 'telegram_bot', name: 'Telegram Bot', category: 'messaging', credentials: ['botToken'], settings: ['defaultChatId'] },
 ];
 
@@ -106,7 +104,7 @@ export function integrationRoutes(): RouteDef[] {
             method: 'POST', path: '/integrations', scope: 'integrations:manage', tags, operationId: 'createIntegration',
             summary: tr('Thêm tích hợp (credential được mã hoá, không bao giờ trả ra)'),
             body: integrationBody,
-            examples: { request: { type: 'ghn', credentials: { token: 'ghn_xxx', shopId: '123456' }, settings: { environment: 'production' } } },
+            examples: { request: { type: 'kiotviet', credentials: { clientId: 'kv_client_id', clientSecret: 'kv_client_secret', retailerName: 'myshop' }, settings: { defaultBranchId: '12345' } } },
             handler: async ctx => {
                 requireUnrestricted(ctx);
                 const b = ctx.body;
@@ -169,7 +167,7 @@ export function integrationRoutes(): RouteDef[] {
         route({
             method: 'POST', path: '/integrations/by-type/:type/actions/:action', scope: 'integrations:execute', tags, operationId: 'executeIntegrationActionByType',
             summary: tr('Gọi action theo loại tích hợp (dùng tích hợp đang bật của loại đó)'),
-            description: tr('Tiện khi chỉ có một tích hợp mỗi loại, như node workflow (vd. `ghn` + `getTracking`).'),
+            description: tr('Tiện khi chỉ có một tích hợp mỗi loại, như node workflow (vd. `kiotviet` + `lookupOrder`).'),
             params: s.object({ type: s.enum(TYPE_IDS as unknown as readonly string[]), action: s.string().min(1).max(100).pattern(/^[A-Za-z0-9_.-]+$/) }),
             body: s.object({ params: s.any('object').default({}) }).optional(),
             handler: async ctx => {

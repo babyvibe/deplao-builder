@@ -1,0 +1,38 @@
+[
+  {
+    "type": "lidMapping",
+    "data": {
+      "lid": "222222222222222@lid",
+      "phoneJid": "84912345678@s.whatsapp.net",
+      "phone": "84912345678"
+    }
+  },
+  {
+    "type": "message",
+    "data": {
+      "id": "3EB0INVITE000001",
+      "chat": "222222222222222@lid",
+      "chatType": "lid",
+      "sender": "222222222222222@lid",
+      "senderLid": "222222222222222@lid",
+      "senderPhone": "84912345678",
+      "pushName": "Lan Nguyễn",
+      "fromMe": false,
+      "chatLid": "222222222222222@lid",
+      "chatPhone": "84912345678",
+      "timestamp": 1765500000000,
+      "type": "unsupported",
+      "unsupported": "groupInvite",
+      "text": "Vào nhóm nhé",
+      "system": {
+        "kind": "groupInvite",
+        "data": {
+          "expiration": 1766000000000,
+          "groupJid": "120363012345678901@g.us",
+          "groupName": "Nhóm khách sỉ",
+          "inviteCode": "AbCdEfGh123"
+        }
+      }
+    }
+  }
+]

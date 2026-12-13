@@ -5,7 +5,9 @@ import { useAppStore, LabelData } from '@/store/app/appStore';
 import { useChatStore } from '@/store/chat/chatStore';
 import DataAccessor, { isReadFailure, readFailureMessage } from '@/lib/data/DataAccessor';
 import { useEmployeeResync } from '@/hooks/accounts/useEmployeeResync';
-import { Button } from '@/components/ui';
+import {
+  Button, Dialog, DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input,
+} from '@/components/ui';
 import { RefreshIcon } from '@/components/common/icons';
 import ipc, { buildZaloAuth } from '@/lib/ipc';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
@@ -273,12 +275,12 @@ function LabelTabsFilter({
               tab === 'local' ? 'text-purple-400' : 'text-muted-foreground hover:text-foreground/80'
             }`}
           >
-            <svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor" className="text-purple-400 flex-shrink-0">
+            <svg width="0.5625rem" height="0.5625rem" viewBox="0 0 24 24" fill="currentColor" className="text-purple-400 flex-shrink-0">
               <circle cx="12" cy="12" r="10"/>
             </svg>
             {tr('Nhãn Local')}
             {selectedLocalCount > 0 && (
-              <span className="ml-1 bg-purple-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none">
+              <span className="ml-1 bg-purple-600 text-white text-10 font-bold px-1.5 py-0.5 rounded-full leading-none">
                 {selectedLocalCount}
               </span>
             )}
@@ -292,12 +294,12 @@ function LabelTabsFilter({
               tab === CHANNEL.ZALO ? 'text-blue-400' : 'text-muted-foreground hover:text-foreground/80'
             }`}
           >
-            <svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor" className="text-blue-400 flex-shrink-0">
+            <svg width="0.5625rem" height="0.5625rem" viewBox="0 0 24 24" fill="currentColor" className="text-blue-400 flex-shrink-0">
               <circle cx="12" cy="12" r="10"/>
             </svg>
             {tr('Nhãn Zalo')}
             {selectedZaloCount > 0 && (
-              <span className="ml-1 bg-blue-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none">
+              <span className="ml-1 bg-blue-600 text-white text-10 font-bold px-1.5 py-0.5 rounded-full leading-none">
                 {selectedZaloCount}
               </span>
             )}
@@ -305,14 +307,14 @@ function LabelTabsFilter({
           </button>
         )}
         {selectedCount > 0 && (
-          <button onClick={clearAll} className="ml-auto text-[11px] text-muted-foreground hover:text-red-400 transition-colors py-2">
+          <button onClick={clearAll} className="ml-auto text-11 text-muted-foreground hover:text-red-400 transition-colors py-2">
             {trx('Xóa bộ lọc ({{selectedCount}})', { selectedCount })}
           </button>
         )}
       </div>
 
       {/* Label chips */}
-      <div className="flex gap-1.5 px-4 py-2.5 max-h-[80px] overflow-y-auto">
+      <div className="flex gap-1.5 px-4 py-2.5 max-h-20 overflow-y-auto">
         {currentLabels.length === 0 ? (
           showLocalRetry ? null : <span className="text-xs text-muted-foreground py-1">{tr('Không có nhãn')}</span>
         ) : currentLabels.map(({ key, label, color, emoji }) => {
@@ -323,7 +325,7 @@ function LabelTabsFilter({
               onClick={() => toggleKey(key)}
               className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium whitespace-nowrap transition-colors ${
                 active ? 'text-foreground ring-2 ring-offset-1 ring-offset-background ring-foreground/30' : 'bg-muted text-foreground/80 hover:bg-accent'
-              }`}
+              } press`}
               style={active ? { backgroundColor: color || (tab === 'local' ? '#9333ea' : '#2563eb') } : {}}
             >
               {emoji ? (
@@ -333,7 +335,7 @@ function LabelTabsFilter({
               ) : null}
               {label}
               {active && (
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
+                <svg width="0.625rem" height="0.625rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
                   <polyline points="20 6 9 17 4 12"/>
                 </svg>
               )}
@@ -344,7 +346,7 @@ function LabelTabsFilter({
           <button
             type="button"
             onClick={() => onRetryLocal?.()}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-full text-xs whitespace-nowrap border border-input text-muted-foreground hover:text-foreground hover:border-border-strong transition-colors"
+            className="flex items-center gap-1 px-2.5 py-1 rounded-full text-xs whitespace-nowrap border border-input text-muted-foreground hover:text-foreground hover:border-border-strong transition-colors press"
             title={tr('Không tải được Nhãn Local — bấm để thử lại')}
           >
             <RefreshIcon className="w-3 h-3" />
@@ -475,54 +477,54 @@ export function CreateGroupModal({ onClose, onCreated, preSelected, accountId }:
   const friendsLoadFailed = friendsFailed && friends.length === 0;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70" onClick={onClose}>
-      <div className="bg-card rounded-2xl shadow-2xl w-[480px] max-h-[88vh] flex flex-col border border-border overflow-hidden"
-        onClick={e => e.stopPropagation()}>
-
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-border flex-shrink-0">
+    <Dialog
+      open
+      onOpenChange={open => { if (!open) onClose(); }}
+      size="md"
+      dirty={groupName.trim() !== '' || selected.size > 0}
+      className="w-[30rem] max-h-[88vh]"
+    >
+        <DialogHeader className="flex-shrink-0 border-b border-border pb-4 pl-5">
           <div className="min-w-0">
-            <h2 className="text-foreground font-semibold text-base">{tr('Tạo nhóm')}</h2>
+            <DialogTitle className="text-base">{tr('Tạo nhóm')}</DialogTitle>
             {showAccountName && (
-              <p className="truncate text-xs text-muted-foreground">
+              <DialogDescription className="mt-0.5 truncate text-xs">
                 {trx('Bằng tài khoản {{v1}}', { v1: getActiveAccount()?.full_name || getActiveAccount()?.display_name || activeAccountId })}
-              </p>
+              </DialogDescription>
             )}
           </div>
-          <button onClick={onClose} className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-muted text-muted-foreground hover:text-foreground transition-colors">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-          </button>
-        </div>
+          <DialogClose />
+        </DialogHeader>
 
         {/* Group name + avatar row */}
         <div className="flex items-center gap-3 px-5 py-3 border-b border-border flex-shrink-0">
           <button
             type="button"
             onClick={() => void pickAvatar()}
-            className="w-11 h-11 rounded-full bg-muted flex items-center justify-center flex-shrink-0 cursor-pointer hover:bg-accent transition-colors overflow-hidden relative"
+            className="w-11 h-11 rounded-full bg-muted flex items-center justify-center flex-shrink-0 cursor-pointer hover:bg-accent transition-colors overflow-hidden relative press-sm"
             title={tr('Thêm ảnh nhóm')}
           >
             {avatarPreview ? (
               <img src={avatarPreview} alt="" className="w-full h-full object-cover" />
             ) : (
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground">
+              <svg width="1.125rem" height="1.125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground">
                 <path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/>
               </svg>
             )}
           </button>
-          <input ref={groupNameRef} value={groupName} onChange={e => setGroupName(e.target.value)}
+          <Input ref={groupNameRef} value={groupName} onChange={e => setGroupName(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && handleCreate()}
             placeholder={tr('Nhập tên nhóm...')}
-            className="flex-1 bg-transparent border-b border-input pb-1 text-foreground text-sm focus:outline-none focus:border-blue-500 placeholder-subtle-foreground" />
+            className="h-auto flex-1 rounded-none border-x-0 border-t-0 bg-transparent px-0 pb-1 shadow-none focus-visible:border-blue-500 focus-visible:ring-0" />
         </div>
 
         {/* Search */}
         <div className="px-4 py-2.5 border-b border-border flex-shrink-0">
           <div className="relative">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            <input value={search} onChange={e => setSearch(e.target.value)}
+            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <Input value={search} onChange={e => setSearch(e.target.value)}
               placeholder={tr('Nhập tên, số điện thoại, hoặc danh sách số điện thoại')}
-              className="w-full bg-muted border border-input rounded-full pl-9 pr-3 py-1.5 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500" />
+              className="w-full pl-9 pr-3" />
           </div>
         </div>
 
@@ -551,7 +553,7 @@ export function CreateGroupModal({ onClose, onCreated, preSelected, accountId }:
                 <span className="text-xs text-muted-foreground">{refreshing ? tr('Đang cập nhật...') : friendsLoadFailed ? tr('Chưa tải được bạn bè') : tr('{{count}} bạn bè', { count: friends.length })}</span>
                 <button onClick={refresh} disabled={refreshing}
                   className="text-xs text-blue-400 hover:text-blue-300 disabled:opacity-40 flex items-center gap-1">
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
+                  <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
                     className={refreshing ? 'animate-spin' : ''}>
                     <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
                   </svg>
@@ -595,16 +597,13 @@ export function CreateGroupModal({ onClose, onCreated, preSelected, accountId }:
           </div>
         )}
 
-        {/* Footer */}
-        <div className="flex-shrink-0 flex gap-3 px-5 py-4 border-t border-border">
-          <button onClick={onClose} className="flex-1 py-2.5 rounded-xl border border-input text-sm text-foreground/80 hover:bg-muted transition-colors">{tr('Hủy')}</button>
-          <button onClick={handleCreate} disabled={!groupName.trim() || selected.size < 1 || creating}
-            className="flex-1 py-2.5 rounded-xl bg-blue-600 text-sm text-white font-medium hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
+        <DialogFooter className="flex-shrink-0 gap-3 border-t border-border px-5 py-4">
+          <Button variant="secondary" onClick={onClose} className="flex-1">{tr('Hủy')}</Button>
+          <Button onClick={handleCreate} disabled={!groupName.trim() || selected.size < 1 || creating} className="flex-1">
             {creating ? tr('Đang tạo...') : tr('Tạo nhóm')}
-          </button>
-        </div>
-      </div>
-    </div>
+          </Button>
+        </DialogFooter>
+    </Dialog>
   );
 }
 
@@ -664,21 +663,25 @@ export function InviteToGroupModal({ contactId, contactName, onClose }: {
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70" onClick={onClose}>
-      <div className="bg-card rounded-2xl shadow-2xl w-[480px] max-h-[88vh] flex flex-col border border-border overflow-hidden"
-        onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between px-5 py-4 border-b border-border">
-          <h2 className="text-foreground font-semibold text-base">{tr('Mời tham gia nhóm')}</h2>
-          <button onClick={onClose} className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-muted text-muted-foreground hover:text-foreground transition-colors">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-          </button>
-        </div>
+    <Dialog
+      open
+      onOpenChange={open => { if (!open) onClose(); }}
+      size="md"
+      dirty={selectedGroups.size > 0}
+      className="w-[30rem] max-h-[88vh]"
+    >
+        <DialogHeader className="border-b border-border pb-4 pl-5">
+          <div className="min-w-0">
+            <DialogTitle className="text-base">{tr('Mời tham gia nhóm')}</DialogTitle>
+          </div>
+          <DialogClose />
+        </DialogHeader>
         <div className="px-4 py-2.5 border-b border-border">
           <div className="relative">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            <input value={search} onChange={e => setSearch(e.target.value)}
+            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <Input value={search} onChange={e => setSearch(e.target.value)}
               placeholder={tr('Tìm nhóm theo tên')}
-              className="w-full border border-input bg-muted rounded-full pl-9 pr-3 py-1.5 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500" />
+              className="w-full pl-9 pr-3" />
           </div>
         </div>
         {labels.length > 0 && (
@@ -700,15 +703,13 @@ export function InviteToGroupModal({ contactId, contactName, onClose }: {
               onToggle={() => toggleGroup(g.contact_id)} isGroup />
           ))}
         </div>
-        <div className="flex gap-3 px-5 py-4 border-t border-border">
-          <button onClick={onClose} className="flex-1 py-2.5 rounded-xl border border-input text-sm text-foreground/80 hover:bg-muted transition-colors">{tr('Hủy')}</button>
-          <button onClick={handleInvite} disabled={selectedGroups.size === 0 || inviting}
-            className="flex-1 py-2.5 rounded-xl bg-blue-600 text-sm text-white font-medium hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
+        <DialogFooter className="gap-3 border-t border-border px-5 py-4">
+          <Button variant="secondary" onClick={onClose} className="flex-1">{tr('Hủy')}</Button>
+          <Button onClick={handleInvite} disabled={selectedGroups.size === 0 || inviting} className="flex-1">
             {inviting ? tr('Đang mời...') : tr('Mời{{v1}}', { v1: selectedGroups.size > 0 ? ` (${selectedGroups.size})` : '' })}
-          </button>
-        </div>
-      </div>
-    </div>
+          </Button>
+        </DialogFooter>
+    </Dialog>
   );
 }
 
@@ -810,29 +811,29 @@ export function SendCardModal({ threadId, threadType, onClose }: {
   const friendsLoadFailed = friendsFailed && friends.length === 0;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70" onClick={onClose}>
-      <div className="bg-card rounded-2xl shadow-2xl w-[480px] max-h-[88vh] flex flex-col border border-border overflow-hidden"
-        onClick={e => e.stopPropagation()}>
-
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-border">
-          <div>
-            <h2 className="text-foreground font-semibold text-base">{tr('Gửi danh thiếp')}</h2>
+    <Dialog
+      open
+      onOpenChange={open => { if (!open) onClose(); }}
+      size="md"
+      dirty={selected.size > 0}
+      className="w-[30rem] max-h-[88vh]"
+    >
+        <DialogHeader className="border-b border-border pb-4 pl-5">
+          <div className="min-w-0">
+            <DialogTitle className="text-base">{tr('Gửi danh thiếp')}</DialogTitle>
             <p className="text-xs text-muted-foreground mt-0.5">{tr('Chọn liên hệ để gửi danh thiếp')}</p>
           </div>
-          <button onClick={onClose} className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-muted text-muted-foreground hover:text-foreground transition-colors">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-          </button>
-        </div>
+          <DialogClose />
+        </DialogHeader>
 
         {/* Search */}
         <div className="px-4 py-2.5 border-b border-border">
           <div className="relative">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            <input value={search} onChange={e => setSearch(e.target.value)}
+            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <Input value={search} onChange={e => setSearch(e.target.value)}
               autoFocus
               placeholder={tr('Tìm danh thiếp theo tên')}
-              className="w-full bg-muted border border-input rounded-full pl-9 pr-3 py-1.5 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500" />
+              className="w-full pl-9 pr-3" />
           </div>
         </div>
 
@@ -861,7 +862,7 @@ export function SendCardModal({ threadId, threadType, onClose }: {
                 <span className="text-xs text-muted-foreground">{refreshing ? tr('Đang cập nhật...') : friendsLoadFailed ? tr('Chưa tải được bạn bè') : tr('{{count}} liên hệ', { count: friends.length })}</span>
                 <button onClick={refresh} disabled={refreshing}
                   className="text-xs text-blue-400 hover:text-blue-300 disabled:opacity-40 flex items-center gap-1">
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
+                  <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
                     className={refreshing ? 'animate-spin' : ''}>
                     <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
                   </svg>
@@ -911,15 +912,13 @@ export function SendCardModal({ threadId, threadType, onClose }: {
         )}
 
         {/* Footer */}
-        <div className="flex gap-3 px-5 py-4 border-t border-border">
-          <button onClick={onClose} className="flex-1 py-2.5 rounded-xl border border-input text-sm text-foreground/80 hover:bg-muted transition-colors">{tr('Hủy')}</button>
-          <button onClick={handleSend} disabled={selected.size === 0 || sending}
-            className="flex-1 py-2.5 rounded-xl bg-blue-600 text-sm text-white font-medium hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
+        <DialogFooter className="gap-3 border-t border-border px-5 py-4">
+          <Button variant="secondary" onClick={onClose} className="flex-1">{tr('Hủy')}</Button>
+          <Button onClick={handleSend} disabled={selected.size === 0 || sending} className="flex-1">
             {sending ? tr('Đang gửi...') : tr('Gửi danh thiếp{{v1}}', { v1: selected.size > 0 ? ` (${selected.size})` : '' })}
-          </button>
-        </div>
-      </div>
-    </div>
+          </Button>
+        </DialogFooter>
+    </Dialog>
   );
 }
 
@@ -997,34 +996,32 @@ export function AddMemberToGroupModal({ groupId, groupName, existingMemberIds = 
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70" onClick={onClose}>
-      <div className="bg-card rounded-2xl shadow-2xl w-[480px] max-h-[88vh] flex flex-col border border-border overflow-hidden"
-        onClick={e => e.stopPropagation()}>
-
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-border">
-          <div>
-            <h2 className="text-foreground font-semibold text-base">{tr('Thêm thành viên')}</h2>
-            <p className="text-xs text-muted-foreground mt-0.5 truncate max-w-[320px]">{groupName}</p>
+    <Dialog
+      open
+      onOpenChange={open => { if (!open) onClose(); }}
+      size="md"
+      dirty={selected.size > 0}
+      className="w-[30rem] max-h-[88vh]"
+    >
+        <DialogHeader className="border-b border-border pb-4 pl-5">
+          <div className="min-w-0">
+            <DialogTitle className="text-base">{tr('Thêm thành viên')}</DialogTitle>
+            <p className="text-xs text-muted-foreground mt-0.5 truncate max-w-80">{groupName}</p>
           </div>
-          <button onClick={onClose} className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-muted text-muted-foreground hover:text-foreground transition-colors">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-            </svg>
-          </button>
-        </div>
+          <DialogClose />
+        </DialogHeader>
 
         {/* Search */}
         <div className="px-4 py-2.5 border-b border-border">
           <div className="relative">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
               className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">
               <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
             </svg>
-            <input value={search} onChange={e => setSearch(e.target.value)}
+            <Input value={search} onChange={e => setSearch(e.target.value)}
               autoFocus
               placeholder={tr('Tìm bạn bè để thêm vào nhóm...')}
-              className="w-full bg-muted border border-input rounded-full pl-9 pr-3 py-1.5 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500" />
+              className="w-full pl-9 pr-3" />
           </div>
         </div>
 
@@ -1040,7 +1037,7 @@ export function AddMemberToGroupModal({ groupId, groupName, existingMemberIds = 
                 </span>
                 <button onClick={refresh} disabled={refreshing}
                   className="text-xs text-blue-400 hover:text-blue-300 disabled:opacity-40 flex items-center gap-1">
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
+                  <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
                     className={refreshing ? 'animate-spin' : ''}>
                     <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
                   </svg>
@@ -1079,18 +1076,13 @@ export function AddMemberToGroupModal({ groupId, groupName, existingMemberIds = 
         )}
 
         {/* Footer */}
-        <div className="flex gap-3 px-5 py-4 border-t border-border">
-          <button onClick={onClose}
-            className="flex-1 py-2.5 rounded-xl border border-input text-sm text-foreground/80 hover:bg-muted transition-colors">
-            {tr('Hủy')}
-          </button>
-          <button onClick={handleAdd} disabled={selected.size === 0 || adding}
-            className="flex-1 py-2.5 rounded-xl bg-blue-600 text-sm text-white font-medium hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
+        <DialogFooter className="gap-3 border-t border-border px-5 py-4">
+          <Button variant="secondary" onClick={onClose} className="flex-1">{tr('Hủy')}</Button>
+          <Button onClick={handleAdd} disabled={selected.size === 0 || adding} className="flex-1">
             {adding ? tr('Đang thêm...') : tr('Thêm{{v1}}', { v1: selected.size > 0 ? ` (${selected.size})` : '' })}
-          </button>
-        </div>
-      </div>
-    </div>
+          </Button>
+        </DialogFooter>
+    </Dialog>
   );
 }
 
@@ -1104,7 +1096,7 @@ function PersonRow({ id, name, avatar, selected, onToggle, isGroup, subtitle }: 
   return (
     <button onClick={onToggle} className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-muted transition-colors text-left">
       <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-colors ${selected ? 'bg-blue-600 border-blue-600' : 'border-border-strong hover:border-border-strong'}`}>
-        {selected && <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3"><polyline points="20 6 9 17 4 12"/></svg>}
+        {selected && <svg width="0.625rem" height="0.625rem" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3"><polyline points="20 6 9 17 4 12"/></svg>}
       </div>
       {avatarSrc && brokenAvatar !== avatarSrc ? (
         <img src={avatarSrc} alt="" className="w-10 h-10 rounded-full object-cover flex-shrink-0" onError={() => setBrokenAvatar(avatarSrc)} />
@@ -1170,12 +1162,12 @@ function LabelSelectFilter({ zaloLabels, localLabels, value, onChange }: {
         )}
         {current.emoji && !current.color && <span className="text-sm leading-none">{current.emoji}</span>}
         {!current.color && !current.emoji && (
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground flex-shrink-0">
+          <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground flex-shrink-0">
             <path d="M20.59 13.41l-7.17 7.17a2 2 0 01-2.83 0L2 12V2h10l8.59 8.59a2 2 0 010 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/>
           </svg>
         )}
         <span className="flex-1 truncate">{current.label}</span>
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
+        <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
           className={`flex-shrink-0 text-muted-foreground transition-transform ${open ? 'rotate-180' : ''}`}>
           <polyline points="6 9 12 15 18 9"/>
         </svg>
@@ -1189,7 +1181,7 @@ function LabelSelectFilter({ zaloLabels, localLabels, value, onChange }: {
             onClick={() => { onChange(null); setOpen(false); }}
             className={`w-full flex items-center gap-2.5 px-3 py-2 text-sm hover:bg-muted transition-colors text-left ${!value ? 'bg-muted/60 text-foreground' : 'text-foreground/80'}`}
           >
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground flex-shrink-0">
+            <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground flex-shrink-0">
               <path d="M20.59 13.41l-7.17 7.17a2 2 0 01-2.83 0L2 12V2h10l8.59 8.59a2 2 0 010 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/>
             </svg>
             {tr('Tất cả nhãn')}
@@ -1198,8 +1190,8 @@ function LabelSelectFilter({ zaloLabels, localLabels, value, onChange }: {
           {/* Zalo labels group */}
           {zaloLabels.length > 0 && (
             <>
-              <div className="px-3 py-1 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider border-t border-border/60 mt-0.5 flex items-center gap-1.5">
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" className="text-blue-400"><circle cx="12" cy="12" r="10"/></svg>
+              <div className="px-3 py-1 text-10 font-semibold text-muted-foreground uppercase tracking-wider border-t border-border/60 mt-0.5 flex items-center gap-1.5">
+                <svg width="0.625rem" height="0.625rem" viewBox="0 0 24 24" fill="currentColor" className="text-blue-400"><circle cx="12" cy="12" r="10"/></svg>
                 {tr('Nhãn Zalo')}
               </div>
               {zaloLabels.map(l => {
@@ -1211,7 +1203,7 @@ function LabelSelectFilter({ zaloLabels, localLabels, value, onChange }: {
                     <span className="w-3 h-3 rounded-full flex-shrink-0 ring-1 ring-foreground/20" style={{ backgroundColor: l.color || '#6b7280' }} />
                     {l.emoji && <span className="text-sm leading-none">{l.emoji}</span>}
                     <span className="truncate">{l.text}</span>
-                    {active && <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" className="ml-auto text-blue-400 flex-shrink-0"><polyline points="20 6 9 17 4 12"/></svg>}
+                    {active && <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" className="ml-auto text-blue-400 flex-shrink-0"><polyline points="20 6 9 17 4 12"/></svg>}
                   </button>
                 );
               })}
@@ -1221,8 +1213,8 @@ function LabelSelectFilter({ zaloLabels, localLabels, value, onChange }: {
           {/* Local labels group */}
           {localLabels.length > 0 && (
             <>
-              <div className="px-3 py-1 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider border-t border-border/60 mt-0.5 flex items-center gap-1.5">
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" className="text-purple-400"><circle cx="12" cy="12" r="10"/></svg>
+              <div className="px-3 py-1 text-10 font-semibold text-muted-foreground uppercase tracking-wider border-t border-border/60 mt-0.5 flex items-center gap-1.5">
+                <svg width="0.625rem" height="0.625rem" viewBox="0 0 24 24" fill="currentColor" className="text-purple-400"><circle cx="12" cy="12" r="10"/></svg>
                 {tr('Nhãn Local')}
               </div>
               {localLabels.map(l => {
@@ -1234,7 +1226,7 @@ function LabelSelectFilter({ zaloLabels, localLabels, value, onChange }: {
                     <span className="w-3 h-3 rounded-full flex-shrink-0 ring-1 ring-foreground/20" style={{ backgroundColor: l.color || '#9333ea' }} />
                     {l.emoji && <span className="text-sm leading-none">{l.emoji}</span>}
                     <span className="truncate">{l.name}</span>
-                    {active && <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" className="ml-auto text-blue-400 flex-shrink-0"><polyline points="20 6 9 17 4 12"/></svg>}
+                    {active && <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" className="ml-auto text-blue-400 flex-shrink-0"><polyline points="20 6 9 17 4 12"/></svg>}
                   </button>
                 );
               })}
@@ -1252,7 +1244,7 @@ function LabelChip({ label, active, onClick, color, emoji }: {
 }) {
   return (
     <button onClick={onClick}
-      className={`flex items-center gap-1 px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap flex-shrink-0 transition-colors ${active ? 'text-foreground' : 'bg-muted text-foreground/80 hover:bg-accent'}`}
+      className={`flex items-center gap-1 px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap flex-shrink-0 transition-colors ${active ? 'text-foreground' : 'bg-muted text-foreground/80 hover:bg-accent'} press`}
       style={active ? { backgroundColor: color || '#2563eb' } : {}}>
       {emoji && <span>{emoji}</span>}
       {label}

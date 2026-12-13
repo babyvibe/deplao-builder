@@ -6,6 +6,7 @@ import MediaCacheService from '../../../src/services/cache/MediaCacheService';
 import { bossAuthHeaders } from '../../../src/services/http/bossSessionAuth';
 import { decodeUrlPath } from '../../../src/services/http/bossFileAccess';
 import { classifyMediaError, probeMediaUrl } from '../../../src/services/file/MediaExpiryService';
+import { tempSendFilePath } from '../../../src/services/file/safeFileName';
 import { isZaloMediaUrl, toZaloJpgUrl } from '../../../src/utils/zalo/zaloImageUrl';
 import {
     ensureMessageImage, repairMessageImage, type ImageEnsureDeps, type ImageEnsureResult, type ImageRepairDeps,
@@ -332,12 +333,9 @@ export function registerFileIpc() {
     ipcMain.handle('file:saveTempBlob', async (_event, { base64, ext, filename }: { base64: string; ext: string; filename?: string }) => {
         try {
             const tmpDir = path.join(app.getPath('temp'), 'deplao-clipboard');
-            if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
-            // Preserve original filename if provided, otherwise generate random name
-            const safeName = filename
-                ? `${Date.now()}_${filename.replace(/[^a-zA-Z0-9._-]/g, '_')}`
-                : `paste_${Date.now()}_${Math.random().toString(36).slice(2)}.${ext || 'png'}`;
-            const filePath = path.join(tmpDir, safeName);
+            // The recipient sees the file's own name ("Báo giá.pdf"), never a time prefix: one folder per file instead
+            const filePath = tempSendFilePath(tmpDir, filename, ext, `${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
+            fs.mkdirSync(path.dirname(filePath), { recursive: true });
             const buffer = Buffer.from(base64.replace(/^data:[^,]*,/, ''), 'base64');
             fs.writeFileSync(filePath, buffer);
             return { success: true, filePath };

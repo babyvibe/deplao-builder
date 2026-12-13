@@ -10,6 +10,7 @@ import {
   FBE2EEStatus, FBE2EEMessageRaw, FBE2EESendResult,
 } from './FacebookTypes';
 import { getFacebookAvatarById, initSession } from './FacebookSession';
+import { refreshFacebookAccountAvatar } from './FacebookAccountAvatar';
 import { getFacebookUserInfo } from './FacebookUserInfo';
 import { sendMessage as sendMessageREST, unsendMessage, addReaction, editMessage, forwardMessage, pinMessage, unpinMessage, createPoll, votePoll } from './send/FacebookMessageSender';
 import { isE2EEServerRejection, isNormalSendRejection, isTextOnlySend } from './send/facebookSendFallback';
@@ -397,12 +398,14 @@ export class FacebookService {
       status,
     });
     this.statusChangeCallback?.(status);
-    // Conversations still without a name / picture (e.g. found by an earlier sync): look them up once the app has settled
+    // Conversations still without a name / picture (e.g. found by an earlier sync): look them up once the app has settled.
+    // The account's own picture link is renewed too when it is missing or about to expire.
     if (status === 'connected' && !wasConnected) {
       whenStartupSettled(() => {
         if (this.status === 'connected') {
           this.sweepConversationProfiles();
           this.scheduleGroupSweep(5_000);
+          void this.refreshAccountAvatar().catch(() => null);
         }
       });
     }
@@ -740,15 +743,6 @@ export class FacebookService {
       Logger.warn(`[FacebookService:${this.accountId}] Cookie health check rejected session: ${message}`);
       return false;
     }
-  }
-
-  /**
-   * Updates the cookie (after the user logs in again)
-   */
-  public async updateCookie(newCookie: string): Promise<void> {
-    this.cookie = newCookie;
-    await this.disconnect();
-    await this.connect();
   }
 
   private async handleIncomingMessage(msg: FBMQTTMessage): Promise<void> {
@@ -5483,6 +5477,17 @@ export class FacebookService {
       Logger.warn(`[FacebookService:${this.accountId}] syncBridgeHistory error: ${err.message}`);
       return { threads: 0, messages: 0 };
     }
+  }
+
+  /**
+   * The account's own picture (accounts + fb_accounts): renewed when the saved link is missing or about to expire, or
+   * always with `force` (the UI could not load it). Returns the saved link, null when Facebook gave none.
+   */
+  public refreshAccountAvatar(force = false): Promise<string | null> {
+    const facebookId = this.dataFB?.FacebookID || '';
+    const cookie = this.dataFB?.cookieFacebook || this.cookie;
+    if (!facebookId || !cookie) return Promise.resolve(null);
+    return refreshFacebookAccountAvatar({ facebookId, internalId: this.accountId, cookie, httpsAgent: this.httpsAgent }, { force });
   }
 
   /**

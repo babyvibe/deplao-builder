@@ -1,0 +1,11 @@
+[
+  {
+    "type": "chatState",
+    "data": {
+      "chat": "222222222222222@lid",
+      "action": "pin",
+      "timestamp": 1765500000000,
+      "pinned": true
+    }
+  }
+]

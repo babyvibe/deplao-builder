@@ -17,23 +17,31 @@ import ipc, { buildZaloAuth } from '@/lib/ipc';
 import DataAccessor from '@/lib/data/DataAccessor';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import { useFacebookSticker } from '@/lib/media/facebookSticker';
+import { isMetaStickerChannel, useMetaSticker } from '@/lib/media/metaSticker';
 import { ensureMediaLocal } from '@/lib/media/employeeMediaSync';
 import { formatPhone } from '@/lib/contacts/phoneUtils';
 import PhoneDisplay from '../../common/inputs/PhoneDisplay';
 import { ZALO_CODE_TO_EMOJI, convertZaloEmojis } from '@/lib/chat/messages/emojiUtils';
 import { parseTxt, linkifyText } from '@/lib/chat/messages/messageParser';
-import { getFileMetadata, getLocalMediaPath, getStatusDisplay, extractAttachments, getFirstAttachment, getTelegramStickerMedia } from '@/lib/media/mediaResolver';
+import { photoCaption, videoCaption } from '@/lib/chat/messages/messageCaption';
+import { getFileMetadata, getLocalMediaPath, getStatusDisplay, extractAttachments, getFirstAttachment, getTelegramStickerMedia, usesAttachmentJson, usesBridgeAttachments } from '@/lib/media/mediaResolver';
 import {
   isCardType, isEcardType, isFileType, isStickerType, isRtfMsg,
   isBankCardType, isMediaType, isVideoType, isVoiceType, isLocationType, isOaListType,
 } from '@/lib/chat/messages/messageTypeUtils';
 import OaListBubble from '../zalo/messages/OaListBubble';
+import TelegramContactCard from '../telegram/messages/TelegramContactCard';
 import ZaloOaCard from '../zalo/messages/ZaloOaCard';
+import WaMessageBubble from '../whatsapp/WaMessageBubble';
+import { waBubbleKind } from '../whatsapp/waMessageView';
+import IgMessageBubble from '../instagram/IgMessageBubble';
+import { igBubbleKind } from '../instagram/igMessageView';
 import { ZaloReminderCard } from '../zalo/messages/ZaloReminderCard';
 import { parseZaloReminderCard } from '../../../../shared/zalo/zaloReminderCard';
 import { isZinstantMsgType } from '../../../../shared/zalo/zaloZinstant';
 import { toZaloJpgUrl } from '../../../../utils/zalo/zaloImageUrl';
-import { isFacebook, isNonZalo, isTelegram, isTelegramUser } from '@/lib/channels/channelHelper';
+import { isFacebook, isInstagram, isNonZalo, isTelegram, isTelegramUser, isWhatsApp } from '@/lib/channels/channelHelper';
+import { rem } from '@/lib/app/uiScale';
 import { tr, appLocale } from '../../../../shared/i18n';
 
 // ── RTF style constants ───────────────────────────────────────────────────────
@@ -151,7 +159,7 @@ export function StickerRetryButton({ emoji, onRetry, children }: { emoji?: strin
       <button type="button" onClick={onRetry} title={tr('Bấm để tải lại sticker')} aria-label={tr('Tải lại sticker')}
         className="w-28 h-28 rounded-xl bg-muted/30 border border-input/30 flex flex-col items-center justify-center gap-1 hover:bg-muted/50 transition-colors">
         <span className="text-4xl leading-none">{emoji || '🎭'}</span>
-        <span className="text-[10px] text-muted-foreground">{tr('Bấm để tải lại')}</span>
+        <span className="text-10 text-muted-foreground">{tr('Bấm để tải lại')}</span>
       </button>
       {children}
     </div>
@@ -164,12 +172,16 @@ function StickerBubble({ msg }: { msg: any }) {
   const [unsupported, setUnsupported] = React.useState(false);
   // Facebook: the saved copy, else the Messenger link while the main process downloads the file (history pages are saved without it)
   const facebookSticker = useFacebookSticker(msg, isFacebook(msg.channel));
+  // WhatsApp / Instagram: the saved copy, else one download through the channel
+  const metaSticker = useMetaSticker(msg, isMetaStickerChannel(msg.channel));
 
   React.useEffect(() => {
     let cancelled = false;
 
     // ── Facebook sticker: useFacebookSticker ─────────────────────────────
     if (isFacebook(msg.channel)) return;
+    // WhatsApp / Instagram stickers are not Zalo catalog stickers: never query the Zalo sticker API for them
+    if (isWhatsApp(msg.channel) || isInstagram(msg.channel)) return;
 
     // ── Telegram sticker: from local_paths (already downloaded) ───────────────
     if (isTelegram(msg.channel)) {
@@ -308,11 +320,23 @@ function StickerBubble({ msg }: { msg: any }) {
     return <img key={facebookSticker.src} src={facebookSticker.src} alt={tr('sticker')} className="w-28 h-28 object-contain rounded-xl"
       onError={facebookSticker.onError} />;
   }
+  if (isMetaStickerChannel(msg.channel)) {
+    if (metaSticker.state === 'failed') return <StickerRetryButton onRetry={metaSticker.retry} />;
+    if (!metaSticker.src) {
+      return (
+        <div className="w-28 h-28 rounded-xl bg-muted/50 flex items-center justify-center animate-pulse">
+          <span className="text-2xl">🎭</span>
+        </div>
+      );
+    }
+    return <img key={metaSticker.src} src={metaSticker.src} alt={tr('sticker')} className="w-28 h-28 object-contain rounded-xl"
+      onError={metaSticker.onError} />;
+  }
   if (unsupported || isFacebook(msg.channel)) {
     return (
       <div className="w-28 h-28 rounded-xl bg-muted/30 border border-input/30 flex flex-col items-center justify-center gap-1">
         <span className="text-2xl opacity-40">🎭</span>
-        <span className="text-[10px] text-muted-foreground text-center px-1 leading-tight">{tr('Sticker chưa hỗ trợ')}</span>
+        <span className="text-10 text-muted-foreground text-center px-1 leading-tight">{tr('Sticker chưa hỗ trợ')}</span>
       </div>
     );
   }
@@ -423,7 +447,7 @@ export function TgsBubble({ filePath }: { filePath: string }) {
     return (
       <div className="w-28 h-28 rounded-xl bg-muted/30 border border-input/30 flex flex-col items-center justify-center gap-1">
         <span className="text-2xl opacity-40">🎭</span>
-        <span className="text-[10px] text-muted-foreground text-center px-1 leading-tight">{tr('Animated sticker')}</span>
+        <span className="text-10 text-muted-foreground text-center px-1 leading-tight">{tr('Animated sticker')}</span>
       </div>
     );
   }
@@ -458,7 +482,7 @@ function GifBubble({ msg, onView }: { msg: any; onView?: (src: string) => void }
     return <span className="text-xs text-muted-foreground px-2 py-1">{tr('🎞️ [GIF]')}</span>;
   }
   return (
-    <div className="max-w-[280px] max-h-[280px] rounded-xl overflow-hidden cursor-pointer"
+    <div className="max-w-[17.5rem] max-h-[17.5rem] rounded-xl overflow-hidden cursor-pointer"
       onClick={() => onView?.(mediaUrl)}>
       <video src={mediaUrl} autoPlay loop muted playsInline
         className="w-full h-full object-contain rounded-xl"
@@ -528,24 +552,17 @@ function MediaBubble({ msg, isSelf, onView }: { msg: any; isSelf: boolean; onVie
   }
 
   let remoteUrl = '';
-  let caption = '';
+  // Caption: Zalo `title`, Telegram text as typed (JSON included), the same rule as the chat window (lib/chat/messages/messageCaption)
+  const caption = photoCaption(msg);
   try {
-    const parsed = JSON.parse(msg.content || '{}');
+    // Telegram content is the caption, never Zalo's media JSON
+    const parsed = (isTelegram(msg.channel) || isWhatsApp(msg.channel) || isInstagram(msg.channel)) ? null : JSON.parse(msg.content || '{}');
     if (parsed && typeof parsed === 'object') {
       let paramsObj: any = parsed.params;
       if (typeof paramsObj === 'string') { try { paramsObj = JSON.parse(paramsObj); } catch { paramsObj = null; } }
       remoteUrl = toZaloJpgUrl(paramsObj?.hd || paramsObj?.rawUrl || parsed.href || parsed.thumb || '');
-      if (parsed.title && typeof parsed.title === 'string') {
-        const t = parsed.title.trim();
-        if (t && !t.startsWith('http')) caption = t;
-      }
     }
   } catch {}
-  // Telegram: the image caption is plain text in content (not Zalo's JSON)
-  if (!caption && isTelegram(msg.channel)) {
-    const text = String(msg.content || '').trim();
-    if (text && !text.startsWith('{') && !text.startsWith('[')) caption = text;
-  }
   if (!remoteUrl) {
     try {
       const atts = JSON.parse(msg.attachments || '[]');
@@ -594,7 +611,7 @@ function MediaBubble({ msg, isSelf, onView }: { msg: any; isSelf: boolean; onVie
   if (allUrls && allUrls.length > 1) {
     const cols = allUrls.length <= 2 ? 2 : allUrls.length <= 4 ? 2 : 3;
     return (
-      <div className={`grid gap-1 rounded-xl overflow-hidden`} style={{ gridTemplateColumns: `repeat(${cols}, 1fr)`, maxWidth: 240 }}>
+      <div className={`grid gap-1 rounded-xl overflow-hidden`} style={{ gridTemplateColumns: `repeat(${cols}, 1fr)`, maxWidth: rem(240) }}>
         {allUrls.map((src, i) => (
           <img key={i} src={src} alt="" onClick={() => onView?.(src)}
             className="w-full aspect-square object-cover cursor-pointer hover:opacity-90 transition-opacity bg-muted/30" />
@@ -719,7 +736,7 @@ function ZaloVideoBubble({ msg }: { msg: any }) {
         ? <img src={thumbUrl} alt={tr('video')} className="w-full h-full object-cover"
             onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
         : <div className="w-full h-full bg-card flex items-center justify-center">
-            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-muted-foreground">
+            <svg width="2.5rem" height="2.5rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-muted-foreground">
               <polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
             </svg>
           </div>
@@ -727,15 +744,15 @@ function ZaloVideoBubble({ msg }: { msg: any }) {
       <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-black/50"/>
       <div className="absolute inset-0 flex items-center justify-center">
         <div className="w-14 h-14 bg-black/60 backdrop-blur-sm rounded-full flex items-center justify-center group-hover/video:bg-black/80 transition-colors shadow-lg">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="white"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+          <svg width="1.375rem" height="1.375rem" viewBox="0 0 24 24" fill="white"><polygon points="5 3 19 12 5 21 5 3"/></svg>
         </div>
       </div>
       <div className="absolute bottom-2 left-2 flex items-center gap-1.5">
         {duration > 0 && (
-          <span className="text-[11px] text-white font-medium bg-black/50 px-1.5 py-0.5 rounded">{formatDur(duration)}</span>
+          <span className="text-11 text-white font-medium bg-black/50 px-1.5 py-0.5 rounded">{formatDur(duration)}</span>
         )}
-        {isHD && <span className="text-[11px] text-white font-bold bg-blue-600/70 px-1.5 py-0.5 rounded">HD</span>}
-        {!videoLocalPath && !videoUrl && <span className="text-[11px] text-yellow-300 bg-black/50 px-1.5 py-0.5 rounded">{tr('Đang tải...')}</span>}
+        {isHD && <span className="text-11 text-white font-bold bg-blue-600/70 px-1.5 py-0.5 rounded">HD</span>}
+        {!videoLocalPath && !videoUrl && <span className="text-11 text-yellow-300 bg-black/50 px-1.5 py-0.5 rounded">{tr('Đang tải...')}</span>}
       </div>
     </div>
   );
@@ -792,22 +809,22 @@ function FacebookVideoBubble({ msg }: { msg: any }) {
 
   return (
     <div className="relative group/video cursor-pointer rounded-xl overflow-hidden bg-black"
-      style={{ width: '17.5rem', height: 160 }} onClick={() => { if (videoUrl) setShowPlayer(true); }}>
+      style={{ width: '17.5rem', height: rem(160) }} onClick={() => { if (videoUrl) setShowPlayer(true); }}>
       {/* No thumbnail for FB - always show video placeholder */}
       <div className="w-full h-full bg-card flex items-center justify-center">
-        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-muted-foreground">
+        <svg width="2.5rem" height="2.5rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-muted-foreground">
           <polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
         </svg>
       </div>
       <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-black/50"/>
       <div className="absolute inset-0 flex items-center justify-center">
         <div className="w-14 h-14 bg-black/60 backdrop-blur-sm rounded-full flex items-center justify-center group-hover/video:bg-black/80 transition-colors shadow-lg">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="white"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+          <svg width="1.375rem" height="1.375rem" viewBox="0 0 24 24" fill="white"><polygon points="5 3 19 12 5 21 5 3"/></svg>
         </div>
       </div>
       <div className="absolute bottom-2 left-2">
-        {!videoUrl && !loadingFailed && <span className="text-[11px] text-yellow-300 bg-black/50 px-1.5 py-0.5 rounded">{tr('Đang tải...')}</span>}
-        {!videoUrl && loadingFailed && <span className="text-[11px] text-red-400 bg-black/50 px-1.5 py-0.5 rounded">{tr('Tải thất bại')}</span>}
+        {!videoUrl && !loadingFailed && <span className="text-11 text-yellow-300 bg-black/50 px-1.5 py-0.5 rounded">{tr('Đang tải...')}</span>}
+        {!videoUrl && loadingFailed && <span className="text-11 text-red-400 bg-black/50 px-1.5 py-0.5 rounded">{tr('Tải thất bại')}</span>}
       </div>
     </div>
   );
@@ -816,7 +833,8 @@ function FacebookVideoBubble({ msg }: { msg: any }) {
 // ── VideoBubble (router) ─────────────────────────────────────────────────────
 // Routes to correct implementation based on channel
 function VideoBubble({ msg }: { msg: any }) {
-  if (isFacebook(msg.channel)) return <FacebookVideoBubble msg={msg} />;
+  // Facebook / WhatsApp / Instagram keep video info in attachments + local_paths; only Zalo parses its content JSON
+  if (usesBridgeAttachments(msg.channel)) return <FacebookVideoBubble msg={msg} />;
   return <ZaloVideoBubble msg={msg} />;
 }
 
@@ -851,7 +869,7 @@ function VoiceBubble({ msg, isSelf }: { msg: any; isSelf: boolean }) {
       _localPath = lp.file || lp.voice || lp.main || '';
 
       // Facebook/Telegram: read audio path from attachments via MediaResolver
-      if (!_localPath && (isFacebook(msg.channel) || isTelegram(msg.channel))) {
+      if (!_localPath && usesAttachmentJson(msg.channel)) {
         _localPath = getLocalMediaPath(msg, 'audio') || getLocalMediaPath(msg) || getLocalMediaPath(msg, 'voice');
       }
     } catch {}
@@ -924,7 +942,7 @@ function VoiceBubble({ msg, isSelf }: { msg: any; isSelf: boolean }) {
   };
 
   return (
-    <div className={`flex items-center gap-2.5 px-3 py-2 rounded-2xl min-w-[200px] max-w-[280px] ${
+    <div className={`flex items-center gap-2.5 px-3 py-2 rounded-2xl min-w-[12.5rem] max-w-[17.5rem] ${
       isSelf ? 'bg-blue-600' : 'bg-muted'
     }`}>
       <audio
@@ -941,11 +959,11 @@ function VoiceBubble({ msg, isSelf }: { msg: any; isSelf: boolean }) {
       {/* Play/Pause button */}
       <button onClick={togglePlay} className="w-9 h-9 rounded-full bg-foreground/20 hover:bg-foreground/30 flex items-center justify-center flex-shrink-0 transition-colors">
         {isPlaying ? (
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="white">
+          <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="white">
             <rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>
           </svg>
         ) : (
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="white">
+          <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="white">
             <polygon points="5 3 19 12 5 21 5 3"/>
           </svg>
         )}
@@ -955,7 +973,7 @@ function VoiceBubble({ msg, isSelf }: { msg: any; isSelf: boolean }) {
       <div className="flex-1 flex flex-col gap-1">
         <div className="relative h-6 flex items-center cursor-pointer" onClick={handleSeek}>
           {/* Fake waveform bars */}
-          <div className="flex items-center gap-[2px] w-full h-full">
+          <div className="flex items-center gap-0.5 w-full h-full">
             {Array.from({ length: 24 }, (_, i) => {
               const h = [3, 5, 8, 4, 10, 6, 12, 5, 9, 4, 11, 7, 6, 10, 5, 8, 4, 12, 6, 9, 5, 7, 4, 6][i] || 5;
               const filled = i / 24 < progress;
@@ -969,13 +987,13 @@ function VoiceBubble({ msg, isSelf }: { msg: any; isSelf: boolean }) {
             })}
           </div>
         </div>
-        <span className="text-[10px] text-foreground/70 font-mono tabular-nums leading-none">
+        <span className="text-10 text-foreground/70 font-mono tabular-nums leading-none">
           {isPlaying ? formatDur(currentTime) : formatDur(duration)}
         </span>
       </div>
 
       {/* Mic icon */}
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-foreground/50 flex-shrink-0">
+      <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-foreground/50 flex-shrink-0">
         <path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/>
         <path d="M19 10v2a7 7 0 01-14 0v-2"/>
       </svg>
@@ -1010,10 +1028,10 @@ function LocationBubble({ msg, isSelf }: { msg: any; isSelf: boolean }) {
     <div className={`flex ${isSelf ? 'justify-end' : 'justify-start'} mb-0.5`}>
       <button
         onClick={handleOpen}
-        className="rounded-lg max-w-[260px] text-left text-foreground hover:opacity-85 transition-opacity cursor-pointer"
+        className="rounded-lg max-w-[16.25rem] text-left text-foreground hover:opacity-85 transition-opacity cursor-pointer"
       >
         <div className="px-3 py-2.5 flex items-center gap-2">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-red-400 flex-shrink-0">
+          <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-red-400 flex-shrink-0">
             <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/>
             <circle cx="12" cy="10" r="3"/>
           </svg>
@@ -1021,7 +1039,7 @@ function LocationBubble({ msg, isSelf }: { msg: any; isSelf: boolean }) {
             <span className="text-sm font-medium">{tr('📍 Vị trí')}</span>
             {description && <span className="text-xs opacity-80 ml-1">· {description}</span>}
           </div>
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="opacity-50 flex-shrink-0">
+          <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="opacity-50 flex-shrink-0">
             <path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/>
             <polyline points="15 3 21 3 21 9"/>
             <line x1="10" y1="14" x2="21" y2="3"/>
@@ -1050,7 +1068,7 @@ function FileBubble({ msg, isSelf }: { msg: any; isSelf: boolean }) {
   } catch {}
 
   // Facebook: extract metadata from attachments via MediaResolver
-  if (isFacebook(msg.channel) && (!fileTitle || fileTitle === 'File')) {
+  if (usesBridgeAttachments(msg.channel) && (!fileTitle || fileTitle === 'File')) {
     const fbMeta = getFileMetadata(msg);
     if (fbMeta.title && fbMeta.title !== 'File') fileTitle = fbMeta.title;
     if (fbMeta.href && !fileHref) fileHref = fbMeta.href;
@@ -1081,7 +1099,7 @@ function FileBubble({ msg, isSelf }: { msg: any; isSelf: boolean }) {
   } catch {}
 
   // Facebook: also check localPath inside attachments via MediaResolver
-  if (isFacebook(msg.channel) && !localFilePath) {
+  if (usesBridgeAttachments(msg.channel) && !localFilePath) {
     localFilePath = getLocalMediaPath(msg, 'file');
   }
 
@@ -1133,9 +1151,9 @@ function FileBubble({ msg, isSelf }: { msg: any; isSelf: boolean }) {
   const { icon, bg } = getIcon(fileExt);
 
   return (
-    <div className={`flex items-center gap-3 px-3 py-2.5 rounded-lg min-w-[200px] max-w-xs ${isSelf ? 'bg-bubble-out text-foreground border border-bubble-out-border' : 'bg-bubble-in text-foreground border border-bubble-in-border'}`}>
+    <div className={`flex items-center gap-3 px-3 py-2.5 rounded-lg min-w-[12.5rem] max-w-xs ${isSelf ? 'bg-bubble-out text-foreground border border-bubble-out-border' : 'bg-bubble-in text-foreground border border-bubble-in-border'}`}>
       <button onClick={handleOpen} disabled={opening || !canOpen}
-        className={`w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 font-bold text-[11px] ${bg} text-white ${canOpen ? 'hover:opacity-80 cursor-pointer' : 'opacity-60'} transition-opacity`}>
+        className={`w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 font-bold text-11 ${bg} text-white ${canOpen ? 'hover:opacity-80 cursor-pointer' : 'opacity-60'} transition-opacity`}>
         {icon}
       </button>
       <button onClick={handleOpen} disabled={opening || !canOpen} className="flex-1 min-w-0 text-left">
@@ -1150,7 +1168,7 @@ function FileBubble({ msg, isSelf }: { msg: any; isSelf: boolean }) {
       </button>
       <button onClick={handleOpen} disabled={opening || !canOpen}
         className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors disabled:opacity-40 flex-shrink-0 text-muted-foreground hover:text-foreground hover:bg-foreground/5`}>
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
           <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
         </svg>
       </button>
@@ -1176,7 +1194,7 @@ function EcardBubble({ msg, onManage }: { msg: any; onManage?: () => void }) {
 
   return (
     <div className="flex justify-center w-full my-1">
-      <div className="bg-bubble-in rounded-2xl overflow-hidden max-w-[280px] w-full shadow-sm">
+      <div className="bg-bubble-in rounded-2xl overflow-hidden max-w-[17.5rem] w-full shadow-sm">
         {imageHref && (
           <div className="w-full h-28 overflow-hidden bg-muted">
             <img src={imageHref} alt={title} className="w-full h-full object-cover"
@@ -1211,13 +1229,13 @@ function LinkBubble({ parsed, isSelf }: { parsed: any; isSelf: boolean }) {
   const thumb = String(parsed.thumb || '');
 
   return (
-    <div className={`rounded-lg min-w-[220px] max-w-xs overflow-hidden ${isSelf ? 'bg-bubble-out text-foreground border border-bubble-out-border' : 'bg-bubble-in text-foreground border border-bubble-in-border'}`}>
+    <div className={`rounded-lg min-w-[13.75rem] max-w-xs overflow-hidden ${isSelf ? 'bg-bubble-out text-foreground border border-bubble-out-border' : 'bg-bubble-in text-foreground border border-bubble-in-border'}`}>
       {/* Top area: selectable/copyable text - NOT clickable */}
       <div className="flex items-center gap-3 px-3 py-2.5 select-text cursor-text">
         <div className="w-11 h-11 rounded-xl flex-shrink-0 overflow-hidden flex items-center justify-center bg-foreground/5">
           {thumb
             ? <img src={thumb} alt="" className="w-full h-full object-cover pointer-events-none" onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }} />
-            : <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-muted-foreground">
+            : <svg width="1.375rem" height="1.375rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-muted-foreground">
                 <path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/>
                 <path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/>
               </svg>
@@ -1237,7 +1255,7 @@ function LinkBubble({ parsed, isSelf }: { parsed: any; isSelf: boolean }) {
           }`}
           title={href}
         >
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="flex-shrink-0">
+          <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="flex-shrink-0">
             <path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/>
             <polyline points="15 3 21 3 21 9"/>
             <line x1="10" y1="14" x2="21" y2="3"/>
@@ -1274,14 +1292,14 @@ function CallBubble({ parsed, isSelf }: { parsed: any; isSelf: boolean }) {
   }
 
   return (
-    <div className={`flex flex-col px-3 py-2.5 rounded-lg min-w-[200px] max-w-xs ${isSelf ? 'bg-bubble-out text-foreground border border-bubble-out-border' : 'bg-bubble-in text-foreground border border-bubble-in-border'}`}>
+    <div className={`flex flex-col px-3 py-2.5 rounded-lg min-w-[12.5rem] max-w-xs ${isSelf ? 'bg-bubble-out text-foreground border border-bubble-out-border' : 'bg-bubble-in text-foreground border border-bubble-in-border'}`}>
       <div className="flex items-center gap-3">
         <div className="w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 bg-foreground/5">
           {isVideo
-            ? <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            ? <svg width="1.125rem" height="1.125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/>
               </svg>
-            : <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            : <svg width="1.125rem" height="1.125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07A19.5 19.5 0 013.07 9.63 19.79 19.79 0 01.01 1a2 2 0 012-2h3a2 2 0 012 1.72 12.84 12.84 0 00.7 2.81 2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45 12.84 12.84 0 002.81.7A2 2 0 0122 16.92z"/>
               </svg>
           }
@@ -1396,7 +1414,7 @@ function ContactCardBubble({ parsed, isSelf, onOpenProfile }: { parsed: any; isS
 
   return (
     <div
-      className={`rounded-2xl max-w-[340px] ${isSelf ? 'bg-blue-600/70 text-white' : 'bg-muted text-foreground'}`}
+      className={`rounded-2xl max-w-[21.25rem] ${isSelf ? 'bg-blue-600/70 text-white' : 'bg-muted text-foreground'}`}
     >
       <div className="flex items-center gap-3.5 px-4 py-3.5 select-text">
         {/* Avatar: click opens the profile */}
@@ -1431,7 +1449,7 @@ function ContactCardBubble({ parsed, isSelf, onOpenProfile }: { parsed: any; isS
             }`}
             title={tr('Gửi tin nhắn')}
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
               <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
             </svg>
             {tr('Gửi tin nhắn')}
@@ -1453,7 +1471,7 @@ function ContactCardBubble({ parsed, isSelf, onOpenProfile }: { parsed: any; isS
                   <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" strokeDasharray="31.4 31.4" strokeLinecap="round" />
                 </svg>
               ) : (
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <svg width="0.9375rem" height="0.9375rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/>
                   <line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/>
                 </svg>
@@ -1470,6 +1488,16 @@ function ContactCardBubble({ parsed, isSelf, onOpenProfile }: { parsed: any; isS
 // ── CardBubble ────────────────────────────────────────────────────────────────
 function CardBubble({ msg, isSelf, onOpenProfile }: { msg: any; isSelf: boolean; onOpenProfile?: (userId: string, e: React.MouseEvent) => void }) {
   if (isOaListType(msg.msg_type)) return <OaListBubble msg={msg} />;
+  // Telegram shared contact: its own card (a Zalo contact card would read the plain-text content as JSON)
+  if (msg.msg_type === 'telegram.contact') {
+    return <TelegramContactCard
+      msg={msg}
+      isSent={isSelf}
+      timestamp={msg.timestamp ?? null}
+      surfaceClass={isSelf ? 'bg-bubble-out text-foreground border border-bubble-out-border' : 'bg-bubble-in text-foreground border border-bubble-in-border'}
+      onOpenProfile={onOpenProfile}
+    />;
+  }
   let parsed: any = {};
   try { parsed = JSON.parse(msg.content || '{}'); } catch {}
   const action = String(parsed.action || '');
@@ -1681,26 +1709,26 @@ export function BankCardBubble({ msg }: { msg: any }) {
     const qrUrl = `https://img.vietqr.io/image/${data.binBank}-${data.numAccBank}-compact.png?accountName=${encodeURIComponent(data.nameAccBank || '')}`;
 
     return (
-      <div className="rounded-2xl overflow-hidden shadow-lg max-w-[300px] select-text" style={{ background: info.color }}>
+      <div className="rounded-2xl overflow-hidden shadow-lg max-w-[18.75rem] select-text" style={{ background: info.color }}>
         <div className="flex items-center gap-2.5 px-4 pt-3.5 pb-2">
           <div className="w-9 h-9 rounded-lg bg-white flex items-center justify-center flex-shrink-0 shadow-sm"><span className="text-lg">🏦</span></div>
           <span className="text-white text-sm font-semibold">{info.name}</span>
-          <span className="ml-auto text-[11px] leading-none text-white/70 select-none">{formatBubbleTime(msg.timestamp)}</span>
+          <span className="ml-auto text-11 leading-none text-white/70 select-none">{formatBubbleTime(msg.timestamp)}</span>
         </div>
         <div className="flex items-end justify-between px-4 pt-1 pb-3">
           <div className="flex-1 min-w-0">
             <p className="text-white text-lg font-bold font-mono tracking-wider leading-tight mb-1">{data.numAccBank}</p>
             {data.nameAccBank && <p className="text-white/80 text-xs font-medium uppercase tracking-wide truncate">{data.nameAccBank}</p>}
           </div>
-          <div className="w-[72px] h-[72px] rounded-lg bg-white p-1 flex-shrink-0 ml-3 shadow">
+          <div className="w-[4.5rem] h-[4.5rem] rounded-lg bg-white p-1 flex-shrink-0 ml-3 shadow">
             <img src={qrUrl} alt="QR" className="w-full h-full object-contain rounded" onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
           </div>
         </div>
         <button onClick={(e) => handleCopy(data.numAccBank, e)}
           className="w-full flex items-center justify-center gap-1.5 py-2 text-xs font-medium bg-black/20 text-white/80 hover:bg-black/30 hover:text-white transition-colors">
           {copied
-            ? <><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12"/></svg> {tr('Đã sao chép')}</>
-            : <><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg> {tr('Sao chép STK')}</>}
+            ? <><svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12"/></svg> {tr('Đã sao chép')}</>
+            : <><svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg> {tr('Sao chép STK')}</>}
         </button>
       </div>
     );
@@ -1709,12 +1737,12 @@ export function BankCardBubble({ msg }: { msg: any }) {
   // ── Case 2: Template loading ──
   if (templateLoading) {
     return (
-      <div className="rounded-2xl overflow-hidden shadow-lg max-w-[300px] bg-card animate-pulse">
+      <div className="rounded-2xl overflow-hidden shadow-lg max-w-[18.75rem] bg-card animate-pulse">
         <div className="flex items-center gap-2.5 px-4 pt-3.5 pb-2">
           <div className="w-9 h-9 rounded-lg bg-foreground/10 flex items-center justify-center flex-shrink-0"><span className="text-lg">🏦</span></div>
           <span className="text-foreground/60 text-sm font-semibold">{tr('Đang tải thẻ ngân hàng...')}</span>
         </div>
-        <div className="h-[200px] bg-muted/50 mx-4 mb-3 rounded-lg" />
+        <div className="h-[12.5rem] bg-muted/50 mx-4 mb-3 rounded-lg" />
       </div>
     );
   }
@@ -1722,12 +1750,12 @@ export function BankCardBubble({ msg }: { msg: any }) {
   // ── Case 3: Zalo template → iframe srcdoc, sandbox="" (no script, separate origin: cannot touch the app) ──
   if (templateHtml) {
     return (
-      <div className="relative rounded-2xl overflow-hidden shadow-lg max-w-[300px]">
+      <div className="relative rounded-2xl overflow-hidden shadow-lg max-w-[18.75rem]">
         <MediaTimeBadge timestamp={msg.timestamp} />
         <iframe
           srcDoc={templateHtml}
           title={tr('Tài khoản ngân hàng')}
-          className="w-[300px] h-[230px] block border-0 rounded-2xl"
+          className="w-[18.75rem] h-[14.375rem] block border-0 rounded-2xl"
           sandbox=""
           style={{ pointerEvents: 'none', background: 'transparent' }}
         />
@@ -1737,11 +1765,11 @@ export function BankCardBubble({ msg }: { msg: any }) {
 
   // ── Case 4: Fallback ──
   return (
-    <div className="rounded-2xl overflow-hidden shadow-lg max-w-[300px]" style={{ background: '#1a2332' }}>
+    <div className="rounded-2xl overflow-hidden shadow-lg max-w-[18.75rem]" style={{ background: '#1a2332' }}>
       <div className="flex items-center gap-2.5 px-4 pt-3.5 pb-2">
         <div className="w-9 h-9 rounded-lg bg-white/10 flex items-center justify-center flex-shrink-0"><span className="text-lg">🏦</span></div>
         <span className="text-white/90 text-sm font-semibold">{tr('Tài khoản ngân hàng')}</span>
-        <span className="ml-auto text-[11px] leading-none text-white/70 select-none">{formatBubbleTime(msg.timestamp)}</span>
+        <span className="ml-auto text-11 leading-none text-white/70 select-none">{formatBubbleTime(msg.timestamp)}</span>
       </div>
       <div className="px-4 pb-3.5 pt-1">
         <p className="text-white/50 text-xs">{tr('Mở Zalo để xem thông tin thẻ')}</p>
@@ -1770,7 +1798,7 @@ export function MessageBubble({ msg, isSelf, senderName, onManage, onView, onOpe
     return (
       <div className={`flex flex-col ${isSelf ? 'items-end' : 'items-start'} gap-1 mb-0.5`}>
         <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-muted/50 border border-input/50 text-muted-foreground text-xs italic select-none">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="flex-shrink-0 opacity-60">
+          <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="flex-shrink-0 opacity-60">
             <polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 00-4-4H4"/>
           </svg>
           {isSelf
@@ -1812,6 +1840,24 @@ export function MessageBubble({ msg, isSelf, senderName, onManage, onView, onOpe
     );
   }
 
+  // ── WhatsApp: poll / location / vCard / event / view-once / waiting for the phone / forwarded or previewed text ──
+  if (waBubbleKind(msg)) {
+    return (
+      <div className={`flex flex-col ${isSelf ? 'items-end' : 'items-start'} mb-0.5`}>
+        <WaMessageBubble msg={msg} isSelf={isSelf} onMentionClick={onOpenProfile} />
+      </div>
+    );
+  }
+
+  // ── Instagram: shared post / reel / story / profile / link, view-once media, unsupported or forwarded text ──
+  if (igBubbleKind(msg)) {
+    return (
+      <div className={`flex flex-col ${isSelf ? 'items-end' : 'items-start'} mb-0.5`}>
+        <IgMessageBubble msg={msg} isSelf={isSelf} />
+      </div>
+    );
+  }
+
   // ── Ecard ──
   if (isEcardType(mt)) {
     return <EcardBubble msg={msg} onManage={onManage} />;
@@ -1848,7 +1894,7 @@ export function MessageBubble({ msg, isSelf, senderName, onManage, onView, onOpe
   if (isRtfMsg(mt, mc)) {
     return (
       <div className={`flex ${isSelf ? 'justify-end' : 'justify-start'} mb-0.5`}>
-        <div className={`px-3 py-2 rounded-lg text-sm max-w-[280px] break-words ${cls}`}>
+        <div className={`px-3 py-2 rounded-lg text-sm max-w-[17.5rem] break-words ${cls}`}>
           <RtfBubble msg={msg} />
         </div>
       </div>
@@ -1857,14 +1903,8 @@ export function MessageBubble({ msg, isSelf, senderName, onManage, onView, onOpe
 
   // ── Video ──
   if (isVideoType(mt)) {
-    // Extract caption from content (Telegram video + text)
-    let caption = '';
-    try {
-      const parsed = JSON.parse(msg.content || '{}');
-      caption = typeof parsed === 'string' ? parsed : (parsed.title || parsed.text || parsed.caption || '');
-    } catch { caption = ''; }
-    // Fallback: if content is plain text (not JSON), use it as caption
-    if (!caption && msg.content && !msg.content.startsWith('{')) caption = msg.content;
+    // Caption of the video (Telegram video + text, as typed: lib/chat/messages/messageCaption)
+    const caption = videoCaption(msg);
 
     return (
       <div className={`flex ${isSelf ? 'justify-end' : 'justify-start'} mb-0.5`}>
@@ -1956,16 +1996,16 @@ export function MessageBubble({ msg, isSelf, senderName, onManage, onView, onOpe
   // Vertical column: the old content sits BELOW the bubble (laid out in a row it becomes a narrow column beside the bubble and stretches the bubble taller)
   return (
     <div className={`flex flex-col ${isSelf ? 'items-end' : 'items-start'} mb-0.5`}>
-      <div className={`px-3 py-2 rounded-lg text-sm max-w-[280px] break-words whitespace-pre-wrap ${cls}`} style={{ overflowWrap: 'break-word', wordBreak: 'normal' }}>
+      <div className={`px-3 py-2 rounded-lg text-sm max-w-[17.5rem] break-words whitespace-pre-wrap ${cls}`} style={{ overflowWrap: 'break-word', wordBreak: 'normal' }}>
         {text ? linkifyText(text) : tr('(Không có nội dung)')}
         {isEdited && editHistoryEntries.length > 0 && (
           <>
-            <span className="ml-1.5 text-[10px] opacity-60 select-none font-normal">
+            <span className="ml-1.5 text-10 opacity-60 select-none font-normal">
               {tr('(đã chỉnh sửa)')}
             </span>
             <button
               onClick={() => setShowEditHistory(p => !p)}
-              className="chat-link ml-1.5 text-[10px] font-medium text-blue-400 hover:text-blue-300 transition-colors underline underline-offset-2 select-none pointer-events-auto"
+              className="chat-link ml-1.5 text-10 font-medium text-blue-400 hover:text-blue-300 transition-colors underline underline-offset-2 select-none pointer-events-auto"
             >
               {showEditHistory ? tr('Ẩn') : tr('Xem nội dung cũ')}
             </button>
@@ -1973,14 +2013,14 @@ export function MessageBubble({ msg, isSelf, senderName, onManage, onView, onOpe
         )}
       </div>
       {showEditHistory && editHistoryEntries.length > 0 && (
-        <div className="w-full max-w-[280px] mt-1 space-y-1">
+        <div className="w-full max-w-[17.5rem] mt-1 space-y-1">
           {editHistoryEntries.map((entry, i) => (
             // Quote-block look (accent bar, bubble fill, full-strength text) instead of a box faded twice
             <div
               key={i}
               className={`rounded border-l-2 px-2 py-1 text-xs ${isSelf ? 'border-primary bg-bubble-out' : 'border-border-strong bg-bubble-in'}`}
             >
-              <div className="text-[10px] text-muted-foreground mb-0.5">
+              <div className="text-10 text-muted-foreground mb-0.5">
                 {new Date(entry.editedAt).toLocaleString(appLocale())}
               </div>
               <div className="break-words whitespace-pre-wrap text-foreground/90">
@@ -2028,12 +2068,12 @@ export function RecalledBubble({
 
   return (
     <div
-      className={`flex flex-col gap-1 max-w-[320px] ${isSelf ? 'items-end' : 'items-start'}`}
+      className={`flex flex-col gap-1 max-w-80 ${isSelf ? 'items-end' : 'items-start'}`}
       onContextMenu={onContextMenu ? (e) => onContextMenu(e, previewMsg) : undefined}
     >
       {/* Recalled indicator */}
       <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-card/80 border border-border text-muted-foreground text-xs italic select-none">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="flex-shrink-0 opacity-60">
+        <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="flex-shrink-0 opacity-60">
           <polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 00-4-4H4"/>
         </svg>
         <span>

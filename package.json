@@ -1,6 +1,6 @@
 {
   "name": "Deplao",
-  "version": "26.12.1",
+  "version": "26.12.2",
   "description": "Phần mềm desktop quản lý Zalo, Facebook & Telegram cá nhân Đa tài khoản tích hợp CRM, ERP, POS, Workflow và AI Assistant giúp đội nhóm bán hàng, chăm sóc khách hàng và marketing trên Zalo vận hành tập trung trong một ứng dụng duy nhất.",
   "main": "dist-electron/electron/bootstrap.js",
   "scripts": {
@@ -109,6 +109,22 @@
         "to": ".",
         "filter": [
           "**/*"
+        ]
+      },
+      {
+        "from": "src/bridge-whatsapp/build/",
+        "to": ".",
+        "filter": [
+          "deplao-whatsapp-bridge",
+          "deplao-whatsapp-bridge.exe"
+        ]
+      },
+      {
+        "from": "src/bridge-instagram/build/",
+        "to": ".",
+        "filter": [
+          "deplao-instagram-bridge",
+          "deplao-instagram-bridge.exe"
         ]
       },
       {

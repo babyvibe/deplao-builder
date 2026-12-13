@@ -27,6 +27,7 @@ import { isFreshForNotify } from '@/lib/chat/notifications/inAppNotify';
 import { getFilteredUnreadCount, queueBadgeRefresh } from '@/lib/notifications/badgeUtils';
 import { createCatchUpBatcher, isDeferrableCatchUpMessage } from '@/lib/chat/realtime/catchUpEventBatcher';
 import { noteForumTopicMessage } from '@/lib/chat/telegram/forumTopicsLive';
+import { forumFlagContactPatch } from '@/lib/chat/telegram/forumPanelState';
 import Logger from "../../../utils/Logger";
 import { extractUserProfile } from "../../../utils/zalo/profileUtils";
 import { BellIcon, ChartIcon, EditIcon, ImageIcon, LinkIcon, SendIcon, UserCheckIcon, WaveIcon, WifiIcon } from '@/components/common/icons';
@@ -36,6 +37,8 @@ import { replyStateForIncoming } from '../../../shared/chat/replyState';
 import { zinstantPreviewText } from '../../../shared/zalo/zaloZinstant';
 import { botDisconnectMessage } from '../../../shared/telegram/telegramBotStatus';
 import { tr } from '../../../shared/i18n';
+import { accountProfileChanges } from '@/lib/accounts/accountProfileEvent';
+import { bumpAccountOnMessage } from '@/lib/accounts/bumpAccountOnMessage';
 
 // ─── Contact fetch cache (7 days) ────────────────────────────────────────────
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -1521,6 +1524,8 @@ export function useZaloEvents() {
         // Other thread (or other account), OR the active thread but the window is minimized / hidden / lost focus, OR the active thread
         // scrolled away from its newest message → still counts as unread
         incrementUnread(zaloId, threadId);
+        // More than 5 accounts: the account that just got a new message moves to the top of the list (setting in Cài đặt → Tài khoản)
+        bumpAccountOnMessage(zaloId, { threadId, msgType, timestamp, silent: suppressNotification, onScreen: quietReadingOlder });
 
         if (hasMention) {
           // Employee: the Boss renderer already set the @ flag for this very message (writing it again = N REST calls + N relay events)
@@ -1627,7 +1632,10 @@ export function useZaloEvents() {
         }
       }
 
-      if (!isGroup) {
+      if (!isZalo(messageChannel)) {
+        // Facebook / Telegram / WhatsApp / Instagram: stored and shown through the generic path. The Zalo profile / group
+        // lookups below (ipc.zalo.getUserInfo / getGroupInfo, alias refresh) are never run for them.
+      } else if (!isGroup) {
         const contacts = useChatStore.getState().contacts[zaloId] || [];
         const existing = contacts.find((c) => c.contact_id === threadId);
         const cacheKey = `${zaloId}__${threadId}`;
@@ -1890,14 +1898,14 @@ export function useZaloEvents() {
       // });
     });
 
-    // The account's own profile (Zalo Business flag re-read at login / connect): Boss and employee machine (relay)
+    // The account's own profile (Zalo Business flag re-read at login / connect, Facebook account picture renewed): Boss and
+    // employee machine (relay)
     const unsubAccountProfile = afterCatchUp.on('event:accountProfile', (data: any) => {
       const zaloId = data?.zaloId ? String(data.zaloId) : '';
-      if (!zaloId || (data.is_business !== 0 && data.is_business !== 1)) return;
+      if (!zaloId) return;
       const account = useAccountStore.getState().accounts.find((a) => a.zalo_id === zaloId);
-      if (account && (account.is_business || 0) !== data.is_business) {
-        useAccountStore.getState().updateAccount(zaloId, { is_business: data.is_business });
-      }
+      const changes = account ? accountProfileChanges(account, data) : null;
+      if (changes) useAccountStore.getState().updateAccount(zaloId, changes);
     });
 
     const unsubConnected = afterCatchUp.on('event:connected', (data: any) => {
@@ -2203,9 +2211,21 @@ export function useZaloEvents() {
 
     // Telegram forum: invalidate topic cache when topics are created/edited/closed/reopened
     const unsubForumTopicsChanged = afterCatchUp.on('event:forumTopicsChanged', (data: any) => {
-      const { zaloId, threadId } = data || {};
+      const { zaloId, threadId, isForum } = data || {};
       if (!zaloId || !threadId) return;
       const store = useChatStore.getState();
+      // Topics on/off: patch the stored contact only when it already exists.
+      // updateContact inserts a missing row, and this event must never add a
+      // conversation to the list.
+      if (typeof isForum === 'boolean') {
+        const existing = (store.contacts[zaloId] || []).find(c => String(c.contact_id) === String(threadId));
+        if (existing) {
+          store.updateContact(zaloId, {
+            contact_id: existing.contact_id,
+            ...forumFlagContactPatch(isForum, existing.telegram_peer_type),
+          } as any);
+        }
+      }
       const cacheKey = `${zaloId}_${threadId}`;
       if (store.forumTopics[cacheKey]) {
         const newTopics = { ...store.forumTopics };

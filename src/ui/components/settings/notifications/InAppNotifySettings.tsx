@@ -15,6 +15,7 @@ import {
 import { getChannelLabel, resolveAccountChannel } from '../../../../configs/channels/channelConfig';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import ShipNhanhNotifySettings from './ShipNhanhNotifySettings';
 
 /** Description line under "Tất cả tài khoản". */
 export function inAppNotifySummaryText(prefs: InAppNotifyPrefs, accountIds: readonly string[]): string {
@@ -42,8 +43,8 @@ export default function InAppNotifySettings({ showHint = true }: { showHint?: bo
           <BellIcon className="h-4 w-4" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-[13px] font-medium text-foreground">{tr('Tất cả tài khoản')}</span>
-          <span className="block text-[11px] leading-4 text-muted-foreground">{inAppNotifySummaryText(prefs, ids)}</span>
+          <span className="block text-13 font-medium text-foreground">{tr('Tất cả tài khoản')}</span>
+          <span className="block text-11 leading-4 text-muted-foreground">{inAppNotifySummaryText(prefs, ids)}</span>
         </span>
         <Switch size="sm" checked={summary.allOn} onCheckedChange={setAllAccounts}
           aria-label={tr('Thông báo tin nhắn trong app cho tất cả tài khoản')} />
@@ -57,8 +58,8 @@ export default function InAppNotifySettings({ showHint = true }: { showHint?: bo
           <div key={account.zalo_id} className="flex items-center gap-3 rounded-lg px-2 py-1.5">
             <MiniAccountAvatar account={account} />
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[13px] text-foreground">{name}</span>
-              <span className="block text-[11px] leading-4 text-muted-foreground">{getChannelLabel(resolveAccountChannel(account))}</span>
+              <span className="block truncate text-13 text-foreground">{name}</span>
+              <span className="block text-11 leading-4 text-muted-foreground">{getChannelLabel(resolveAccountChannel(account))}</span>
             </span>
             <Switch size="sm" checked={isInAppNotifyEnabled(prefs, account.zalo_id)}
               onCheckedChange={(on) => setAccount(account.zalo_id, on)}
@@ -67,8 +68,11 @@ export default function InAppNotifySettings({ showHint = true }: { showHint?: bo
         );
       })}
 
+      {/* Ship Nhanh switches of this machine; hidden unless the shop is connected. */}
+      <ShipNhanhNotifySettings />
+
       {showHint && (
-        <p className="px-2 pt-1.5 text-[11px] leading-relaxed text-muted-foreground">
+        <p className="px-2 pt-1.5 text-11 leading-relaxed text-muted-foreground">
           {trx('Hiện {{v1}} giây, tối đa {{IN_APP_TOAST_MAX}} thẻ. Không hiện với hội thoại đang mở, đã tắt thông báo hoặc ở thư mục Khác. Đang dùng app thì thay cho popup của Windows / macOS.', { v1: IN_APP_TOAST_MS / 1000, IN_APP_TOAST_MAX })}
         </p>
       )}
@@ -83,7 +87,7 @@ export function InAppNotifyAccountLine({ accountId }: { accountId: string }) {
   return (
     <div className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5">
       <span className="flex-shrink-0 text-muted-foreground"><BellIcon className="h-4 w-4" /></span>
-      <span className="flex-shrink-0 text-[13px] text-foreground">{tr('Thông báo trong app')}</span>
+      <span className="flex-shrink-0 text-13 text-foreground">{tr('Thông báo trong app')}</span>
       <span className="ml-auto min-w-0 truncate text-right text-xs text-muted-foreground">
         {on ? tr('Hiện tin nhắn mới ở góc trên') : tr('Tắt')}
       </span>

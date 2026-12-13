@@ -1,35 +1,31 @@
 import React, { useState, useCallback, useRef } from 'react';
 import ipc, { buildZaloAuth } from '@/lib/ipc';
 import { useAccountStore } from '@/store/accounts/accountStore';
+import { useAppStore } from '@/store/app/appStore';
 import { submitSharedGroup, scanGroupViaBackend, DEFAULT_CATEGORIES, type SharedGroupCategory } from '@/lib/crm/backendService';
 import { ensureHiddenScanConsent } from './HiddenScanConsentDialog';
 import { tr, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { Button, Dialog, DialogClose, DialogTitle, NumberInput } from '@/components/ui';
 
 // ─── Icons ──────────────────────────────────────────────────────────────────
 
 const SpinIcon = (
-  <svg className="animate-spin" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+  <svg className="animate-spin" width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
     <path d="M21 12a9 9 0 1 1-6.219-8.56"/>
   </svg>
 );
 
 const CheckIcon = (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+  <svg width="1.125rem" height="1.125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
     <polyline points="20 6 9 17 4 12"/>
   </svg>
 );
 
 const UploadIcon = (
-  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+  <svg width="1.25rem" height="1.25rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
     <polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
-  </svg>
-);
-
-const CloseIcon = (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-    <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
   </svg>
 );
 
@@ -173,7 +169,7 @@ export default function BulkImportGroupsModal({ pageId, onClose, onImported }: B
     const colLinhVuc = findCol('lĩnh vực', 'linh vuc');
 
     if (!colLink) {
-      alert(tr('Không tìm thấy cột "Link Nhóm Zalo" trong CSV'));
+      useAppStore.getState().showNotification(tr('Không tìm thấy cột "Link Nhóm Zalo" trong CSV'), 'warning');
       return;
     }
 
@@ -198,7 +194,7 @@ export default function BulkImportGroupsModal({ pageId, onClose, onImported }: B
   const handleStartImport = useCallback(async () => {
     const acc = useAccountStore.getState().getActiveAccount();
     if (!acc) {
-      alert(tr('Không tìm thấy tài khoản Zalo đang đăng nhập'));
+      useAppStore.getState().showNotification(tr('Không tìm thấy tài khoản Zalo đang đăng nhập'), 'warning');
       return;
     }
     // Counting members of each group = scanning through the Deplao server (sends the Zalo cookie) → ask consent once for the whole import run
@@ -344,20 +340,19 @@ export default function BulkImportGroupsModal({ pageId, onClose, onImported }: B
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4" onClick={onClose}>
-      <div className="bg-card border border-input rounded-2xl w-full max-w-[640px] max-h-[85vh] shadow-2xl flex flex-col overflow-hidden"
-        onClick={e => e.stopPropagation()}>
+    <Dialog open onOpenChange={open => { if (!open) onClose(); }} size="lg"
+      className="max-w-[40rem] max-h-[85vh] overflow-hidden">
 
         {/* Header */}
         <div className="flex items-center gap-3 px-6 py-4 border-b border-border flex-shrink-0">
           <div className="w-10 h-10 rounded-xl bg-blue-500/15 border border-blue-500/30 flex items-center justify-center flex-shrink-0">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#60a5fa" strokeWidth="2.5">
+            <svg width="1.125rem" height="1.125rem" viewBox="0 0 24 24" fill="none" stroke="#60a5fa" strokeWidth="2.5">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
               <polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
             </svg>
           </div>
           <div className="flex-1">
-            <h3 className="font-semibold text-foreground text-sm">{tr('Nhập hàng loạt nhóm Zalo')}</h3>
+            <DialogTitle className="font-semibold text-sm">{tr('Nhập hàng loạt nhóm Zalo')}</DialogTitle>
             <p className="text-xs text-muted-foreground mt-0.5">
               {step === 'upload' && tr('Chọn file CSV chứa danh sách nhóm')}
               {step === 'preview' && tr('{{count}} nhóm hợp lệ sẽ được xử lý', { count: groups.length })}
@@ -365,9 +360,7 @@ export default function BulkImportGroupsModal({ pageId, onClose, onImported }: B
               {step === 'result' && tr('Hoàn tất')}
             </p>
           </div>
-          <button onClick={onClose} className="text-subtle-foreground hover:text-foreground/80 transition-colors p-1">
-            {CloseIcon}
-          </button>
+          <DialogClose />
         </div>
 
         {/* Content */}
@@ -419,25 +412,22 @@ export default function BulkImportGroupsModal({ pageId, onClose, onImported }: B
               {/* Min members input */}
               <div className="flex items-center gap-2">
                 <label className="text-xs text-muted-foreground whitespace-nowrap">{tr('Tối thiểu thành viên:')}</label>
-                <input
-                  type="number"
-                  value={minMembers}
-                  onChange={e => setMinMembers(parseInt(e.target.value) || 0)}
-                  className="w-20 bg-muted border border-input rounded-lg px-2 py-1.5 text-xs text-foreground text-center focus:outline-none focus:border-blue-500"
-                />
+                <NumberInput controlSize="sm" group={false} value={String(minMembers)}
+                  onChange={v => setMinMembers(parseInt(v) || 0)}
+                  className="w-20 text-center" />
               </div>
 
               {/* Group list preview */}
-              <div className="max-h-[300px] overflow-y-auto border border-border rounded-xl">
+              <div className="max-h-[18.75rem] overflow-y-auto border border-border rounded-xl">
                 {groups.slice(0, 20).map((g, i) => (
                   <div key={i} className="flex items-center gap-2 px-3 py-2 border-b border-border/50 last:border-0">
                     <span className="text-xs text-subtle-foreground w-6 text-right">{i + 1}</span>
                     <div className="flex-1 min-w-0">
                       <p className="text-xs text-foreground truncate">{g.csvName || g.groupId}</p>
-                      <p className="text-[10px] text-subtle-foreground truncate">{g.link}</p>
+                      <p className="text-10 text-subtle-foreground truncate">{g.link}</p>
                     </div>
                     {g.lineVuc && (
-                      <span className="text-[10px] bg-muted text-muted-foreground px-1.5 py-0.5 rounded flex-shrink-0">
+                      <span className="text-10 bg-muted text-muted-foreground px-1.5 py-0.5 rounded flex-shrink-0">
                         {g.lineVuc}
                       </span>
                     )}
@@ -458,7 +448,7 @@ export default function BulkImportGroupsModal({ pageId, onClose, onImported }: B
               {/* Progress bar */}
               <div className="w-full bg-muted rounded-full h-2.5">
                 <div
-                  className="bg-blue-500 h-2.5 rounded-full transition-all duration-300"
+                  className="bg-blue-500 h-2.5 rounded-full transition-[width] duration-300"
                   style={{ width: `${(progress.current / progress.total) * 100}%` }}
                 />
               </div>
@@ -471,7 +461,7 @@ export default function BulkImportGroupsModal({ pageId, onClose, onImported }: B
               </div>
 
               {/* Live results */}
-              <div className="max-h-[250px] overflow-y-auto space-y-1">
+              <div className="max-h-[15.625rem] overflow-y-auto space-y-1">
                 {groups.filter(g => g.status !== 'pending').map((g, i) => (
                   <div key={i} className="flex items-center gap-2 px-3 py-1.5 text-xs">
                     {g.status === 'success' && <span className="text-green-400">✅</span>}
@@ -483,7 +473,7 @@ export default function BulkImportGroupsModal({ pageId, onClose, onImported }: B
                     {g.memberCount !== undefined && (
                       <span className="text-subtle-foreground">{trx('{{v1}} TV', { v1: g.memberCount.toLocaleString(appLocale()) })}</span>
                     )}
-                    {g.error && <span className="text-subtle-foreground text-[10px] truncate max-w-[150px]">{g.error}</span>}
+                    {g.error && <span className="text-subtle-foreground text-10 truncate max-w-[9.375rem]">{g.error}</span>}
                   </div>
                 ))}
               </div>
@@ -526,18 +516,15 @@ export default function BulkImportGroupsModal({ pageId, onClose, onImported }: B
 
         {/* Actions */}
         <div className="flex gap-2 px-6 py-4 border-t border-border flex-shrink-0">
-          <button onClick={onClose}
-            className="flex-1 py-2.5 rounded-xl bg-muted text-foreground/80 text-sm hover:bg-accent transition-colors">
+          <Button variant="secondary" onClick={onClose} className="flex-1">
             {step === 'result' ? tr('Đóng') : tr('Hủy')}
-          </button>
+          </Button>
           {step === 'preview' && (
-            <button onClick={handleStartImport}
-              className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors flex items-center justify-center gap-2">
+            <Button onClick={handleStartImport} className="flex-1">
               {trx('🚀 Bắt đầu nhập ({{count}} nhóm)', { count: groups.length })}
-            </button>
+            </Button>
           )}
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

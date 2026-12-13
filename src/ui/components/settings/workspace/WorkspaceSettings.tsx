@@ -5,9 +5,9 @@ import { useWorkspaceStore, WorkspaceInfo } from '@/store/app/workspaceStore';
 import { useAppStore } from '@/store/app/appStore';
 import { showConfirm } from '../../common/ConfirmDialog';
 import { cn } from '@/lib/cn';
-import { EditIcon, HomeIcon, LinkIcon, PlusIcon, TrashIcon, UserIcon } from '@/components/common/icons';
-import { Button, Input } from '@/components/ui';
-import { RadioList } from '../cloud/cloudUi';
+import { EditIcon, LinkIcon, PlusIcon, TrashIcon, UserIcon } from '@/components/common/icons';
+import { Badge, Button, Checkbox, ChoiceCard, ChoiceCardGroup, Dialog, DialogBody, DialogClose, DialogFooter, DialogHeader, DialogTitle, FormField, Input, NumberInput } from '@/components/ui';
+import WorkspaceIcon, { WorkspaceIconPicker } from '@/components/common/accounts/WorkspaceIcon';
 import { SettingsPage } from '../settingsUi';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
@@ -40,6 +40,8 @@ export default function WorkspaceSettings() {
     const showNotification = useAppStore(s => s.showNotification);
     const [editingId, setEditingId] = useState<string | null>(null);
     const [showCreateForm, setShowCreateForm] = useState(false);
+    // Bumped on every open so the create dialog starts empty.
+    const [createRound, setCreateRound] = useState(0);
 
     const reload = useCallback(async () => {
         const [listRes, activeRes] = await Promise.all([
@@ -84,16 +86,16 @@ export default function WorkspaceSettings() {
             title={tr('Workspace')}
             description={tr('Mỗi workspace có dữ liệu, tài khoản và cài đặt riêng. Tối đa 5.')}
             actions={!showCreateForm && (
-                <Button size="sm" onClick={() => setShowCreateForm(true)} leftIcon={<PlusIcon className="h-4 w-4" />}>{tr('Thêm workspace')}</Button>
+                <Button size="sm" onClick={() => { setCreateRound(n => n + 1); setShowCreateForm(true); }} leftIcon={<PlusIcon className="h-4 w-4" />}>{tr('Thêm workspace…')}</Button>
             )}
         >
             {/* Create form */}
-            {showCreateForm && (
-                <CreateWorkspaceForm
-                    onCreated={() => { setShowCreateForm(false); reload(); }}
-                    onCancel={() => setShowCreateForm(false)}
-                />
-            )}
+            <CreateWorkspaceForm
+                key={createRound}
+                open={showCreateForm}
+                onCreated={() => { setShowCreateForm(false); reload(); }}
+                onCancel={() => setShowCreateForm(false)}
+            />
 
             {/* Workspace list */}
             <div className="space-y-2">
@@ -127,10 +129,9 @@ export default function WorkspaceSettings() {
 
 function OnlineStatus({ connected, latency }: { connected: boolean; latency?: number }) {
     return (
-        <span className={cn('flex items-center gap-1 text-[11px] font-medium', connected ? 'text-success' : 'text-muted-foreground')}>
-            <span className={cn('h-1.5 w-1.5 rounded-full', connected ? 'bg-success' : 'bg-border-strong')} />
+        <Badge variant={connected ? 'success' : 'default'} dot>
             {connected ? tr('Online{{v1}}', { v1: latency ? ` · ${latency}ms` : '' }) : tr('Offline')}
-        </span>
+        </Badge>
     );
 }
 
@@ -150,19 +151,13 @@ function WorkspaceCard({ workspace, isActive, connectionStatus, onSwitch, onEdit
             'flex items-start gap-3 rounded-xl border p-4 transition-colors',
             isActive ? 'border-primary/40 bg-selected' : 'border-border/60 bg-card hover:border-input',
         )}>
-            <span className="mt-0.5 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-muted text-xl">
-                {workspace.icon || (isRemote ? <UserIcon className="h-5 w-5 text-muted-foreground" /> : <HomeIcon className="h-5 w-5 text-muted-foreground" />)}
-            </span>
+            <WorkspaceIcon icon={workspace.icon} type={workspace.type} size="lg" className="mt-0.5" />
 
             <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-medium text-foreground">{workspace.name}</span>
-                    {isActive && (
-                        <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">{tr('Đang dùng')}</span>
-                    )}
-                    <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                        {isRemote ? WORKSPACE_KIND_LABEL.remote : WORKSPACE_KIND_LABEL.local}
-                    </span>
+                    {isActive && <Badge variant="primary">{tr('Đang dùng')}</Badge>}
+                    <Badge>{isRemote ? WORKSPACE_KIND_LABEL.remote : WORKSPACE_KIND_LABEL.local}</Badge>
                     {isRemote && <OnlineStatus connected={isConnected} latency={connectionStatus?.latency} />}
                 </div>
 
@@ -198,9 +193,35 @@ function WorkspaceCard({ workspace, isActive, connectionStatus, onSwitch, onEdit
     );
 }
 
+// ── Field errors ───────────────────────────────────────────────────────────────
+
+type WorkspaceField = 'name' | 'ip' | 'port' | 'username' | 'password';
+type WorkspaceErrors = Partial<Record<WorkspaceField, string>>;
+/** Order of the fields on screen: the first one with an error gets the focus. */
+const WORKSPACE_FIELDS: WorkspaceField[] = ['name', 'ip', 'port', 'username', 'password'];
+
+/** Missing connection details of an employee workspace (the port is not asked when the address is a full URL). */
+function connectionErrors(ip: string, port: string, username: string, password: string): WorkspaceErrors {
+    const errors: WorkspaceErrors = {};
+    if (!ip.trim()) errors.ip = tr('Nhập địa chỉ máy chủ');
+    if (!ip.trim().startsWith('http') && !port.trim()) errors.port = tr('Nhập cổng');
+    if (!username.trim()) errors.username = tr('Nhập tên đăng nhập');
+    if (!password) errors.password = tr('Nhập mật khẩu');
+    return errors;
+}
+
+/** Shows the errors and puts the cursor in the first wrong field. Returns true when there was none. */
+function applyErrors(found: WorkspaceErrors, setErrors: (errors: WorkspaceErrors) => void, idOf: (field: WorkspaceField) => string): boolean {
+    setErrors(found);
+    const first = WORKSPACE_FIELDS.find(field => found[field]);
+    if (!first) return true;
+    document.getElementById(idOf(first))?.focus();
+    return false;
+}
+
 // ── Create Form ────────────────────────────────────────────────────────────────
 
-function CreateWorkspaceForm({ onCreated, onCancel }: { onCreated: () => void; onCancel: () => void }) {
+function CreateWorkspaceForm({ open, onCreated, onCancel }: { open: boolean; onCreated: () => void; onCancel: () => void }) {
     const showNotification = useAppStore(s => s.showNotification);
     const [name, setName] = useState('');
     const [type, setType] = useState<'local' | 'remote'>('local');
@@ -213,25 +234,22 @@ function CreateWorkspaceForm({ onCreated, onCancel }: { onCreated: () => void; o
     const [autoConnect, setAutoConnect] = useState(true);
     const [saving, setSaving] = useState(false);
     const [loginStep, setLoginStep] = useState<'idle' | 'logging-in' | 'connecting'>('idle');
+    const [errors, setErrors] = useState<WorkspaceErrors>({});
+    const fieldId = (field: WorkspaceField) => `ws-new-${field}`;
+    const clearError = (field: WorkspaceField) => setErrors(prev => (prev[field] ? { ...prev, [field]: undefined } : prev));
 
     const handleCreate = async () => {
-        if (!name.trim()) return;
+        if (saving) return;
+        // Step 1: every field filled in (errors under the fields, cursor in the first one)
+        const found: WorkspaceErrors = {
+            ...(name.trim() ? {} : { name: tr('Nhập tên workspace') }),
+            ...(type === 'remote' ? connectionErrors(ip, port, username, password) : {}),
+        };
+        if (!applyErrors(found, setErrors, fieldId)) return;
         setSaving(true);
 
         try {
             if (type === 'remote') {
-                // Step 1: Validate inputs
-                if (!ip.trim() || !port.trim()) {
-                    showNotification(tr('Nhập IP và Port của Boss'), 'warning');
-                    setSaving(false);
-                    return;
-                }
-                if (!username.trim() || !password.trim()) {
-                    showNotification(tr('Nhập tên đăng nhập và mật khẩu'), 'warning');
-                    setSaving(false);
-                    return;
-                }
-
                 const bossUrl = buildBossUrl(ip.trim(), port.trim());
 
                 // Step 2: Login to boss to get token
@@ -289,72 +307,143 @@ function CreateWorkspaceForm({ onCreated, onCancel }: { onCreated: () => void; o
         setLoginStep('idle');
     };
 
+    // The button keeps its text while working; the current step is written beside it.
     const stepLabel = loginStep === 'logging-in' ? tr('Đang đăng nhập...')
         : loginStep === 'connecting' ? tr('Đang kết nối...')
-        : saving ? tr('Đang tạo...') : tr('Tạo workspace');
+        : tr('Đang tạo...');
 
     return (
-        <div className="space-y-4 rounded-xl border border-border/60 bg-card p-4">
-            <p className="text-sm font-semibold text-foreground">{tr('Tạo workspace')}</p>
-
-            <div className="flex gap-2">
+        <Dialog open={open} onOpenChange={o => { if (!o) onCancel(); }} size="md" dirty={name !== '' || ip !== '' || username !== '' || password !== ''}>
+        <DialogHeader>
+            <DialogTitle>{tr('Thêm workspace')}</DialogTitle>
+            <DialogClose />
+        </DialogHeader>
+        <DialogBody className="space-y-[1.375rem]">
+            <FormField label={tr('Tên workspace')} htmlFor={fieldId('name')} error={errors.name}>
                 <Input
-                    value={icon}
-                    onChange={e => setIcon(e.target.value)}
-                    placeholder="🏠"
-                    aria-label={tr('Biểu tượng')}
-                    title={tr('Biểu tượng (emoji)')}
-                    className="w-14 text-center"
-                />
-                <Input
+                    id={fieldId('name')}
                     autoFocus
                     value={name}
-                    onChange={e => setName(e.target.value)}
-                    onKeyDown={e => { if (e.key === 'Enter') handleCreate(); if (e.key === 'Escape') onCancel(); }}
-                    placeholder={tr('Tên workspace (VD: Cá nhân, Công ty ABC)')}
-                    aria-label={tr('Tên workspace')}
-                    className="flex-1"
+                    onChange={e => { setName(e.target.value); clearError('name'); }}
+                    onKeyDown={e => { if (e.key === 'Enter') handleCreate(); }}
+                    placeholder={tr('vd: Cá nhân, Công ty ABC')}
+                    autoComplete="off"
                 />
-            </div>
+            </FormField>
+            <FormField label={tr('Biểu tượng')}>
+                <WorkspaceIconPicker value={icon} type={type} onChange={setIcon} disabled={saving} />
+            </FormField>
 
-            <RadioList
-                label={tr('Loại workspace')}
-                value={type}
-                onChange={(next) => setType(next as 'local' | 'remote')}
-                options={[
-                    { value: 'local', label: WORKSPACE_KIND_LABEL.local, description: tr('Đăng nhập tài khoản chat ngay trên máy này (chủ shop, dùng một mình).') },
-                    { value: 'remote', label: WORKSPACE_KIND_LABEL.remote, description: tr('Máy nhân viên: dùng tài khoản do quản lý cấp để vào dữ liệu của máy chủ.') },
-                ]}
-            />
-
-            {type === 'remote' && (
-                <div className="space-y-2 border-t border-border/60 pt-3">
-                    <p className="text-xs text-muted-foreground">{tr('Địa chỉ máy chủ và tài khoản nhân viên (quản lý gửi cho bạn)')}</p>
-                    <div className="flex gap-2">
-                        <Input value={ip} onChange={e => setIp(e.target.value)} placeholder={tr('IP máy chủ, VD 192.168.1.100')} aria-label={tr('IP máy chủ')} className="flex-1" />
-                        <Input value={port} onChange={e => setPort(e.target.value)} placeholder={tr('Cổng')} aria-label={tr('Cổng')} className="w-24" />
-                    </div>
-                    <Input value={username} onChange={e => setUsername(e.target.value)} placeholder={tr('Tên đăng nhập')} aria-label={tr('Tên đăng nhập')} />
-                    <Input
-                        value={password}
-                        onChange={e => setPassword(e.target.value)}
-                        placeholder={tr('Mật khẩu')}
-                        aria-label={tr('Mật khẩu')}
-                        type="password"
-                        onKeyDown={e => { if (e.key === 'Enter') handleCreate(); }}
+            <FormField label={tr('Loại workspace')}>
+                <ChoiceCardGroup aria-label={tr('Loại workspace')} className="space-y-2.5">
+                    <ChoiceCard
+                        selected={type === 'local'}
+                        onSelect={() => setType('local')}
+                        disabled={saving}
+                        icon={<WorkspaceIcon type="local" size="md" />}
+                        title={WORKSPACE_KIND_LABEL.local}
+                        description={tr('Đăng nhập tài khoản chat ngay trên máy này (chủ shop, dùng một mình).')}
                     />
-                    <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-                        <input type="checkbox" checked={autoConnect} onChange={e => setAutoConnect(e.target.checked)} className="rounded accent-primary" />
-                        {tr('Tự kết nối khi mở app')}
-                    </label>
+                    <ChoiceCard
+                        selected={type === 'remote'}
+                        onSelect={() => setType('remote')}
+                        disabled={saving}
+                        icon={<WorkspaceIcon type="remote" size="md" />}
+                        title={WORKSPACE_KIND_LABEL.remote}
+                        description={tr('Máy nhân viên: dùng tài khoản do quản lý cấp để vào dữ liệu của máy chủ.')}
+                    />
+                </ChoiceCardGroup>
+            </FormField>
+
+            {/* Connection details: right under the choice that needs them */}
+            {type === 'remote' && (
+                <div className="space-y-[1.375rem]">
+                    <p className="text-13 text-muted-foreground">{tr('Địa chỉ máy chủ và tài khoản nhân viên (quản lý gửi cho bạn)')}</p>
+                    <ConnectionFields
+                        idOf={fieldId}
+                        errors={errors}
+                        clearError={clearError}
+                        ip={ip} setIp={setIp}
+                        port={port} setPort={setPort}
+                        username={username} setUsername={setUsername}
+                        password={password} setPassword={setPassword}
+                        onSubmit={handleCreate}
+                    />
+                    <Checkbox checked={autoConnect} onCheckedChange={setAutoConnect} label={tr('Tự kết nối khi mở app')} />
                 </div>
             )}
+        </DialogBody>
+        <DialogFooter>
+            {saving && <p role="status" className="mr-auto text-13 text-muted-foreground">{stepLabel}</p>}
+            <Button variant="secondary" onClick={onCancel} disabled={saving}>{tr('Huỷ')}</Button>
+            <Button loading={saving} onClick={handleCreate}>{tr('Tạo workspace')}</Button>
+        </DialogFooter>
+        </Dialog>
+    );
+}
 
-            <div className="flex items-center justify-end gap-2">
-                <Button variant="ghost" size="sm" onClick={onCancel}>{tr('Huỷ')}</Button>
-                <Button size="sm" onClick={handleCreate} disabled={!name.trim() || saving}>{stepLabel}</Button>
+// ── Connection fields ──────────────────────────────────────────────────────────
+
+/** Server address + port on one line (two short related fields), then the employee login. */
+function ConnectionFields({ idOf, errors, clearError, ip, setIp, port, setPort, username, setUsername, password, setPassword, passwordHint, onSubmit }: {
+    idOf: (field: WorkspaceField) => string;
+    errors: WorkspaceErrors;
+    clearError: (field: WorkspaceField) => void;
+    ip: string; setIp: (value: string) => void;
+    port: string; setPort: (value: string) => void;
+    username: string; setUsername: (value: string) => void;
+    password: string; setPassword: (value: string) => void;
+    passwordHint?: string;
+    /** Enter in the password field. */
+    onSubmit: () => void;
+}) {
+    return (
+        <>
+            <div className="flex gap-3">
+                <FormField className="min-w-0 flex-1" label={tr('Địa chỉ máy chủ')} htmlFor={idOf('ip')} error={errors.ip}>
+                    <Input
+                        id={idOf('ip')}
+                        value={ip}
+                        onChange={e => { setIp(e.target.value); clearError('ip'); }}
+                        placeholder={tr('192.168.1.100 hoặc https://shop.example.com')}
+                        autoComplete="off"
+                        spellCheck={false}
+                    />
+                </FormField>
+                {/* A full URL (tunnel) carries its own port */}
+                {!ip.trim().startsWith('http') && (
+                    <FormField className="w-28 shrink-0" label={tr('Cổng')} htmlFor={idOf('port')} error={errors.port}>
+                        <NumberInput
+                            id={idOf('port')}
+                            group={false}
+                            maxDigits={5}
+                            value={port}
+                            onChange={value => { setPort(value); clearError('port'); }}
+                            placeholder="9900"
+                        />
+                    </FormField>
+                )}
             </div>
-        </div>
+            <FormField label={tr('Tên đăng nhập')} htmlFor={idOf('username')} error={errors.username}>
+                <Input
+                    id={idOf('username')}
+                    value={username}
+                    onChange={e => { setUsername(e.target.value); clearError('username'); }}
+                    autoComplete="username"
+                    spellCheck={false}
+                />
+            </FormField>
+            <FormField label={tr('Mật khẩu')} htmlFor={idOf('password')} hint={passwordHint} error={errors.password}>
+                <Input
+                    id={idOf('password')}
+                    type="password"
+                    value={password}
+                    onChange={e => { setPassword(e.target.value); clearError('password'); }}
+                    onKeyDown={e => { if (e.key === 'Enter') onSubmit(); }}
+                    autoComplete="current-password"
+                />
+            </FormField>
+        </>
     );
 }
 
@@ -399,9 +488,13 @@ function EditWorkspaceForm({ workspace, connectionStatus, onSaved, onCancel }: {
 
     const isRemote = workspace.type === 'remote';
     const isConnected = connectionStatus?.connected ?? false;
+    const [errors, setErrors] = useState<WorkspaceErrors>({});
+    const fieldId = (field: WorkspaceField) => `ws-edit-${field}-${workspace.id}`;
+    const clearError = (field: WorkspaceField) => setErrors(prev => (prev[field] ? { ...prev, [field]: undefined } : prev));
 
     const handleSave = async () => {
-        if (!name.trim()) return;
+        if (saving) return;
+        if (!applyErrors(name.trim() ? {} : { name: tr('Nhập tên workspace') }, setErrors, fieldId)) return;
         setSaving(true);
         try {
             const updates: any = { name: name.trim(), icon: icon.trim() || undefined };
@@ -424,14 +517,8 @@ function EditWorkspaceForm({ workspace, connectionStatus, onSaved, onCancel }: {
     };
 
     const handleConnect = async () => {
-        if (!ip.trim() || !port.trim()) {
-            showNotification(tr('Nhập IP và Port của Boss'), 'warning');
-            return;
-        }
-        if (!username.trim() || !password.trim()) {
-            showNotification(tr('Nhập tên đăng nhập và mật khẩu để kết nối'), 'warning');
-            return;
-        }
+        if (connecting) return;
+        if (!applyErrors(connectionErrors(ip, port, username, password), setErrors, fieldId)) return;
 
         setConnecting(true);
         try {
@@ -476,82 +563,65 @@ function EditWorkspaceForm({ workspace, connectionStatus, onSaved, onCancel }: {
     };
 
     return (
-        <div className="space-y-4 rounded-xl border border-primary/40 bg-card p-4">
-            <p className="text-sm font-semibold text-foreground">{tr('Sửa workspace')}</p>
+        <div className="space-y-[1.375rem] rounded-xl border border-primary/40 bg-card p-7">
+            <h3 className="text-15 font-semibold text-foreground">{tr('Sửa workspace')}</h3>
 
-            <div className="flex gap-2">
+            <FormField label={tr('Tên workspace')} htmlFor={fieldId('name')} error={errors.name}>
                 <Input
-                    value={icon}
-                    onChange={e => setIcon(e.target.value)}
-                    placeholder="🏠"
-                    aria-label={tr('Biểu tượng')}
-                    title={tr('Biểu tượng (emoji)')}
-                    className="w-14 text-center"
-                />
-                <Input
+                    id={fieldId('name')}
                     autoFocus
                     value={name}
-                    onChange={e => setName(e.target.value)}
+                    onChange={e => { setName(e.target.value); clearError('name'); }}
                     onKeyDown={e => { if (e.key === 'Enter') handleSave(); if (e.key === 'Escape') onCancel(); }}
-                    placeholder={tr('Tên workspace')}
-                    aria-label={tr('Tên workspace')}
-                    className="flex-1"
+                    autoComplete="off"
                 />
-            </div>
+            </FormField>
+            <FormField label={tr('Biểu tượng')}>
+                <WorkspaceIconPicker value={icon} type={workspace.type} onChange={setIcon} disabled={saving} />
+            </FormField>
 
             {isRemote && (
-                <div className="space-y-2 border-t border-border/60 pt-3">
-                    <div className="flex items-center justify-between">
-                        <p className="text-xs font-medium text-foreground">{tr('Kết nối máy chủ')}</p>
+                <section aria-labelledby={fieldId('name') + '-conn'} className="space-y-[1.375rem] border-t border-border/60 pt-[1.375rem]">
+                    <div className="flex items-center justify-between gap-3">
+                        <h4 id={fieldId('name') + '-conn'} className="text-sm font-semibold text-foreground">{tr('Kết nối máy chủ')}</h4>
                         <OnlineStatus connected={isConnected} latency={connectionStatus?.latency} />
                     </div>
-                    <div className="flex gap-2">
-                        <Input value={ip} onChange={e => setIp(e.target.value)} placeholder={tr('192.168.1.100 hoặc https://shop.example.com')}
-                            aria-label={tr('Địa chỉ máy chủ')} className="flex-1" />
-                        {!ip.startsWith('http') && (
-                            <Input value={port} onChange={e => setPort(e.target.value)} placeholder={tr('Cổng')} aria-label={tr('Cổng')} className="w-24" />
-                        )}
-                    </div>
-                    <Input value={username} onChange={e => setUsername(e.target.value)} placeholder={tr('Tên đăng nhập')} aria-label={tr('Tên đăng nhập')} />
-                    <Input
-                        value={password}
-                        onChange={e => setPassword(e.target.value)}
-                        placeholder={tr('Mật khẩu (nhập để kết nối lại)')}
-                        aria-label={tr('Mật khẩu')}
-                        type="password"
-                        onKeyDown={e => { if (e.key === 'Enter') handleConnect(); }}
-                    />
-
                     {workspace.employeeName && (
-                        <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                            {trx('<0/> Đang đăng nhập: {{employeeName}}', { 0: <UserIcon className="h-3.5 w-3.5" />, employeeName: workspace.employeeName })}
+                        <p className="flex items-center gap-1.5 text-13 text-muted-foreground">
+                            {trx('<0/> Đang đăng nhập: {{employeeName}}', { 0: <UserIcon className="size-3.5" />, employeeName: workspace.employeeName })}
                             {workspace.employeeUsername && <span> (@{workspace.employeeUsername})</span>}
                         </p>
                     )}
-
-                    <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-                        <input type="checkbox" checked={autoConnect} onChange={e => setAutoConnect(e.target.checked)} className="rounded accent-primary" />
-                        {tr('Tự kết nối khi mở app')}
-                    </label>
-
-                    <div className="flex gap-2">
+                    <ConnectionFields
+                        idOf={fieldId}
+                        errors={errors}
+                        clearError={clearError}
+                        ip={ip} setIp={setIp}
+                        port={port} setPort={setPort}
+                        username={username} setUsername={setUsername}
+                        password={password} setPassword={setPassword}
+                        passwordHint={tr('Nhập để kết nối lại')}
+                        onSubmit={handleConnect}
+                    />
+                    <Checkbox checked={autoConnect} onCheckedChange={setAutoConnect} label={tr('Tự kết nối khi mở app')} />
+                    <div>
                         {isConnected ? (
-                            <Button variant="outline" size="sm" onClick={handleDisconnect}
+                            <Button variant="outline" onClick={handleDisconnect}
                                 className="border-destructive/40 text-destructive hover:bg-destructive/10">
                                 {tr('Ngắt kết nối')}
                             </Button>
                         ) : (
-                            <Button variant="outline" size="sm" onClick={handleConnect} disabled={connecting} leftIcon={<LinkIcon className="h-4 w-4" />}>
-                                {connecting ? tr('Đang đăng nhập và kết nối...') : tr('Đăng nhập và kết nối')}
+                            <Button variant="outline" onClick={handleConnect} loading={connecting} leftIcon={<LinkIcon className="size-4" />}>
+                                {tr('Đăng nhập và kết nối')}
                             </Button>
                         )}
                     </div>
-                </div>
+                </section>
             )}
 
-            <div className="flex items-center justify-end gap-2">
-                <Button variant="ghost" size="sm" onClick={onCancel}>{tr('Huỷ')}</Button>
-                <Button size="sm" onClick={handleSave} disabled={!name.trim() || saving}>{saving ? tr('Đang lưu...') : tr('Lưu')}</Button>
+            <div className="flex items-center justify-end gap-3">
+                <Button variant="secondary" onClick={onCancel} disabled={saving}>{tr('Huỷ')}</Button>
+                <Button onClick={handleSave} loading={saving}>{tr('Lưu')}</Button>
             </div>
         </div>
     );

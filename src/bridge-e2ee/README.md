@@ -1,105 +1,127 @@
-# fbchat-v2 :: bridge-e2ee
+# Deplao Go bridges
 
-Standalone Go binary that handles Facebook Messenger E2EE (Secret Conversations
-/ Labyrinth) and exposes a tiny line-delimited JSON RPC over stdin/stdout. The
-Python listener (`src/_messaging/_listening_e2ee.py`) launches this binary as a
-subprocess.
+Deplao talks to Messenger, WhatsApp and Instagram through small Go programs
+("bridges") that Electron's main process starts as child processes and drives
+with JSON lines on stdin / stdout. This folder holds the Messenger bridges;
+the shared core and the newer bridges live next to it under `src/`.
 
-This package is fully independent from the `meta-messenger.js/` folder. The
-underlying Go code (Signal Protocol via `whatsmeow`, Meta protocol via
-`mautrix-meta`) is the same - there is no pure-Python alternative.
+| Binary | Folder | Channel | Protocol | Built on |
+| --- | --- | --- | --- | --- |
+| `fbchat-bridge-e2ee` | `src/bridge-e2ee` | Messenger chat (incl. E2EE) | v2 | fbchat-v2 adapter + mautrix-meta (`meta/` submodule) + whatsmeow |
+| `fbchat-login-bridge` | `src/bridge-e2ee/login` | Messenger login form (password, 2FA, checkpoint) | v2 | mautrix-meta (vendored `login/meta`, Bloks patch) |
+| `deplao-whatsapp-bridge` | `src/bridge-whatsapp` (phase W) | WhatsApp | v3 | whatsmeow + `src/bridge-core` |
+| `deplao-instagram-bridge` | `src/bridge-instagram` (phase I) | Instagram DM | v3 | mautrix-meta instameow / igconnector + `src/bridge-core` |
+| (library) | `src/bridge-core` | shared by every v3 bridge | v3 | Go standard library only |
+| `echo-bridge` | `src/bridge-core/cmd/echo-bridge` | none (reference / tests) | v3 | `src/bridge-core` |
 
-## Build
+Electron finds a binary with `findBridgeBinary()` in
+`src/services/facebook/FacebookUtils.ts`: an environment override
+(`FBCHAT_E2EE_BIN`, `FBCHAT_LOGIN_BIN`, ...), then the packaged
+`resources/` folder, then the bridge `build/` folder in development.
 
-You need Go ≥ 1.24 installed (https://go.dev/dl/).
+## Protocols
 
-```powershell
-cd fbchat-v2/bridge-e2ee
+**v2 (Messenger, unchanged).** One JSON object per line. Request
+`{"id":1,"method":"connect","params":{...}}`, response
+`{"id":1,"ok":true,"data":{...}}` or `{"id":1,"ok":false,"error":"...","errorCode":"..."}`,
+event `{"event":{"type":"e2eeMessage","data":{...},"timestamp":<ms>}}`. The
+E2EE bridge starts with a `hello` handshake that checks protocol version and
+capabilities; Node allows only the versions in `ALLOWED_BRIDGE_VERSIONS`.
+Methods are listed in `deplao_rpc.go` / `main.go` (chat bridge) and
+`login/main.go` (login wizard).
 
-# 1. fetch the mautrix-meta source (referenced by go.mod via `replace`)
-git clone https://github.com/mautrix/meta.git ./meta
+**v3 (WhatsApp, Instagram).** Same line shapes, plus fixed rules implemented
+once in `src/bridge-core/rpc`: built-in `hello` / `ping` / `shutdown`, stdin
+EOF = shutdown, concurrent requests with per-key ordering, per-method
+timeouts, panic recovery, a 64 MiB line limit, a fixed list of error codes,
+media passed by absolute file path (never base64) and redacted stderr logs.
+Full contract: `docs/bridges/protocol-v3.md` and the package doc in
+`src/bridge-core/doc.go`.
 
-# 2. download deps and build
-go mod tidy
-go build -ldflags="-s -w" -o ../build/fbchat-bridge-e2ee.exe .
-```
+## Building
 
-On Linux/macOS:
+You need the Go version named in `src/bridge-e2ee/go.mod` (with
+`GOTOOLCHAIN=auto`, an older local Go downloads it). All bridges are built by
+one script:
 
 ```bash
-go build -ldflags="-s -w" -o ../build/fbchat-bridge-e2ee .
+npm run build:bridge-e2ee                     # every bridge: go mod download, go test, go vet, go build
+node scripts/build-bridge-e2ee.js --fast      # dev (predev hook): reuse binaries newer than their Go sources
+node scripts/build-bridge-e2ee.js --skip-tests
+node scripts/build-bridge-e2ee.js --only deplao-whatsapp-bridge
+node scripts/build-bridge-e2ee.js --only bridge-core            # go vet + go test of the shared core only
 ```
 
-## Where Python looks for the binary
+- Output: Messenger binaries in `src/bridge-e2ee/build/`, v3 bridges in
+  `src/bridge-<name>/build/<binary>[.exe]` (ignored by git).
+- A bridge folder that does not exist yet is skipped with a log line.
+- `GOOS` / `GOARCH` select the target (tests and vet always run for the host).
+  v3 bridges always build with `CGO_ENABLED=0`.
+- `DEPLAO_BRIDGE_DARWIN_ARCHS=arm64,amd64` on macOS builds each architecture
+  and merges them with `lipo` into one universal binary.
+- `GOCACHE` defaults to `tmp/go-build-cache` in the project.
+- The Messenger build reads `docs/fbchat-v2.3.5-vendor-manifest.json`, refuses
+  to build unless `meta/` is checked out at the pinned commit, and checks that
+  `login/go.mod` requires the mautrix-meta version recorded in
+  `loginHelper`. It never runs `go mod tidy`.
+- `package.json` `build.extraResources` copies each build folder into the
+  app's `resources/` root. A missing folder only logs a packager warning.
 
-The Python wrapper looks in this order:
+### CI
 
-1. `$FBCHAT_E2EE_BIN` environment variable
-2. `fbchat-v2/build/fbchat-bridge-e2ee[.exe]` (relative to the package)
+`.github/workflows/build-windows.yml`, `build-macos.yml`, `build-ubuntu.yml`
+and the matching jobs in `build-all.yml` all:
 
-## Protocol
+1. check out with `submodules: recursive` (pins `meta/` to the recorded commit);
+2. install Go with `actions/setup-go` from `src/bridge-e2ee/go.mod`, caching
+   modules on every bridge `go.sum`;
+3. run `npm run build:bridge-e2ee` (tests on) before packaging. macOS sets
+   `DEPLAO_BRIDGE_DARWIN_ARCHS=arm64,amd64` because the app is packaged for both
+   architectures.
 
-Request (one JSON object per line):
+So every release ships bridges built from the committed sources. The `.exe`
+files still committed in `src/bridge-e2ee/build/` are only a fallback for
+local development without Go.
 
-```json
-{"id": 1, "method": "newClient", "params": {"cookies": {...}, "platform": "facebook"}}
-```
+## Licences
 
-Response:
-
-```json
-{"id": 1, "ok": true, "data": {"ready": true}}
-```
-
-Async event (no id):
-
-```json
-{"event": {"type": "e2eeMessage", "data": {...}, "timestamp": 1715508423000}}
-```
-
-Methods: `newClient`, `connect`, `connectE2EE`, `isConnected`, `sendMessage`,
-`sendE2EEMessage`, `disconnect`.
-
-Python wrappers exposed today:
-
-- `_messaging._listening_e2ee.listeningE2EEEvent` - drives `newClient` →
-  `connect` → `connectE2EE` and streams async events back to the caller.
-- `_messaging._send_e2ee.api` - drives `sendE2EEMessage` (text only). Can
-  reuse the listener's bridge process or spawn its own in standalone mode.
-
-Methods present in `bridge/` but **not yet wired** through `main.go` /
-Python: `sendReaction`, `editMessage`, `unsendMessage`, `sendTyping`,
-`markRead`, `MxDownloadE2EEMedia`, `SendE2EEImage`, `SendE2EEVideo`,
-`SendE2EEAudio`. To expose, add a `case "..."` in `handle(req)` of `main.go`
-and rebuild.
-
-## Deplao: credential login helper (`login/`)
-
-`login/` is a separate Go module (its own `go.mod`) that
-`scripts/build-bridge-e2ee.js` builds into `build/fbchat-login-bridge[.exe]`
-next to the E2EE bridge. It was split off when fbchat-v2 2.3.2 pinned mautrix-meta
-3ed7bfa, whose Bloks interpreter crashes on Facebook's current Messenger Lite login
-pages. Both modules now pin the same revision (mautrix-meta `efc4c92`, v26.11);
-the helper keeps its own vendored copy (`login/meta`) so the Bloks interpreter can
-carry the numeric-literal and `string.EndsWith`/`Contains` patch that upstream
-still lacks. It returns session cookies; the account then connects through the
-E2EE bridge.
-
-Methods: `hello`, `startNativeLogin`, `submitNativeLogin`, `waitNativeLogin`
-(approval on another device), `backNativeLogin` ("Try another way"),
-`cancelNativeLogin`, `disconnect`. Errors carry `errorCode` (mautrix login
-error codes).
-
-To move it to another mautrix-meta revision: run
-`go get go.mau.fi/mautrix-meta@<commit>` and `go mod tidy` inside `login/`
-only, copy any `replace` lines from mautrix-meta's own `go.mod` (currently
-`github.com/imroc/req/v3 => github.com/beeper/req/v3`), re-copy the vendored
-`login/meta` tree and re-apply the Bloks patch, and update
-`loginHelper` in `docs/fbchat-v2.3.5-vendor-manifest.json`; the build checks
-that the two agree.
-
-## License
+- mautrix-meta and the code adapted from it or from fbchat-v2 /
+  meta-messenger.js are AGPL-3.0. That code lives only inside the bridge
+  binaries, which run as separate processes; the Electron app never links it.
+- whatsmeow (used by the Messenger E2EE bridge and the WhatsApp bridge) is
+  MPL-2.0.
+- `src/bridge-core` is original Deplao code using only the Go standard library.
+- Each bridge folder keeps the LICENSE file(s) of the code it carries
+  (`meta/LICENSE`, `login/meta/LICENSE` here; `src/bridge-whatsapp` and
+  `src/bridge-instagram` add theirs in phases W and I).
 
 The `bridge/` directory contains code copied from
 [meta-messenger.js](https://github.com/yumi-team/meta-messenger.js), © 2026
-Yumi Team, AGPL-3.0. The `main.go` and Python wrapper are original.
+Yumi Team, AGPL-3.0, adapted by fbchat-v2 and by Deplao (`DEPLAO_ADAPTER`
+markers).
+
+## Updating pinned versions
+
+**fbchat-v2 adapter / meta submodule.** Merge the new fbchat-v2 release file
+by file (`git merge-file` against the previous vendor copy), keeping
+`DEPLAO_ADAPTER` changes; move `meta/` to the new pinned commit; write a new
+`docs/fbchat-v<version>-vendor-manifest.json` (upstream, commit,
+`submodules["bridge-e2ee/meta"].commit`, `bridgeAdapterPatches`,
+`loginHelper`) and point `MANIFEST_PATH` in `scripts/build-bridge-e2ee.js` at
+it; add the new version to `ALLOWED_BRIDGE_VERSIONS` on the Node side. See
+`docs/plan-fbchat-v2.3.1-upgrade.md` and `docs/plan-mautrix-meta-v26.11-upgrade.md`.
+
+**Login helper.** Run `go get go.mau.fi/mautrix-meta@<commit>` and
+`go mod tidy` inside `login/` only, copy any `replace` lines from
+mautrix-meta's own `go.mod` (currently
+`github.com/imroc/req/v3 => github.com/beeper/req/v3`), re-copy the vendored
+`login/meta` tree, re-apply the Bloks patch (`string.EndsWith` / `Contains`,
+numeric literals) and update `loginHelper` in the manifest; the build checks
+that the two agree.
+
+**Protocol v3 bridges.** Each has its own `go.mod` pinning whatsmeow or
+mautrix-meta; bump with `go get <module>@<version>` + `go mod tidy` inside
+that folder, run `node scripts/build-bridge-e2ee.js --only <name>` and
+commit `go.mod` / `go.sum` together. `src/bridge-core` has no dependencies.
+
+**Licence.** `LICENSE` (AGPL-3.0, same text as `src/bridge-instagram/LICENSE`) covers this bridge.

@@ -1,10 +1,12 @@
 import React from 'react';
+import { useOverlayMotion } from '@/components/ui/dialog';
 import { useChatStore } from '@/store/chat/chatStore';
 import { useAppStore } from '@/store/app/appStore';
 import { getAdapter } from '@/lib/channels/adapters/registry';
 import PeerInitials from '../avatars/PeerInitials';
 import { tr, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { rem, scalePx } from '@/lib/app/uiScale';
 
 interface TelegramUserProfilePopupProps {
   userId: string;
@@ -24,6 +26,7 @@ export function TelegramUserProfilePopup({
   // Only redraw when this person's status changes (not on every store change)
   useChatStore((state) => state.userPresence[`${activeAccountId}_${userId}`]);
   const overlayRef = React.useRef<HTMLDivElement>(null);
+  const motionRef = useOverlayMotion('popover', overlayRef);
   const contact = contacts.find(contactItem => String(contactItem.contact_id) === String(userId));
   const [profile, setProfile] = React.useState<any>(null);
   const [loading, setLoading] = React.useState(true);
@@ -32,8 +35,9 @@ export function TelegramUserProfilePopup({
   const phone = profile?.phone || contact?.phone || '';
   const isMe = String(userId) === String(activeAccountId);
   const width = 320;
-  const left = Math.max(8, Math.min(anchorX + 12, window.innerWidth - width - 8));
-  const top = Math.max(8, Math.min(anchorY - 60, window.innerHeight - 500));
+  // width/margins are px at the 16 px root; the clamp math uses the current root size (scalePx).
+  const left = Math.max(scalePx(8), Math.min(anchorX + scalePx(12), window.innerWidth - scalePx(width) - scalePx(8)));
+  const top = Math.max(scalePx(8), Math.min(anchorY - scalePx(60), window.innerHeight - scalePx(500)));
   const username = profile?.username ? `@${profile.username}` : '';
   const bio = profile?.bio || '';
   const presence = useChatStore.getState().getPresence(activeAccountId, userId);
@@ -87,56 +91,57 @@ export function TelegramUserProfilePopup({
   };
 
   return (
-    <div ref={overlayRef} className="fixed inset-0 z-[200]" onClick={(event) => {
+    <div ref={motionRef} className="fixed inset-0 z-[200]" onClick={(event) => {
       if (event.target === overlayRef.current) onClose();
     }}>
       <div
-        style={{ position: 'absolute', left, top, width }}
+        data-overlay-panel
+        style={{ position: 'absolute', left, top, width: rem(width) }}
         className="overflow-hidden rounded-2xl border border-sky-500/20 bg-popover shadow-2xl"
         onClick={event => event.stopPropagation()}
       >
         <div className="h-16 bg-gradient-to-br from-sky-600 to-blue-800" />
-        <button onClick={onClose} className="absolute right-2 top-2 rounded-full bg-black/35 p-1.5 text-white-important hover:bg-black/55" title={tr('Đóng')}>
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+        <button onClick={onClose} className="absolute right-2 top-2 rounded-full bg-black/35 p-1.5 text-white-important hover:bg-black/55 press-sm" title={tr('Đóng')}>
+          <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
             <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
           </svg>
         </button>
         <div className="relative px-4 pb-4">
           <div className="absolute -top-9 left-4">
             {avatarUrl ? (
-              <img src={avatarUrl} alt={displayName} className="h-[72px] w-[72px] rounded-full border-4 border-border object-cover" />
+              <img src={avatarUrl} alt={displayName} className="h-[4.5rem] w-[4.5rem] rounded-full border-4 border-border object-cover" />
             ) : (
-              <PeerInitials id={userId} name={displayName} fallback="T" className="h-[72px] w-[72px] border-4 border-border text-2xl" />
+              <PeerInitials id={userId} name={displayName} fallback="T" className="h-[4.5rem] w-[4.5rem] border-4 border-border text-2xl" />
             )}
           </div>
           <div className="min-w-0 pl-20 pt-2">
             <p className="truncate text-base font-semibold text-foreground">{displayName}</p>
-            {presenceText && <p className="mt-0.5 text-[11px] text-muted-foreground">{presenceText}</p>}
+            {presenceText && <p className="mt-0.5 text-11 text-muted-foreground">{presenceText}</p>}
           </div>
 
           <div className="mt-5 overflow-hidden rounded-xl border border-border/70 text-sm">
             <div className="flex items-center justify-between gap-3 px-3 py-2.5">
               <div className="min-w-0">
-                <p className="text-[11px] text-muted-foreground">{tr('Username')}</p>
+                <p className="text-11 text-muted-foreground">{tr('Username')}</p>
                 <p className="truncate font-mono text-xs text-foreground">{username}</p>
               </div>
-              <button onClick={copyUserName} className="rounded-lg bg-muted px-2 py-1 text-xs text-foreground hover:bg-accent">{tr('Sao chép')}</button>
+              <button onClick={copyUserName} className="rounded-lg bg-muted px-2 py-1 text-xs text-foreground hover:bg-accent press">{tr('Sao chép')}</button>
             </div>
             <div className="flex items-center justify-between gap-3 px-3 py-2.5">
               <div className="min-w-0">
-                <p className="text-[11px] text-muted-foreground">{tr('Telegram ID')}</p>
+                <p className="text-11 text-muted-foreground">{tr('Telegram ID')}</p>
                 <p className="truncate font-mono text-xs text-foreground">{userId}</p>
               </div>
             </div>
             {phone && (
               <div className="border-t border-border/70 px-3 py-2.5">
-                <p className="text-[11px] text-muted-foreground">{tr('Số điện thoại')}</p>
+                <p className="text-11 text-muted-foreground">{tr('Số điện thoại')}</p>
                 <p className="text-sm text-foreground">{phone}</p>
               </div>
             )}
             {bio && (
               <div className="border-t border-border/70 px-3 py-2.5">
-                <p className="text-[11px] text-muted-foreground">{tr('Giới thiệu')}</p>
+                <p className="text-11 text-muted-foreground">{tr('Giới thiệu')}</p>
                 <p className="mt-0.5 whitespace-pre-wrap text-sm text-foreground">{bio}</p>
               </div>
             )}
@@ -147,11 +152,11 @@ export function TelegramUserProfilePopup({
             )}
             {flags.length > 0 && (
               <div className="flex flex-wrap gap-1 border-t border-border/70 px-3 py-2.5">
-                {flags.map((flag: string) => <span key={flag} className="rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px]">{flag}</span>)}
+                {flags.map((flag: string) => <span key={flag} className="rounded-full bg-sky-500/15 px-2 py-0.5 text-11">{flag}</span>)}
               </div>
             )}
           </div>
-          {loading && <p className="mt-2 text-center text-[11px] text-subtle-foreground">{tr('Đang tải hồ sơ Telegram…')}</p>}
+          {loading && <p className="mt-2 text-center text-11 text-subtle-foreground">{tr('Đang tải hồ sơ Telegram…')}</p>}
 
           {!isMe && (
             <button
@@ -164,7 +169,7 @@ export function TelegramUserProfilePopup({
                 });
                 onClose();
               }}
-              className="mt-3 w-full rounded-xl bg-sky-600 py-2 text-sm font-medium text-white hover:bg-sky-500"
+              className="press mt-3 w-full rounded-xl bg-sky-600 py-2 text-sm font-medium text-white hover:bg-sky-500"
             >
               {tr('Nhắn tin')}
             </button>

@@ -10,6 +10,7 @@ import { CustomDeletableEdge } from '../nodes/WorkflowNodes';
 import { reactFlowNodeTypes } from '../nodes/nodeRegistry';
 import { CHANNEL } from '@/lib/channels/channelHelper';
 import NodePalette from './NodePalette';
+import { ChannelMark } from '../../common/channels/ChannelFilterSelect';
 import NodeConfigPanel from './NodeConfigPanel';
 import RunHistoryPanel from '../RunHistoryPanel';
 import WorkflowAIDialog from '../ai/WorkflowAIDialog';
@@ -24,9 +25,25 @@ import ipc from '../../../lib/ipc'
 import DataAccessor from '@/lib/data/DataAccessor';;
 import { useAppStore } from '@/store/app/appStore';
 import PageLoading from '../../common/PageLoading';
-import { SearchIcon, SmartphoneIcon, PlayIcon, SparklesIcon, LayoutIcon, UndoIcon } from '@/components/common/icons';
+import { SearchIcon, PlayIcon, SparklesIcon, LayoutIcon, UndoIcon } from '@/components/common/icons';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import {
+  Button,
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Input,
+  Switch,
+  Textarea,
+} from '@/components/ui';
+import AccountMultiDropdown from '@/components/common/accounts/AccountMultiDropdown';
+import AccountSelect from '@/components/common/accounts/AccountSelect';
+import type { AccountInfo } from '@/store/accounts/accountStore';
 
 // Use node types from registry (centralized node component mapping)
 const nodeTypes = reactFlowNodeTypes;
@@ -135,49 +152,24 @@ function TestRunModal({ accounts, workflowPageIds, triggerType, onRun, onClose }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
-      onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="bg-popover border border-border rounded-2xl shadow-2xl w-[440px] max-h-[85vh] flex flex-col overflow-hidden">
-        {/* Header */}
-        <div className="px-5 py-4 border-b border-border flex items-center justify-between flex-shrink-0">
-          <div>
-            <p className="text-foreground font-semibold text-sm flex items-center gap-2">{trx('<0/> Chạy thử Workflow', { 0: <PlayIcon className="w-4 h-4" /> })}</p>
-            <p className="text-muted-foreground text-[11px] mt-0.5">{isFriendRequest ? tr('Chọn người để mô phỏng lời mời kết bạn') : tr('Chọn người nhận để gửi tin nhắn thử nghiệm')}</p>
-          </div>
-          <button onClick={onClose} className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-            </svg>
-          </button>
+    <Dialog open onOpenChange={open => { if (!open) onClose(); }} size="sm" dirty={search !== ''}>
+      <DialogHeader>
+        <div>
+          <DialogTitle className="flex items-center gap-2">{trx('<0/> Chạy thử Workflow', { 0: <PlayIcon className="w-4 h-4" /> })}</DialogTitle>
+          <DialogDescription>{isFriendRequest ? tr('Chọn người để mô phỏng lời mời kết bạn') : tr('Chọn người nhận để gửi tin nhắn thử nghiệm')}</DialogDescription>
         </div>
-
-        <div className="p-5 space-y-4 overflow-y-auto flex-1">
+        <DialogClose />
+      </DialogHeader>
+      <DialogBody className="space-y-4">
           {/* Account selector */}
           {availableAccounts.length > 1 && (
             <div>
               <label className="text-muted-foreground text-xs font-medium mb-1.5 block">{tr('Tài khoản gửi')}</label>
-              <div className="space-y-1.5">
-                {availableAccounts.map(acc => (
-                  <button key={acc.zalo_id} type="button"
-                    onClick={() => setSelectedAccount(acc.zalo_id)}
-                    className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl border text-left transition-all ${
-                      selectedAccount === acc.zalo_id
-                        ? 'bg-blue-600/20 border-blue-500/60 ring-1 ring-blue-500/30'
-                        : 'bg-card/60 border-border/50 hover:border-input'
-                    }`}>
-                    {acc.avatar_url
-                      ? <img src={acc.avatar_url} className="w-7 h-7 rounded-full object-cover flex-shrink-0" alt="" />
-                      : <div className="w-7 h-7 rounded-full bg-blue-600 flex items-center justify-center flex-shrink-0 text-xs text-white font-bold">
-                          {(acc.full_name || acc.zalo_id).charAt(0).toUpperCase()}
-                        </div>}
-                    <div className="min-w-0 flex-1">
-                      <p className={`text-sm font-medium truncate ${selectedAccount === acc.zalo_id ? 'text-blue-300' : 'text-foreground'}`}>
-                        {acc.full_name || acc.zalo_id}
-                      </p>
-                    </div>
-                  </button>
-                ))}
-              </div>
+              <AccountSelect
+                accounts={availableAccounts}
+                value={selectedAccount || null}
+                onChange={id => setSelectedAccount(id ?? '')}
+              />
             </div>
           )}
 
@@ -185,10 +177,10 @@ function TestRunModal({ accounts, workflowPageIds, triggerType, onRun, onClose }
           {!isFriendRequest && (
           <div>
             <label className="text-muted-foreground text-xs font-medium mb-1.5 block">{tr('Nội dung tin nhắn thử ($trigger.content)')}</label>
-            <textarea
+            <Textarea
               value={testContent}
               onChange={e => setTestContent(e.target.value)}
-              className="w-full bg-card border border-border rounded-xl px-3 py-2 text-sm text-foreground placeholder-subtle-foreground focus:border-blue-500 outline-none resize-none"
+              className="w-full resize-none"
               rows={2}
               placeholder={tr('Nhập tin nhắn thử nghiệm...')}
             />
@@ -200,10 +192,10 @@ function TestRunModal({ accounts, workflowPageIds, triggerType, onRun, onClose }
             <label className="text-muted-foreground text-xs font-medium mb-1.5 block">
               {isFriendRequest ? tr('Chọn người gửi lời mời kết bạn') : tr('Chọn người nhận')} <span className="text-muted-foreground">{tr('(không thể gửi cho chính mình)')}</span>
             </label>
-            <input
+            <Input
               value={search}
               onChange={e => setSearch(e.target.value)}
-              className="w-full bg-card border border-border rounded-xl px-3 py-2 text-sm text-foreground placeholder-subtle-foreground focus:border-blue-500 outline-none mb-2"
+              className="w-full mb-2"
               placeholder={tr('Tìm tên hoặc ID...')}
             />
 
@@ -217,27 +209,27 @@ function TestRunModal({ accounts, workflowPageIds, triggerType, onRun, onClose }
                 {friends.length === 0 ? tr('Chưa có bạn bè nào') : tr('Không tìm thấy')}
               </div>
             ) : (
-              <div className="max-h-[200px] overflow-y-auto space-y-1 pr-1">
+              <div className="max-h-[12.5rem] overflow-y-auto space-y-1 pr-1">
                 {filteredFriends.slice(0, 50).map(f => {
                   const isActive = selectedFriend?.userId === f.userId;
                   return (
                     <button key={f.userId} type="button"
                       onClick={() => setSelectedFriend(isActive ? null : f)}
-                      className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl border text-left transition-all ${
+                      className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl border text-left transition-[color,background-color,border-color,box-shadow] ${
                         isActive
                           ? 'bg-green-600/20 border-green-500/60 ring-1 ring-green-500/30'
                           : 'bg-card/40 border-border/40 hover:border-input'
                       }`}>
                       {f.avatar
                         ? <img src={f.avatar} className="w-7 h-7 rounded-full object-cover flex-shrink-0" alt="" />
-                        : <div className="w-7 h-7 rounded-full bg-muted flex items-center justify-center flex-shrink-0 text-[10px] text-muted-foreground font-bold">
+                        : <div className="w-7 h-7 rounded-full bg-muted flex items-center justify-center flex-shrink-0 text-10 text-muted-foreground font-bold">
                             {(f.displayName || '?').charAt(0).toUpperCase()}
                           </div>}
                       <div className="min-w-0 flex-1">
                         <p className={`text-sm font-medium truncate ${isActive ? 'text-green-300' : 'text-foreground'}`}>
                           {f.displayName || f.userId}
                         </p>
-                        <p className="text-[10px] text-muted-foreground truncate">{f.userId}</p>
+                        <p className="text-10 text-muted-foreground truncate">{f.userId}</p>
                       </div>
                       {isActive && (
                         <svg className="w-5 h-5 text-green-400 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20">
@@ -250,21 +242,19 @@ function TestRunModal({ accounts, workflowPageIds, triggerType, onRun, onClose }
               </div>
             )}
           </div>
-        </div>
-
-        {/* Footer */}
-        <div className="px-5 py-4 border-t border-border flex gap-2 flex-shrink-0">
-          <button onClick={onClose} className="flex-1 px-4 py-2.5 bg-card hover:bg-muted text-foreground/80 text-sm font-medium rounded-xl transition-colors">
-            {tr('Hủy')}
-          </button>
-          <button onClick={handleRun} disabled={!selectedFriend || !selectedAccount}
-            className="flex-1 px-4 py-2.5 bg-green-600 hover:bg-green-500 disabled:opacity-40 text-white text-sm font-medium rounded-xl transition-colors flex items-center justify-center gap-2">
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-            {tr('Chạy thử')}
-          </button>
-        </div>
-      </div>
-    </div>
+      </DialogBody>
+      <DialogFooter>
+        <Button variant="secondary" onClick={onClose}>{tr('Hủy')}</Button>
+        <Button
+          onClick={handleRun}
+          disabled={!selectedFriend || !selectedAccount}
+          className="bg-green-600 hover:bg-green-500"
+          leftIcon={<svg width="0.625rem" height="0.625rem" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>}
+        >
+          {tr('Chạy thử')}
+        </Button>
+      </DialogFooter>
+    </Dialog>
   );
 }
 
@@ -282,7 +272,6 @@ export default function WorkflowEditor({ workflowId, onBack }: Props) {
   const [saving, setSaving] = useState(false);
   const [running, setRunning] = useState(false);
   const [accounts, setAccounts] = useState<{ zalo_id: string; full_name: string; avatar_url: string; phone?: string; channel?: string }[]>([]);
-  const [showPagePicker, setShowPagePicker] = useState(false);
   const [showTestRunModal, setShowTestRunModal] = useState(false);
   const [showAIDialog, setShowAIDialog] = useState(false);
   const [showSimulateModal, setShowSimulateModal] = useState(false);
@@ -663,22 +652,6 @@ export default function WorkflowEditor({ workflowId, onBack }: Props) {
     return accChannel === workflowMeta.channel;
   });
 
-  // Page selector label
-  const pageLabel = workflowMeta.pageIds.length === 0
-    ? <span className="text-amber-400">{trx('⚠ Tất cả tài khoản {{channelLabel}} ({{count}})', { channelLabel, count: filteredAccounts.length })}</span>
-    : workflowMeta.pageIds.length === 1
-      ? <span className="text-blue-300"><SmartphoneIcon className="w-4 h-4 inline" /> {accounts.find(a => a.zalo_id === workflowMeta.pageIds[0])?.full_name || workflowMeta.pageIds[0]}</span>
-      : <span className="text-blue-300">{trx('<0/> {{count}} tài khoản', { 0: <SmartphoneIcon className="w-4 h-4 inline" />, count: workflowMeta.pageIds.length })}</span>;
-
-  const togglePage = (zaloId: string) => {
-    setWorkflowMeta(m => ({
-      ...m,
-      pageIds: m.pageIds.includes(zaloId)
-        ? m.pageIds.filter(id => id !== zaloId)
-        : [...m.pageIds, zaloId],
-    }));
-  };
-
   if (loadingEditor) return <PageLoading text={tr('Đang tải workflow...')} />;
 
   return (
@@ -692,134 +665,91 @@ export default function WorkflowEditor({ workflowId, onBack }: Props) {
           {tr('← Quay lại')}
         </button>
         <div className="w-px h-5 bg-muted" />
-        <input
+        <Input
+          controlSize="sm"
           value={workflowMeta.name}
           onChange={e => setWorkflowMeta(m => ({ ...m, name: e.target.value }))}
-          className="bg-transparent border-b border-border focus:border-blue-500 text-foreground text-sm px-1 py-0.5 outline-none min-w-0 w-48"
+          leftIcon={<ChannelMark channel={workflowMeta.channel as Channel} size="sm" />}
+          wrapperClassName="min-w-0 w-56"
           placeholder={tr('Tên workflow...')}
         />
 
-        <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs ${
-          workflowMeta.channel === CHANNEL.ZALO
-            ? 'bg-blue-500/10 border-blue-500/30 text-blue-300'
-            : workflowMeta.channel === CHANNEL.FACEBOOK
-              ? 'bg-[#1877F2]/10 border-[#1877F2]/30 text-[#1877F2]'
-              : 'bg-cyan-500/10 border-cyan-500/30 text-cyan-600'
-        }`}>
-          <span>{trx('Kênh: {{channelLabel}}', { channelLabel })}</span>
-        </div>
 
         {/* ── Page selector ─────────────────────────────────────────── */}
-        <div className="relative">
-          <button
-            onClick={() => setShowPagePicker(p => !p)}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-card border border-border hover:border-border-strong text-xs transition-colors"
-          >
-            {pageLabel}
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-muted-foreground">
-              <polyline points="6 9 12 15 18 9"/>
-            </svg>
-          </button>
-          {showPagePicker && (
-            <div className="absolute top-full left-0 mt-1 z-50 bg-popover border border-border rounded-xl shadow-xl min-w-[220px] py-2">
-              <p className="text-[11px] text-muted-foreground px-3 pb-1.5 font-medium uppercase tracking-wider">
-                {trx('Workflow áp dụng cho tài khoản {{channelLabel}}', { channelLabel })}
-              </p>
-              {filteredAccounts.length === 0 && (
-                <p className="text-muted-foreground text-xs px-3 py-2">{trx('Chưa có tài khoản {{channelLabel}} nào', { channelLabel })}</p>
-              )}
-              {filteredAccounts.map(acc => (
-                <label key={acc.zalo_id} className="flex items-center gap-2.5 px-3 py-2 hover:bg-card cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={workflowMeta.pageIds.includes(acc.zalo_id)}
-                    onChange={() => togglePage(acc.zalo_id)}
-                    className="accent-blue-500 w-3.5 h-3.5"
-                  />
-                  {acc.avatar_url && (
-                    <img src={acc.avatar_url} className="w-5 h-5 rounded-full object-cover flex-shrink-0" alt="" />
-                  )}
-                  <div className="min-w-0">
-                    <div className="text-foreground text-xs font-medium truncate">{acc.full_name || acc.zalo_id}</div>
-                    {acc.phone && <div className="text-muted-foreground text-[11px]">{acc.phone}</div>}
-                    <div className="text-muted-foreground text-[11px]">{acc.zalo_id}</div>
-                  </div>
-                </label>
-              ))}
-              <div className="border-t border-border mt-1 pt-1 px-3">
-                <p className="text-[11px] text-muted-foreground leading-relaxed">
-                  {workflowMeta.pageIds.length === 0
-                    ? tr('⚠ Chưa chọn tài khoản - workflow sẽ chạy cho TẤT CẢ tài khoản {{channelLabel}} ({{count}})', { channelLabel, count: filteredAccounts.length })
-                    : tr('✓ Sẽ chạy cho {{count}} tài khoản {{channelLabel}} đã chọn', { count: workflowMeta.pageIds.length, channelLabel })}
-                </p>
-              </div>
-            </div>
+        {/* Empty selection = every account of the channel, as before. */}
+        <div className="flex items-center gap-2 min-w-0">
+          <AccountMultiDropdown
+            accounts={filteredAccounts as AccountInfo[]}
+            selectedIds={workflowMeta.pageIds.length > 0 ? workflowMeta.pageIds : filteredAccounts.map(a => a.zalo_id)}
+            onChange={ids => setWorkflowMeta(m => ({ ...m, pageIds: ids.length >= filteredAccounts.length ? [] : ids }))}
+            allLabel={tr('Tất cả tài khoản {{channelLabel}} ({{count}})', { channelLabel, count: filteredAccounts.length })}
+            minSelected={1}
+          />
+          {workflowMeta.pageIds.length === 0 && (
+            <span className="text-11 text-amber-400 truncate">
+              {tr('⚠ Chưa chọn tài khoản - workflow sẽ chạy cho TẤT CẢ tài khoản {{channelLabel}} ({{count}})', { channelLabel, count: filteredAccounts.length })}
+            </span>
           )}
         </div>
 
         <div className="ml-auto flex items-center gap-3">
           {/* Export */}
           <button onClick={handleExport} title={tr('Xuất workflow ra JSON')}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 bg-card hover:bg-muted border border-border text-foreground/80 text-xs font-medium rounded-xl transition-colors">
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            className="flex items-center gap-1.5 px-2.5 py-1.5 bg-card hover:bg-muted border border-border text-foreground/80 text-xs font-medium rounded-xl transition-colors press">
+            <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
             </svg>
             {tr('Xuất')}
           </button>
           {/* Import */}
           <button onClick={() => importFileRef.current?.click()} title={tr('Nhập workflow từ JSON')}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 bg-card hover:bg-muted border border-border text-foreground/80 text-xs font-medium rounded-xl transition-colors">
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            className="flex items-center gap-1.5 px-2.5 py-1.5 bg-card hover:bg-muted border border-border text-foreground/80 text-xs font-medium rounded-xl transition-colors press">
+            <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
             </svg>
             {tr('Nhập')}
           </button>
           {/* AI Builder */}
           <button onClick={() => setShowAIDialog(true)} title={tr('Trợ lý AI: trò chuyện để thiết kế hoặc sửa workflow')}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-500 hover:to-purple-500 border border-violet-500/50 text-white/90 text-xs font-medium rounded-xl transition-all shadow-sm shadow-violet-500/20">
+            className="flex items-center gap-1.5 px-2.5 py-1.5 bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-500 hover:to-purple-500 border border-violet-500/50 text-white/90 text-xs font-medium rounded-xl transition-colors shadow-sm shadow-violet-500/20 press">
             <SparklesIcon className="w-3.5 h-3.5" /> AI
           </button>
 
           <div className="w-px h-4 bg-muted" />
 
           {/* enabled toggle */}
-          <button
-            onClick={() => setWorkflowMeta(m => ({ ...m, enabled: !m.enabled }))}
-            className="flex items-center gap-2 cursor-pointer"
+          <Switch
+            size="sm"
+            checked={workflowMeta.enabled}
+            onCheckedChange={() => setWorkflowMeta(m => ({ ...m, enabled: !m.enabled }))}
+            label={workflowMeta.enabled ? tr('Bật') : tr('Tắt')}
             title={workflowMeta.enabled ? tr('Đang bật - nhấn để tắt') : tr('Đang tắt - nhấn để bật')}
-          >
-            <div className={`w-8 h-[18px] rounded-full transition-colors relative ${workflowMeta.enabled ? 'bg-blue-600' : 'bg-muted'}`}>
-              <span className={`absolute top-[2px] w-[14px] h-[14px] bg-white rounded-full shadow transition-all ${workflowMeta.enabled ? 'left-[18px]' : 'left-[2px]'}`} />
-            </div>
-            <span className={`text-xs font-medium transition-colors ${workflowMeta.enabled ? 'text-blue-400' : 'text-muted-foreground'}`}>
-              {workflowMeta.enabled ? tr('Bật') : tr('Tắt')}
-            </span>
-          </button>
+          />
 
           <div className="w-px h-4 bg-muted" />
 
           <button onClick={() => setShowSimulateModal(true)} disabled={running}
             title={tr('Chạy thử khô (không gửi tin thật) - xem luồng dạng chat mô phỏng')}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 bg-gradient-to-r from-cyan-600 to-teal-600 hover:from-cyan-500 hover:to-teal-500 border border-cyan-500/50 text-white/90 text-xs font-medium rounded-xl transition-all shadow-sm shadow-cyan-500/20 disabled:opacity-40">
+            className="flex items-center gap-1.5 px-2.5 py-1.5 bg-gradient-to-r from-cyan-600 to-teal-600 hover:from-cyan-500 hover:to-teal-500 border border-cyan-500/50 text-white/90 text-xs font-medium rounded-xl transition-[color,background-color,border-color,opacity] shadow-sm shadow-cyan-500/20 disabled:opacity-40 press">
             {trx('<0/> Mô phỏng', { 0: <SparklesIcon className="w-3.5 h-3.5" /> })}
           </button>
           <button onClick={handleRunClick} disabled={running}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-green-600 hover:bg-green-500 disabled:opacity-40 text-white text-xs font-medium rounded-xl transition-colors">
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-green-600 hover:bg-green-500 disabled:opacity-40 text-white text-xs font-medium rounded-xl transition-colors press">
             {running ? <span className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-              : <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>}
+              : <svg width="0.625rem" height="0.625rem" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>}
             {tr('Chạy thử')}
           </button>
           <button onClick={handleSave} disabled={saving}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-xs font-medium rounded-xl transition-colors">
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-xs font-medium rounded-xl transition-colors press">
             {saving ? <span className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-              : <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>}
+              : <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>}
             {tr('Lưu')}
           </button>
         </div>
       </div>
 
       {/* Main area */}
-      <div className="flex flex-1 overflow-hidden" onClick={() => setShowPagePicker(false)}>
+      <div className="flex flex-1 overflow-hidden">
         <NodePalette channel={workflowMeta.channel} />
 
         <div className="flex-1 flex flex-col overflow-hidden">

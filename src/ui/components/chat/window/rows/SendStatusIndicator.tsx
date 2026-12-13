@@ -16,21 +16,21 @@ export function SendStatusIndicator({ ctx, msg }: SendStatusIndicatorProps) {
     <div className="flex items-center gap-1 mt-0.5 px-1">
       {msg.send_status === 'pending' && (
         <span title={tr('Đang chờ gửi')}>
-          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-muted-foreground opacity-60">
+          <svg width="0.625rem" height="0.625rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-muted-foreground opacity-60">
             <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
           </svg>
         </span>
       )}
       {msg.send_status === 'sending' && (
         <span title={tr('Đang gửi...')}>
-          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-blue-400 animate-spin">
+          <svg width="0.625rem" height="0.625rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-blue-400 animate-spin">
             <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>
           </svg>
         </span>
       )}
       {msg.send_status === 'sent' && (
         <span title={tr('Đã gửi')}>
-          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-muted-foreground">
+          <svg width="0.625rem" height="0.625rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-muted-foreground">
             <polyline points="20 6 9 17 4 12"/>
           </svg>
         </span>
@@ -38,7 +38,7 @@ export function SendStatusIndicator({ ctx, msg }: SendStatusIndicatorProps) {
       {(msg.send_status === 'failed' || msg.send_status === 'timeout') && (
         <div className="flex items-center gap-1">
           <span title={msg.send_status === 'timeout' ? tr('Gửi timeout (60s)') : tr('Gửi thất bại')}>
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-red-400">
+            <svg width="0.625rem" height="0.625rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-red-400">
               <circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/>
             </svg>
           </span>
@@ -81,10 +81,10 @@ export function SendStatusIndicator({ ctx, msg }: SendStatusIndicatorProps) {
                   });
                 });
               }}
-              className="text-[10px] text-red-400 hover:text-red-300 underline"
+              className="text-10 text-red-400 hover:text-red-300 underline"
             >{tr('Gửi lại')}</button>
           ) : (
-            <span className="text-[10px] text-subtle-foreground italic">{tr('Không thể gửi lại media')}</span>
+            <span className="text-10 text-subtle-foreground italic">{tr('Không thể gửi lại media')}</span>
           )}
         </div>
       )}

@@ -9,7 +9,6 @@ import { v4 as uuid } from 'uuid';
 import DatabaseService from '../../../src/services/database/DatabaseService';
 import FacebookConnectionManager from '../../../src/utils/connection/FacebookConnectionManager';
 import { initSession, fetchBasicProfileFromHome, fetchFBHomepage, augmentWebCookies } from '../../../src/services/facebook/FacebookSession';
-import { loginWithCredentials } from '../../../src/services/facebook/FacebookLoginHelper';
 import { secureGet, secureSet, secureDelete } from '../../../src/services/secure/SecureSettingsService';
 import FacebookE2EEBridge, {
   BridgeError,
@@ -17,7 +16,8 @@ import FacebookE2EEBridge, {
   type NativeLoginResult,
   type NativeLoginStep,
 } from '../../../src/services/facebook/e2ee/FacebookE2EEBridge';
-import { buildProxyUrl } from '../../../src/utils/connection/ProxyHelper';
+import { buildProxyUrl, createProxyAgent } from '../../../src/utils/connection/ProxyHelper';
+import { refreshFacebookAccountAvatar } from '../../../src/services/facebook/FacebookAccountAvatar';
 import { resolveNativeLoginBinaryPath } from '../../../src/services/facebook/FacebookUtils';
 import { NativeLoginWebStepClosedError, runNativeLoginWebStep } from './facebookNativeLoginWebStep';
 import FileStorageService from '../../../src/services/file/FileStorageService';
@@ -68,11 +68,11 @@ const NATIVE_LOGIN_ERROR_MESSAGES: Record<string, string> = {
   'FI.MAU.META_CHALLENGE_ERROR': tr('Facebook yêu cầu xác minh bảo mật. Hãy kiểm tra ứng dụng hoặc website Facebook rồi thử lại.'),
   'FI.MAU.META_CONSENT_ERROR': tr('Facebook cần bạn xác nhận điều khoản. Hãy mở ứng dụng hoặc website Facebook rồi thử lại.'),
   'FI.MAU.META_AFAD_STOPPED': tr('Yêu cầu xác nhận trên thiết bị khác đã hết hạn hoặc bị từ chối. Vui lòng đăng nhập lại.'),
-  'FI.MAU.META_OAUTH_MANDATORY': tr('Facebook bắt buộc xác minh bằng Google, ứng dụng chưa hỗ trợ. Hãy thêm ứng dụng xác thực hoặc SMS làm xác thực hai lớp cho tài khoản, hoặc dùng đăng nhập bằng Cookie.'),
-  'FI.MAU.META_NO_SUPPORTED_MFA': tr('Không có phương thức xác thực hai lớp nào được hỗ trợ. Hãy thêm ứng dụng xác thực hoặc SMS cho tài khoản Facebook, hoặc dùng đăng nhập bằng Cookie.'),
+  'FI.MAU.META_OAUTH_MANDATORY': tr('Facebook bắt buộc xác minh bằng Google, ứng dụng chưa hỗ trợ. Hãy thêm ứng dụng xác thực hoặc SMS làm xác thực hai lớp cho tài khoản.'),
+  'FI.MAU.META_NO_SUPPORTED_MFA': tr('Không có phương thức xác thực hai lớp nào được hỗ trợ. Hãy thêm ứng dụng xác thực hoặc SMS cho tài khoản Facebook.'),
   'FI.MAU.META_GOOGLE_RECAPTCHA': tr('Facebook yêu cầu Google reCAPTCHA. Hãy thử lại sau, hoặc đăng nhập trên ứng dụng/website Facebook chính thức trước.'),
   'FI.MAU.META_NO_SMS_AVAILABLE': tr('Facebook tạm thời không gửi được mã SMS. Hãy thử lại sau hoặc chọn phương thức xác thực khác.'),
-  'FI.MAU.META_PASSKEY_MANDATORY': tr('Facebook bắt buộc đăng nhập bằng passkey, ứng dụng chưa hỗ trợ. Hãy thêm phương thức xác thực hai lớp khác hoặc dùng đăng nhập bằng Cookie.'),
+  'FI.MAU.META_PASSKEY_MANDATORY': tr('Facebook bắt buộc đăng nhập bằng passkey, ứng dụng chưa hỗ trợ. Hãy thêm phương thức xác thực hai lớp khác.'),
   'FI.MAU.META_TOKEN_EXCHANGE_FAILED': tr('Facebook trả về phiên tạm thời không dùng được. Hãy thử lại, hoặc đăng nhập trên ứng dụng/website Facebook chính thức trước.'),
   'FI.MAU.META_RATE_LIMITED': tr('Facebook đang tạm chặn đăng nhập từ mạng này do thử quá nhiều lần. Vui lòng đợi vài phút rồi thử lại.'),
   'FI.MAU.META_MISSING_COOKIES': tr('Facebook không trả về đủ cookie phiên. Hãy bật xác thực hai lớp cho tài khoản rồi thử lại.'),
@@ -168,6 +168,18 @@ function resolveRealFacebookId(internalId: string, service: any): string {
   if (fbId) return fbId;
   const fbAcc = DatabaseService.getInstance().getFBAccount(internalId);
   return fbAcc?.facebook_id || internalId;
+}
+
+/** Proxy agent of an account that has no running service (accounts.proxy_id); undefined without a proxy. */
+function accountProxyAgent(facebookId: string): unknown {
+  try {
+    const db = DatabaseService.getInstance();
+    const proxyId = db.queryOne<{ proxy_id?: number | null }>('SELECT proxy_id FROM accounts WHERE zalo_id = ?', [facebookId])?.proxy_id;
+    const proxy = proxyId ? db.getProxyById(proxyId) : null;
+    return proxy ? createProxyAgent(proxy) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Open-source build: keep the function so imports in the main process do not break. */
@@ -443,7 +455,7 @@ export function registerFacebookIpc(): void {
 
   /**
    * Shared helper: verify cookie, save account to DB, connect.
-   * Shared by cookie-based and credentials-based login.
+   * Serves the credential login (Messenger Lite wizard), which hands over the session cookie on completion.
    */
   async function _addFBAccountCommon(cookie: string, proxyId: number | null | undefined): Promise<{
     success: boolean; account?: any; facebookId?: string; name?: string; error?: string;
@@ -465,7 +477,7 @@ export function registerFacebookIpc(): void {
     const fbId = sessionData.FacebookID;
 
     if (!fbId || fbId === '0' || fbId.includes('Unable') || !fbId.match(/^\d+$/)) {
-      return { success: false, error: tr('Cookie không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại Facebook và copy cookie mới.') };
+      return { success: false, error: tr('Phiên Facebook đã hết hạn. Vui lòng đăng nhập lại.') };
     }
 
     // 2. Signing in again to an existing account (session expired → sign-in popup on the Dashboard): keep the internal ID
@@ -490,7 +502,7 @@ export function registerFacebookIpc(): void {
 
     // 4. Save to DB (encrypted cookie). Login with username/password (mobile) only
     // returns the minimal cookies (c_user/xs/datr/fr) → add the web cookies (sb, wd, ...)
-    // that www.facebook.com sets via Set-Cookie, so the data scan (/api/graphql) is not blocked.
+    // that www.facebook.com sets via Set-Cookie, so web requests are not blocked.
     const storedCookie = await augmentWebCookies(cookie, httpsAgent);
     const accountId = existing?.id || uuid();
     secureSet(fbCookieKey(accountId), storedCookie);
@@ -522,76 +534,6 @@ export function registerFacebookIpc(): void {
     const account = DatabaseService.getInstance().getFBAccount(accountId);
     return { success: true, account, facebookId: fbId, name };
   }
-
-  /**
-   * Add a Facebook account using cookies
-   */
-  ipcMain.handle('fb:addAccount', async (_event, { cookie, proxyId }: { cookie: string; proxyId?: number | null }) => {
-    try {
-      return await _addFBAccountCommon(cookie, proxyId);
-    } catch (err: any) {
-      Logger.error(`[facebookIpc] fb:addAccount error: ${err.message}`);
-      return { success: false, error: err.message };
-    }
-  });
-
-  /**
-   * Add a Facebook account using username/password (+ optional 2FA)
-   * Calls loginWithCredentials → gets cookies → creates the account via _addFBAccountCommon
-   */
-  ipcMain.handle('fb:addAccountWithCredentials', async (_event, params: {
-    username: string; password: string; twoFASecret?: string; proxyId?: number | null;
-  }) => {
-    try {
-      // Resolve proxy agent cho loginWithCredentials
-      let httpsAgent: any = undefined;
-      if (params.proxyId) {
-        try {
-          const proxy = DatabaseService.getInstance().getProxyById(params.proxyId);
-          if (proxy) {
-            const { createProxyAgent } = require('../../../src/utils/connection/ProxyHelper');
-            httpsAgent = createProxyAgent(proxy);
-          }
-        } catch {}
-      }
-
-      // 1. Sign in to get cookies
-      const loginResult = await loginWithCredentials(
-        params.username, params.password, params.twoFASecret, httpsAgent
-      );
-
-      // 2FA challenge - asks the UI for twoFASecret
-      if (loginResult.error?.error_subcode === 1348162) {
-        return {
-          success: false,
-          need2FA: true,
-          error: loginResult.error.description || tr('Tài khoản yêu cầu xác thực 2 yếu tố (2FA). Vui lòng nhập mã bí mật 2FA.'),
-          errorTitle: loginResult.error.title,
-        };
-      }
-
-      // Other sign-in errors (wrong password, checkpoint, ...)
-      if (!loginResult.success) {
-        Logger.warn(`[facebookIpc] loginWithCredentials failed:`, JSON.stringify(loginResult.error));
-        return {
-          success: false,
-          error: loginResult.error?.description || loginResult.error?.title || tr('Đăng nhập thất bại'),
-          errorTitle: loginResult.error?.title,
-        };
-      }
-
-      // 2. Success - create the account with the cookies just obtained
-      const cookie = loginResult.success.setCookies;
-      if (!cookie) {
-        return { success: false, error: tr('Đăng nhập thành công nhưng không lấy được cookie.') };
-      }
-
-      return await _addFBAccountCommon(cookie, params.proxyId);
-    } catch (err: any) {
-      Logger.error(`[facebookIpc] fb:addAccountWithCredentials error: ${err.message}`);
-      return { success: false, error: err.message };
-    }
-  });
 
   /**
    * Credential login ("Đăng nhập tài khoản" = account sign-in) through fbchat-login-bridge, which
@@ -776,60 +718,6 @@ export function registerFacebookIpc(): void {
   });
 
   /**
-   * Update the cookies of an existing Facebook account
-   */
-  ipcMain.handle('fb:updateCookie', async (_event, { accountId, cookie }: { accountId: string; cookie: string }) => {
-    try {
-      const internalId = resolveInternalId(accountId);
-      const account = DatabaseService.getInstance().getFBAccount(internalId);
-      if (!account) return { success: false, error: tr('Tài khoản không tồn tại') };
-
-      // Verify cookie alive + init session
-      const sessionData = await initSession(cookie);
-      const fbId = sessionData.FacebookID;
-      if (!fbId || !fbId.match(/^\d+$/) || fbId.includes('Unable')) {
-        return { success: false, error: tr('Cookie không hợp lệ hoặc đã hết hạn') };
-      }
-
-      // Fetch updated profile
-      let name = account.name || fbId;
-      let avatarUrl = account.avatar_url || '';
-      try {
-        const html = await fetchFBHomepage(cookie);
-        const profile = await fetchBasicProfileFromHome(html);
-        if (profile.name) name = profile.name;
-        if (profile.avatarUrl) avatarUrl = profile.avatarUrl;
-      } catch {}
-
-      // Update cookie in secure storage
-      secureSet(fbCookieKey(internalId), cookie);
-
-      // Do not keep a raw backup copy of the cookies in fb_accounts (delete the old one if present): when the safeStorage key changes
-      // (data copied to another machine), sign in again, like Zalo
-      DatabaseService.getInstance().run(
-        `UPDATE fb_accounts SET cookie_encrypted = '', updated_at = ? WHERE id = ?`,
-        [Date.now(), internalId]
-      );
-
-      // Update session + profile
-      DatabaseService.getInstance().updateFBAccountSession(internalId, JSON.stringify(sessionData));
-      DatabaseService.getInstance().updateFBAccountProfile(internalId, name, avatarUrl, fbId);
-
-      // Update unified accounts table (zalo_id = fbId)
-      DatabaseService.getInstance()['run'](
-        `UPDATE accounts SET full_name = ?, avatar_url = ? WHERE zalo_id = ?`,
-        [name, avatarUrl, fbId]
-      );
-
-      Logger.log(`[facebookIpc] fb:updateCookie success for ${internalId}`);
-      return { success: true };
-    } catch (err: any) {
-      Logger.error(`[facebookIpc] fb:updateCookie error: ${err.message}`);
-      return { success: false, error: err.message };
-    }
-  });
-
-  /**
    * Refresh the profile (name, avatar) of an existing Facebook account
    */
   ipcMain.handle('fb:refreshProfile', async (_event, { accountId }: { accountId: string }) => {
@@ -839,7 +727,7 @@ export function registerFacebookIpc(): void {
       if (!account) return { success: false, error: tr('Tài khoản không tồn tại') };
 
       const cookie = secureGet(fbCookieKey(internalId)) || account.cookie_encrypted;
-      if (!cookie) return { success: false, error: tr('Không tìm thấy cookie. Vui lòng cập nhật cookie.') };
+      if (!cookie) return { success: false, error: tr('Không tìm thấy phiên đăng nhập. Vui lòng đăng nhập lại.') };
 
       let name = account.name || account.facebook_id;
       let avatarUrl = account.avatar_url || '';
@@ -878,13 +766,14 @@ export function registerFacebookIpc(): void {
     try {
       const internalId = resolveInternalId(accountId);
       const cookie = secureGet(fbCookieKey(internalId));
-      if (!cookie) return { success: false, error: tr('Không tìm thấy cookie. Vui lòng cập nhật cookie.'), avatarUrl: null };
+      if (!cookie) return { success: false, error: tr('Không tìm thấy phiên đăng nhập. Vui lòng đăng nhập lại.'), avatarUrl: null };
 
       const service = FacebookConnectionManager.get(internalId);
       if (!service || !service.isConnected()) {
         // If the service is not connected, refreshContactAvatar can still be called
-        // by creating a temporary, non-persistent service
-        return { success: false, error: 'Tài khoản chưa kết nối', avatarUrl: null };
+        // by creating a temporary, non-persistent service.
+        // reason: the UI tries again once the account is connected instead of waiting out its cooldown.
+        return { success: false, error: 'Tài khoản chưa kết nối', reason: 'not_connected', avatarUrl: null };
       }
 
       const avatarUrl = await service.refreshContactAvatar(userId);
@@ -894,6 +783,37 @@ export function registerFacebookIpc(): void {
       return { success: false, error: tr('Không thể lấy avatar mới'), avatarUrl: null };
     } catch (err: any) {
       Logger.error(`[facebookIpc] fb:refreshContactAvatar error: ${err.message}`);
+      return { success: false, error: err.message, avatarUrl: null };
+    }
+  });
+
+  /**
+   * The account's own picture (accounts + fb_accounts). `force`: the UI could not load the saved picture. Needs the cookie
+   * only, so an account that is still connecting (app start) gets its picture back too; the request goes through the
+   * account's proxy. The new link also reaches every window through event:accountProfile.
+   */
+  ipcMain.handle('fb:refreshAccountAvatar', async (_event, { accountId, force }: { accountId: string; force?: boolean }) => {
+    try {
+      const internalId = resolveInternalId(String(accountId || ''));
+      const account = DatabaseService.getInstance().getFBAccount(internalId);
+      if (!account?.facebook_id) return { success: false, error: tr('Tài khoản không tồn tại'), avatarUrl: null };
+
+      const service = FacebookConnectionManager.get(internalId);
+      let avatarUrl: string | null;
+      if (service?.getRealFacebookId()) {
+        avatarUrl = await service.refreshAccountAvatar(!!force);
+      } else {
+        const cookie = secureGet(fbCookieKey(internalId));
+        if (!cookie) return { success: false, error: tr('Không tìm thấy phiên đăng nhập. Vui lòng đăng nhập lại.'), avatarUrl: null };
+        avatarUrl = await refreshFacebookAccountAvatar(
+          { facebookId: account.facebook_id, internalId, cookie, httpsAgent: accountProxyAgent(account.facebook_id) },
+          { force: !!force },
+        );
+      }
+      if (avatarUrl) return { success: true, avatarUrl };
+      return { success: false, error: tr('Không thể lấy avatar mới'), avatarUrl: null };
+    } catch (err: any) {
+      Logger.error(`[facebookIpc] fb:refreshAccountAvatar error: ${err.message}`);
       return { success: false, error: err.message, avatarUrl: null };
     }
   });
@@ -1307,20 +1227,6 @@ export function registerFacebookIpc(): void {
     }
   });
 
-  /**
-   * Sign in with username/password
-   */
-  ipcMain.handle('fb:loginWithCredentials', async (_event, params: {
-    username: string; password: string; twoFASecret?: string;
-  }) => {
-    try {
-      const result = await loginWithCredentials(params.username, params.password, params.twoFASecret);
-      return { success: !!result.success, result };
-    } catch (err: any) {
-      return { success: false, error: err.message };
-    }
-  });
-
   // ─── E2EE Handlers ──────────────────────────────────────────────────────
 
   /**
@@ -1616,401 +1522,6 @@ export function registerFacebookIpc(): void {
       return result;
     } catch (err: any) {
       return { success: false, messages: [], error: err.message };
-    }
-  });
-
-  // ─── Scan Data Handlers ─────────────────────────────────────────────────
-
-  /**
-   * Scan Facebook group members
-   */
-  ipcMain.handle('fb:scanGroupMembers', async (_event, params: {
-    accountId: string; groupId: string; cursor?: string | null;
-  }) => {
-    try {
-      const internalId = resolveInternalId(params.accountId);
-      const { FacebookScanService } = require('../../../src/services/facebook/scan/FacebookScanService');
-      const service = FacebookScanService.getInstance();
-      const result = await service.scanGroupMembers(internalId, params.groupId, params.cursor);
-      return result;
-    } catch (err: any) {
-      return { success: false, items: [], pageInfo: { endCursor: null, hasNextPage: false }, error: err.message };
-    }
-  });
-
-  /**
-   * Scan groups by keyword
-   */
-  ipcMain.handle('fb:scanGroupKeyword', async (_event, params: {
-    accountId: string; keyword: string; cursor?: string | null; filters?: string[]; bsid?: string; tsid?: string;
-  }) => {
-    try {
-      const internalId = resolveInternalId(params.accountId);
-      const { FacebookScanService } = require('../../../src/services/facebook/scan/FacebookScanService');
-      const service = FacebookScanService.getInstance();
-      const result = await service.scanSearchComet(internalId, { keyword: params.keyword, type: 'group', cursor: params.cursor, filters: params.filters, bsid: params.bsid, tsid: params.tsid });
-      return result;
-    } catch (err: any) {
-      return { success: false, items: [], pageInfo: { endCursor: null, hasNextPage: false }, error: err.message };
-    }
-  });
-
-  /**
-   * Scan fanpages by keyword
-   */
-  ipcMain.handle('fb:scanFanpageKeyword', async (_event, params: {
-    accountId: string; keyword: string; cursor?: string | null; filters?: string[]; bsid?: string; tsid?: string;
-  }) => {
-    try {
-      const internalId = resolveInternalId(params.accountId);
-      const { FacebookScanService } = require('../../../src/services/facebook/scan/FacebookScanService');
-      const service = FacebookScanService.getInstance();
-      const result = await service.scanSearchComet(internalId, { keyword: params.keyword, type: 'page', cursor: params.cursor, filters: params.filters, bsid: params.bsid, tsid: params.tsid });
-      return result;
-    } catch (err: any) {
-      return { success: false, items: [], pageInfo: { endCursor: null, hasNextPage: false }, error: err.message };
-    }
-  });
-
-  /**
-   * Scan post comments
-   */
-  ipcMain.handle('fb:scanPostComments', async (_event, params: {
-    accountId: string; postId: string; cursor?: string | null;
-  }) => {
-    try {
-      const internalId = resolveInternalId(params.accountId);
-      const { FacebookScanService } = require('../../../src/services/facebook/scan/FacebookScanService');
-      const service = FacebookScanService.getInstance();
-      const result = await service.scanPostComments(internalId, params.postId, params.cursor);
-      return result;
-    } catch (err: any) {
-      return { success: false, items: [], pageInfo: { endCursor: null, hasNextPage: false }, error: err.message };
-    }
-  });
-
-  /**
-   * Scan posts by keyword
-   */
-  ipcMain.handle('fb:scanPostKeyword', async (_event, params: {
-    accountId: string; keyword: string; cursor?: string | null; filters?: string[]; bsid?: string; tsid?: string;
-  }) => {
-    try {
-      const internalId = resolveInternalId(params.accountId);
-      const { FacebookScanService } = require('../../../src/services/facebook/scan/FacebookScanService');
-      const service = FacebookScanService.getInstance();
-      const result = await service.scanSearchComet(internalId, { keyword: params.keyword, type: 'post', cursor: params.cursor, filters: params.filters, bsid: params.bsid, tsid: params.tsid });
-      return result;
-    } catch (err: any) {
-      return { success: false, items: [], pageInfo: { endCursor: null, hasNextPage: false }, error: err.message };
-    }
-  });
-
-  /**
-   * Scan posts from the profile / fanpage / group timeline
-   */
-  ipcMain.handle('fb:scanPostTimeline', async (_event, params: {
-    accountId: string; sourceId: string; sourceType: 'profile' | 'fanpage' | 'group'; cursor?: string | null;
-  }) => {
-    try {
-      const internalId = resolveInternalId(params.accountId);
-      const { FacebookScanService } = require('../../../src/services/facebook/scan/FacebookScanService');
-      const service = FacebookScanService.getInstance();
-      const result = await service.scanPostTimeline(internalId, params.sourceId, params.sourceType, params.cursor);
-      return result;
-    } catch (err: any) {
-      return { success: false, items: [], pageInfo: { endCursor: null, hasNextPage: false }, error: err.message };
-    }
-  });
-
-  /**
-   * Reset scan cache (clear context + docId cache)
-   */
-  // ─── Batch Scan Handlers ─────────────────────────────────────────────
-
-  /**
-   * Scan members of several groups at once (batch)
-   */
-  ipcMain.handle('fb:scanGroupMembersBatch', async (_event, params: {
-    accountId: string; groupIds: string[]; threadCount?: number;
-  }) => {
-    try {
-      const internalId = resolveInternalId(params.accountId);
-      const { FacebookScanService } = require('../../../src/services/facebook/scan/FacebookScanService');
-      const service = FacebookScanService.getInstance();
-      const result = await service.scanGroupMembersBatch(internalId, params.groupIds, params.threadCount || 5);
-      return result;
-    } catch (err: any) {
-      return { success: false, items: [], errors: [err.message], error: err.message };
-    }
-  });
-
-  /**
-   * Scan comments on several posts at once (batch)
-   */
-  ipcMain.handle('fb:scanPostCommentsBatch', async (_event, params: {
-    accountId: string; postIds: string[]; threadCount?: number;
-  }) => {
-    try {
-      const internalId = resolveInternalId(params.accountId);
-      const { FacebookScanService } = require('../../../src/services/facebook/scan/FacebookScanService');
-      const service = FacebookScanService.getInstance();
-      const result = await service.scanPostCommentsBatch(internalId, params.postIds, params.threadCount || 5);
-      return result;
-    } catch (err: any) {
-      return { success: false, items: [], errors: [err.message], error: err.message };
-    }
-  });
-
-  // ─── Scan Log Handlers ───────────────────────────────────────────────
-
-  /**
-   * Save 1 scan history entry
-   */
-  ipcMain.handle('fb:saveScanLog', async (_event, params: {
-    accountId: string; tabId?: string; tabName?: string; scanType: string; input: string;
-    status: 'success' | 'error'; itemsCount?: number;
-    error?: string; requestPayload?: string;
-    responsePreview?: string; requestHeaders?: string; responseHeaders?: string;
-    docId?: string; threadCount?: number;
-  }) => {
-    try {
-      const internalId = resolveInternalId(params.accountId);
-      const { FacebookScanLogService } = require('../../../src/services/facebook/scan/FacebookScanLogService');
-      FacebookScanLogService.init();
-      const id = FacebookScanLogService.save({
-        accountId: internalId,
-        tabId: params.tabId || '',
-        tabName: params.tabName || '',
-        scanType: params.scanType,
-        input: params.input,
-        status: params.status,
-        itemsCount: params.itemsCount || 0,
-        error: params.error || '',
-        requestPayload: params.requestPayload || '{}',
-        responsePreview: params.responsePreview || '',
-        requestHeaders: params.requestHeaders || '',
-        responseHeaders: params.responseHeaders || '',
-        docId: params.docId || '',
-        threadCount: params.threadCount || 1,
-        createdAt: Date.now(),
-      });
-      return { success: true, id };
-    } catch (err: any) {
-      return { success: false, error: err.message };
-    }
-  });
-
-  /**
-   * Get scan history
-   */
-  ipcMain.handle('fb:getScanLogs', async (_event, params: {
-    accountId: string; tabId?: string; limit?: number; offset?: number;
-  }) => {
-    try {
-      const internalId = resolveInternalId(params.accountId);
-      const { FacebookScanLogService } = require('../../../src/services/facebook/scan/FacebookScanLogService');
-      const result = FacebookScanLogService.getList(internalId, params.tabId, params.limit || 50, params.offset || 0);
-      return { success: true, ...result };
-    } catch (err: any) {
-      return { success: false, logs: [], total: 0, error: err.message };
-    }
-  });
-
-  ipcMain.handle('fb:scanResetCache', async () => {
-    try {
-      const { FacebookScanService } = require('../../../src/services/facebook/scan/FacebookScanService');
-      const service = FacebookScanService.getInstance();
-      service.clearCache();
-      return { success: true };
-    } catch (err: any) {
-      return { success: false, error: err.message };
-    }
-  });
-
-  // ─── Scan Tab Handlers ────────────────────────────────────────────────
-
-  /**
-   * Save / update a tab
-   */
-  ipcMain.handle('fb:scanSaveTab', async (_event, params: {
-    id: string; accountId: string; name: string; scanType: string;
-    config: string; status?: string; itemsCount?: number;
-  }) => {
-    try {
-      const internalId = resolveInternalId(params.accountId);
-      const { FacebookScanTabService } = require('../../../src/services/facebook/scan/FacebookScanTabService');
-      FacebookScanTabService.init();
-      // Preserve original created_at if tab already exists
-      const existing = FacebookScanTabService.getTab(params.id);
-      const ok = FacebookScanTabService.saveTab({
-        id: params.id,
-        accountId: internalId,
-        name: params.name,
-        scanType: params.scanType,
-        config: params.config,
-        status: (params.status as any) || 'active',
-        itemsCount: params.itemsCount || 0,
-        createdAt: existing?.createdAt || Date.now(),
-        updatedAt: Date.now(),
-      });
-      return { success: ok };
-    } catch (err: any) {
-      return { success: false, error: err.message };
-    }
-  });
-
-  /**
-   * Get the list of tabs
-   */
-  ipcMain.handle('fb:scanGetTabs', async (_event, params: {
-    accountId: string; status?: string; limit?: number; offset?: number;
-  }) => {
-    try {
-      const internalId = resolveInternalId(params.accountId);
-      const { FacebookScanTabService } = require('../../../src/services/facebook/scan/FacebookScanTabService');
-      const result = FacebookScanTabService.getTabs(internalId, params.status as any, params.limit, params.offset);
-      return { success: true, ...result };
-    } catch (err: any) {
-      return { success: false, tabs: [], total: 0, error: err.message };
-    }
-  });
-
-  /**
-   * Get 1 tab
-   */
-  ipcMain.handle('fb:scanGetTab', async (_event, params: { id: string }) => {
-    try {
-      const { FacebookScanTabService } = require('../../../src/services/facebook/scan/FacebookScanTabService');
-      const tab = FacebookScanTabService.getTab(params.id);
-      return { success: !!tab, tab };
-    } catch (err: any) {
-      return { success: false, error: err.message };
-    }
-  });
-
-  /**
-   * Update the tab status (active/archived/deleted)
-   */
-  ipcMain.handle('fb:scanUpdateTabStatus', async (_event, params: { id: string; status: string }) => {
-    try {
-      const { FacebookScanTabService } = require('../../../src/services/facebook/scan/FacebookScanTabService');
-      const ok = FacebookScanTabService.updateTabStatus(params.id, params.status as any);
-      return { success: ok };
-    } catch (err: any) {
-      return { success: false, error: err.message };
-    }
-  });
-
-  /**
-   * Permanently delete the tab + data + request logs
-   */
-  ipcMain.handle('fb:scanDeleteTab', async (_event, params: { id: string }) => {
-    try {
-      const { FacebookScanTabService } = require('../../../src/services/facebook/scan/FacebookScanTabService');
-      const ok = FacebookScanTabService.deleteTab(params.id);
-      return { success: ok };
-    } catch (err: any) {
-      return { success: false, error: err.message };
-    }
-  });
-
-  /**
-   * Update updated_at for the tab (moves it to the top of the list)
-   */
-  ipcMain.handle('fb:scanTouchTab', async (_event, params: { id: string }) => {
-    try {
-      const { FacebookScanTabService } = require('../../../src/services/facebook/scan/FacebookScanTabService');
-      const ok = FacebookScanTabService.touchTab(params.id);
-      return { success: ok };
-    } catch (err: any) {
-      return { success: false, error: err.message };
-    }
-  });
-
-  /**
-   * Save the data for the tab
-   */
-  ipcMain.handle('fb:scanSaveTabData', async (_event, params: {
-    tabId: string; items: any[]; pageInfo: { endCursor: string | null; hasNextPage: boolean };
-  }) => {
-    try {
-      const { FacebookScanTabService } = require('../../../src/services/facebook/scan/FacebookScanTabService');
-      const id = FacebookScanTabService.saveTabData(params.tabId, params.items, params.pageInfo);
-      return { success: true, id };
-    } catch (err: any) {
-      return { success: false, error: err.message };
-    }
-  });
-
-  /**
-   * Get the saved data for the tab (items + pageInfo from the latest scan)
-   */
-  ipcMain.handle('fb:scanGetTabData', async (_event, params: { tabId: string }) => {
-    try {
-      const { FacebookScanTabService } = require('../../../src/services/facebook/scan/FacebookScanTabService');
-      const rows = FacebookScanTabService.getTabData(params.tabId, 1);
-      if (rows.length > 0) {
-        const latest = rows[0];
-        return {
-          success: true,
-          items: JSON.parse(latest.items || '[]'),
-          pageInfo: JSON.parse(latest.page_info || '{}'),
-        };
-      }
-      return { success: true, items: [], pageInfo: { endCursor: null, hasNextPage: false } };
-    } catch (err: any) {
-      return { success: false, items: [], pageInfo: { endCursor: null, hasNextPage: false }, error: err.message };
-    }
-  });
-
-  /**
-   * Save request logs for the tab
-   */
-  ipcMain.handle('fb:scanSaveRequestLog', async (_event, params: {
-    tabId: string; requestPayload: string; responsePreview: string;
-    requestHeaders?: string; responseHeaders?: string;
-    status: string; error?: string; itemsCount?: number;
-  }) => {
-    try {
-      const { FacebookScanTabService } = require('../../../src/services/facebook/scan/FacebookScanTabService');
-      const id = FacebookScanTabService.saveRequestLog(params.tabId, {
-        requestPayload: params.requestPayload,
-        responsePreview: params.responsePreview,
-        status: params.status as any,
-        error: params.error,
-        itemsCount: params.itemsCount,
-      });
-      return { success: true, id };
-    } catch (err: any) {
-      return { success: false, error: err.message };
-    }
-  });
-
-  /**
-   * Get the request logs of the tab
-   */
-  ipcMain.handle('fb:scanGetRequestLogs', async (_event, params: { tabId: string; limit?: number; offset?: number }) => {
-    try {
-      const { FacebookScanTabService } = require('../../../src/services/facebook/scan/FacebookScanTabService');
-      const result = FacebookScanTabService.getRequestLogs(params.tabId, params.limit, params.offset);
-      return { success: true, ...result };
-    } catch (err: any) {
-      return { success: false, logs: [], total: 0, error: err.message };
-    }
-  });
-
-  /**
-   * Scan statistics
-   */
-  ipcMain.handle('fb:scanGetStats', async (_event, params: { accountId: string }) => {
-    try {
-      const internalId = resolveInternalId(params.accountId);
-      const { FacebookScanTabService } = require('../../../src/services/facebook/scan/FacebookScanTabService');
-      const stats = FacebookScanTabService.getStats(internalId);
-      return { success: true, ...stats };
-    } catch (err: any) {
-      return { success: false, error: err.message };
     }
   });
 

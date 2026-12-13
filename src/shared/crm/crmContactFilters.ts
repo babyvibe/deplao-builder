@@ -9,6 +9,7 @@
  * Pure (no DB, no React). Test: src/__tests__/crm/crmContactFilters.test.ts.
  */
 import { localDayKey } from '../analytics/localTimeBuckets';
+import { groupChosenLabels } from './labelGroups';
 
 export type CRMGenderFilter = 'all' | 'male' | 'female' | 'unknown';
 export type CRMBirthdayFilter = 'all' | 'has_birthday' | 'no_birthday' | 'today' | 'this_week' | 'this_month';
@@ -18,6 +19,12 @@ export interface CRMContactFilters {
   zaloLabelConversations?: string[][];
   /** Selected Local labels; a contact must have all of them. */
   localLabelIds?: number[];
+  /**
+   * Chosen labels grouped by name. A contact must match EVERY group (AND across names) and matches a group when it has
+   * ANY label of it (OR inside): one of `localIds` (Deplao) or one of `zaloConversations` (conversation list of the group's Zalo labels).
+   * A group with neither matches nothing. Replaces the two legacy fields above (still honoured).
+   */
+  labelGroups?: Array<{ localIds?: number[]; zaloConversations?: string[] }>;
   hasPhone?: boolean;
   hasNotes?: boolean;
   gender?: CRMGenderFilter;
@@ -55,23 +62,31 @@ const pad2 = (value: number) => String(value).padStart(2, '0');
 
 export function hasCRMContactFilters(filters: CRMContactFilters | null | undefined): boolean {
   if (!filters) return false;
-  return !!(filters.zaloLabelConversations?.length || filters.localLabelIds?.length || filters.hasPhone || filters.hasNotes
+  return !!(filters.zaloLabelConversations?.length || filters.localLabelIds?.length || filters.labelGroups?.length || filters.hasPhone || filters.hasNotes
     || (filters.gender && filters.gender !== 'all') || (filters.birthday && filters.birthday !== 'all'));
 }
 
 /** Filter sent to getCRMContacts from the Contacts page state; `undefined` when nothing is filtered. */
 export function buildCRMContactFilters(
   state: CRMFilterState,
-  zaloLabels: ReadonlyArray<{ id: number; conversations?: readonly string[] | null }>,
+  zaloLabels: ReadonlyArray<{ id: number; text?: string; conversations?: readonly string[] | null }>,
   now: Date = new Date(),
+  localLabels: ReadonlyArray<{ id: number; name: string }> = [],
 ): CRMContactFilters | undefined {
   const filters: CRMContactFilters = {};
-  if (state.filterLabelIds.length > 0) {
-    // Label not loaded / deleted → empty list → no contact matches (same as the old filter)
-    filters.zaloLabelConversations = state.filterLabelIds.map(id =>
-      (zaloLabels.find(label => label.id === id)?.conversations || []).map(String));
+  if (state.filterLabelIds.length > 0 || state.filterLocalLabelIds.length > 0) {
+    const groups = groupChosenLabels(
+      { deplao: state.filterLocalLabelIds, zalo: state.filterLabelIds },
+      localLabels,
+      zaloLabels.map(label => ({ id: label.id, name: label.text ?? '' })),
+    );
+    // Zalo label not loaded / deleted → empty list → that group matches no contact (same as the old filter)
+    filters.labelGroups = groups.map(group => ({
+      localIds: group.deplaoIds,
+      zaloConversations: Array.from(new Set(group.zaloIds.flatMap(id =>
+        (zaloLabels.find(label => label.id === id)?.conversations || []).map(String)))),
+    }));
   }
-  if (state.filterLocalLabelIds.length > 0) filters.localLabelIds = [...state.filterLocalLabelIds];
   if (state.filterContactTypes.includes('has_phone')) filters.hasPhone = true;
   if (state.filterContactTypes.includes('has_notes')) filters.hasNotes = true;
   if (state.filterGender !== 'all') filters.gender = state.filterGender;
@@ -149,6 +164,10 @@ export function createCRMContactFilter(
   if (!filters || !hasCRMContactFilters(filters)) return null;
   const labelSets = (filters.zaloLabelConversations || []).map(list => new Set((list || []).map(String)));
   const localIds = (filters.localLabelIds || []).map(Number).filter(Number.isFinite);
+  const groups = (filters.labelGroups || []).map(group => ({
+    localIds: (group.localIds || []).map(Number).filter(Number.isFinite),
+    zalo: new Set((group.zaloConversations || []).map(String)),
+  }));
   const gender = filters.gender && filters.gender !== 'all' ? filters.gender : null;
   const birthday = birthdayMatcher(filters.birthday, dateFromKey(filters.today, now));
   return (row) => {
@@ -161,6 +180,13 @@ export function createCRMContactFilter(
     if (localIds.length > 0) {
       const own = new Set(Array.from(lookups.localLabelsOf?.(id) ?? [], Number));
       if (!localIds.every(labelId => own.has(labelId))) return false;
+    }
+    if (groups.length > 0) {
+      const groupKey = row.contact_type === 'group' ? `g${id}` : null;
+      const own = groups.some(g => g.localIds.length > 0) ? new Set(Array.from(lookups.localLabelsOf?.(id) ?? [], Number)) : null;
+      const ok = groups.every(g => g.zalo.has(id) || (groupKey !== null && g.zalo.has(groupKey))
+        || (own !== null && g.localIds.some(labelId => own.has(labelId))));
+      if (!ok) return false;
     }
     if (filters.hasPhone && !row.phone) return false;
     if (filters.hasNotes && !((lookups.noteCountOf?.(id) ?? 0) > 0)) return false;

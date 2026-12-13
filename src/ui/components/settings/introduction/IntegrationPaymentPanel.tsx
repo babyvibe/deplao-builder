@@ -1,5 +1,6 @@
 import React from 'react';
-import { AlertIcon, ClipboardListIcon, CreditCardIcon, DollarIcon, GlobeIcon, LightbulbIcon, PinIcon, RepeatIcon, WrenchIcon } from '@/components/common/icons';
+import { BrandLogo } from '@/components/common/brand/BrandLogo';
+import { AlertIcon, ClipboardListIcon, CreditCardIcon, GlobeIcon, LightbulbIcon, PinIcon, RepeatIcon, WrenchIcon } from '@/components/common/icons';
 import { BulletList, Card, Paragraph, SectionTitle, StepList } from './introUi';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
@@ -16,12 +17,12 @@ function Tip({ children }: { children: React.ReactNode }) {
 
 const PLATFORMS: { icon: React.ReactNode; name: string; fields: { label: string; optional?: boolean }[]; hint: string }[] = [
   {
-    icon: <CreditCardIcon className="w-4 h-4" />, name: 'Casso',
+    icon: <BrandLogo brand="casso" size={20} />, name: 'Casso',
     fields: [{ label: tr('API Key') }, { label: tr('Secret Key (webhook)'), optional: true }],
     hint: tr('Tạo API Key trong trang quản trị Casso. Test kết nối thành công sẽ hiện tên tài khoản Casso.'),
   },
   {
-    icon: <DollarIcon className="w-4 h-4" />, name: 'SePay',
+    icon: <BrandLogo brand="sepay" size={20} />, name: 'SePay',
     fields: [{ label: tr('API Key') }, { label: tr('Webhook Secret'), optional: true }],
     hint: tr('Tạo API Key trong trang quản trị SePay. Test kết nối thành công sẽ hiện tên tài khoản SePay.'),
   },
@@ -48,12 +49,12 @@ export function IntegrationPaymentPanel() {
               <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">{p.icon} {p.name}</p>
               <div className="mt-1.5 flex flex-wrap gap-1">
                 {p.fields.map(f => (
-                  <span key={f.label} className="rounded border border-border bg-card px-1.5 py-0.5 text-[10px] text-foreground">
+                  <span key={f.label} className="rounded border border-border bg-card px-1.5 py-0.5 text-10 text-foreground">
                     {f.label}{f.optional && <span className="text-muted-foreground"> {tr('· có thể để trống')}</span>}
                   </span>
                 ))}
               </div>
-              <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">{p.hint}</p>
+              <p className="mt-1.5 text-11 leading-relaxed text-muted-foreground">{p.hint}</p>
             </div>
           ))}
         </div>
@@ -91,7 +92,7 @@ export function IntegrationPaymentPanel() {
           tr('Trong hội thoại: <strong class="text-foreground">Tích hợp nhanh</strong> (nút mắt xích trên thanh tiêu đề) → Casso / SePay → <strong class="text-foreground">Lịch sử giao dịch</strong> để xem nhanh giao dịch gần nhất khi khách báo đã chuyển khoản.'),
         ]} />
         <div className="space-y-1.5 rounded-lg border border-border/50 bg-muted p-3">
-          <p className="text-[11px] font-semibold text-foreground">{trx('<0/> Ví dụ: có tiền vào → ghi sổ + báo nhóm nội bộ', { 0: <PinIcon className="w-4 h-4 inline" /> })}</p>
+          <p className="text-11 font-semibold text-foreground">{trx('<0/> Ví dụ: có tiền vào → ghi sổ + báo nhóm nội bộ', { 0: <PinIcon className="w-4 h-4 inline" /> })}</p>
           <BulletList items={[
             tr('<strong class="text-foreground">Khi nhận thanh toán</strong> — vd. <em>Nội dung CK chứa từ khóa</em> “DH” để chỉ bắt chuyển khoản cho đơn hàng.'),
             tr('<strong class="text-foreground">Ghi thêm dòng mới</strong> (Google Sheets) — thời gian, số tiền, nội dung chuyển khoản.'),

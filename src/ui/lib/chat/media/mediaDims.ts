@@ -8,6 +8,8 @@
  * If neither exists → the component uses a temporary frame, measures it when the image loads and remembers it for next time (it is off only once).
  */
 
+import { rem } from '@/lib/app/uiScale';
+
 export interface MediaDims {
   w: number;
   h: number;
@@ -139,15 +141,15 @@ export function fitMediaBox(
   };
 }
 
-/** Maximum image width in the chat (px, does not scale with the font size). */
+/** Maximum image width in the chat (px at the 16 px root; the bubble renders it with rem()). */
 export const MEDIA_MAX_WIDTH = 320;
 
 /**
- * A photo bubble with a caption is at most as wide as the largest image (20rem = 320px at the default font size), as in Telegram (the same 430px);
- * it follows the font size the user chose but never exceeds 4/3 of the largest image, so a wide image still fills the bubble when the text is very large.
+ * A photo bubble with a caption is at most as wide as the largest image (20rem at the default font size, as in Telegram),
+ * and both follow the font size the user chose, so they grow together.
  */
-export const CAPTION_BUBBLE_MAX_WIDTH = `min(20rem, ${Math.round((MEDIA_MAX_WIDTH * 4) / 3)}px)`;
-/** Narrowest photo bubble with a caption (Telegram historyPhotoBubbleMinWidth). */
+export const CAPTION_BUBBLE_MAX_WIDTH = rem(MEDIA_MAX_WIDTH);
+/** Narrowest photo bubble with a caption (Telegram historyPhotoBubbleMinWidth), px at the 16 px root. */
 export const CAPTION_BUBBLE_MIN_WIDTH = 200;
 
 export interface CaptionMediaLayout {
@@ -168,17 +170,19 @@ const round4 = (n: number) => Math.round(n * 10000) / 10000;
  * blurred.
  *
  * The bubble width is measured by the browser from the text (not measured with JS → no jumping frame), so every value is written in CSS as
- * 100cqw = the bubble width (the frame around the image is the container). "Nếu" (if) is written in CSS: max(0px, (a - b) * 1e6) is 0 when
+ * 100cqw = the bubble width (the frame around the image is the container). An "if" is written in CSS: max(0px, (a - b) * 1e6) is 0 when
  * a ≤ b, very large when a > b. The threshold is 0.3px off the browser's 1/64px grid so the width never lands exactly on the threshold.
  */
 export function captionMediaLayout(box: MediaBox): CaptionMediaLayout {
   const { width: w, height: h } = box;
-  const limit = Math.round((w * 4) / 3) + 0.3;
-  const grows = `max(0px, (${limit}px - 100cqw) * 1000000)`;
-  const sides = `max(0px, (100cqw - ${limit}px) * 1000000)`;
+  // The box is px at the 16 px root; rem keeps the frame in step with the bubble (rem(shellWidth)).
+  // The 0.3px stays px: the threshold never lands on the 1/64 px layout grid at any whole-px root size.
+  const limit = `(${rem(Math.round((w * 4) / 3))} + 0.3px)`;
+  const grows = `max(0px, (${limit} - 100cqw) * 1000000)`;
+  const sides = `max(0px, (100cqw - ${limit}) * 1000000)`;
   return {
-    areaHeight: `min(100cqw * ${round4(h / w)}, ${h}px + ${grows})`,
-    photoWidth: `min(100cqw, ${w}px + ${grows})`,
+    areaHeight: `min(100cqw * ${round4(h / w)}, ${rem(h)} + ${grows})`,
+    photoWidth: `min(100cqw, ${rem(w)} + ${grows})`,
     fillWidth: `min(100cqw, ${sides})`,
   };
 }

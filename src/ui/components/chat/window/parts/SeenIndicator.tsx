@@ -34,14 +34,14 @@ export function SeenIndicator({ activeAccountId, activeThreadId, contactList, th
 
   return (
     <div className="px-4 pb-2 flex justify-end items-center gap-1.5">
-      <span className="text-[11px] text-muted-foreground mr-0.5">{tr('Đã xem')}</span>
+      <span className="text-11 text-muted-foreground mr-0.5">{tr('Đã xem')}</span>
       <div className="flex items-center -space-x-1">
         {shown.map((u) => (
           <div key={u.userId} title={u.name} className="w-4 h-4 rounded-full ring-1 ring-border overflow-hidden flex-shrink-0">
             {u.avatar ? (
               <img src={toLocalMediaUrl(u.avatar)} alt={u.name} className="w-full h-full object-cover" onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }} />
             ) : (
-              <PeerInitials id={u.userId} name={u.name} single className="w-full h-full text-[7px]" />
+              <PeerInitials id={u.userId} name={u.name} single className="w-full h-full text-7" />
             )}
           </div>
         ))}

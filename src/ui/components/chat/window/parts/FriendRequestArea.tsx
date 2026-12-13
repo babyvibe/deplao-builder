@@ -6,6 +6,8 @@ import FriendRequestBar from './FriendRequestBar';
 import FacebookRequestBar from './FacebookRequestBar';
 import FacebookEncryptedHistoryBar from './FacebookEncryptedHistoryBar';
 import FacebookBlockedBar from './FacebookBlockedBar';
+import IgRequestBar from '../../instagram/IgRequestBar';
+import { isIgMessageRequest } from '../../instagram/igMessageView';
 import { isFacebook } from '@/lib/channels/channelHelper';
 import type { OpenThread } from '../hooks/useOpenThread';
 import type { SenderDirectory } from '../hooks/useSenderDirectory';
@@ -21,6 +23,10 @@ export function FriendRequestArea({ activeAccountId, activeThreadId, allAccounts
   const cannotReply = String((contact as any)?.fb_cannot_reply || '');
   if (cannotReply) {
     return <FacebookBlockedBar accountId={activeAccountId} threadId={activeThreadId} reason={cannotReply} />;
+  }
+  // Instagram message request: accept / delete / block (the Messenger bar would call the Messenger API)
+  if (isIgMessageRequest(contact as any)) {
+    return <IgRequestBar accountId={activeAccountId} threadId={activeThreadId} isGroup={contact?.contact_type === 'group'} />;
   }
   // Messenger message request (people and groups): accept / delete
   if (Number((contact as any)?.fb_request) === 1) {

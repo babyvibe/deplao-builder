@@ -6,6 +6,8 @@ module.exports = {
     // tsconfig.jest.json bật isolatedModules → ts-jest chỉ transpile, không type-check từng file
     // (giảm RAM mỗi worker từ ~400 MB xuống ~100 MB, chạy nhanh hơn). Lỗi type bắt bằng `npx tsc --noEmit`.
     "^.+\\.tsx?$": ["ts-jest", { tsconfig: 'tsconfig.jest.json' }],
+    // Image assets resolve to their file name (render tests import components that import logos).
+    '^.+\\.(png|jpe?g|gif|webp|svg)$': '<rootDir>/src/__tests__/__stubs__/fileTransform.js',
   },
   testMatch: ['<rootDir>/src/__tests__/**/*.test.ts'], // Đường dẫn đến các tệp test
   moduleNameMapper: {

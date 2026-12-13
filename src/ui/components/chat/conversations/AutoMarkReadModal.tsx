@@ -7,14 +7,18 @@
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { CheckCircleIcon, CloseIcon } from '@/components/common/icons';
+import { CheckCircleIcon } from '@/components/common/icons';
 import DateInputVN from '@/components/common/inputs/DateInputVN';
 import { Spinner } from '@/components/common/PageLoading';
+import {
+  Button, Checkbox, Dialog, DialogBody, DialogClose, DialogFooter, DialogHeader, FilterChip,
+} from '@/components/ui';
 import { useAutoReadStore, AutoReadConversation } from '@/store/chat/autoReadStore';
 import {
   AUTO_READ_PRESETS, AutoReadPreset, isValidAutoReadRange, resolveAutoReadRange,
 } from '@/lib/chat/read/autoMarkRead';
 import { tr } from '../../../../shared/i18n';
+import { CHANNEL_CONFIG, getChannelLabel, type Channel } from '../../../../configs/channels/channelConfig';
 import { trx } from '@/lib/i18n/trx';
 
 interface Props {
@@ -60,12 +64,6 @@ export default function AutoMarkReadModal({ accountIds, scopeLabel, onClose }: P
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accountsKey, range.from, range.to, rangeValid, includeOthers, showJob]);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
   const startJob = () => {
     if (!matches?.length) return;
     start(matches, { syncPlatform });
@@ -80,30 +78,27 @@ export default function AutoMarkReadModal({ accountIds, scopeLabel, onClose }: P
     for (const item of matches || []) counts.set(item.channel, (counts.get(item.channel) || 0) + 1);
     return [...counts.entries()];
   }, [matches]);
-  const channelName: Record<string, string> = { zalo: 'Zalo', facebook: 'Facebook Messenger', telegram_user: 'Telegram', telegram_bot: 'Telegram Bot' };
 
+  // Closing (Esc, overlay, X, Đóng) always runs in the background when a job is running.
   return (
-    <div className="fixed inset-0 z-[9000] flex items-center justify-center p-4" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="absolute inset-0 bg-black/50 backdrop-blur-sm pointer-events-none" />
-      <div className="relative w-[480px] max-w-[96vw] bg-card border border-border rounded-2xl shadow-2xl flex flex-col overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center gap-3 px-5 py-4 border-b border-border">
+    <Dialog open onOpenChange={open => { if (!open) onClose(); }} size="md">
+      <DialogHeader>
+        <div className="flex items-center gap-3 min-w-0">
           <span className="w-9 h-9 rounded-xl bg-blue-500/15 text-blue-500 flex items-center justify-center flex-shrink-0">
             <CheckCircleIcon className="w-5 h-5" />
           </span>
           <div className="flex-1 min-w-0">
-            <p className="text-[15px] font-semibold text-foreground">{tr('Tự động đánh dấu đã đọc')}</p>
+            <p className="text-15 font-semibold text-foreground">{tr('Tự động đánh dấu đã đọc')}</p>
             <p className="text-xs text-muted-foreground truncate">{trx('Phạm vi: {{scopeLabel}}', { scopeLabel })}</p>
           </div>
-          <button type="button" onClick={onClose} title={running ? tr('Đóng - vẫn chạy nền') : tr('Đóng (Esc)')}
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors">
-            <CloseIcon className="w-4 h-4" />
-          </button>
         </div>
+        <DialogClose title={running ? tr('Đóng - vẫn chạy nền') : tr('Đóng (Esc)')} />
+      </DialogHeader>
 
+      <DialogBody className="space-y-4">
         {showJob && (running || finished) ? (
           /* ── Progress / summary ── */
-          <div className="px-5 py-5 space-y-4">
+          <div className="space-y-4">
             {running ? (
               <>
                 <div>
@@ -112,7 +107,7 @@ export default function AutoMarkReadModal({ accountIds, scopeLabel, onClose }: P
                     <span className="text-muted-foreground tabular-nums">{percent}%</span>
                   </div>
                   <div className="h-2 rounded-full bg-muted overflow-hidden">
-                    <div className="h-full bg-blue-500 transition-all duration-300" style={{ width: `${percent}%` }} />
+                    <div className="h-full bg-blue-500 transition-[width] duration-300" style={{ width: `${percent}%` }} />
                   </div>
                   <p className="mt-2 text-xs text-muted-foreground truncate">{job.current ? tr('Hội thoại: {{current}}', { current: job.current }) : tr('Đang chuẩn bị…')}</p>
                 </div>
@@ -135,47 +130,42 @@ export default function AutoMarkReadModal({ accountIds, scopeLabel, onClose }: P
             <div className="grid grid-cols-3 gap-2 text-center">
               <div className="rounded-xl border border-border px-2 py-2">
                 <p className="text-lg font-semibold text-foreground tabular-nums">{job.synced}</p>
-                <p className="text-[11px] text-muted-foreground">{tr('Đã đồng bộ nền tảng')}</p>
+                <p className="text-11 text-muted-foreground">{tr('Đã đồng bộ nền tảng')}</p>
               </div>
               <div className="rounded-xl border border-border px-2 py-2">
                 <p className="text-lg font-semibold text-foreground tabular-nums">{job.appOnly}</p>
-                <p className="text-[11px] text-muted-foreground">{tr('Chỉ trong app')}</p>
+                <p className="text-11 text-muted-foreground">{tr('Chỉ trong app')}</p>
               </div>
               <div className="rounded-xl border border-border px-2 py-2">
                 <p className={`text-lg font-semibold tabular-nums ${job.failed ? 'text-red-500' : 'text-foreground'}`}>{job.failed}</p>
-                <p className="text-[11px] text-muted-foreground">{tr('Lỗi đồng bộ')}</p>
+                <p className="text-11 text-muted-foreground">{tr('Lỗi đồng bộ')}</p>
               </div>
             </div>
             {job.errors.length > 0 && (
               <div className="rounded-xl border border-red-500/30 bg-red-500/5 px-3 py-2 max-h-28 overflow-y-auto">
                 {job.errors.slice(0, 8).map((err, i) => (
-                  <p key={i} className="text-[11.5px] text-foreground/80 truncate" title={`${err.name}: ${err.error}`}>
+                  <p key={i} className="text-11.5 text-foreground/80 truncate" title={`${err.name}: ${err.error}`}>
                     <b className="font-medium">{err.name}</b>: {err.error}
                   </p>
                 ))}
               </div>
             )}
             {running && (
-              <p className="text-[11.5px] text-muted-foreground">
+              <p className="text-11.5 text-muted-foreground">
                 {tr('Có thể đóng cửa sổ này - tiến trình vẫn chạy nền (xem tiến độ ở menu ⋮). Lỗi đồng bộ không ảnh hưởng: hội thoại vẫn được đánh dấu đã đọc trong app.')}
               </p>
             )}
           </div>
         ) : (
           /* ── Options ── */
-          <div className="px-5 py-4 space-y-4">
+          <div className="space-y-4">
             <div>
               <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">{tr('Thời gian tin nhắn cuối')}</p>
               <div className="flex flex-wrap gap-1.5">
                 {AUTO_READ_PRESETS.map(option => (
-                  <button key={option.id} type="button" onClick={() => setPreset(option.id)}
-                    className={`h-8 px-3 rounded-full text-xs font-medium border transition-colors ${
-                      preset === option.id
-                        ? 'bg-blue-600 border-blue-600 text-white-important'
-                        : 'border-border text-foreground/80 hover:bg-muted'
-                    }`}>
+                  <FilterChip key={option.id} selected={preset === option.id} onClick={() => setPreset(option.id)}>
                     {option.label}
-                  </button>
+                  </FilterChip>
                 ))}
               </div>
               {preset === 'custom' && (
@@ -194,20 +184,21 @@ export default function AutoMarkReadModal({ accountIds, scopeLabel, onClose }: P
               )}
             </div>
 
-            <div className="space-y-2">
-              <label className="flex items-start gap-2.5 cursor-pointer">
-                <input type="checkbox" checked={includeOthers} onChange={e => setIncludeOthers(e.target.checked)} className="mt-0.5 accent-blue-500 w-4 h-4" />
-                <span className="text-sm text-foreground">{tr('Gồm cả hội thoại trong "Khác (lưu trữ)"')}</span>
-              </label>
-              <label className="flex items-start gap-2.5 cursor-pointer">
-                <input type="checkbox" checked={syncPlatform} onChange={e => setSyncPlatform(e.target.checked)} className="mt-0.5 accent-blue-500 w-4 h-4" />
-                <span className="text-sm text-foreground">
-                  {trx('Đồng bộ "đã đọc" lên nền tảng<0>Zalo, Facebook, Telegram. Telegram Bot không có trạng thái đã đọc - chỉ đánh dấu trong app.</0>', { 0: <span className="block text-xs text-muted-foreground" /> })}
-                </span>
-              </label>
+            <div className="space-y-3">
+              <Checkbox
+                checked={includeOthers}
+                onCheckedChange={setIncludeOthers}
+                label={tr('Gồm cả hội thoại trong "Khác (lưu trữ)"')}
+              />
+              <Checkbox
+                checked={syncPlatform}
+                onCheckedChange={setSyncPlatform}
+                label={tr('Đồng bộ "đã đọc" lên nền tảng')}
+                description={tr('Zalo, Facebook, Telegram. Telegram Bot không có trạng thái đã đọc - chỉ đánh dấu trong app.')}
+              />
             </div>
 
-            <div className="rounded-xl border border-border bg-muted/40 px-3 py-2.5 min-h-[52px] flex items-center">
+            <div className="rounded-xl border border-border bg-muted/40 px-3 py-2.5 min-h-[3.25rem] flex items-center">
               {scanning || matches === null ? (
                 <span className="flex items-center gap-2 text-sm text-muted-foreground">{trx('<0/> Đang tìm hội thoại chưa đọc…', { 0: <Spinner size={4} /> })}</span>
               ) : matches.length === 0 ? (
@@ -216,7 +207,7 @@ export default function AutoMarkReadModal({ accountIds, scopeLabel, onClose }: P
                 <div className="min-w-0">
                   <p className="text-sm text-foreground">{trx('Tìm thấy <0>{{count}}</0> hội thoại chưa đọc', { 0: <b />, count: matches.length })}</p>
                   <p className="text-xs text-muted-foreground truncate">
-                    {byChannel.map(([channel, count]) => `${channelName[channel] || channel}: ${count}`).join(' · ')}
+                    {byChannel.map(([channel, count]) => `${channel in CHANNEL_CONFIG ? getChannelLabel(channel as Channel) : channel}: ${count}`).join(' · ')}
                     {' · '}
                     {matches.slice(0, 3).map(item => item.name).join(', ')}{matches.length > 3 ? '…' : ''}
                   </p>
@@ -225,30 +216,28 @@ export default function AutoMarkReadModal({ accountIds, scopeLabel, onClose }: P
             </div>
           </div>
         )}
+      </DialogBody>
 
-        {/* Footer */}
-        <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-border">
-          {running ? (
-            <>
-              <button type="button" onClick={stop} className="h-9 px-4 rounded-xl text-sm font-medium border border-border text-red-500 hover:bg-red-500/10 transition-colors">{tr('Dừng')}</button>
-              <button type="button" onClick={onClose} className="h-9 px-4 rounded-xl text-sm font-medium bg-blue-600 hover:bg-blue-700 text-white-important transition-colors">{tr('Chạy nền')}</button>
-            </>
-          ) : finished ? (
-            <>
-              <button type="button" onClick={() => { reset(); setShowJob(false); setMatches(null); }} className="h-9 px-4 rounded-xl text-sm font-medium border border-border text-foreground/80 hover:bg-muted transition-colors">{tr('Chạy lại')}</button>
-              <button type="button" onClick={onClose} className="h-9 px-4 rounded-xl text-sm font-medium bg-blue-600 hover:bg-blue-700 text-white-important transition-colors">{tr('Đóng')}</button>
-            </>
-          ) : (
-            <>
-              <button type="button" onClick={onClose} className="h-9 px-4 rounded-xl text-sm font-medium border border-border text-foreground/80 hover:bg-muted transition-colors">{tr('Huỷ')}</button>
-              <button type="button" onClick={startJob} disabled={!matches?.length || scanning || !rangeValid}
-                className="h-9 px-4 rounded-xl text-sm font-medium bg-blue-600 hover:bg-blue-700 text-white-important transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
-                {trx('Bắt đầu{{v1}}', { v1: matches?.length ? ` (${matches.length})` : '' })}
-              </button>
-            </>
-          )}
-        </div>
-      </div>
-    </div>
+      <DialogFooter>
+        {running ? (
+          <>
+            <Button variant="destructive" onClick={stop}>{tr('Dừng')}</Button>
+            <Button onClick={onClose}>{tr('Chạy nền')}</Button>
+          </>
+        ) : finished ? (
+          <>
+            <Button variant="secondary" onClick={() => { reset(); setShowJob(false); setMatches(null); }}>{tr('Chạy lại')}</Button>
+            <Button onClick={onClose}>{tr('Đóng')}</Button>
+          </>
+        ) : (
+          <>
+            <Button variant="secondary" onClick={onClose}>{tr('Huỷ')}</Button>
+            <Button onClick={startJob} disabled={!matches?.length || scanning || !rangeValid}>
+              {trx('Bắt đầu{{v1}}', { v1: matches?.length ? ` (${matches.length})` : '' })}
+            </Button>
+          </>
+        )}
+      </DialogFooter>
+    </Dialog>
   );
 }

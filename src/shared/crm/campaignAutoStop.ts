@@ -87,16 +87,45 @@ export function stopAfterFailuresLabel(value: unknown, opts: { strangersOnly?: u
   return tr('Tự dừng khi {{limit}} {{who}}lỗi liên tiếp{{v1}}', { limit, who, v1: campaignFlag(opts.resumeNextDay) ? tr(', mai gửi tiếp') : '' });
 }
 
+/**
+ * Bridge error codes that mean the platform has restricted the ACCOUNT itself (every further send is wasted or makes it worse), per channel.
+ * They stop the campaign at once, even when the optional "tự dừng khi N lỗi liên tiếp" threshold is off.
+ */
+export const CAMPAIGN_FATAL_CODES: Readonly<Record<string, readonly string[]>> = {
+  whatsapp: ['TEMP_BANNED'],
+  instagram: ['CHECKPOINT', 'RATE_LIMITED'],
+};
+
+/** The restriction code carried by a send error (BridgeError.code) when it is fatal for this channel; null otherwise. */
+export function campaignFatalCode(channel: unknown, error: unknown): string | null {
+  const codes = CAMPAIGN_FATAL_CODES[String(channel || '')];
+  if (!codes) return null;
+  const code = String((error as { code?: unknown } | null | undefined)?.code ?? '');
+  return codes.includes(code) ? code : null;
+}
+
+/** Status line stored with the campaign when it stops on a fatal code: "WhatsApp tạm khoá tài khoản (lỗi cuối: …)". */
+export function campaignFatalReason(code: string, lastError?: string): string {
+  const error = oneLine(lastError);
+  const shortError = error.length > MAX_ERROR_TEXT ? `${error.slice(0, MAX_ERROR_TEXT - 1)}…` : error;
+  const base = code === 'TEMP_BANNED' ? tr('WhatsApp đang tạm khoá tài khoản này')
+    : code === 'CHECKPOINT' ? tr('Instagram yêu cầu xác minh tài khoản (checkpoint)')
+    : code === 'RATE_LIMITED' ? tr('Instagram đang giới hạn tốc độ gửi của tài khoản')
+    : tr('Tài khoản bị nền tảng hạn chế');
+  return `${base}${shortError ? tr(' (lỗi cuối: {{shortError}})', { shortError }) : ''}`;
+}
+
 /** Notice when the campaign stops automatically: in-app toast (`toast`) / OS popup (`title` + `body`). */
 export function campaignAutoStopNotice(input: {
-  name?: unknown; accountName?: unknown; failures?: unknown; strangersOnly?: unknown; resumeAt?: unknown;
+  name?: unknown; accountName?: unknown; failures?: unknown; strangersOnly?: unknown; resumeAt?: unknown; reason?: unknown; fatalCode?: unknown;
 }): { title: string; body: string; toast: string } {
   const name = oneLine(input.name);
   const account = oneLine(input.accountName);
   const failures = Math.max(1, Math.round(Number(input.failures) || 0));
   const resumeAt = Number(input.resumeAt) || 0;
   const campaign = name ? tr('Chiến dịch "{{name}}"', { name }) : tr('Chiến dịch');
-  const what = failuresText(failures, input.strangersOnly);
+  // A restricted account (fatalCode) is explained by its own reason; consecutive failures by the count
+  const what = input.fatalCode && oneLine(input.reason) ? oneLine(input.reason) : failuresText(failures, input.strangersOnly);
   const resume = resumeAt > 0 ? formatAutoResumeAt(resumeAt) : '';
   return {
     title: tr('⏸ {{campaign}} đã tự dừng', { campaign }),

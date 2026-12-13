@@ -72,7 +72,7 @@ export async function markConversationRead(opts: MarkConversationReadOptions): P
     if (channel === CHANNEL.ZALO) {
       return account ? await syncZaloRead(account, threadId, threadType) : { sync: 'failed', error: tr('Không tìm thấy tài khoản') };
     }
-    if (channel === CHANNEL.TELEGRAM_USER || channel === CHANNEL.FACEBOOK) {
+    if (channel === CHANNEL.TELEGRAM_USER || channel === CHANNEL.FACEBOOK || channel === CHANNEL.WHATSAPP || channel === CHANNEL.INSTAGRAM) {
       // Read receipts tell the sender: none while "Đã xem" is hidden
       if (useChatDisplayStore.getState().hideSeen) return { sync: 'unsupported' };
       const res = await getAdapter(channel).markAsRead({ accountId, threadId });

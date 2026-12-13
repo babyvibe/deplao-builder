@@ -8,11 +8,10 @@ import { IntegrationAdapter, IntegrationConfig } from './IntegrationAdapter';
 import { KiotVietAdapter } from './adapters/KiotVietAdapter';
 import { CassoAdapter } from './adapters/CassoAdapter';
 import { SePayAdapter } from './adapters/SePayAdapter';
-import { GHNAdapter } from './adapters/GHNAdapter';
-import { GHTKAdapter } from './adapters/GHTKAdapter';
 import { HaravanAdapter } from './adapters/HaravanAdapter';
 import { SapoAdapter } from './adapters/SapoAdapter';
 import { NhanhAdapter } from './adapters/NhanhAdapter';
+import { NhanhShipAdapter } from './adapters/NhanhShipAdapter';
 import { PancakeAdapter } from './adapters/PancakeAdapter';
 import { TelegramBotAdapter } from './adapters/TelegramBotAdapter';
 import {
@@ -25,6 +24,7 @@ import {
   registerPosWebhooks, removePosWebhook,
 } from './posWebhookRegistration';
 import { isWebhookRegistrationType } from '../../shared/integrations/posWebhookTopics';
+import { isRetiredIntegrationType } from '../../shared/integrations/retiredIntegrations';
 import { tr } from '../../shared/i18n';
 
 /** Map of active adapter instances (integrationId → adapter) */
@@ -142,11 +142,10 @@ function createAdapter(config: IntegrationConfig): IntegrationAdapter {
     case 'kiotviet': return new KiotVietAdapter(config);
     case 'casso':    return new CassoAdapter(config);
     case 'sepay':    return new SePayAdapter(config);
-    case 'ghn':      return new GHNAdapter(config);
-    case 'ghtk':     return new GHTKAdapter(config);
     case 'haravan':  return new HaravanAdapter(config);
     case 'sapo':     return new SapoAdapter(config);
     case 'nhanh':    return new NhanhAdapter(config);
+    case 'nhanhship': return new NhanhShipAdapter(config);
     case 'pancake':  return new PancakeAdapter(config);
     case 'telegram_bot': return new TelegramBotAdapter(config);
     default:
@@ -183,9 +182,16 @@ function decryptCredentials(raw: string): Record<string, string> {
 
 // ─── Database helpers ─────────────────────────────────────────────────────────
 
+/**
+ * Rows of the integrations table, minus connections of removed integrations (retiredIntegrations.ts): rows saved by
+ * older versions stay in the DB but are never listed, loaded, run or matched by a webhook.
+ */
+function dbRows(): any[] {
+  return DatabaseService.getInstance().getIntegrations().filter((row: any) => !isRetiredIntegrationType(row?.type));
+}
+
 function dbListAll(): IntegrationConfig[] {
-  const rows = DatabaseService.getInstance().getIntegrations();
-  return rows.map(rowToConfig);
+  return dbRows().map(rowToConfig);
 }
 
 function rowToConfig(row: any): IntegrationConfig {
@@ -220,6 +226,13 @@ export const IntegrationRegistry = {
   initialize(): void {
     this.loadAdapters();
     this.startWebhookServer();
+    // Lazy require: NhanhShipService → IntegrationRegistry → adapter would be a static import cycle.
+    try {
+      const { NhanhShipService } = require('./nhanhship/NhanhShipService');
+      NhanhShipService.getInstance().startWhenSettled();
+    } catch (e: any) {
+      Logger.warn(`[IntegrationRegistry] Ship Nhanh start failed: ${e?.message || e}`);
+    }
     Logger.log(`[IntegrationRegistry] Initialized - ${adapterInstances.size} adapters loaded`);
   },
 
@@ -254,8 +267,7 @@ export const IntegrationRegistry = {
 
   /** Get single config (with credentials masked for security) */
   getConfig(id: string): IntegrationConfig | null {
-    const rows = DatabaseService.getInstance().getIntegrations();
-    const row = rows.find((r: any) => r.id === id);
+    const row = dbRows().find((r: any) => r.id === id);
     if (!row) return null;
     const cfg = rowToConfig(row);
     // Mask credential values: keep keys but replace values with '••••'
@@ -268,18 +280,24 @@ export const IntegrationRegistry = {
 
   /** Get config with real decrypted credentials (only for service-side use) */
   getConfigWithCredentials(id: string): IntegrationConfig | null {
-    const rows = DatabaseService.getInstance().getIntegrations();
-    const row = rows.find((r: any) => r.id === id);
+    const row = dbRows().find((r: any) => r.id === id);
     if (!row) return null;
     return rowToConfig(row);
   },
 
-  /** Save (create or update) an integration config */
-  saveConfig(config: Partial<IntegrationConfig> & { credentials: Record<string, string> }): string {
+  /**
+   * Save (create or update) an integration config.
+   * `replaceCredentials`: the given credentials replace the stored ones (to remove a key); default merges with them.
+   */
+  saveConfig(
+    config: Partial<IntegrationConfig> & { credentials: Record<string, string> },
+    opts: { replaceCredentials?: boolean } = {},
+  ): string {
+    if (isRetiredIntegrationType(config.type)) throw new Error(tr('Loại integration không hỗ trợ: {{type}}', { type: config.type }));
     const now = Date.now();
     const id = config.id || uuidv4();
     const existing = config.id ? this.getConfigWithCredentials(config.id) : null;
-    const mergedCredentials: Record<string, string> = { ...(existing?.credentials || {}) };
+    const mergedCredentials: Record<string, string> = opts.replaceCredentials ? {} : { ...(existing?.credentials || {}) };
 
     // Merge credentials safely: blank/masked values keep old credential
     for (const [k, rawVal] of Object.entries(config.credentials || {})) {
@@ -483,7 +501,7 @@ export const IntegrationRegistry = {
     if (!payments.length) {
       const pos = candidates.filter(c => isPosWebhookType(c.type));
       if (pos.length) return processPosWebhook(pos, input, pathname, body, now);
-      // Shipping (GHN / GHTK)...: no webhook verification mechanism yet, keep the old behavior, only emit the generic event (no trigger uses it).
+      // Other types (Telegram Bot...): no webhook verification mechanism yet, keep the old behavior, only emit the generic event (no trigger uses it).
       const cfg = candidates[0];
       EventBroadcaster.emit('integration:webhook', { integrationId: cfg.id, integrationType: cfg.type, url: pathname, payload: body, verified: false });
       return webhookReply(200, { success: true });

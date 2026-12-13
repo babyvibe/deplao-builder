@@ -17,6 +17,7 @@ import PhoneDisplay from '@/components/common/inputs/PhoneDisplay';
 import { AlertIcon, ChartIcon, ClipboardListIcon, CloudIcon, HardDriveIcon, ImageIcon, InboxIcon, LightningIcon, PluginIcon, PlusIcon, RefreshIcon, UsersIcon } from '@/components/common/icons';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { Dialog, DialogBody, DialogClose, DialogFooter, DialogHeader, DialogSize, DialogTitle, Input, RadioGroup, Textarea } from '@/components/ui';
 
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -69,11 +70,16 @@ function EmptyState({ icon, title, subtitle }: { icon: React.ReactNode; title: s
   );
 }
 
-function ModalWrapper({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
+function ModalWrapper({ onClose, children, size = 'md', dirty = false }: {
+  onClose: () => void;
+  children: React.ReactNode;
+  size?: DialogSize;
+  dirty?: boolean;
+}) {
   return (
-    <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4" onClick={onClose}>
+    <Dialog open onOpenChange={open => { if (!open) onClose(); }} size={size} dirty={dirty}>
       {children}
-    </div>
+    </Dialog>
   );
 }
 
@@ -92,22 +98,22 @@ function MediaThumbs({ item }: { item: QuickMessage }) {
           {f.type === 'image'
             ? <img src={toLocalMediaUrl(f.path)} alt="" className="w-full h-full object-cover" />
             : <div className="w-full h-full flex items-center justify-center bg-card">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="white" className="opacity-70"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="white" className="opacity-70"><polygon points="5 3 19 12 5 21 5 3"/></svg>
               </div>
           }
           {fi === 3 && localFiles.length > 4 && (
-            <div className="absolute inset-0 bg-black/60 flex items-center justify-center text-white text-[11px] font-bold">
+            <div className="absolute inset-0 bg-black/60 flex items-center justify-center text-white text-11 font-bold">
               +{localFiles.length - 4}
             </div>
           )}
         </div>
       ))}
       {localFiles?.filter(f => f.type === 'image').length ? (
-        <span className="self-center text-[11px] text-blue-400 bg-blue-900/30 px-1.5 py-0.5 rounded flex items-center gap-0.5"><ImageIcon className="w-4 h-4 inline" /> {localFiles.filter(f => f.type === 'image').length} {tr('ảnh')}
+        <span className="self-center text-11 text-blue-400 bg-blue-900/30 px-1.5 py-0.5 rounded flex items-center gap-0.5"><ImageIcon className="w-4 h-4 inline" /> {localFiles.filter(f => f.type === 'image').length} {tr('ảnh')}
         </span>
       ) : null}
       {localFiles?.filter(f => f.type === 'video').length ? (
-        <span className="self-center text-[11px] text-purple-400 bg-purple-900/30 px-1.5 py-0.5 rounded flex items-center gap-0.5">
+        <span className="self-center text-11 text-purple-400 bg-purple-900/30 px-1.5 py-0.5 rounded flex items-center gap-0.5">
           ▶ {localFiles.filter(f => f.type === 'video').length} {tr('video')}
         </span>
       ) : null}
@@ -135,25 +141,25 @@ function LocalMsgRow({
       <div className="flex items-start gap-3">
         {/* Drag handle */}
         <div className="pt-2 shrink-0 cursor-grab text-muted-foreground hover:text-muted-foreground select-none" title={tr('Kéo để sắp xếp')}>
-          <svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor">
+          <svg width="0.625rem" height="0.875rem" viewBox="0 0 10 14" fill="currentColor">
             <circle cx="3" cy="2.5" r="1.2"/><circle cx="7" cy="2.5" r="1.2"/>
             <circle cx="3" cy="7" r="1.2"/><circle cx="7" cy="7" r="1.2"/>
             <circle cx="3" cy="11.5" r="1.2"/><circle cx="7" cy="11.5" r="1.2"/>
           </svg>
         </div>
         <div className="pt-0.5 shrink-0">
-          <span className="bg-card text-blue-300 text-[11px] font-mono px-1.5 py-0.5 rounded border border-border whitespace-nowrap">
+          <span className="bg-card text-blue-300 text-11 font-mono px-1.5 py-0.5 rounded border border-border whitespace-nowrap">
             /{item.keyword}
           </span>
           {(item.sort_order ?? 0) > 0 && (
-            <span className="block mt-1 text-center text-[9px] text-muted-foreground font-mono">#{item.sort_order}</span>
+            <span className="block mt-1 text-center text-9 text-muted-foreground font-mono">#{item.sort_order}</span>
           )}
         </div>
         <div className="flex-1 min-w-0">
           <p className="text-sm text-foreground whitespace-pre-wrap line-clamp-2">{item.message?.title || ''}</p>
           <MediaThumbs item={item} />
           {sharedCount > 1 && (
-            <p className="mt-1.5 flex items-center gap-1 w-fit text-[11px] text-muted-foreground" title={sharedNames}>
+            <p className="mt-1.5 flex items-center gap-1 w-fit text-11 text-muted-foreground" title={sharedNames}>
               {trx('<0/> Dùng chung {{sharedCount}} tài khoản', { 0: <UsersIcon className="w-3.5 h-3.5 shrink-0" />, sharedCount })}
             </p>
           )}
@@ -161,22 +167,22 @@ function LocalMsgRow({
         {/* Actions */}
         <div className="flex items-center gap-0.5 shrink-0">
           <button onClick={onToggleActive} title={isActive ? tr('Tắt') : tr('Bật')}
-            className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${isActive ? 'text-green-400 hover:bg-green-500/10' : 'text-muted-foreground hover:bg-muted hover:text-muted-foreground'}`}>
+            className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${isActive ? 'text-green-400 hover:bg-green-500/10' : 'text-muted-foreground hover:bg-muted hover:text-muted-foreground'} press-sm`}>
             {isActive
-              ? <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="12" cy="12" r="10"/><polyline points="9 12 11 14 15 10"/></svg>
-              : <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/></svg>
+              ? <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="12" cy="12" r="10"/><polyline points="9 12 11 14 15 10"/></svg>
+              : <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/></svg>
             }
           </button>
           <button onClick={onEdit} title={tr('Sửa')}
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-blue-400 hover:bg-blue-500/10 transition-colors">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-blue-400 hover:bg-blue-500/10 transition-colors press-sm">
+            <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/>
               <path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/>
             </svg>
           </button>
           <button onClick={onDelete} title={tr('Xóa')}
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-red-400 hover:bg-red-500/10 transition-colors">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-red-400 hover:bg-red-500/10 transition-colors press-sm">
+            <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/>
               <path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2"/>
             </svg>
@@ -190,11 +196,11 @@ function LocalMsgRow({
             {accountAvatarUrl ? (
               <img src={accountAvatarUrl} alt="" className="w-3.5 h-3.5 rounded-full object-cover shrink-0 border border-input" />
             ) : (
-              <div className="w-3 h-3 bg-blue-600 rounded-full flex items-center justify-center text-[7px] text-white font-bold uppercase shrink-0">
+              <div className="w-3 h-3 bg-blue-600 rounded-full flex items-center justify-center text-7 text-white font-bold uppercase shrink-0">
                 {(accountName || '?').charAt(0)}
               </div>
             )}
-            <span className="text-[11px] text-muted-foreground truncate max-w-[140px]">{accountName}</span>
+            <span className="text-11 text-muted-foreground truncate max-w-[8.75rem]">{accountName}</span>
             <PhoneDisplay phone={accountPhone} className="text-xs text-muted-foreground" />
           </div>
         </div>
@@ -208,26 +214,26 @@ function ZaloMsgRow({ item, onEdit, onDelete }: { item: QuickMessage; onEdit: ()
     <div className="bg-card border border-blue-900/30 rounded-xl p-3 hover:border-blue-700/40 transition-colors">
       <div className="flex items-start gap-3">
         <div className="pt-0.5 shrink-0">
-          <span className="bg-blue-900/30 text-blue-300 text-[11px] font-mono px-1.5 py-0.5 rounded border border-blue-800/50 whitespace-nowrap">
+          <span className="bg-blue-900/30 text-blue-300 text-11 font-mono px-1.5 py-0.5 rounded border border-blue-800/50 whitespace-nowrap">
             /{item.keyword || '?'}
           </span>
         </div>
         <div className="flex-1 min-w-0">
           <p className="text-sm text-foreground whitespace-pre-wrap line-clamp-2">{item.message?.title || tr('<Không có nội dung>')}</p>
           <MediaThumbs item={item} />
-          <span className="text-[11px] text-blue-500/80 mt-1 flex items-center gap-1">{trx('<0/> Lưu trên Zalo', { 0: <CloudIcon className="w-4 h-4 inline" /> })}</span>
+          <span className="text-11 text-blue-500/80 mt-1 flex items-center gap-1">{trx('<0/> Lưu trên Zalo', { 0: <CloudIcon className="w-4 h-4 inline" /> })}</span>
         </div>
         <div className="flex items-center gap-0.5 shrink-0">
           <button onClick={onEdit} title={tr('Sửa')}
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-blue-400 hover:bg-blue-500/10 transition-colors">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-blue-400 hover:bg-blue-500/10 transition-colors press-sm">
+            <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/>
               <path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/>
             </svg>
           </button>
           <button onClick={onDelete} title={tr('Xóa')}
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-red-400 hover:bg-red-500/10 transition-colors">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-red-400 hover:bg-red-500/10 transition-colors press-sm">
+            <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/>
               <path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2"/>
             </svg>
@@ -350,22 +356,21 @@ function LocalMsgModal({
   const close = saving ? () => {} : onClose;
 
   return (
-    <ModalWrapper onClose={close}>
-      <div className="bg-card rounded-xl w-full max-w-md border border-border shadow-2xl flex flex-col max-h-[90vh]" onClick={e => e.stopPropagation()}>
-        <div className="px-5 py-3 border-b border-border flex justify-between items-center shrink-0">
-          <h3 className="text-foreground font-medium">{isEdit ? tr('Sửa tin nhắn nhanh') : tr('Thêm tin nhắn nhanh')}</h3>
-          <button onClick={close} disabled={saving} className="text-muted-foreground hover:text-foreground disabled:opacity-40">✕</button>
-        </div>
-        <div className="p-5 space-y-4 overflow-y-auto">
+    <ModalWrapper onClose={close} size="md" dirty={!isEdit && (keyword !== '' || title !== '')}>
+      <DialogHeader>
+        <DialogTitle>{isEdit ? tr('Sửa tin nhắn nhanh') : tr('Thêm tin nhắn nhanh')}</DialogTitle>
+        <DialogClose />
+      </DialogHeader>
+      <DialogBody className="p-5 space-y-4 overflow-y-auto">
           {/* Keyword */}
           <div>
             <label className="block text-xs text-muted-foreground mb-1.5 font-medium">{tr('Phím tắt (Keyword)')}</label>
             <div className="relative">
               <span className="absolute left-3 top-2 text-muted-foreground text-sm">/</span>
-              <input type="text" value={keyword}
+              <Input type="text" value={keyword}
                 onChange={e => setKeyword(e.target.value.replace(/\s/g, '').slice(0, 20))}
                 placeholder="ten_phim_tat"
-                className="w-full bg-muted text-foreground text-sm rounded-lg pl-6 pr-3 py-2 border border-input focus:border-blue-500 outline-none"
+                className="w-full pl-6 pr-3"
               />
             </div>
           </div>
@@ -373,9 +378,9 @@ function LocalMsgModal({
           {/* Content */}
           <div>
             <label className="block text-xs text-muted-foreground mb-1.5 font-medium">{tr('Nội dung tin nhắn')}</label>
-            <textarea value={title} onChange={e => setTitle(e.target.value)} rows={4}
+            <Textarea value={title} onChange={e => setTitle(e.target.value)} rows={4}
               placeholder={tr('Nhập nội dung tin nhắn nhanh...')}
-              className="w-full bg-muted text-foreground text-sm rounded-lg px-3 py-2 border border-input focus:border-blue-500 outline-none resize-none"
+              className="w-full resize-none"
             />
           </div>
 
@@ -386,7 +391,7 @@ function LocalMsgModal({
                 {trx('Media đính kèm <0>({{v1}} file)</0>', { 0: <span className="text-muted-foreground" />, v1: localMediaFiles.length + (zaloThumb ? 1 : 0) })}
               </label>
               {(localMediaFiles.length > 0 || zaloThumb) && (
-                <button onClick={() => { setLocalMediaFiles([]); setZaloMedia(null); }} className="text-[11px] text-destructive hover:text-destructive/80">{tr('Xóa tất cả')}</button>
+                <button onClick={() => { setLocalMediaFiles([]); setZaloMedia(null); }} className="text-11 text-destructive hover:text-destructive/80">{tr('Xóa tất cả')}</button>
               )}
             </div>
             {(localMediaFiles.length > 0 || zaloThumb) && (
@@ -395,9 +400,9 @@ function LocalMsgModal({
                   /* Image of an item synced from Zalo: kept on save until removed or replaced by local files */
                   <div className="relative group w-16 h-16 shrink-0" title={tr('Ảnh đồng bộ từ Zalo')}>
                     <img src={zaloThumb.thumbUrl || zaloThumb.normalUrl} alt="" className="w-full h-full rounded-xl object-cover border border-input"/>
-                    <span className="absolute bottom-0.5 left-0.5 text-[8px] bg-black/70 text-white px-1 rounded z-10">Zalo</span>
+                    <span className="absolute bottom-0.5 left-0.5 text-8 bg-black/70 text-white px-1 rounded z-10">Zalo</span>
                     <button onClick={() => setZaloMedia(null)}
-                      className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-destructive text-destructive-foreground rounded-full flex items-center justify-center text-xs font-bold shadow z-20 opacity-0 group-hover:opacity-100 transition-opacity">✕</button>
+                      className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-destructive text-destructive-foreground rounded-full flex items-center justify-center text-xs font-bold shadow z-20 opacity-0 group-hover:opacity-100 transition-opacity press-sm">✕</button>
                   </div>
                 )}
                 {localMediaFiles.map(f => (
@@ -407,36 +412,36 @@ function LocalMsgModal({
                       : <div className="w-full h-full rounded-xl border border-input bg-muted flex flex-col items-center justify-center gap-1 relative overflow-hidden">
                           <video src={toLocalMediaUrl(f.path)} className="absolute inset-0 w-full h-full object-cover opacity-50" muted/>
                           <div className="relative z-10 w-7 h-7 bg-black/60 rounded-full flex items-center justify-center">
-                            <svg width="12" height="12" viewBox="0 0 24 24" fill="white"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                            <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="white"><polygon points="5 3 19 12 5 21 5 3"/></svg>
                           </div>
                         </div>
                     }
-                    <span className="absolute bottom-0.5 left-0.5 text-[8px] bg-black/70 text-white px-1 rounded z-10">
+                    <span className="absolute bottom-0.5 left-0.5 text-8 bg-black/70 text-white px-1 rounded z-10">
                       {f.type === 'video' ? '▶' : '🖼'}
                     </span>
                     <button onClick={() => setLocalMediaFiles(p => p.filter(x => x.path !== f.path))}
-                      className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-red-500 rounded-full flex items-center justify-center text-white text-xs font-bold shadow z-20 opacity-0 group-hover:opacity-100 transition-opacity">✕</button>
+                      className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-red-500 rounded-full flex items-center justify-center text-white text-xs font-bold shadow z-20 opacity-0 group-hover:opacity-100 transition-opacity press-sm">✕</button>
                   </div>
                 ))}
               </div>
             )}
             <div className="flex items-center gap-2 flex-wrap">
               <button onClick={handlePickImages}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-muted hover:bg-accent border border-input rounded-lg text-xs text-foreground/80 hover:text-foreground transition-colors">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-muted hover:bg-accent border border-input rounded-lg text-xs text-foreground/80 hover:text-foreground transition-colors press">
+                <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>
                 </svg>
                 {tr('Thêm ảnh')}
               </button>
               <button onClick={handlePickVideos}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-muted hover:bg-accent border border-input rounded-lg text-xs text-foreground/80 hover:text-foreground transition-colors">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-muted hover:bg-accent border border-input rounded-lg text-xs text-foreground/80 hover:text-foreground transition-colors press">
+                <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
                 </svg>
                 {tr('Thêm video')}
               </button>
             </div>
-            <p className="text-[11px] text-muted-foreground mt-1.5">{tr('Ảnh/video sẽ được gửi kèm khi chọn tin nhắn nhanh này.')}</p>
+            <p className="text-11 text-muted-foreground mt-1.5">{tr('Ảnh/video sẽ được gửi kèm khi chọn tin nhắn nhanh này.')}</p>
           </div>
 
           {/* Applied accounts */}
@@ -455,21 +460,21 @@ function LocalMsgModal({
                   placeholder={tr('Chọn tài khoản áp dụng...')}
                 />
                 {selected.length === 0 && (
-                  <p className="text-[11px] text-destructive mt-1.5">{trx('<0/> Chọn ít nhất 1 tài khoản.', { 0: <AlertIcon className="w-4 h-4 inline" /> })}</p>
+                  <p className="text-11 text-destructive mt-1.5">{trx('<0/> Chọn ít nhất 1 tài khoản.', { 0: <AlertIcon className="w-4 h-4 inline" /> })}</p>
                 )}
                 {original && original.members.length > 1 && (
-                  <p className="text-[11px] text-muted-foreground mt-1.5">
+                  <p className="text-11 text-muted-foreground mt-1.5">
                     {trx('<0/> Đang dùng chung cho {{count}} tài khoản: {{v1}}.', { 0: <UsersIcon className="w-3.5 h-3.5 inline" />, count: original.members.length, v1: formatAccountNames(original.members, nameOf) })}
                   </p>
                 )}
                 {removedIds.length > 0 && (
-                  <p className="text-[11px] text-warning mt-1.5">
+                  <p className="text-11 text-warning mt-1.5">
                     {trx('<0/> Sẽ gỡ /{{keyword}} khỏi {{v1}} (đã bỏ chọn).', { 0: <AlertIcon className="w-4 h-4 inline" />, keyword: original?.keyword, v1: formatAccountNames(removedIds, nameOf) })}
                   </p>
                 )}
                 {conflictIds.length > 0 && (
                   <div className="mt-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2.5 space-y-2">
-                    <p className="text-[11px] text-warning">
+                    <p className="text-11 text-warning">
                       {trx('<0/> {{v1}} đã có /{{kw}} với nội dung khác.', { 0: <AlertIcon className="w-4 h-4 inline" />, v1: formatAccountNames(conflictIds, nameOf), kw })}
                     </p>
                     <div className="flex gap-1.5">
@@ -480,35 +485,33 @@ function LocalMsgModal({
                         <button key={opt.id} type="button" aria-pressed={conflictMode === opt.id} onClick={() => setConflictMode(opt.id)}
                           className={`flex-1 px-2.5 py-1.5 rounded-md border text-xs font-medium transition-colors ${conflictMode === opt.id
                             ? 'border-primary bg-primary/10 text-primary'
-                            : 'border-input text-muted-foreground hover:text-foreground hover:bg-muted'}`}
+                            : 'border-input text-muted-foreground hover:text-foreground hover:bg-muted'} press`}
                         >{opt.label}</button>
                       ))}
                     </div>
                     {plan.actions.length === 0 && (
-                      <p className="text-[11px] text-muted-foreground">{tr('Không còn tài khoản nào để lưu: chọn "Ghi đè" hoặc thêm tài khoản khác.')}</p>
+                      <p className="text-11 text-muted-foreground">{tr('Không còn tài khoản nào để lưu: chọn "Ghi đè" hoặc thêm tài khoản khác.')}</p>
                     )}
                   </div>
                 )}
                 {untouchedIds.length > 0 && (
-                  <p className="text-[11px] text-muted-foreground mt-1.5">
+                  <p className="text-11 text-muted-foreground mt-1.5">
                     {trx('Cũng có /{{kw}} ở {{v1}}: không thay đổi.', { kw, v1: formatAccountNames(untouchedIds, nameOf) })}
                   </p>
                 )}
-                <p className="text-[11px] text-muted-foreground mt-1.5 italic">{tr('* Tin nhắn nhanh được lưu riêng cho từng tài khoản được chọn.')}</p>
+                <p className="text-11 text-muted-foreground mt-1.5 italic">{tr('* Tin nhắn nhanh được lưu riêng cho từng tài khoản được chọn.')}</p>
               </>
             )}
           </div>
-        </div>
-
-        <div className="px-5 py-3 border-t border-border flex justify-end gap-2 shrink-0">
+      </DialogBody>
+      <DialogFooter>
           <button onClick={close} disabled={saving} className="px-4 py-2 text-muted-foreground hover:text-foreground text-sm disabled:opacity-40">{tr('Hủy')}</button>
           <button onClick={handleSave} disabled={!valid}
-            className="px-4 py-2 bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-medium rounded-lg disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-2">
+            className="px-4 py-2 bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-medium rounded-lg disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-2 press">
             {saving && <span className="w-3.5 h-3.5 border-2 border-primary-foreground/30 border-t-primary-foreground rounded-full animate-spin" />}
             {saving ? tr('Đang lưu...') : isEdit ? tr('Lưu thay đổi') : (upsertCount > 1 ? tr('Lưu ({{upsertCount}} tài khoản)', { upsertCount }) : tr('Lưu'))}
           </button>
-        </div>
-      </div>
+      </DialogFooter>
     </ModalWrapper>
   );
 }
@@ -539,13 +542,12 @@ function ZaloMsgModal({ initialData, accountName, onClose, onSave }: {
   };
 
   return (
-    <ModalWrapper onClose={onClose}>
-      <div className="bg-card rounded-xl w-full max-w-md border border-border shadow-2xl flex flex-col max-h-[90vh]" onClick={e => e.stopPropagation()}>
-        <div className="px-5 py-3 border-b border-border flex justify-between items-center shrink-0">
-          <h3 className="text-foreground font-medium">{isEdit ? tr('Sửa trên Zalo') : tr('Thêm lên Zalo')}</h3>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground">✕</button>
-        </div>
-        <div className="p-5 space-y-4 overflow-y-auto">
+    <ModalWrapper onClose={onClose} size="md">
+      <DialogHeader>
+        <DialogTitle>{isEdit ? tr('Sửa trên Zalo') : tr('Thêm lên Zalo')}</DialogTitle>
+        <DialogClose />
+      </DialogHeader>
+      <DialogBody className="p-5 space-y-4 overflow-y-auto">
           <div className="flex items-center gap-2 bg-blue-900/20 rounded-lg px-3 py-2 border border-blue-800/30">
             <span className="text-blue-400"><CloudIcon className="w-4 h-4" /></span>
             <p className="text-xs text-blue-300">{trx('Tài khoản: <0>{{accountName}}</0>', { 0: <strong />, accountName })}</p>
@@ -554,17 +556,17 @@ function ZaloMsgModal({ initialData, accountName, onClose, onSave }: {
             <label className="block text-xs text-muted-foreground mb-1.5 font-medium">{tr('Phím tắt (Keyword)')}</label>
             <div className="relative">
               <span className="absolute left-3 top-2 text-muted-foreground text-sm">/</span>
-              <input type="text" value={keyword}
+              <Input type="text" value={keyword}
                 onChange={e => setKeyword(e.target.value.replace(/\s/g, '').slice(0, 20))}
                 placeholder="ten_phim_tat"
-                className="w-full bg-muted text-foreground text-sm rounded-lg pl-6 pr-3 py-2 border border-input focus:border-blue-500 outline-none"
+                className="w-full pl-6 pr-3"
               />
             </div>
           </div>
           <div>
             <label className="block text-xs text-muted-foreground mb-1.5 font-medium">{tr('Nội dung tin nhắn')}</label>
-            <textarea value={title} onChange={e => setTitle(e.target.value)} rows={4} placeholder={tr('Nhập nội dung...')}
-              className="w-full bg-muted text-foreground text-sm rounded-lg px-3 py-2 border border-input focus:border-blue-500 outline-none resize-none"
+            <Textarea value={title} onChange={e => setTitle(e.target.value)} rows={4} placeholder={tr('Nhập nội dung...')}
+              className="w-full resize-none"
             />
           </div>
           <div>
@@ -573,28 +575,27 @@ function ZaloMsgModal({ initialData, accountName, onClose, onSave }: {
               <div className="relative inline-block">
                 <img src={mediaPreview} alt={tr('preview')} className="w-24 h-24 rounded-xl object-cover border border-input"/>
                 <button onClick={() => { setMediaPath(undefined); setMediaPreview(undefined); }}
-                  className="absolute -top-2 -right-2 w-6 h-6 bg-red-500 rounded-full flex items-center justify-center text-white text-xs font-bold shadow">✕</button>
+                  className="absolute -top-2 -right-2 w-6 h-6 bg-red-500 rounded-full flex items-center justify-center text-white text-xs font-bold shadow press-sm">✕</button>
               </div>
             ) : (
               <button onClick={handlePickImage}
-                className="flex items-center gap-2 px-3 py-2 bg-muted hover:bg-accent border border-input rounded-xl text-sm text-foreground/80 hover:text-foreground transition-colors">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                className="flex items-center gap-2 px-3 py-2 bg-muted hover:bg-accent border border-input rounded-xl text-sm text-foreground/80 hover:text-foreground transition-colors press">
+                <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>
                 </svg>
                 {tr('Thêm ảnh')}
               </button>
             )}
           </div>
-        </div>
-        <div className="px-5 py-3 border-t border-border flex justify-end gap-2 shrink-0">
+      </DialogBody>
+      <DialogFooter>
           <button onClick={onClose} className="px-4 py-2 text-muted-foreground hover:text-foreground text-sm">{tr('Hủy')}</button>
           <button
             onClick={() => onSave({ keyword: keyword.trim(), title: title.trim(), mediaPath, itemId: isEdit ? initialData!.id : undefined })}
             disabled={!valid}
-            className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium rounded-lg disabled:opacity-40"
+            className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium rounded-lg disabled:opacity-40 press"
           >{isEdit ? tr('Cập nhật') : tr('Thêm lên Zalo')}</button>
-        </div>
-      </div>
+      </DialogFooter>
     </ModalWrapper>
   );
 }
@@ -621,13 +622,12 @@ function CloneMsgModal({ accounts, onClose, onSave }: {
   const valid = source && target && source !== target;
 
   return (
-    <ModalWrapper onClose={onClose}>
-      <div className="bg-card rounded-xl w-full max-w-sm border border-border shadow-2xl" onClick={e => e.stopPropagation()}>
-        <div className="px-5 py-3 border-b border-border flex justify-between items-center">
-          <h3 className="text-foreground font-medium">{tr('Sao chép tin nhắn nhanh')}</h3>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground">✕</button>
-        </div>
-        <div className="p-5 space-y-4">
+    <ModalWrapper onClose={onClose} size="sm">
+      <DialogHeader>
+        <DialogTitle>{tr('Sao chép tin nhắn nhanh')}</DialogTitle>
+        <DialogClose />
+      </DialogHeader>
+      <DialogBody className="p-5 space-y-4">
           <p className="text-xs text-muted-foreground bg-muted rounded-lg px-3 py-2 border border-input">{trx('<0/> Sao chép tin nhắn nhanh Local từ tài khoản nguồn sang đích.', { 0: <ClipboardListIcon className="w-4 h-4 inline" /> })}
           </p>
           <div>
@@ -644,31 +644,22 @@ function CloneMsgModal({ accounts, onClose, onSave }: {
           </div>
           <div>
             <label className="block text-xs text-muted-foreground mb-2 font-medium">{tr('Chế độ sao chép')}</label>
-            <div className="space-y-2">
-              <label className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-colors ${mode === 'add' ? 'border-blue-500 bg-blue-500/10' : 'border-input hover:border-border-strong'}`}>
-                <input type="radio" name="clone-mode" value="add" checked={mode === 'add'} onChange={() => setMode('add')} className="mt-0.5 accent-blue-500" />
-                <div>
-                  <p className="text-sm font-semibold text-foreground">{tr('➕ Thêm mới')}</p>
-                  <p className="text-xs text-muted-foreground mt-0.5">{tr('Chỉ thêm keyword chưa có ở đích. Không ghi đè.')}</p>
-                </div>
-              </label>
-              <label className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-colors ${mode === 'replace' ? 'border-red-500 bg-red-500/10' : 'border-input hover:border-border-strong'}`}>
-                <input type="radio" name="clone-mode" value="replace" checked={mode === 'replace'} onChange={() => setMode('replace')} className="mt-0.5 accent-red-500" />
-                <div>
-                  <p className="text-sm font-semibold text-red-300">{trx('<0/> Thay thế (Ghi đè)', { 0: <RefreshIcon className="w-4 h-4 inline" /> })}</p>
-                  <p className="text-xs text-muted-foreground mt-0.5">{tr('Trùng keyword sẽ bị ghi đè bởi bản từ nguồn.')}</p>
-                </div>
-              </label>
-            </div>
+            <RadioGroup
+              value={mode}
+              onChange={v => setMode(v as 'add' | 'replace')}
+              options={[
+                { value: 'add', label: tr('➕ Thêm mới'), description: tr('Chỉ thêm keyword chưa có ở đích. Không ghi đè.') },
+                { value: 'replace', label: trx('<0/> Thay thế (Ghi đè)', { 0: <RefreshIcon className="w-4 h-4 inline" /> }), description: tr('Trùng keyword sẽ bị ghi đè bởi bản từ nguồn.') },
+              ]}
+            />
           </div>
-        </div>
-        <div className="px-5 py-3 border-t border-border flex justify-end gap-2">
+      </DialogBody>
+      <DialogFooter>
           <button onClick={onClose} className="px-4 py-2 text-muted-foreground hover:text-foreground text-sm">{tr('Hủy')}</button>
           <button onClick={() => onSave(source, target, mode)} disabled={!valid}
-            className={`px-4 py-2 text-white text-sm font-medium rounded-lg disabled:opacity-40 ${mode === 'replace' ? 'bg-red-600 hover:bg-red-500' : 'bg-blue-600 hover:bg-blue-500'}`}
+            className={`px-4 py-2 text-white text-sm font-medium rounded-lg disabled:opacity-40 ${mode === 'replace' ? 'bg-red-600 hover:bg-red-500' : 'bg-blue-600 hover:bg-blue-500'} press`}
           >{mode === 'replace' ? <>{trx('<0/> Thay thế', { 0: <RefreshIcon className="w-4 h-4 inline" /> })}</> : <>{trx('<0/> Thêm mới', { 0: <PlusIcon className="w-4 h-4 inline" /> })}</>}</button>
-        </div>
-      </div>
+      </DialogFooter>
     </ModalWrapper>
   );
 }
@@ -678,13 +669,12 @@ function SyncModal({ accountName, zaloCount, onClose, onSave }: {
   accountName: string; zaloCount: number; onClose: () => void; onSave: (mode: 'replace' | 'merge') => void;
 }) {
   return (
-    <ModalWrapper onClose={onClose}>
-      <div className="bg-card rounded-xl w-full max-w-sm border border-border shadow-2xl" onClick={e => e.stopPropagation()}>
-        <div className="px-5 py-3 border-b border-border flex justify-between items-center">
-          <h3 className="text-foreground font-medium">{tr('Đồng bộ Zalo → Local')}</h3>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground">✕</button>
-        </div>
-        <div className="p-5 space-y-3">
+    <ModalWrapper onClose={onClose} size="sm">
+      <DialogHeader>
+        <DialogTitle>{tr('Đồng bộ Zalo → Local')}</DialogTitle>
+        <DialogClose />
+      </DialogHeader>
+      <DialogBody className="p-5 space-y-3">
           <div className="bg-blue-900/20 rounded-lg px-3 py-2.5 border border-blue-800/30 space-y-0.5">
             <p className="text-xs text-blue-300">{trx('<0/> Tài khoản: <1>{{accountName}}</1>', { 0: <CloudIcon className="w-4 h-4 inline" />, 1: <strong />, accountName })}</p>
             <p className="text-xs text-blue-300">{trx('<0/> Số tin nhắn sẽ đồng bộ: <1>{{zaloCount}}</1>', { 0: <ChartIcon className="w-4 h-4 inline" />, 1: <strong />, zaloCount })}</p>
@@ -700,11 +690,10 @@ function SyncModal({ accountName, zaloCount, onClose, onSave }: {
             <p className="text-sm font-semibold text-red-300">{trx('<0/> Thay thế hoàn toàn (Replace)', { 0: <RefreshIcon className="w-4 h-4 inline" /> })}</p>
             <p className="text-xs text-muted-foreground mt-0.5">{tr('Xóa toàn bộ Local của tài khoản này và thay bằng dữ liệu từ Zalo.')}</p>
           </button>
-        </div>
-        <div className="px-5 py-3 border-t border-border flex justify-end">
+      </DialogBody>
+      <DialogFooter>
           <button onClick={onClose} className="px-4 py-2 text-muted-foreground hover:text-foreground text-sm">{tr('Hủy')}</button>
-        </div>
-      </div>
+      </DialogFooter>
     </ModalWrapper>
   );
 }
@@ -724,13 +713,12 @@ function DeleteSharedModal({ item, copies, nameOf, onClose, onDelete }: {
   };
   const close = busy ? () => {} : onClose;
   return (
-    <ModalWrapper onClose={close}>
-      <div className="bg-card rounded-xl w-full max-w-sm border border-border shadow-2xl" onClick={e => e.stopPropagation()}>
-        <div className="px-5 py-3 border-b border-border flex justify-between items-center">
-          <h3 className="text-foreground font-medium">{trx('Xóa tin nhắn nhanh /{{keyword}}?', { keyword: item.keyword })}</h3>
-          <button onClick={close} disabled={busy} className="text-muted-foreground hover:text-foreground disabled:opacity-40">✕</button>
-        </div>
-        <div className="p-5 space-y-3">
+    <ModalWrapper onClose={close} size="sm">
+      <DialogHeader>
+        <DialogTitle>{trx('Xóa tin nhắn nhanh /{{keyword}}?', { keyword: item.keyword })}</DialogTitle>
+        <DialogClose />
+      </DialogHeader>
+      <DialogBody className="p-5 space-y-3">
           <p className="text-xs text-muted-foreground bg-muted rounded-lg px-3 py-2.5 border border-input">
             {trx('<0/> Đang dùng chung cho <1>{{count}} tài khoản</1>:', { 0: <UsersIcon className="w-4 h-4 inline" />, 1: <strong className="text-foreground" />, count: copies.length })} {formatAccountNames(copies.map(c => c.owner_zalo_id), nameOf, 5)}.
           </p>
@@ -744,11 +732,10 @@ function DeleteSharedModal({ item, copies, nameOf, onClose, onDelete }: {
             <p className="text-sm font-semibold text-destructive">{trx('Xóa ở cả {{count}} tài khoản', { count: copies.length })}</p>
             <p className="text-xs text-muted-foreground mt-0.5">{tr('Hành động này không thể hoàn tác.')}</p>
           </button>
-        </div>
-        <div className="px-5 py-3 border-t border-border flex justify-end">
+      </DialogBody>
+      <DialogFooter>
           <button onClick={close} disabled={busy} className="px-4 py-2 text-muted-foreground hover:text-foreground text-sm disabled:opacity-40">{tr('Hủy')}</button>
-        </div>
-      </div>
+      </DialogFooter>
     </ModalWrapper>
   );
 }
@@ -756,16 +743,18 @@ function DeleteSharedModal({ item, copies, nameOf, onClose, onDelete }: {
 // ─── Help Modal ───────────────────────────────────────────────────────────────
 function HelpModal({ onClose }: { onClose: () => void }) {
   return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[60]" onClick={onClose}>
-      <div className="bg-card rounded-xl border border-border p-6 max-w-lg w-full mx-4 shadow-2xl relative" onClick={e => e.stopPropagation()}>
-        <button onClick={onClose} className="absolute top-4 right-4 text-muted-foreground hover:text-foreground">✕</button>
-        <h3 className="text-lg font-bold text-foreground mb-4">{trx('<0/> Hướng dẫn - Tin nhắn nhanh', { 0: <LightningIcon className="w-4 h-4 inline" /> })}</h3>
+    <Dialog open onOpenChange={open => { if (!open) onClose(); }} size="lg">
+      <DialogHeader>
+        <DialogTitle>{trx('<0/> Hướng dẫn - Tin nhắn nhanh', { 0: <LightningIcon className="w-4 h-4 inline" /> })}</DialogTitle>
+        <DialogClose />
+      </DialogHeader>
+      <DialogBody>
 
         {/* Comparison table */}
         <div className="grid grid-cols-2 gap-3 mb-5 text-xs">
           {/* Local */}
           <div className="bg-blue-950/40 border border-blue-800/40 rounded-xl p-3.5">
-            <p className="font-bold text-blue-400 mb-2.5 flex items-center gap-1.5">{trx('<0/> Local <1>Khuyến nghị</1>', { 0: <HardDriveIcon className="w-4 h-4 inline" />, 1: <span className="text-[11px] font-normal text-blue-500/70 bg-blue-900/30 px-1.5 py-0.5 rounded" /> })}</p>
+            <p className="font-bold text-blue-400 mb-2.5 flex items-center gap-1.5">{trx('<0/> Local <1>Khuyến nghị</1>', { 0: <HardDriveIcon className="w-4 h-4 inline" />, 1: <span className="text-11 font-normal text-blue-500/70 bg-blue-900/30 px-1.5 py-0.5 rounded" /> })}</p>
             <ul className="space-y-1.5 text-foreground/80">
               <li className="flex items-start gap-1.5"><span className="text-green-400 mt-0.5 shrink-0">✓</span><span>{trx('<0>Không giới hạn</0> số lượng tin nhắn tạo ra', { 0: <strong className="text-foreground" /> })}</span></li>
               <li className="flex items-start gap-1.5"><span className="text-green-400 mt-0.5 shrink-0">✓</span><span>{trx('Đính kèm <0>nhiều ảnh + video</0> cùng lúc', { 0: <strong className="text-foreground" /> })}</span></li>
@@ -794,8 +783,8 @@ function HelpModal({ onClose }: { onClose: () => void }) {
           <p>{trx('<0/> <1>Sao chép:</1> Copy tin nhắn Local từ tài khoản A sang B.', { 0: <ClipboardListIcon className="w-4 h-4 inline" />, 1: <strong className="text-foreground/80" /> })}</p>
           <p>{trx('↕️ <0>Kéo thả:</0> Kéo icon ⠿ để sắp xếp thứ tự hiển thị.', { 0: <strong className="text-foreground/80" /> })}</p>
         </div>
-      </div>
-    </div>
+      </DialogBody>
+    </Dialog>
   );
 }
 
@@ -1146,13 +1135,13 @@ export default function QuickMessageSettings({ accounts, filterAccounts, searchT
           ] as const).map(src => (
             <button key={src.id} onClick={() => setSource(src.id)}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap
-                ${effectiveSource === src.id ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+                ${effectiveSource === src.id ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'} press`}
             >{src.label}</button>
           ))}
         </div>
         {/* Help button - right next to tabs */}
         <button onClick={() => setShowHelp(true)} title={tr('Hướng dẫn sử dụng')}
-          className="p-1.5 hover:bg-muted rounded-full text-muted-foreground hover:text-primary transition-colors">
+          className="p-1.5 hover:bg-muted rounded-full text-muted-foreground hover:text-primary transition-colors press-sm">
           <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>
           </svg>
@@ -1161,24 +1150,24 @@ export default function QuickMessageSettings({ accounts, filterAccounts, searchT
         <div className="ml-auto flex items-center gap-2">
           {effectiveSource === 'local' && (<>
             <button onClick={() => setCloneMsgModal(true)}
-              className="bg-card hover:bg-muted text-foreground/80 text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 border border-input">{trx('<0/> Sao chép', { 0: <ClipboardListIcon className="w-4 h-4 inline" /> })}
+              className="bg-card hover:bg-muted text-foreground/80 text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 border border-input press">{trx('<0/> Sao chép', { 0: <ClipboardListIcon className="w-4 h-4 inline" /> })}
             </button>
             <button onClick={() => setLocalMsgModal({ open: true, data: null })}
-              className="bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              className="bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 press">
+              <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
               {tr('Thêm mới')}
             </button>
           </>)}
           {effectiveSource === CHANNEL.ZALO && activeZaloId && (<>
             {zaloMessages.length > 0 && (
               <button onClick={() => setSyncModal(true)}
-                className="bg-card hover:bg-muted text-foreground/80 text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 border border-input">{trx('<0/> Đồng bộ về Local', { 0: <InboxIcon className="w-4 h-4 inline" /> })}
+                className="bg-card hover:bg-muted text-foreground/80 text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 border border-input press">{trx('<0/> Đồng bộ về Local', { 0: <InboxIcon className="w-4 h-4 inline" /> })}
               </button>
             )}
             <button onClick={() => setZaloMsgModal({ open: true, data: null })} disabled={!isConnected}
-              className="bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+              className="bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed press"
               title={isConnected ? undefined : tr('Tài khoản chưa kết nối')}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
               {tr('Thêm lên Zalo')}
             </button>
           </>)}

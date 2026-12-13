@@ -1,0 +1,27 @@
+[
+  {
+    "type": "lidMapping",
+    "data": {
+      "lid": "333333333333333@lid",
+      "phoneJid": "14155550123@s.whatsapp.net",
+      "phone": "14155550123"
+    }
+  },
+  {
+    "type": "receipt",
+    "data": {
+      "chat": "120363012345678901@g.us",
+      "sender": {
+        "jid": "333333333333333@lid",
+        "lid": "333333333333333@lid",
+        "phone": "14155550123"
+      },
+      "isGroup": true,
+      "ids": [
+        "3EB0OWN000000000003"
+      ],
+      "type": "delivered",
+      "timestamp": 1765500000000
+    }
+  }
+]

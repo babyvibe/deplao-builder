@@ -1,0 +1,146 @@
+{
+  "name": "message_text",
+  "description": "Text with a mention, a quoted reply, reactions, edit history and forward flag",
+  "input": {
+    "kind": "delta",
+    "delta": {
+      "__typename": "SlideUQPPNewMessage",
+      "uq_seq_id": "100123",
+      "thread_fbid": "800000000000777",
+      "thread_read_state_effect": "KEEP_UNREAD",
+      "message": {
+        "id": "mid.$cAAAtext01",
+        "message_id": "mid.$cAAAtext01",
+        "thread_fbid": "800000000000777",
+        "sender_fbid": "100000000000002",
+        "timestamp_ms": "1796999995000",
+        "offline_threading_id": "74000000000text01",
+        "content": {
+          "__typename": "SlideMessageText",
+          "text_body": "@Lan xem mẫu này nhé"
+        },
+        "content_type": "",
+        "text_body": "@Lan xem mẫu này nhé",
+        "sender": {
+          "name": "Hoa Shop",
+          "id": "100000000000002",
+          "igid": "5550002",
+          "user_dict": {
+            "interop_messaging_user_fbid": "100000000000002",
+            "username": "hoa.shop",
+            "full_name": "Hoa Shop",
+            "id": "5550002",
+            "profile_pic_url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550002.jpg?stp=dst-jpg&_nc_ht=x&oe=6960A1B2&oh=00_AbC",
+            "is_verified": false,
+            "pk": "5550002"
+          }
+        },
+        "igd_is_forwarded": true,
+        "mentions": [
+          {
+            "offset": 0,
+            "length": 4,
+            "profile_range_type": "PROFILE",
+            "user_fbid": "100000000000003"
+          }
+        ],
+        "replied_to_message_id": "mid.$cAAAprev01",
+        "replied_to_message": {
+          "id": "mid.$cAAAprev01",
+          "message_id": "mid.$cAAAprev01",
+          "thread_fbid": "800000000000777",
+          "sender_fbid": "100000000000003",
+          "timestamp_ms": "1796999935000",
+          "offline_threading_id": "74000000000prev01",
+          "content": {
+            "__typename": "SlideMessageText",
+            "text_body": "Còn hàng không?"
+          },
+          "content_type": "",
+          "text_body": "",
+          "sender": {
+            "name": "Lan Nguyen",
+            "id": "100000000000003",
+            "igid": "5550003",
+            "user_dict": {
+              "interop_messaging_user_fbid": "100000000000003",
+              "username": "lan.nguyen",
+              "full_name": "Lan Nguyen",
+              "id": "5550003",
+              "profile_pic_url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550003.jpg?stp=dst-jpg&_nc_ht=x&oe=6960A1B2&oh=00_AbC",
+              "is_verified": false,
+              "pk": "5550003"
+            }
+          }
+        },
+        "reactions": [
+          {
+            "log_message_id": "mid.$cAAAreact1",
+            "reaction": "❤️",
+            "reaction_timestamp_ms": "1796999996000",
+            "sender_fbid": "100000000000003"
+          }
+        ],
+        "slide_edit_history": [
+          {
+            "__typename": "SlideMessageEditHistoryEntry",
+            "body": "@Lan xem mẫu",
+            "timestamp_ms": "1796999997000"
+          }
+        ]
+      }
+    }
+  },
+  "events": [
+    {
+      "type": "message",
+      "data": {
+        "message": {
+          "id": "mid.$cAAAtext01",
+          "threadId": "800000000000777",
+          "senderId": "100000000000002",
+          "senderIgid": "5550002",
+          "senderName": "Hoa Shop",
+          "isSelf": false,
+          "timestamp": 1796999995000,
+          "otid": "74000000000text01",
+          "kind": "text",
+          "text": "@Lan xem mẫu này nhé",
+          "mentions": [
+            {
+              "userId": "100000000000003",
+              "offset": 0,
+              "length": 4,
+              "type": "person"
+            }
+          ],
+          "replyTo": {
+            "messageId": "mid.$cAAAprev01",
+            "senderId": "100000000000003",
+            "text": "Còn hàng không?",
+            "kind": "text"
+          },
+          "sender": {
+            "id": "100000000000002",
+            "igid": "5550002",
+            "username": "hoa.shop",
+            "fullName": "Hoa Shop",
+            "avatarUrl": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550002.jpg?stp=dst-jpg\u0026_nc_ht=x\u0026oe=6960A1B2\u0026oh=00_AbC"
+          },
+          "reactions": [
+            {
+              "senderId": "100000000000003",
+              "emoji": "❤️",
+              "timestamp": 1796999996000,
+              "reactionId": "mid.$cAAAreact1"
+            }
+          ],
+          "isForwarded": true,
+          "editCount": 1,
+          "editedAt": 1796999997000
+        },
+        "source": "live"
+      }
+    }
+  ]
+}

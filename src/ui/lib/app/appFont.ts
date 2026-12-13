@@ -51,7 +51,7 @@ export function googleFontCssUrl(name: string, weights = true): string {
 
 /** The @font-face rules of Google's answer whose files all come from fonts.gstatic.com; nothing else reaches the page. */
 export function fontFaceRules(css: string): string {
-  const blocks = String(css || '').match(/@font-face\s*\{[^{}]*\}/g) || [];
+  const blocks: string[] = String(css || '').match(/@font-face\s*\{[^{}]*\}/g) || [];
   return blocks.filter(block => {
     const urls = [...block.matchAll(/url\(([^)]*)\)/g)].map(m => m[1].trim().replace(/^["']|["']$/g, ''));
     return urls.length > 0 && urls.every(u => u.startsWith('https://fonts.gstatic.com/'));
@@ -88,9 +88,9 @@ export function isFontInstalled(name: string): boolean {
     if (!ctx) return false;
     const sample = 'mmmmmmmmmmlli WQ Đức Hạnh 0123';
     return ['monospace', 'serif'].some(generic => {
-      ctx.font = `72px ${generic}`;
+      ctx.font = `72px ${generic}`; // canvas probe size, not a layout size
       const base = ctx.measureText(sample).width;
-      ctx.font = `72px "${name}", ${generic}`;
+      ctx.font = `72px "${name}", ${generic}`; // canvas probe size, not a layout size
       return ctx.measureText(sample).width !== base;
     });
   } catch {
@@ -133,7 +133,7 @@ async function facesLoad(name: string): Promise<boolean> {
   const fonts = (document as any).fonts;
   if (!fonts?.load) return true;
   try {
-    const faces = await fonts.load(`16px "${name}"`, 'Aa Đđ');
+    const faces = await fonts.load(`16px "${name}"`, 'Aa Đđ'); // px-ok: font load request, not a layout size
     return Array.isArray(faces) ? faces.length > 0 : true;
   } catch {
     return false;

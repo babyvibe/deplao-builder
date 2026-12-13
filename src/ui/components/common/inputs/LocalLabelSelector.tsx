@@ -1,5 +1,9 @@
-import React, { useRef, useState, useEffect } from 'react';
+import React, { useRef, useState } from 'react';
 import { tr } from '../../../../shared/i18n';
+import { cn } from '@/lib/cn';
+import { Popover } from '@/components/ui/popover';
+import { LIST_CLASS, ROW_CLASS, TRIGGER_BASE, TRIGGER_CHEVRON } from '@/components/ui/select';
+import { CheckIcon, ChevronDownIcon } from '@/components/common/icons';
 
 export interface LocalLabelItem {
   id: number;
@@ -23,8 +27,8 @@ interface LocalLabelSelectorProps {
 
 /**
  * Reusable dropdown multi-select for local labels.
- * Shows selected labels as colored badges in a clickable box,
- * opens a dropdown with checkboxes to toggle each label.
+ * The trigger looks like a kit Select and shows the selected labels as coloured badges; the list opens
+ * in a kit Popover under it, with a tick box per label. Closing on an outside click is handled by Popover.
  */
 export default function LocalLabelSelector({
   labels,
@@ -35,15 +39,7 @@ export default function LocalLabelSelector({
   emptyText = tr('Chưa có nhãn nào'),
 }: LocalLabelSelectorProps) {
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, []);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   const toggle = (id: number) => {
     onChange(
@@ -56,32 +52,40 @@ export default function LocalLabelSelector({
   const selected = labels.filter(l => selectedIds.includes(l.id));
 
   return (
-    <div ref={ref} className="relative">
-      {/* Trigger box - shows selected badges */}
-      <div
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
         onClick={() => setOpen(v => !v)}
-        className="min-h-[32px] flex flex-wrap gap-1 items-center bg-muted border border-input rounded-lg px-2 py-1 cursor-pointer hover:border-blue-500 transition-colors"
+        className={cn(TRIGGER_BASE, 'min-h-10 flex-wrap gap-1.5 px-3 py-1.5 cursor-pointer')}
       >
         {selected.length > 0
           ? selected.map(l => (
               <span
                 key={l.id}
-                className="inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[11px] font-medium leading-none"
+                className="inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-11 font-medium leading-none"
                 style={{ backgroundColor: l.color || '#3b82f6', color: l.text_color || '#fff' }}
               >
-                {l.emoji && <span className="text-[9px]">{l.emoji}</span>}
-                <span className="truncate max-w-[60px]">{l.name}</span>
+                {l.emoji && <span className="text-9">{l.emoji}</span>}
+                <span className="truncate max-w-[3.75rem]">{l.name}</span>
               </span>
             ))
           : <span className="text-xs text-muted-foreground">{placeholder}</span>}
-        <span className="ml-auto text-muted-foreground text-xs">▾</span>
-      </div>
+        <ChevronDownIcon className={cn(TRIGGER_CHEVRON, 'ml-auto')} />
+      </button>
 
-      {/* Dropdown */}
-      {open && (
-        <div className="absolute top-full left-0 right-0 mt-1 bg-card border border-input rounded-xl shadow-xl z-50 max-h-48 overflow-y-auto">
+      <Popover
+        open={open}
+        onOpenChange={setOpen}
+        anchorRef={triggerRef}
+        matchWidth
+        className="flex flex-col"
+      >
+        <div role="listbox" aria-multiselectable="true" className={LIST_CLASS}>
           {labels.length === 0 && (
-            <p className="text-xs text-muted-foreground p-3 text-center">{emptyText}</p>
+            <p className="p-3 text-center text-xs text-muted-foreground">{emptyText}</p>
           )}
           {labels.map(label => {
             const isSelected = selectedIds.includes(label.id);
@@ -89,36 +93,37 @@ export default function LocalLabelSelector({
             return (
               <button
                 key={label.id}
+                type="button"
+                role="option"
+                aria-selected={isSelected}
                 onClick={() => toggle(label.id)}
                 disabled={isToggling}
-                className={`w-full flex items-center gap-2 px-3 py-2 hover:bg-muted transition-colors text-left ${
-                  isToggling ? 'opacity-50' : ''
-                }`}
+                className={cn(ROW_CLASS, 'w-full text-left hover:bg-muted disabled:cursor-wait', isToggling && 'opacity-50')}
               >
-                {/* Checkbox */}
+                {/* Tick box */}
                 <span
-                  className={`w-4 h-4 rounded border flex-shrink-0 flex items-center justify-center text-xs ${
-                    isSelected ? 'bg-blue-600 border-blue-600 text-white' : 'border-border-strong'
-                  }`}
+                  className={cn(
+                    'flex size-4 shrink-0 items-center justify-center rounded border',
+                    isSelected ? 'border-primary bg-primary text-primary-foreground' : 'border-border-strong',
+                  )}
                 >
-                  {isSelected && '✓'}
+                  {isSelected && <CheckIcon className="size-3" />}
                 </span>
-                {/* Color dot */}
+                {/* Colour dot */}
                 <span
-                  className="w-3 h-3 rounded-full flex-shrink-0"
+                  className="size-3 shrink-0 rounded-full"
                   style={{ backgroundColor: label.color || '#3b82f6' }}
                 />
                 {label.emoji && <span className="text-xs">{label.emoji}</span>}
-                <span className="text-sm text-foreground truncate">{label.name}</span>
+                <span className="truncate">{label.name}</span>
                 {isToggling && (
-                  <span className="ml-auto text-[10px] text-muted-foreground animate-pulse">...</span>
+                  <span className="ml-auto text-10 text-muted-foreground animate-pulse">...</span>
                 )}
               </button>
             );
           })}
         </div>
-      )}
-    </div>
+      </Popover>
+    </>
   );
 }
-

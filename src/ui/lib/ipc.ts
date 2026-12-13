@@ -2,9 +2,12 @@
 // Used in React components instead of calling directly
 
 import type { FbHistorySyncStatus } from '../../shared/facebook/facebookHistorySync';
+import type { HistorySyncStatus } from '../../shared/chat/historySync';
 import type { FacebookPersonResult } from '../../shared/facebook/facebookPeople';
 import type { ErpZaloNotifySettings, ErpZaloNotifyStatus } from '../../shared/erp/erpZaloNotify';
 import type { PosWebhookListResponse } from '../../shared/integrations/posWebhookTopics';
+import type { NhanhShipState } from '../../shared/integrations/nhanhship/types';
+import type { GeoPoint } from '../../shared/maps/googleMapsLink';
 import { useAppStore } from '../store/app/appStore';
 import type { TelegramForumTopicContext } from '../../models/telegram/telegram';
 import type { ContactsInfoRefreshResult } from '../../models/chat/contact';
@@ -15,6 +18,7 @@ import type { TelegramCoveredStickerSet, TelegramStickerFileKind, TelegramSticke
 import type { UrlAuthInfo } from '../../shared/telegram/telegramMiniApp';
 import type { CampaignEngagementResponse, OutreachStats } from '../../shared/analytics/messageEngagement';
 import type { CampaignCloneParams, CampaignCloneResponse } from '../../shared/crm/campaignCopy';
+import type { NoteImageAttachment } from '../../shared/crm/noteAttachments';
 import type { PluginAiModelOption, PluginAiProviderInfo, PluginAiStatus } from '../../shared/ai/pluginAiProvider';
 import type {
   EmployeeCredentialsEvent,
@@ -318,7 +322,33 @@ export interface PluginInstallPreview {
   newPermissions: string[];
   files?: number;
   bytes?: number;
+  /** Set when the zip came from the app store / a GitHub link. */
+  origin?: { kind: 'github'; repo: string; tag: string; version: string; url: string; catalog: boolean };
 }
+export interface StoreApp {
+  id: string;
+  name: string;
+  repo: string;
+  summary: string;
+  author?: string;
+  category?: string;
+  icon?: string;
+  homepage?: string;
+  featured?: boolean;
+  minDeplaoVersion?: string;
+  i18n?: Record<string, { name?: string; summary?: string }>;
+  latest: { version: string; tag: string; publishedAt: string; notes: string; assetName: string; assetSize: number; digest?: string } | null;
+  installed: { version: string; source: string } | null;
+  state: 'install' | 'update' | 'installed' | 'dev' | 'unavailable';
+  reason?: string;
+  iconData: string | null;
+}
+export interface StoreList {
+  apps: StoreApp[];
+  catalogError?: string;
+  rateLimitedUntil?: number;
+}
+export interface StoreProgress { id: string; received: number; total: number }
 export interface PluginUiContribution {
   pluginId: string;
   pluginName: string;
@@ -343,6 +373,9 @@ export interface PluginsIpc {
   pickZip: () => PlResult<{ canceled: boolean; preview: PluginInstallPreview }>;
   inspectZip: (path: string) => PlResult<{ preview: PluginInstallPreview }>;
   pickDevFolder: () => PlResult<{ canceled: boolean; preview: PluginInstallPreview }>;
+  storeList: (refresh?: boolean) => PlResult<StoreList>;
+  storeInstall: (id: string) => PlResult<{ preview: PluginInstallPreview }>;
+  storeInstallRepo: (repo: string) => PlResult<{ preview: PluginInstallPreview }>;
   confirmInstall: (token: string, accountIds?: string[] | null) => PlResult<{ record: PluginInfo; remoteCredentials: { apiKey: string; secret: string; baseUrl: string } | null }>;
   cancelInstall: (token: string) => PlResult;
   enable: (id: string) => PlResult<{ record: PluginInfo }>;
@@ -358,6 +391,23 @@ export interface PluginsIpc {
   subscribeEvents: (pluginId: string, types: string[]) => PlResult;
   unsubscribeEvents: (pluginId?: string) => PlResult;
   command: (pluginId: string, buttonId: string, context?: any) => PlResult<{ result: any }>;
+}
+
+/** Event pushed by main on 'wa:event' / 'ig:event' (src/services/whatsapp/waEvents.ts, src/services/instagram/igEvents.ts). */
+export interface ChannelBridgeEvent<T = any> {
+  type: string;
+  accountId: string;
+  data: T;
+}
+
+/**
+ * Generic per-channel bridge exposed by the preload (WhatsApp, Instagram): invoke('sendText', payload) calls the
+ * '<prefix>:sendText' handler; names must match /^[A-Za-z][A-Za-z0-9]*$/ (otherwise the promise rejects).
+ */
+export interface ChannelBridgeIpc {
+  invoke: (name: string, payload?: unknown) => Promise<any>;
+  /** Returns the unsubscribe function. */
+  onEvent: (callback: (event: ChannelBridgeEvent) => void) => () => void;
 }
 
 declare global {
@@ -402,6 +452,9 @@ declare global {
         start: (zaloId: string, range?: Partial<MobileSyncRange> & { method?: MobileSyncMethod }) => Promise<{ success: boolean; status?: MobileSyncStatus; error?: string }>;
         cancel: (zaloId: string) => Promise<{ success: boolean; status?: MobileSyncStatus }>;
         getStatus: (zaloId: string) => Promise<{ success: boolean; status: MobileSyncStatus | null }>;
+        /** Stretches a Zalo account was offline (messages missed until synced from the phone). */
+        getOfflineGaps: () => Promise<{ success: boolean; gaps: Array<{ zaloId: string; since: number; until: number }> }>;
+        dismissOfflineGap: (zaloId: string) => Promise<{ success: boolean }>;
       };
       zalo: {
         sendMessage: (params: any) => Promise<any>;
@@ -624,7 +677,7 @@ declare global {
         saveLink: (params: any) => Promise<{ success: boolean }>;
         getGroupMembers: (params: { zaloId: string; groupId: string }) => Promise<{ success: boolean; members: Array<{ member_id: string; display_name: string; avatar: string; role: number; username?: string; updated_at: number }> }>;
         /** One page of group members + the total (filtered by `query`, accent-insensitive); `ownerRole` = the channel's group owner role. */
-        getGroupMembersPage: (params: { zaloId: string; groupId: string; query?: string; limit?: number; offset?: number; ownerRole?: number; namedOnly?: boolean }) => Promise<{ success: boolean; members: Array<{ member_id: string; display_name: string; avatar: string; role: number; username?: string; updated_at: number }>; total: number; error?: string }>;
+        getGroupMembersPage: (params: { zaloId: string; groupId: string; query?: string; limit?: number; offset?: number; ownerRole?: number; namedOnly?: boolean }) => Promise<{ success: boolean; members: Array<{ member_id: string; display_name: string; avatar: string; role: number; username?: string; updated_at: number; left_at?: number | null }>; total: number; leftTotal?: number; error?: string }>;
         getAllGroupMembers: (params: { zaloId: string }) => Promise<{ success: boolean; rows: Array<{ group_id: string; member_id: string; display_name: string; avatar: string; role: number; updated_at: number }> }>;
         saveGroupMembers: (params: { zaloId: string; groupId: string; members: Array<{ memberId: string; displayName: string; avatar: string; role: number }> }) => Promise<{ success: boolean }>;
         upsertGroupMember: (params: { zaloId: string; groupId: string; member: { memberId: string; displayName: string; avatar: string; role: number } }) => Promise<{ success: boolean }>;
@@ -691,8 +744,10 @@ declare global {
       };
       crm: {
         getNotes: (params: { zaloId: string; contactId: string }) => Promise<{ success: boolean; notes: any[] }>;
-        saveNote: (params: { zaloId: string; note: any }) => Promise<{ success: boolean; id: number }>;
+        saveNote: (params: { zaloId: string; note: any }) => Promise<{ success: boolean; id: number; note?: any; error?: string }>;
         deleteNote: (params: { zaloId: string; noteId: number }) => Promise<{ success: boolean }>;
+        /** Image for a conversation note (bytes, base64) → attachment to store with the note (crm/noteImages). */
+        saveNoteImage: (params: { zaloId: string; base64: string; name?: string }) => Promise<{ success: boolean; attachment?: NoteImageAttachment; error?: string }>;
         getContacts: (params: { zaloId: string; opts?: any }) => Promise<{ success: boolean; contacts: any[]; total: number }>;
         getContactStats: (params: { zaloId: string }) => Promise<{ success: boolean; total: number; friendCount: number; noteCount: number }>;
         getCampaigns: (params: { zaloId: string }) => Promise<{ success: boolean; campaigns: any[] }>;
@@ -707,7 +762,7 @@ declare global {
         getCampaignEngagement: (params: { campaignId: number }) => Promise<CampaignEngagementResponse>;
         deleteCampaignContacts: (params: { campaignId: number; contactIds: string[] }) => Promise<{ success: boolean }>;
         deleteAllCampaignContacts: (params: { campaignId: number }) => Promise<{ success: boolean }>;
-        getSendLog: (params: { zaloId: string; opts?: any }) => Promise<{ success: boolean; logs: any[] }>;
+        getSendLog: (params: { zaloId: string; opts?: any }) => Promise<{ success: boolean; error?: string; logs: any[]; counts?: { total: number; sent: number; failed: number; byType: Record<string, number>; byDay: Array<{ day: string; sent: number; failed: number }> } }>;
         getQueueStatus: (params: { zaloId: string }) => Promise<{ success: boolean; status: any }>;
         getCampaignStats: (params: { zaloId: string; limit?: number }) => Promise<{ success: boolean; stats: any[] }>;
         getActivityStats: (params: { zaloId: string; sinceTs: number; untilTs?: number; }) => Promise<{ success: boolean; conversationCount: number; messageCount: number; sentCount: number; receivedCount: number }>;
@@ -920,6 +975,34 @@ declare global {
         }>;
         removeWebhook?: (id: string, webhookId: string) => Promise<PosWebhookListResponse>;
       };
+      nhanhship: {
+        getState:      () => Promise<{ success: boolean; state?: NhanhShipState; error?: string }>;
+        connectStart:  () => Promise<{ success: boolean; state?: NhanhShipState; error?: string }>;
+        connectReopen: () => Promise<{ success: boolean; state?: NhanhShipState; error?: string }>;
+        connectCancel: () => Promise<{ success: boolean; state?: NhanhShipState; error?: string }>;
+        disconnect:    () => Promise<{ success: boolean; state?: NhanhShipState; error?: string }>;
+        refresh:       () => Promise<{ success: boolean; state?: NhanhShipState; error?: string }>;
+      };
+      /** Local to this machine: the in-app Google Maps picker and map link resolution (main process). */
+      maps?: {
+        pickLocation: (opts: {
+          query?: string;
+          point?: GeoPoint | null;
+          url?: string | null;
+          title?: string;
+          lang?: string;
+          uiScale?: number;
+          theme?: 'light' | 'dark';
+        }) => Promise<{ success: boolean; point?: GeoPoint | null; name?: string; error?: string }>;
+        resolveLink: (url: string) => Promise<{
+          success: boolean;
+          point?: GeoPoint;
+          url?: string;
+          name?: string;
+          approximate?: boolean;
+          code?: 'NOT_MAPS_LINK' | 'NO_COORDINATES' | 'NETWORK';
+        }>;
+      };
       ai: {
         listAssistants:  () => Promise<{ success: boolean; assistants: any[]; error?: string }>;
         getAssistant:    (id: string) => Promise<{ success: boolean; assistant?: any; error?: string }>;
@@ -1041,8 +1124,6 @@ declare global {
       };
       // ─── Facebook ─────────────────────────────────────────────────────
       fb: {
-        addAccount:           (params: { cookie: string; proxyId?: number | null }) => Promise<{ success: boolean; account?: any; facebookId?: string; name?: string; error?: string }>;
-        addAccountWithCredentials: (params: { username: string; password: string; twoFASecret?: string; proxyId?: number | null }) => Promise<{ success: boolean; need2FA?: boolean; account?: any; facebookId?: string; name?: string; error?: string; errorTitle?: string }>;
         startMessengerLiteLogin: (params: { proxyId?: number | null }) => Promise<NativeLoginIpcResult>;
         submitMessengerLiteLogin: (params: { sessionId: string; input: Record<string, string>; proxyId?: number | null }) => Promise<NativeLoginIpcResult>;
         waitMessengerLiteLogin: (params: { sessionId: string }) => Promise<NativeLoginIpcResult>;
@@ -1050,7 +1131,6 @@ declare global {
         runMessengerLiteWebStep: (params: { sessionId: string }) => Promise<NativeLoginIpcResult>;
         cancelMessengerLiteLogin: (params: { sessionId: string }) => Promise<{ success: boolean }>;
         removeAccount:        (params: { accountId: string }) => Promise<{ success: boolean; error?: string }>;
-        updateCookie:         (params: { accountId: string; cookie: string }) => Promise<{ success: boolean; error?: string }>;
         refreshProfile:       (params: { accountId: string }) => Promise<{ success: boolean; name?: string; avatarUrl?: string; error?: string, facebookId?: string }>;
         getAccounts:          () => Promise<{ success: boolean; accounts: any[]; error?: string }>;
         connect:              (params: { accountId: string }) => Promise<{ success: boolean; error?: string }>;
@@ -1067,7 +1147,6 @@ declare global {
         changeThreadName:     (params: { accountId: string; threadId: string; name: string }) => Promise<{ success: boolean; error?: string }>;
         changeThreadEmoji:    (params: { accountId: string; threadId: string; emoji: string }) => Promise<{ success: boolean; error?: string }>;
         changeNickname:       (params: { accountId: string; threadId: string; userId: string; nickname: string }) => Promise<{ success: boolean; error?: string }>;
-        loginWithCredentials: (params: { username: string; password: string; twoFASecret?: string }) => Promise<{ success: boolean; result?: any; error?: string }>;
         fetchThreadMessages: (params: { accountId: string; threadId: string; limit?: number; beforeCursor?: string | null }) => Promise<{ success: boolean; messages?: any[]; cursor?: { before: string | null; hasMore: boolean } | null; error?: string }>;
         /**
          * A page of messages older than the anchor, saved to the DB: via the bridge (FetchMessagesTask, anchored on a real Messenger message) or, if
@@ -1080,8 +1159,10 @@ declare global {
         startHistorySync: (params: { accountId: string; fromTs: number | null; toTs: number | null }) => Promise<{ success: boolean; status?: FbHistorySyncStatus | null; error?: string }>;
         cancelHistorySync: (params: { accountId: string }) => Promise<{ success: boolean; status?: FbHistorySyncStatus | null }>;
         getHistorySyncStatus: (params: { accountId: string }) => Promise<{ success: boolean; status?: FbHistorySyncStatus | null }>;
-        refreshContactAvatar: (params: { accountId: string; userId: string }) => Promise<{ success: boolean; avatarUrl?: string; error?: string }>;
-        sendTyping:           (params: { accountId: string; threadId: string; isTyping: boolean; isGroup?: boolean }) => Promise<{ success: boolean; error?: string }>;
+        refreshContactAvatar: (params: { accountId: string; userId: string }) => Promise<{ success: boolean; avatarUrl?: string; error?: string; reason?: 'not_connected' }>;
+        /** The account's own picture: a fresh Facebook link (force = the saved one did not load); also sent as event:accountProfile. */
+        refreshAccountAvatar: (params: { accountId: string; force?: boolean }) => Promise<{ success: boolean; avatarUrl?: string | null; error?: string }>;
+        sendTyping:          (params: { accountId: string; threadId: string; isTyping: boolean; isGroup?: boolean }) => Promise<{ success: boolean; error?: string }>;
         /** The Facebook chat on screen (null = none): encrypted chats exchange typing only while it is shown. */
         setViewingChat:       (params: { accountId: string; threadId: string | null }) => Promise<{ success: boolean; error?: string }>;
         blockUser:            (params: { accountId: string; userId: string }) => Promise<{ success: boolean; error?: string }>;
@@ -1131,32 +1212,6 @@ declare global {
         getUserInfoFacebook: (params: { accountId: string; userId: string }) => Promise<{ success: boolean; name?: string; avatarUrl?: string; error?: string }>;
         /** @deprecated Compatibility alias for renderer bundles before the IPC rename. */
         getUserInfoFacebookHtml: (params: { accountId: string; userId: string }) => Promise<{ success: boolean; name?: string; avatarUrl?: string; error?: string }>;
-        // ─── Scan Data ────────────────────────────────────────────────
-        scanGroupMembers:     (params: { accountId: string; groupId: string; cursor?: string | null }) => Promise<{ success: boolean; items: any[]; pageInfo: { endCursor: string | null; hasNextPage: boolean }; error?: string }>;
-        scanGroupKeyword:     (params: { accountId: string; keyword: string; cursor?: string | null; filters?: string[]; bsid?: string; tsid?: string }) => Promise<{ success: boolean; items: any[]; pageInfo: { endCursor: string | null; hasNextPage: boolean }; error?: string; _nextBsid?: string; _nextTsid?: string }>;
-        scanFanpageKeyword:   (params: { accountId: string; keyword: string; cursor?: string | null; filters?: string[]; bsid?: string; tsid?: string }) => Promise<{ success: boolean; items: any[]; pageInfo: { endCursor: string | null; hasNextPage: boolean }; error?: string; _nextBsid?: string; _nextTsid?: string }>;
-        scanPostTimeline:     (params: { accountId: string; sourceId: string; sourceType: 'profile' | 'fanpage' | 'group'; cursor?: string | null }) => Promise<{ success: boolean; items: any[]; pageInfo: { endCursor: string | null; hasNextPage: boolean }; error?: string }>;
-        scanPostComments:     (params: { accountId: string; postId: string; cursor?: string | null }) => Promise<{ success: boolean; items: any[]; pageInfo: { endCursor: string | null; hasNextPage: boolean }; error?: string }>;
-        scanPostKeyword:      (params: { accountId: string; keyword: string; cursor?: string | null; filters?: string[]; bsid?: string; tsid?: string }) => Promise<{ success: boolean; items: any[]; pageInfo: { endCursor: string | null; hasNextPage: boolean }; error?: string; _nextBsid?: string; _nextTsid?: string }>;
-        // Batch
-        scanGroupMembersBatch: (params: { accountId: string; groupIds: string[]; threadCount?: number }) => Promise<{ success: boolean; items: any[]; errors: string[]; error?: string }>;
-        scanPostCommentsBatch: (params: { accountId: string; postIds: string[]; threadCount?: number }) => Promise<{ success: boolean; items: any[]; errors: string[]; error?: string }>;
-        // Scan history
-        saveScanLog:  (params: { accountId: string; tabId?: string; tabName?: string; scanType: string; input: string; status: 'success' | 'error'; itemsCount?: number; error?: string; requestPayload?: string; responsePreview?: string; requestHeaders?: string; responseHeaders?: string; docId?: string; threadCount?: number }) => Promise<{ success: boolean; id?: number; error?: string }>;
-        getScanLogs:  (params: { accountId: string; tabId?: string; limit?: number; offset?: number }) => Promise<{ success: boolean; logs: any[]; total: number; error?: string }>;
-        // Tab management
-        scanSaveTab:        (params: { id: string; accountId: string; name: string; scanType: string; config: string; status?: string; itemsCount?: number }) => Promise<{ success: boolean; error?: string }>;
-        scanGetTabs:        (params: { accountId: string; status?: string; limit?: number; offset?: number }) => Promise<{ success: boolean; tabs: any[]; total: number; error?: string }>;
-        scanGetTab:         (params: { id: string }) => Promise<{ success: boolean; tab?: any; error?: string }>;
-        scanUpdateTabStatus:(params: { id: string; status: string }) => Promise<{ success: boolean; error?: string }>;
-        scanTouchTab:       (params: { id: string }) => Promise<{ success: boolean; error?: string }>;
-        scanDeleteTab:      (params: { id: string }) => Promise<{ success: boolean; error?: string }>;
-        scanSaveTabData:    (params: { tabId: string; items: any[]; pageInfo: any }) => Promise<{ success: boolean; id?: number; error?: string }>;
-        scanGetTabData:     (params: { tabId: string }) => Promise<{ success: boolean; items: any[]; pageInfo: any; error?: string }>;
-        scanSaveRequestLog: (params: { tabId: string; requestPayload: string; responsePreview: string; requestHeaders?: string; responseHeaders?: string; status: string; error?: string; itemsCount?: number }) => Promise<{ success: boolean; id?: number; error?: string }>;
-        scanGetRequestLogs: (params: { tabId: string; limit?: number; offset?: number }) => Promise<{ success: boolean; logs: any[]; total: number; error?: string }>;
-        scanGetStats:       (params: { accountId: string }) => Promise<{ success: boolean; totalTabs: number; totalItems: number; successCount: number; errorCount: number; byType: Record<string, number>; topTabs: Array<{ id: string; name: string; itemsCount: number }>; error?: string }>;
-        scanResetCache:       () => Promise<{ success: boolean; error?: string }>;
       };
       // ─── Telegram Bot ──────────────────────────────────────────────────
       telegram: {
@@ -1196,9 +1251,15 @@ declare global {
         isConnected:    (accountId: string) => Promise<{ success: boolean; connected: boolean; error?: string }>;
         getActive:      () => Promise<{ success: boolean; listeners: any[]; error?: string }>;
         refreshMessages:(params: { accountId: string }) => Promise<{ success: boolean; inserted?: number; pending?: boolean; error?: string }>;
+        /** "Tải tin nhắn cũ" over a time range (background, progress via event:historySync) */
+        startHistorySync: (params: { accountId: string; fromTs: number | null; toTs: number | null }) => Promise<{ success: boolean; status?: HistorySyncStatus | null; error?: string }>;
+        cancelHistorySync: (params: { accountId: string }) => Promise<{ success: boolean; status?: HistorySyncStatus | null }>;
+        getHistorySyncStatus: (params: { accountId: string }) => Promise<{ success: boolean; status?: HistorySyncStatus | null }>;
         fetchSelfAvatar:(accountId: string) => Promise<{ success: boolean; avatarUrl?: string; error?: string }>;
         /** Avatars of 1:1 chats on screen without one: new avatar URLs by chat id; retry = account not connected yet. */
         hydrateAvatars: (params: { accountId: string; chatIds: string[] }) => Promise<{ success: boolean; avatars?: Record<string, string>; retry?: boolean; error?: string }>;
+        /** Telegram contact card: saved avatar and whether the person is already a contact (undefined = unknown). */
+        getContactCardPeer: (params: { accountId: string; userId: string }) => Promise<{ success: boolean; avatarUrl?: string; isContact?: boolean; error?: string }>;
         // Message operations
         editMessage:    (params: { accountId: string; chatId: string; messageId: string; text: string }) => Promise<{ success: boolean; error?: string }>;
         deleteMessages: (params: { accountId: string; chatId: string; messageIds: string[] }) => Promise<{ success: boolean; error?: string }>;
@@ -1223,7 +1284,7 @@ declare global {
         createGroup:       (params: { accountId: string; title: string; userIds?: string[]; photoPath?: string; ttlPeriod?: number }) => Promise<{ success: boolean; chatId?: string; title?: string; missing?: number; missingInvitees?: TelegramMissingInvitee[]; supergroup?: boolean; photoError?: string; error?: string }>;
         previewJoinLink:   (params: { accountId: string; link: string }) => Promise<{ success: boolean; title?: string; about?: string; membersCount?: number; isChannel?: boolean; alreadyMember?: boolean; requestNeeded?: boolean; chatId?: string; error?: string }>;
         joinByLink:        (params: { accountId: string; link: string }) => Promise<{ success: boolean; chatId?: string; title?: string; requested?: boolean; already?: boolean; error?: string }>;
-        addContact:        (params: { accountId: string; phone?: string; username?: string; firstName?: string; lastName?: string }) => Promise<{ success: boolean; userId?: string; displayName?: string; username?: string; phone?: string; error?: string }>;
+        addContact:        (params: { accountId: string; phone?: string; username?: string; firstName?: string; lastName?: string; userId?: string }) => Promise<{ success: boolean; userId?: string; displayName?: string; username?: string; phone?: string; error?: string }>;
         createChannel:     (params: { accountId: string; title: string; about?: string; photoPath?: string; username?: string; userIds?: string[] }) => Promise<TelegramCreateChannelResult>;
         checkChatUsername: (params: { accountId: string; chatId?: string; username: string }) => Promise<{ success: boolean; available?: boolean; username?: string; error?: string }>;
         setChatUsername:   (params: { accountId: string; chatId: string; username: string }) => Promise<{ success: boolean; username?: string; link?: string; error?: string }>;
@@ -1262,7 +1323,7 @@ declare global {
           error?: string;
         }>;
         addChatUser:       (params: { accountId: string; chatId: string; userId: string }) => Promise<{ success: boolean; error?: string }>;
-        deleteChatUser:    (params: { accountId: string; chatId: string; userId: string; revokeHistory?: boolean }) => Promise<{ success: boolean; error?: string }>;
+        deleteChatUser:    (params: { accountId: string; chatId: string; userId: string; revokeHistory?: boolean }) => Promise<{ success: boolean; error?: string; code?: 'NOT_PARTICIPANT' }>;
         editChatTitle:     (params: { accountId: string; chatId: string; title: string }) => Promise<{ success: boolean; error?: string }>;
         editChatPhoto:     (params: { accountId: string; chatId: string; photoPath: string }) => Promise<{ success: boolean; error?: string }>;
         editChatAdmin:     (params: { accountId: string; chatId: string; userId: string; isAdmin: boolean }) => Promise<{ success: boolean; error?: string }>;
@@ -1349,10 +1410,10 @@ declare global {
         // Forum / Topics
         isForum:              (params: { accountId: string; chatId: string; forceApi?: boolean }) => Promise<{ success: boolean; isForum?: boolean; error?: string }>;
         checkForumForNewGroups:(params: { accountId: string }) => Promise<{ success: boolean; error?: string }>;
-        getForumTopics:       (params: { accountId: string; chatId: string }) => Promise<{ success: boolean; topics?: any[]; error?: string }>;
+        getForumTopics:       (params: { accountId: string; chatId: string }) => Promise<{ success: boolean; topics?: any[]; error?: string; code?: string }>;
         getForumTopicMessages:(params: TelegramForumTopicContext & { limit?: number }) => Promise<{ success: boolean; messages?: any[]; error?: string }>;
-        createForumTopic:     (params: { accountId: string; chatId: string; title: string; iconColor?: number; iconEmojiId?: string }) => Promise<{ success: boolean; topicId?: string; error?: string }>;
-        editForumTopic:       (params: TelegramForumTopicContext & { title?: string; iconEmojiId?: string; closed?: boolean; pinned?: boolean }) => Promise<{ success: boolean; error?: string }>;
+        createForumTopic:     (params: { accountId: string; chatId: string; title: string; iconColor?: number; iconEmojiId?: string }) => Promise<{ success: boolean; topicId?: string; error?: string; code?: string }>;
+        editForumTopic:       (params: TelegramForumTopicContext & { title?: string; iconEmojiId?: string; closed?: boolean; pinned?: boolean }) => Promise<{ success: boolean; error?: string; code?: string }>;
         sendTopicMessage:     (params: TelegramForumTopicContext & { text: string; replyToMsgId?: string; mentions?: Array<{ uid: string; pos: number; len: number }> }) => Promise<{ success: boolean; messageId?: string; error?: string }>;
         // Sticker / GIF
         getStickerSets:       (params: { accountId: string }) => Promise<{ success: boolean; sets?: any[]; error?: string }>;
@@ -1375,6 +1436,10 @@ declare global {
         /** Search sticker sets; empty query = trending sets. */
         searchStickerSets:    (params: { accountId: string; query?: string }) => Promise<{ success: boolean; sets?: TelegramCoveredStickerSet[]; error?: string }>;
       };
+      /** WhatsApp ('wa:*'): generic bridge, typed facade in lib/whatsapp/waIpc.ts. */
+      whatsapp?: ChannelBridgeIpc;
+      /** Instagram ('ig:*'): generic bridge, typed facade in lib/instagram/igIpc.ts. */
+      instagram?: ChannelBridgeIpc;
       // ─── Proxy ───────────────────────────────────────────────────────────
       proxy: {
         list:          () => Promise<{ success: boolean; proxies: any[]; error?: string }>;
@@ -1551,6 +1616,8 @@ export const ipc = {
   analytics: window.electronAPI?.analytics,
   workflow: window.electronAPI?.workflow,
   integration: window.electronAPI?.integration,
+  nhanhship: window.electronAPI?.nhanhship,
+  maps: window.electronAPI?.maps,
   ai: window.electronAPI?.ai,
   tunnel: window.electronAPI?.tunnel,
   employee: window.electronAPI?.employee,
@@ -1562,6 +1629,8 @@ export const ipc = {
   fb: window.electronAPI?.fb,
   telegram: window.electronAPI?.telegram,
   telegramUser: window.electronAPI?.telegramUser,
+  whatsapp: window.electronAPI?.whatsapp,
+  instagram: window.electronAPI?.instagram,
   proxy: window.electronAPI?.proxy,
 
   erp,

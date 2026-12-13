@@ -12,7 +12,7 @@ export default function ZaloLabelBadge({ label, onRemove, size = 'sm' }: ZaloLab
   return (
     <span
       className={`inline-flex items-center gap-0.5 rounded-full font-medium ${
-        size === 'xs' ? 'px-1.5 py-0.5 text-[11px]' : 'px-2 py-0.5 text-xs'
+        size === 'xs' ? 'px-1.5 py-0.5 text-11' : 'px-2 py-0.5 text-xs'
       }`}
       style={{ backgroundColor: color + '28', color, border: `1px solid ${color}55` }}
     >

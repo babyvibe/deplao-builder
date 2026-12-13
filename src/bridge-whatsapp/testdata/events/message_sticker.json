@@ -1,0 +1,46 @@
+[
+  {
+    "type": "lidMapping",
+    "data": {
+      "lid": "222222222222222@lid",
+      "phoneJid": "84912345678@s.whatsapp.net",
+      "phone": "84912345678"
+    }
+  },
+  {
+    "type": "message",
+    "data": {
+      "id": "3EB0STICKER00001",
+      "chat": "222222222222222@lid",
+      "chatType": "lid",
+      "sender": "222222222222222@lid",
+      "senderLid": "222222222222222@lid",
+      "senderPhone": "84912345678",
+      "pushName": "Lan Nguyễn",
+      "fromMe": false,
+      "chatLid": "222222222222222@lid",
+      "chatPhone": "84912345678",
+      "timestamp": 1765500000000,
+      "type": "sticker",
+      "attachments": [
+        {
+          "kind": "sticker",
+          "mimetype": "image/webp",
+          "size": 24680,
+          "width": 512,
+          "height": 512,
+          "animated": true,
+          "mediaRef": {
+            "mediaType": "sticker",
+            "directPath": "/v/t62.7118-24/11111111_222222222_333333333_n.enc?ccb=11-4",
+            "mediaKey": "AQIDBAUGBwg=",
+            "fileSha256": "CQkJCQ==",
+            "fileEncSha256": "CAgICA==",
+            "fileLength": 24680,
+            "mimetype": "image/webp"
+          }
+        }
+      ]
+    }
+  }
+]

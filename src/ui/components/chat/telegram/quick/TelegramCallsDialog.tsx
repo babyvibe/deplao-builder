@@ -141,14 +141,14 @@ export default function TelegramCallsDialog({ account, onClose, onOpenConversati
                       className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-muted/60">
                       <TelegramAvatar id={item.userId} name={item.name} src={item.avatar} size={38} />
                       <span className="min-w-0 flex-1">
-                        <span className={cn('block truncate text-[13px] font-medium', call.kind === 'missed' ? 'text-destructive' : 'text-foreground')}>{item.name}</span>
-                        <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                        <span className={cn('block truncate text-13 font-medium', call.kind === 'missed' ? 'text-destructive' : 'text-foreground')}>{item.name}</span>
+                        <span className="flex items-center gap-1 text-11 text-muted-foreground">
                           <DirectionIcon out={item.out} className={cn('h-3 w-3 shrink-0', unanswered ? 'text-destructive' : 'text-success')} />
                           <span className="truncate">{call.label}{call.detail ? ` · ${call.detail}` : ''}</span>
                         </span>
                       </span>
                       <span className="flex shrink-0 flex-col items-end gap-0.5">
-                        <span className="text-[11px] text-subtle-foreground">{formatCallTime(item.date, now)}</span>
+                        <span className="text-11 text-subtle-foreground">{formatCallTime(item.date, now)}</span>
                         <PhoneGlyph video={item.video} className="h-3.5 w-3.5 text-muted-foreground" />
                       </span>
                     </button>

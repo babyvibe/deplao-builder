@@ -109,17 +109,11 @@ const integrationTabs: IntegrationTab[] = [
     activeColor: 'bg-rose-50 border-rose-200 text-rose-700',
     platforms: [
       {
-        icon: '🚚', name: 'GHN Express',
+        icon: '🚚', name: 'Ship Nhanh',
         color: 'bg-rose-50 border-rose-200 text-rose-700', dot: 'bg-rose-500',
-        desc: 'Đơn vị vận chuyển nhanh hàng đầu Việt Nam',
-        features: ['Tạo vận đơn tự động', 'Tra cứu trạng thái giao hàng', 'Tính phí vận chuyển', 'Webhook cập nhật realtime'],
+        desc: 'Dịch vụ giao hàng của Nhanh.vn, giao qua nhiều hãng',
+        features: ['Tạo vận đơn ngay trong chat', 'So cước SPX, GHN, J&T, Viettel Post...', 'Theo dõi đơn của mọi page', 'Tự báo khách khi đơn đổi trạng thái'],
         featuredInAll: true,
-      },
-      {
-        icon: '📬', name: 'GHTK',
-        color: 'bg-teal-50 border-teal-200 text-teal-700', dot: 'bg-teal-500',
-        desc: 'Giao hàng tiết kiệm - mạng lưới toàn quốc',
-        features: ['Tạo vận đơn tự động', 'Tra cứu trạng thái', 'Webhook trạng thái đơn', 'Tính phí vận chuyển'],
       },
     ],
   },
@@ -284,18 +278,18 @@ const integrationTemplates = [
   },
   // ── shipping ──
   {
-    icon: '🚚', title: 'Tạo vận đơn GHN sau khi đặt hàng',
-    desc: 'Đơn hàng xác nhận → tự động tạo vận đơn GHN Express → cập nhật mã tracking vào POS → nhắn khách.',
-    category: 'shipping', difficulty: 'advanced' as const, featured: true,
-    platforms: ['GHN', 'POS', 'Zalo'],
-    steps: ['Xác nhận đơn', 'Tạo vận đơn GHN', 'Cập nhật POS', 'Gửi tracking Zalo'],
+    icon: '🚚', title: 'Chốt đơn trong chat → vận đơn Ship Nhanh',
+    desc: 'Khách chốt đơn → bấm Tạo vận đơn cạnh Gợi ý AI, tên và số điện thoại khách điền sẵn → so cước các hãng → Tạo và gửi hãng.',
+    category: 'shipping', difficulty: 'easy' as const, featured: true,
+    platforms: ['Ship Nhanh', 'Zalo'],
+    steps: ['Khách chốt đơn', 'Tạo vận đơn', 'So cước, chọn hãng', 'Gửi hãng'],
   },
   {
-    icon: '📬', title: 'GHTK giao thành công → Chăm sóc sau bán',
-    desc: 'Webhook GHTK giao hàng thành công → gắn nhãn "Đã giao" → 2 ngày sau tự động hỏi thăm trải nghiệm.',
-    category: 'shipping', difficulty: 'medium' as const, featured: false,
-    platforms: ['GHTK', 'Zalo'],
-    steps: ['Webhook "Đã giao"', 'Gắn nhãn Zalo', 'Chờ 2 ngày', 'Gửi hỏi thăm'],
+    icon: '📬', title: 'Đơn đổi trạng thái → báo khách',
+    desc: 'Bật Tự gửi ở Chăm sóc tự động: đơn Ship Nhanh đang giao, giao thành công hay giao thất bại đều tự nhắn khách theo mẫu tin.',
+    category: 'shipping', difficulty: 'easy' as const, featured: false,
+    platforms: ['Ship Nhanh', 'Zalo'],
+    steps: ['Đơn đổi trạng thái', 'Chọn mẫu theo trạng thái', 'Tự gửi cho khách'],
   },
   // ── customer ──
   {

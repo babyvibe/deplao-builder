@@ -1,0 +1,26 @@
+[
+  {
+    "type": "pollVote",
+    "data": {
+      "chat": "120363012345678901@g.us",
+      "poll": {
+        "chat": "120363012345678901@g.us",
+        "id": "3EB0POLL00000001",
+        "sender": "333333333333333@lid"
+      },
+      "voter": {
+        "jid": "333333333333333@lid",
+        "lid": "333333333333333@lid",
+        "phone": "14155550123"
+      },
+      "fromMe": false,
+      "options": [
+        "Thứ bảy"
+      ],
+      "optionHashes": [
+        "b1427e2f53ad8f7c83ce8e0666db17b8c248176c76d6eba8397ea577174c31cc"
+      ],
+      "timestamp": 1765500040000
+    }
+  }
+]

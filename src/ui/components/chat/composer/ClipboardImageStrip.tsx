@@ -32,7 +32,7 @@ export default function ClipboardImageStrip({ images, accountId, onRemove, onCle
             <button
               type="button"
               onClick={() => setViewerIndex(index)}
-              className="group/thumb relative block cursor-zoom-in overflow-hidden rounded-lg border border-input bg-muted"
+              className="group/thumb relative block cursor-zoom-in overflow-hidden rounded-lg border border-input bg-muted press-sm"
               title={tr('Xem ảnh')}
             >
               <img src={img.dataUrl} alt={tr('clipboard')} className="h-20 w-auto min-w-[3rem] max-w-[10rem] object-contain" />
@@ -43,7 +43,7 @@ export default function ClipboardImageStrip({ images, accountId, onRemove, onCle
             <button
               type="button"
               onClick={() => onRemove(img.id)}
-              className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-black/60 hover:bg-red-500 rounded-full flex items-center justify-center text-white text-xs font-bold shadow-lg transition-colors"
+              className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-black/60 hover:bg-red-500 rounded-full flex items-center justify-center text-white text-xs font-bold shadow-lg transition-colors press-sm"
               title={tr('Xóa ảnh')}
             >✕</button>
           </div>
@@ -51,7 +51,7 @@ export default function ClipboardImageStrip({ images, accountId, onRemove, onCle
         <button
           type="button"
           onClick={onClear}
-          className="flex-shrink-0 text-xs text-muted-foreground hover:text-red-400 px-2 py-1 rounded hover:bg-muted transition-colors ml-auto"
+          className="flex-shrink-0 text-xs text-muted-foreground hover:text-red-400 px-2 py-1 rounded hover:bg-muted transition-colors ml-auto press"
           title={tr('Xóa tất cả')}
         >{tr('Xóa tất cả')}</button>
       </div>

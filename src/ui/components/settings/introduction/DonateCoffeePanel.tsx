@@ -1,7 +1,9 @@
 import React from 'react';
 import ipc from '@/lib/ipc';
 import qrCodeImg from '../../../../assets/donate/qr.png';
-import { BookIcon, BotIcon, BugIcon, ChartIcon, CoffeeIcon, FolderIcon, GlobeIcon, PhoneIcon, PluginIcon, SendIcon, SmartphoneIcon, WrenchIcon } from '@/components/common/icons';
+import { BotIcon, BugIcon, ChartIcon, CoffeeIcon, FolderIcon, GlobeIcon, PhoneIcon, PluginIcon, SendIcon, SmartphoneIcon, UsersIcon, WrenchIcon } from '@/components/common/icons';
+import { COMMUNITY_TELEGRAM_URL, GITHUB_ISSUES_URL, SUPPORT_TELEGRAM_URL, linkLabel } from '@/lib/app/appLinks';
+import { markFeatureSeen } from '@/lib/app/settingsSeenTabs';
 import { Card, Paragraph, SectionTitle } from './introUi';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
@@ -51,9 +53,9 @@ export function DonateCoffeePanel() {
             <div key={i} className="bg-muted rounded-lg p-2.5 border border-input/30">
               <div className="flex items-center gap-1.5 mb-1">
                 <span className="text-sm">{item.icon}</span>
-                <p className="text-[11px] font-semibold text-foreground">{item.title}</p>
+                <p className="text-11 font-semibold text-foreground">{item.title}</p>
               </div>
-              <p className="text-[11px] text-muted-foreground leading-relaxed">{item.desc}</p>
+              <p className="text-11 text-muted-foreground leading-relaxed">{item.desc}</p>
             </div>
           ))}
         </div>
@@ -68,10 +70,10 @@ export function DonateCoffeePanel() {
             <div>
               <p className="text-xs text-foreground font-medium">{tr('GitHub Issues - báo lỗi, góp ý')}</p>
               <button
-                onClick={() => ipc.shell?.openExternal('https://github.com/babyvibe/deplao-builder/issues')}
-                className="text-[11px] text-primary hover:underline transition-colors text-left"
+                onClick={() => ipc.shell?.openExternal(GITHUB_ISSUES_URL)}
+                className="text-11 text-primary hover:underline transition-colors text-left"
               >
-                github.com/babyvibe/deplao-builder/issues
+                {linkLabel(GITHUB_ISSUES_URL)}
               </button>
             </div>
           </div>
@@ -80,22 +82,22 @@ export function DonateCoffeePanel() {
             <div>
               <p className="text-xs text-foreground font-medium">Telegram</p>
               <button
-                onClick={() => ipc.shell?.openExternal('https://t.me/babyvibe9')}
-                className="text-[11px] text-primary hover:underline transition-colors text-left"
+                onClick={() => ipc.shell?.openExternal(SUPPORT_TELEGRAM_URL)}
+                className="text-11 text-primary hover:underline transition-colors text-left"
               >
-                t.me/babyvibe9
+                {linkLabel(SUPPORT_TELEGRAM_URL)}
               </button>
             </div>
           </div>
           <div className="flex items-center gap-2.5 bg-muted rounded-lg px-3 py-2.5">
-            <span className="text-muted-foreground"><BookIcon className="w-4 h-4" /></span>
+            <span className="text-muted-foreground"><UsersIcon className="w-4 h-4" /></span>
             <div>
-              <p className="text-xs text-foreground font-medium">Facebook</p>
+              <p className="text-xs text-foreground font-medium">{tr('Cộng đồng Telegram')}</p>
               <button
-                onClick={() => ipc.shell?.openExternal('https://fb.com/tientt99')}
-                className="text-[11px] text-primary hover:underline transition-colors text-left"
+                onClick={() => { markFeatureSeen('communityTelegram'); ipc.shell?.openExternal(COMMUNITY_TELEGRAM_URL); }}
+                className="text-11 text-primary hover:underline transition-colors text-left"
               >
-                fb.com/tientt99
+                {linkLabel(COMMUNITY_TELEGRAM_URL)}
               </button>
             </div>
           </div>

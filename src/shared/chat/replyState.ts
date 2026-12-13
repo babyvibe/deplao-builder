@@ -15,7 +15,7 @@
 
 /** A message type that does not show who is waiting for whom. */
 export const REPLY_STATE_IGNORED_MSG_TYPES: readonly string[] = [
-  'system', 'chat.webcontent', 'chat.webcontent.v2', 'fb.template', 'deleted',
+  'system', 'chat.webcontent', 'chat.webcontent.v2', 'fb.template', 'deleted', 'deplao.ship_order',
 ];
 
 const IGNORED = new Set(REPLY_STATE_IGNORED_MSG_TYPES);

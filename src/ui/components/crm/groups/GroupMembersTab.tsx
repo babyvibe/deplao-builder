@@ -8,6 +8,7 @@ import { useEmployeeResync } from '@/hooks/accounts/useEmployeeResync';
 import { buildGroupRows, countMembersByGroup, phonesByContact, readOutcome, withMemberPhones } from '@/lib/crm/loadFailure';
 import PhoneDisplay from '@/components/common/inputs/PhoneDisplay';
 import GroupAvatar from '@/components/common/avatars/GroupAvatar';
+import { rem } from '@/lib/app/uiScale';
 import CampaignCreateModal from '@/components/crm/campaigns/CampaignCreateModal';
 import AddToContactsModal from '@/components/crm/contacts/AddToContactsModal';
 import LoadFailedNotice from '@/components/crm/LoadFailedNotice';
@@ -23,6 +24,8 @@ import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import { groupRoleKind } from '../../../../shared/chat/groupMemberRoles';
 import { tr, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { Button, Dialog, Input, useOverlayMotion } from '@/components/ui';
+import TelegramGroupMembersTab from '@/components/crm/groups/TelegramGroupMembersTab';
 
 interface ZaloGroup {
   contact_id: string;
@@ -55,13 +58,13 @@ function Avatar({ src, name, size = 36 }: { src?: string; name: string; size?: n
   const avatarUrl = src ? toLocalMediaUrl(src) : '';
   if (avatarUrl && !err) {
     return (
-      <img src={avatarUrl} alt={name} style={{ width: size, height: size }}
+      <img src={avatarUrl} alt={name} style={{ width: rem(size), height: rem(size) }}
         className="rounded-full object-cover flex-shrink-0"
         onError={() => setErr(true)} />
     );
   }
   return (
-    <div style={{ width: size, height: size, fontSize: size * 0.38 }}
+    <div style={{ width: rem(size), height: rem(size), fontSize: rem(size * 0.38) }}
       className="rounded-full bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center text-white font-bold flex-shrink-0">
       {initials}
     </div>
@@ -79,30 +82,22 @@ function EmptyState({ icon, title, desc }: { icon: React.ReactNode; title: strin
 }
 
 const GroupIcon = (
-  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-muted-foreground">
+  <svg width="1.375rem" height="1.375rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-muted-foreground">
     <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>
     <path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>
   </svg>
 );
 
 const RefreshIcon = (
-  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+  <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
     <polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-4.97"/>
   </svg>
 );
 const SpinIcon = (
-  <svg className="animate-spin" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+  <svg className="animate-spin" width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
     <path d="M21 12a9 9 0 1 1-6.219-8.56"/>
   </svg>
 );
-
-/** Channels are broadcast/news feeds, not CRM groups with a member list. */
-const TELEGRAM_MEMBER_GROUP_TYPES = new Set(['basic_group', 'supergroup', 'forum']);
-const isTelegramMemberGroup = (contact: any) => {
-  const peerType = String(contact?.telegram_peer_type || '');
-  // Keep legacy rows with no stored peer type until the user refreshes them.
-  return !peerType || TELEGRAM_MEMBER_GROUP_TYPES.has(peerType);
-};
 
 function ZaloGroupMembersTab() {
   const activeAccountId = useAccountStore(s => s.activeAccountId);
@@ -203,6 +198,8 @@ function ZaloGroupMembersTab() {
   // ── Groups 3-dot menu ─────────────────────────────────────────────────────
   const [showGroupMenu, setShowGroupMenu] = useState(false);
   const groupMenuRef = useRef<HTMLDivElement>(null);
+  // Enter / exit motion for the groups menu (popover kind: scale from the trigger corner)
+  const groupMenuMotionRef = useOverlayMotion('popover');
   useEffect(() => {
     if (!showGroupMenu) return;
     const handler = (e: MouseEvent) => {
@@ -928,7 +925,7 @@ function ZaloGroupMembersTab() {
             ${activeTab === 'scan'
               ? 'text-purple-400 border-b-2 border-purple-400'
               : 'text-muted-foreground hover:text-foreground'}`}>
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
           </svg>
           {tr('Quét thành viên')}
@@ -956,16 +953,16 @@ function ZaloGroupMembersTab() {
             {/* Feature cards */}
             <div className="grid grid-cols-2 gap-3">
               {[
-                { icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-purple-400"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>, title: tr('Nhóm ẩn thành viên'), desc: tr('Bạn đã tham gia nhưng admin ẩn danh sách - quét vẫn lấy được hết') },
-                { icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-blue-400"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>, title: tr('Nhóm chờ duyệt'), desc: tr('Chưa được duyệt vào nhóm vẫn quét được thành viên - không cần chờ admin phê duyệt') },
-                { icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-green-400"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>, title: tr('Nhanh chóng'), desc: tr('1000+ thành viên chỉ trong vài giây') },
-                { icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-yellow-400"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>, title: tr('Kết quả chi tiết'), desc: tr('Tên, ảnh đại diện, UID - thêm vào chiến dịch kết bạn, nhắn tin, mời vào nhóm ngay') },
+                { icon: <svg width="1.125rem" height="1.125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-purple-400"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>, title: tr('Nhóm ẩn thành viên'), desc: tr('Bạn đã tham gia nhưng admin ẩn danh sách - quét vẫn lấy được hết') },
+                { icon: <svg width="1.125rem" height="1.125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-blue-400"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>, title: tr('Nhóm chờ duyệt'), desc: tr('Chưa được duyệt vào nhóm vẫn quét được thành viên - không cần chờ admin phê duyệt') },
+                { icon: <svg width="1.125rem" height="1.125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-green-400"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>, title: tr('Nhanh chóng'), desc: tr('1000+ thành viên chỉ trong vài giây') },
+                { icon: <svg width="1.125rem" height="1.125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-yellow-400"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>, title: tr('Kết quả chi tiết'), desc: tr('Tên, ảnh đại diện, UID - thêm vào chiến dịch kết bạn, nhắn tin, mời vào nhóm ngay') },
               ].map((f, i) => (
                 <div key={i} className="bg-card border border-border rounded-xl p-3.5 flex gap-3">
                   <div className="w-9 h-9 rounded-lg bg-muted/50 flex items-center justify-center flex-shrink-0">{f.icon}</div>
                   <div>
                     <p className="text-sm font-semibold text-foreground">{f.title}</p>
-                    <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">{f.desc}</p>
+                    <p className="text-11 text-muted-foreground mt-0.5 leading-relaxed">{f.desc}</p>
                   </div>
                 </div>
               ))}
@@ -974,30 +971,30 @@ function ZaloGroupMembersTab() {
             {/* Scan input */}
             <div className="bg-card border border-border rounded-xl p-4 space-y-3">
               <div className="flex gap-2">
-                <input
+                <Input
                   type="text"
                   value={scanLinkInput}
                   onChange={e => { setScanLinkInput(e.target.value); setScanTabError(''); setResolvedGroupInfo(null); }}
                   onKeyDown={e => { if (e.key === 'Enter' && !scanTabLoading) handleScanTab(); }}
                   placeholder={tr('Dán link nhóm Zalo (vd: https://zalo.me/g/xxxxxx)')}
                   disabled={scanTabLoading}
-                  className="flex-1 bg-card border border-input rounded-lg px-3 py-2.5 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500 disabled:opacity-50"
+                  className="flex-1"
                 />
                 <button
                   onClick={handleJoinFromScanTab}
                   disabled={scanJoinLoading || !scanLinkInput.trim()}
-                  className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-medium rounded-lg transition-colors flex items-center gap-1.5 flex-shrink-0">
-                  {scanJoinLoading ? <>{trx('{{SpinIcon}} Đang join...', { SpinIcon })}</> : <><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg> {tr('Tham gia')}</>}
+                  className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-medium rounded-lg transition-colors flex items-center gap-1.5 flex-shrink-0 press">
+                  {scanJoinLoading ? <>{trx('{{SpinIcon}} Đang join...', { SpinIcon })}</> : <><svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg> {tr('Tham gia')}</>}
                 </button>
                 <button
                   onClick={handleScanTab}
                   disabled={scanTabLoading || !scanLinkInput.trim()}
-                  className="px-5 py-2.5 bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white text-sm font-medium rounded-lg transition-colors flex items-center gap-1.5 flex-shrink-0">
+                  className="px-5 py-2.5 bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white text-sm font-medium rounded-lg transition-colors flex items-center gap-1.5 flex-shrink-0 press">
                   {scanTabLoading ? (
                     <>{trx('{{SpinIcon}} Đang quét...', { SpinIcon })}</>
                   ) : (
                     <>
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                         <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
                       </svg>
                       {tr('Quét')}
@@ -1023,18 +1020,18 @@ function ZaloGroupMembersTab() {
                     setShowShareModal(true);
                   }}
                   disabled={!scanLinkInput.trim()}
-                  className="px-4 py-2.5 bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white text-sm font-medium rounded-lg transition-colors flex items-center gap-1.5 flex-shrink-0">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  className="px-4 py-2.5 bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white text-sm font-medium rounded-lg transition-colors flex items-center gap-1.5 flex-shrink-0 press">
+                  <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>
                     <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>
                   </svg>
                   {tr('Chia sẻ')}
                 </button>
               </div>
-              <p className="text-[12px] text-muted-foreground">{tr('Kết quả khi quét xong sẽ lưu vào tab `Thành viên nhóm` để bạn sử dụng thêm vào chiến dịch.')}</p>
-              <p className="text-[12px] text-muted-foreground">{tr('UID thành viên nhóm không thể chia sẻ giữa các tài khoản với nhau do chính sách từ Zalo.')}</p>
-              <p className="text-[12px] text-muted-foreground">{tr('Nếu bạn quét nhóm chưa join cần ít nhất ở chế độ chờ duyệt, với trường hợp nhóm tắt chờ duyệt thì bạn không thể quét được nhóm này.')}</p>
-              <p className="text-[12px] text-muted-foreground">{tr('Bạn có thể chia sẻ group cho cộng đồng để xây dựng kho nhóm dùng chung toàn bộ app.')}</p>
+              <p className="text-12 text-muted-foreground">{tr('Kết quả khi quét xong sẽ lưu vào tab `Thành viên nhóm` để bạn sử dụng thêm vào chiến dịch.')}</p>
+              <p className="text-12 text-muted-foreground">{tr('UID thành viên nhóm không thể chia sẻ giữa các tài khoản với nhau do chính sách từ Zalo.')}</p>
+              <p className="text-12 text-muted-foreground">{tr('Nếu bạn quét nhóm chưa join cần ít nhất ở chế độ chờ duyệt, với trường hợp nhóm tắt chờ duyệt thì bạn không thể quét được nhóm này.')}</p>
+              <p className="text-12 text-muted-foreground">{tr('Bạn có thể chia sẻ group cho cộng đồng để xây dựng kho nhóm dùng chung toàn bộ app.')}</p>
             </div>
 
             {/* Resolved group info card */}
@@ -1051,11 +1048,11 @@ function ZaloGroupMembersTab() {
                 )}
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-semibold text-foreground truncate">{resolvedGroupInfo.name}</p>
-                  <p className="text-[11px] text-muted-foreground mt-0.5">{trx('ID: {{groupId}}', { groupId: resolvedGroupInfo.groupId })}</p>
+                  <p className="text-11 text-muted-foreground mt-0.5">{trx('ID: {{groupId}}', { groupId: resolvedGroupInfo.groupId })}</p>
                 </div>
                 <button onClick={() => setResolvedGroupInfo(null)}
                   className="text-subtle-foreground hover:text-foreground/80 transition-colors p-1">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
                   </svg>
                 </button>
@@ -1087,7 +1084,7 @@ function ZaloGroupMembersTab() {
                 <div className="px-4 py-3 border-b border-border flex items-center justify-between">
                   <div>
                     <p className="text-sm font-medium text-foreground">{tr('Đã quét xong')}</p>
-                    <p className="text-[11px] text-muted-foreground mt-0.5">
+                    <p className="text-11 text-muted-foreground mt-0.5">
                       {trx('<0>{{count}}</0> thành viên · Đã lưu vào tab Thành viên nhóm', { 0: <span className="text-green-400 font-medium" />, count: scanTabResults.length })}
                     </p>
                   </div>
@@ -1096,7 +1093,7 @@ function ZaloGroupMembersTab() {
                       setActiveTab('members');
                       setSelectedGroupId(scanTabGroupId);
                     }}
-                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded-lg transition-colors">
+                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded-lg transition-colors press">
                     {tr('Xem trong tab Thành viên →')}
                   </button>
                   <button
@@ -1109,8 +1106,8 @@ function ZaloGroupMembersTab() {
                       });
                       setShowShareModal(true);
                     }}
-                    className="px-3 py-1.5 bg-green-600 hover:bg-green-700 text-white text-xs font-medium rounded-lg transition-colors flex items-center gap-1">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                    className="px-3 py-1.5 bg-green-600 hover:bg-green-700 text-white text-xs font-medium rounded-lg transition-colors flex items-center gap-1 press">
+                    <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                       <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>
                       <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>
                     </svg>
@@ -1123,7 +1120,7 @@ function ZaloGroupMembersTab() {
                       <Avatar src={m.avatar} name={m.displayName || m.userId} size={32} />
                       <div className="flex-1 min-w-0">
                         <p className="text-sm text-foreground truncate">{m.displayName || m.userId}</p>
-                        <p className="text-[11px] text-subtle-foreground">{m.userId}</p>
+                        <p className="text-11 text-subtle-foreground">{m.userId}</p>
                       </div>
                     </div>
                   ))}
@@ -1141,14 +1138,14 @@ function ZaloGroupMembersTab() {
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <div className="w-7 h-7 rounded-lg bg-green-500/15 flex items-center justify-center flex-shrink-0">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#4ade80" strokeWidth="2">
+                    <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="#4ade80" strokeWidth="2">
                       <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>
                       <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>
                     </svg>
                   </div>
                   <div>
                     <p className="text-md font-semibold text-foreground">{tr('Nhóm chung từ cộng đồng')}</p>
-                    <p className="text-[10px] text-foreground/80">{tr('Cùng nhau phát triển, chia sẻ giá trị')}</p>
+                    <p className="text-10 text-foreground/80">{tr('Cùng nhau phát triển, chia sẻ giá trị')}</p>
                   </div>
                 </div>
               </div>
@@ -1162,8 +1159,8 @@ function ZaloGroupMembersTab() {
                 ].map((b, i) => (
                     <div key={i} className="bg-muted/30 rounded-lg p-2 text-center">
                       <span className="text-base">{b.icon}</span>
-                      <p className="text-[14px] text-foreground font-medium mt-1 leading-tight">{b.title}</p>
-                      <p className="text-[12px] text-muted-foreground mt-0.5 leading-tight">{b.desc}</p>
+                      <p className="text-14 text-foreground font-medium mt-1 leading-tight">{b.title}</p>
+                      <p className="text-12 text-muted-foreground mt-0.5 leading-tight">{b.desc}</p>
                     </div>
                 ))}
               </div>
@@ -1171,8 +1168,8 @@ function ZaloGroupMembersTab() {
               {/* CTA */}
               <button
                   onClick={() => setShowSharedGroupsPopup(true)}
-                  className="w-full py-4 bg-green-600/10 hover:bg-green-600/20 border border-green-500/20 text-green-400 text-xs font-medium rounded-lg transition-colors flex items-center justify-center gap-1.5">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                  className="press w-full py-4 bg-green-600/10 hover:bg-green-600/20 border border-green-500/20 text-green-400 text-xs font-medium rounded-lg transition-colors flex items-center justify-center gap-1.5">
+                <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                   <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>
                   <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>
                 </svg>
@@ -1191,7 +1188,7 @@ function ZaloGroupMembersTab() {
                   { step: '4', text: tr('Chọn thành viên → thêm vào chiến dịch, gửi tin, kết bạn...') },
                 ].map(s => (
                   <div key={s.step} className="flex items-start gap-2.5">
-                    <span className="w-5 h-5 rounded-full bg-muted text-[11px] font-bold text-foreground/80 flex items-center justify-center flex-shrink-0 mt-0.5">{s.step}</span>
+                    <span className="w-5 h-5 rounded-full bg-muted text-11 font-bold text-foreground/80 flex items-center justify-center flex-shrink-0 mt-0.5">{s.step}</span>
                     <p className="text-xs text-muted-foreground leading-relaxed">{s.text}</p>
                   </div>
                 ))}
@@ -1212,7 +1209,7 @@ function ZaloGroupMembersTab() {
               {tr('Danh sách nhóm')}
               {groups.length > 0 && <span className="ml-1.5 text-xs font-normal text-muted-foreground">({groups.length})</span>}
             </h3>
-            <p className="text-[11px] text-muted-foreground mt-0.5">{tr('Từ danh sách hội thoại')}</p>
+            <p className="text-11 text-muted-foreground mt-0.5">{tr('Từ danh sách hội thoại')}</p>
           </div>
           {/* 3-dot menu */}
           <div ref={groupMenuRef} className="relative flex-shrink-0">
@@ -1220,11 +1217,11 @@ function ZaloGroupMembersTab() {
               onClick={() => setShowGroupMenu(v => !v)}
               disabled={groupsLoading}
               title={tr('Tùy chọn đồng bộ nhóm')}
-              className="flex items-center justify-center w-8 h-8 rounded-lg bg-muted hover:bg-accent disabled:opacity-50 text-foreground/80 text-lg font-bold transition-colors leading-none">
+              className="flex items-center justify-center w-8 h-8 rounded-lg bg-muted hover:bg-accent disabled:opacity-50 text-foreground/80 text-lg font-bold transition-colors leading-none press-sm">
               ⋮
             </button>
             {showGroupMenu && (
-              <div className="absolute right-0 top-full mt-1 bg-card border border-input rounded-xl shadow-xl z-30 min-w-[210px] overflow-hidden py-1">
+              <div ref={groupMenuMotionRef} className="origin-top-right absolute right-0 top-full mt-1 bg-card border border-input rounded-xl shadow-xl z-30 min-w-[13.125rem] overflow-hidden py-1">
                 <button
                   onClick={() => { fetchGroupsFromAPI(); setShowGroupMenu(false); }}
                   disabled={groupsLoadFailed}
@@ -1236,7 +1233,7 @@ function ZaloGroupMembersTab() {
                 <button
                   onClick={() => { setShowLinkScanModal(true); setLinkScanInput(''); setLinkScanError(''); setLinkScanResult(null); setLinkJoinStatus('idle'); setLinkJoinMsg(''); setShowGroupMenu(false); }}
                   className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-foreground hover:bg-muted transition-colors text-left">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                  <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                     <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
                     <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
                   </svg>
@@ -1249,9 +1246,9 @@ function ZaloGroupMembersTab() {
 
         {groups.length > 0 && (
           <div className="px-3 py-2 border-b border-border/50 flex-shrink-0">
-            <input type="text" value={searchGroup} onChange={e => setSearchGroup(e.target.value)}
+            <Input controlSize="sm" type="text" value={searchGroup} onChange={e => setSearchGroup(e.target.value)}
               placeholder={tr('Tìm nhóm...')}
-              className="w-full bg-card border border-input rounded-lg px-3 py-1.5 text-xs text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500" />
+              className="w-full" />
           </div>
         )}
 
@@ -1283,7 +1280,7 @@ function ZaloGroupMembersTab() {
                   />
                   <div className="flex-1 min-w-0">
                     <p className="text-sm text-foreground truncate font-medium">{group.display_name}</p>
-                    <p className="text-[11px] text-muted-foreground mt-0.5">
+                    <p className="text-11 text-muted-foreground mt-0.5">
                       {group.memberCount > 0 ? tr('{{memberCount}} thành viên', { memberCount: group.memberCount }) : tr('Chưa có thành viên')}
                     </p>
                   </div>
@@ -1316,7 +1313,7 @@ function ZaloGroupMembersTab() {
               />
               <div className="flex-1 min-w-0">
                 <h3 className="text-sm font-semibold text-foreground truncate">{selectedGroup.display_name}</h3>
-                <p className="text-[11px] text-muted-foreground mt-0.5">
+                <p className="text-11 text-muted-foreground mt-0.5">
                   {members.length > 0
                     ? <>{trx('{{count}} thành viên', { count: members.length })}{membersLastFetched > 0 && <span className="ml-2 text-muted-foreground">· {formatTime(membersLastFetched)}</span>}</>
                     : membersFailure === 'members' ? tr('Không tải được dữ liệu thành viên') : tr('Chưa có dữ liệu thành viên')}
@@ -1325,7 +1322,7 @@ function ZaloGroupMembersTab() {
               {/* Load members from the shared group scan API: locked until the existing members can be read */}
               <button onClick={fetchMembersFromAPI} disabled={membersLoading || membersFailure === 'members'}
                 title={membersFailure === 'members' ? tr('Chưa đọc được dữ liệu thành viên hiện có — bấm "Thử lại" trước') : undefined}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-medium transition-colors flex-shrink-0">
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-medium transition-colors flex-shrink-0 press">
                 {membersLoading ? SpinIcon : RefreshIcon}
                 {membersLoading ? tr('Đang tải...') : tr('Tải thông tin thành viên')}
               </button>
@@ -1359,8 +1356,8 @@ function ZaloGroupMembersTab() {
                   setExportNotif({ message: tr('Đã xuất {{count}} thành viên', { count: filteredMembers.length }) });
                   setTimeout(() => setExportNotif(null), 4000);
                 }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-green-600 hover:bg-green-700 text-white text-xs font-medium transition-colors flex-shrink-0">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-green-600 hover:bg-green-700 text-white text-xs font-medium transition-colors flex-shrink-0 press">
+                  <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
                   </svg>
                   {tr('Xuất danh sách')}
@@ -1375,23 +1372,23 @@ function ZaloGroupMembersTab() {
                   className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap flex-shrink-0 transition-colors border
                     ${allFilteredSelected
                       ? 'bg-blue-600/20 border-blue-500/50 text-blue-300 hover:bg-blue-600/30'
-                      : 'bg-blue-600 border-blue-600 text-white hover:bg-blue-700'}`}>
+                      : 'bg-blue-600 border-blue-600 text-white hover:bg-blue-700'} press`}>
                   {allFilteredSelected ? (
                     <>
-                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+                      <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12"/></svg>
                       {tr('Bỏ chọn tất cả')}
                     </>
                   ) : (
                     <>
-                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><rect x="3" y="3" width="18" height="18" rx="2"/><polyline points="9 11 12 14 22 4"/></svg>
+                      <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><rect x="3" y="3" width="18" height="18" rx="2"/><polyline points="9 11 12 14 22 4"/></svg>
                       {trx('Chọn tất cả ({{count}})', { count: filteredMembers.length })}
                     </>
                   )}
                 </button>
               )}
-              <input type="text" value={searchMember} onChange={e => setSearchMember(e.target.value)}
+              <Input controlSize="sm" type="text" value={searchMember} onChange={e => setSearchMember(e.target.value)}
                      placeholder={tr('Tìm thành viên...')}
-                     className="flex-1 bg-card border border-input rounded-lg px-3 py-1.5 text-xs text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500" />
+                     className="flex-1" />
             </div>
 
             {/* Members list */}
@@ -1406,9 +1403,9 @@ function ZaloGroupMembersTab() {
                 <LoadFailedNotice className="h-full" text={tr('Không tải được danh sách thành viên')} onRetry={retryMembers} busy={membersReading} />
               ) : members.length === 0 ? (
                 <EmptyState
-                  icon={<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-muted-foreground"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>}
+                  icon={<svg width="1.375rem" height="1.375rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-muted-foreground"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>}
                   title={tr('Chưa có dữ liệu thành viên')}
-                  desc={<>{trx('Nhấn <0>Tải thành viên</0> để đồng bộ từ Zalo về DB.<1/><2>Lưu ý: cần tải nhóm từ API trước để có danh sách UID.</2>', { 0: <span className="text-blue-400 font-medium" />, 1: <br/>, 2: <span className="text-muted-foreground text-[11px]" /> })}</>}
+                  desc={<>{trx('Nhấn <0>Tải thành viên</0> để đồng bộ từ Zalo về DB.<1/><2>Lưu ý: cần tải nhóm từ API trước để có danh sách UID.</2>', { 0: <span className="text-blue-400 font-medium" />, 1: <br/>, 2: <span className="text-muted-foreground text-11" /> })}</>}
                 />
               ) : filteredMembers.length === 0 ? (
                 <div className="flex items-center justify-center h-16 text-xs text-muted-foreground">{tr('Không tìm thấy thành viên')}</div>
@@ -1425,7 +1422,7 @@ function ZaloGroupMembersTab() {
                         <div className={`w-4 h-4 rounded flex items-center justify-center flex-shrink-0 border transition-colors
                           ${isSelected ? 'bg-blue-500 border-blue-500' : 'border-input bg-card'}`}>
                           {isSelected && (
-                            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3">
+                            <svg width="0.625rem" height="0.625rem" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3">
                               <polyline points="20 6 9 17 4 12"/>
                             </svg>
                           )}
@@ -1440,7 +1437,7 @@ function ZaloGroupMembersTab() {
                                   ? <PhoneDisplay phone={member.phone} className="text-muted-foreground" />
                                   : member.member_id}
                               </p>}
-                          <div className="text-[11px] text-muted-foreground mt-0.5">
+                          <div className="text-11 text-muted-foreground mt-0.5">
                             {member.phone
                               ? <>
                                   <PhoneDisplay phone={member.phone} className="text-green-400" />
@@ -1449,7 +1446,7 @@ function ZaloGroupMembersTab() {
                               : member.display_name ? member.member_id : null}
                           </div>
                         </div>
-                        <span className={`text-[11px] font-medium flex-shrink-0 ${rl.cls}`}>{rl.text}</span>
+                        <span className={`text-11 font-medium flex-shrink-0 ${rl.cls}`}>{rl.text}</span>
                       </div>
                     );
                   })}
@@ -1467,7 +1464,7 @@ function ZaloGroupMembersTab() {
                   </span>
                   <div className="flex-1"/>
                   <button onClick={clearSelection}
-                    className="px-3 py-1.5 rounded-lg bg-muted hover:bg-accent text-foreground/80 text-xs transition-colors">
+                    className="px-3 py-1.5 rounded-lg bg-muted hover:bg-accent text-foreground/80 text-xs transition-colors press">
                     {tr('Bỏ chọn')}
                   </button>
                 </div>
@@ -1479,8 +1476,8 @@ function ZaloGroupMembersTab() {
                     selectedMemberIds.size === 0
                       ? 'bg-muted text-subtle-foreground cursor-not-allowed'
                       : 'bg-blue-600 hover:bg-blue-700 text-white'
-                  }`}>
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                  } press`}>
+                  <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                     <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>
                   </svg>
                   {tr('Thêm vào chiến dịch')}
@@ -1490,8 +1487,8 @@ function ZaloGroupMembersTab() {
                     selectedMemberIds.size === 0
                       ? 'bg-muted text-subtle-foreground cursor-not-allowed'
                       : 'bg-green-600 hover:bg-green-700 text-white'
-                  }`}>
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                  } press`}>
+                  <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                     <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/>
                     <line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/>
                   </svg>
@@ -1505,16 +1502,13 @@ function ZaloGroupMembersTab() {
 
       {/* ── Campaign picker modal ──────────────────────────────────────────── */}
       {showCampaignPicker && !showCreateCampaign && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50"
-          onClick={() => setShowCampaignPicker(false)}>
-          <div className="bg-card border border-input rounded-2xl w-80 p-5 shadow-2xl"
-            onClick={e => e.stopPropagation()}>
+        <Dialog open onOpenChange={open => { if (!open) setShowCampaignPicker(false); }} size="sm" className="w-80 p-5">
             <div className="flex items-center justify-between mb-1">
               <h3 className="font-semibold text-foreground">{tr('Thêm vào chiến dịch')}</h3>
               <button
                 onClick={() => setShowCreateCampaign(true)}
-                className="flex items-center gap-1 text-xs text-blue-400 hover:text-blue-300 transition-colors px-2 py-1 rounded-lg hover:bg-blue-500/10">
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                className="flex items-center gap-1 text-xs text-blue-400 hover:text-blue-300 transition-colors px-2 py-1 rounded-lg hover:bg-blue-500/10 press">
+                <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                   <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
                 </svg>
                 {tr('Tạo mới')}
@@ -1534,7 +1528,7 @@ function ZaloGroupMembersTab() {
             ) : localCampaigns.length === 0 ? (
               <div className="py-6 flex flex-col items-center gap-3">
                 <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center">
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-muted-foreground">
+                  <svg width="1.375rem" height="1.375rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-muted-foreground">
                     <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>
                   </svg>
                 </div>
@@ -1544,8 +1538,8 @@ function ZaloGroupMembersTab() {
                 </div>
                 <button
                   onClick={() => setShowCreateCampaign(true)}
-                  className="w-full py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm transition-colors flex items-center justify-center gap-1.5">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                  className="press w-full py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm transition-colors flex items-center justify-center gap-1.5">
+                  <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                     <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
                   </svg>
                   {tr('Tạo chiến dịch mới')}
@@ -1569,25 +1563,24 @@ function ZaloGroupMembersTab() {
 
             {localCampaigns.length > 0 && (
               <div className="flex gap-2">
-                <button onClick={() => setShowCampaignPicker(false)}
-                  className="flex-1 py-2 rounded-xl bg-muted text-foreground/80 text-sm hover:bg-accent transition-colors">
+                <Button variant="secondary" onClick={() => setShowCampaignPicker(false)}
+                  className="flex-1">
                   {tr('Hủy')}
-                </button>
-                <button onClick={handleAddToCampaign}
+                </Button>
+                <Button onClick={handleAddToCampaign}
                   disabled={!pickedCampaignId || addingToCampaign}
-                  className="flex-1 py-2 rounded-xl bg-blue-600 text-white text-sm hover:bg-blue-700 disabled:opacity-40 transition-colors">
+                  className="flex-1">
                   {addingToCampaign ? tr('Đang thêm...') : tr('Thêm {{count}} thành viên', { count: selectedMemberIds.size })}
-                </button>
+                </Button>
               </div>
             )}
             {localCampaigns.length === 0 && (
-              <button onClick={() => setShowCampaignPicker(false)}
-                className="w-full mt-2 py-2 rounded-xl bg-muted text-foreground/80 text-sm hover:bg-accent transition-colors">
+              <Button variant="secondary" onClick={() => setShowCampaignPicker(false)}
+                className="w-full mt-2">
                 {tr('Hủy')}
-              </button>
+              </Button>
             )}
-          </div>
-        </div>
+        </Dialog>
       )}
 
       {/* ── Create campaign popup (from picker) ───────────────────────────── */}
@@ -1622,14 +1615,11 @@ function ZaloGroupMembersTab() {
 
       {/* ── Scan by link modal ─────────────────────────────────────────────── */}
       {showLinkScanModal && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50"
-          onClick={() => { if (!linkScanLoading) setShowLinkScanModal(false); }}>
-          <div className="bg-card border border-input rounded-2xl w-[420px] p-6 shadow-2xl"
-            onClick={e => e.stopPropagation()}>
+        <Dialog open onOpenChange={open => { if (!open && !linkScanLoading) setShowLinkScanModal(false); }} closeOnOverlay={!linkScanLoading} closeOnEscape={!linkScanLoading} dirty={linkScanInput.trim() !== ''} size="sm" className="w-[26.25rem] p-6">
             {/* Header */}
             <div className="flex items-center gap-3 mb-4">
               <div className="w-9 h-9 rounded-xl bg-purple-500/15 border border-purple-500/30 flex items-center justify-center flex-shrink-0">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" strokeWidth="2.5">
+                <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" strokeWidth="2.5">
                   <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
                   <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
                 </svg>
@@ -1644,13 +1634,13 @@ function ZaloGroupMembersTab() {
             {/* Input */}
             <div className="mb-4">
               <label className="text-xs text-muted-foreground mb-1.5 block">{tr('Đường dẫn nhóm')}</label>
-              <input
+              <Input
                 value={linkScanInput}
                 onChange={e => { setLinkScanInput(e.target.value); setLinkJoinStatus('idle'); setLinkJoinMsg(''); }}
                 onKeyDown={e => { if (e.key === 'Enter' && !linkScanLoading) scanGroupByLink(); }}
                 placeholder="https://zalo.me/g/..."
                 disabled={linkScanLoading}
-                className="w-full bg-muted border border-input rounded-xl px-3 py-2 text-sm text-foreground placeholder-subtle-foreground focus:outline-none focus:border-purple-500 disabled:opacity-60"
+                className="w-full"
               />
             </div>
 
@@ -1665,7 +1655,7 @@ function ZaloGroupMembersTab() {
                   <span className="text-purple-400 font-medium">{Math.round((linkScanProgress.current / linkScanProgress.total) * 100)}%</span>
                 </div>
                 <div className="h-1.5 bg-muted rounded-full overflow-hidden">
-                  <div className="h-full bg-gradient-to-r from-purple-500 to-purple-400 rounded-full transition-all duration-200"
+                  <div className="h-full bg-gradient-to-r from-purple-500 to-purple-400 rounded-full transition-[width] duration-200"
                     style={{ width: `${(linkScanProgress.current / linkScanProgress.total) * 100}%` }} />
                 </div>
                 <button onClick={() => { linkScanStopRef.current = true; }}
@@ -1715,17 +1705,17 @@ function ZaloGroupMembersTab() {
 
             {/* Actions */}
             <div className="flex gap-2 flex-wrap">
-              <button
+              <Button variant="secondary"
                 onClick={() => setShowLinkScanModal(false)}
                 disabled={linkScanLoading && linkScanProgress !== null}
-                className="flex-1 py-2 rounded-xl bg-muted text-foreground/80 text-sm hover:bg-accent disabled:opacity-40 transition-colors">
+                className="flex-1">
                 {linkScanResult && !linkScanLoading ? tr('Đóng') : tr('Hủy')}
-              </button>
+              </Button>
               {!linkScanResult && (
                 <button
                   onClick={scanGroupByLink}
                   disabled={linkScanLoading || !linkScanInput.trim()}
-                  className="flex-1 py-2 rounded-xl bg-purple-600 text-white text-sm hover:bg-purple-700 disabled:opacity-40 transition-colors flex items-center justify-center gap-1.5">
+                  className="flex-1 py-2 rounded-xl bg-purple-600 text-white text-sm hover:bg-purple-700 disabled:opacity-40 transition-colors flex items-center justify-center gap-1.5 press">
                   {linkScanLoading ? <>{trx('{{SpinIcon}} Đang quét...', { SpinIcon })}</> : <>{trx('<0/> Quét nhóm', { 0: <SearchIcon className="w-4 h-4 inline" /> })}</>}
                 </button>
               )}
@@ -1734,25 +1724,23 @@ function ZaloGroupMembersTab() {
                 onClick={joinGroupByLink}
                 disabled={linkJoinLoading || !linkScanInput.trim()}
                 title={tr('Yêu cầu tài khoản đang hoạt động tham gia nhóm này')}
-                className="flex-1 py-2 rounded-xl bg-teal-600 text-white text-sm hover:bg-teal-700 disabled:opacity-40 transition-colors flex items-center justify-center gap-1.5">
+                className="flex-1 py-2 rounded-xl bg-teal-600 text-white text-sm hover:bg-teal-700 disabled:opacity-40 transition-colors flex items-center justify-center gap-1.5 press">
                 {linkJoinLoading ? <>{trx('{{SpinIcon}} Đang join...', { SpinIcon })}</> : tr('🚪 Join nhóm')}
               </button>
               {linkScanResult && !linkScanLoading && (
                 <button
                   onClick={() => { setLinkScanInput(''); setLinkScanResult(null); setLinkScanError(''); setLinkJoinStatus('idle'); setLinkJoinMsg(''); }}
-                  className="flex-1 py-2 rounded-xl bg-purple-600 text-white text-sm hover:bg-purple-700 transition-colors">
+                  className="flex-1 py-2 rounded-xl bg-purple-600 text-white text-sm hover:bg-purple-700 transition-colors press">
                   {tr('Quét link khác')}
                 </button>
               )}
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
 
       {/* ── Group fetch progress modal ─────────────────────────────────────── */}
       {groupFetchProgress !== null && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50">
-          <div className="bg-card border border-input rounded-2xl w-[420px] p-6 shadow-2xl">
+        <Dialog open onOpenChange={() => {}} closeOnOverlay={false} closeOnEscape={false} size="sm" className="w-[26.25rem] p-6">
 
             {groupFetchProgress.phase === 'groups' ? (
               /* ── Phase 1: Sync groups ── */
@@ -1775,10 +1763,10 @@ function ZaloGroupMembersTab() {
                   </span>
                 </div>
                 <div className="h-2 bg-muted rounded-full overflow-hidden">
-                  <div className="h-full bg-gradient-to-r from-blue-500 to-blue-400 rounded-full transition-all duration-300"
+                  <div className="h-full bg-gradient-to-r from-blue-500 to-blue-400 rounded-full transition-[width] duration-300"
                     style={{ width: `${(groupFetchProgress.current / groupFetchProgress.total) * 100}%` }} />
                 </div>
-                <p className="text-[11px] text-muted-foreground mt-3 text-center">
+                <p className="text-11 text-muted-foreground mt-3 text-center">
                   {tr('Vui lòng không đóng cửa sổ trong khi đồng bộ...')}
                 </p>
               </>
@@ -1809,7 +1797,7 @@ function ZaloGroupMembersTab() {
                     </span>
                   </div>
                   <div className="h-1.5 bg-muted rounded-full overflow-hidden">
-                    <div className="h-full bg-gradient-to-r from-green-500 to-green-400 rounded-full transition-all duration-300"
+                    <div className="h-full bg-gradient-to-r from-green-500 to-green-400 rounded-full transition-[width] duration-300"
                       style={{ width: `${(groupFetchProgress.groupCurrent / groupFetchProgress.groupTotal) * 100}%` }} />
                   </div>
                 </div>
@@ -1826,24 +1814,23 @@ function ZaloGroupMembersTab() {
                       </span>
                     </div>
                     <div className="h-1.5 bg-muted rounded-full overflow-hidden">
-                      <div className="h-full bg-gradient-to-r from-blue-500 to-blue-400 rounded-full transition-all duration-300"
+                      <div className="h-full bg-gradient-to-r from-blue-500 to-blue-400 rounded-full transition-[width] duration-300"
                         style={{ width: `${(groupFetchProgress.memberCurrent / groupFetchProgress.memberTotal) * 100}%` }} />
                     </div>
                   </div>
                 )}
 
                 <div className="flex items-center justify-between mt-3">
-                  <p className="text-[11px] text-muted-foreground">{tr('Đang tải SĐT + thông tin thành viên từ Zalo...')}</p>
+                  <p className="text-11 text-muted-foreground">{tr('Đang tải SĐT + thông tin thành viên từ Zalo...')}</p>
                   <button
                     onClick={() => { bulkEnrichStopRef.current = true; }}
-                    className="flex-shrink-0 ml-3 px-3 py-1 text-xs text-red-400 hover:text-red-300 bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 rounded-lg transition-colors">
+                    className="flex-shrink-0 ml-3 px-3 py-1 text-xs text-red-400 hover:text-red-300 bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 rounded-lg transition-colors press">
                     {tr('Bỏ qua')}
                   </button>
                 </div>
               </>
             )}
-          </div>
-        </div>
+        </Dialog>
       )}
       </div>
       )}
@@ -1906,17 +1893,17 @@ function ZaloGroupMembersTab() {
         <div className="fixed bottom-4 right-4 z-50 bg-card border border-green-500/30 rounded-xl shadow-2xl px-4 py-3 flex items-center gap-3 max-w-sm"
           style={{ animation: 'slideUp 0.2s ease-out' }}>
           <div className="w-8 h-8 rounded-lg bg-green-500/15 flex items-center justify-center flex-shrink-0">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#4ade80" strokeWidth="2.5">
+            <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="#4ade80" strokeWidth="2.5">
               <polyline points="20 6 9 17 4 12"/>
             </svg>
           </div>
           <div className="flex-1 min-w-0">
             <p className="text-sm text-foreground font-medium">{exportNotif.message}</p>
-            <p className="text-[11px] text-muted-foreground mt-0.5">{tr('File đã được tải xuống')}</p>
+            <p className="text-11 text-muted-foreground mt-0.5">{tr('File đã được tải xuống')}</p>
           </div>
           <button onClick={() => setExportNotif(null)}
             className="text-subtle-foreground hover:text-foreground/80 transition-colors p-1 flex-shrink-0">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
             </svg>
           </button>
@@ -1933,567 +1920,9 @@ function ZaloGroupMembersTab() {
   );
 }
 
-/** Telegram deliberately gets a compact CRM group view. The Zalo-only hidden
- * member scan has no Telegram API equivalent, so it does not leak here. */
-function TelegramGroupMembersTab({ channel }: { channel: 'telegram_user' | 'telegram_bot' }) {
-  const activeAccountId = useAccountStore(s => s.activeAccountId);
-  const setGroupCount = useCRMStore(s => s.setGroupCount);
-  const showNotification = useAppStore(s => s.showNotification);
-  const [groups, setGroups] = useState<any[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [members, setMembers] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [refreshingGroups, setRefreshingGroups] = useState(false);
-  const [memberLoading, setMemberLoading] = useState(false);
-  const [query, setQuery] = useState('');
-  const [memberQuery, setMemberQuery] = useState('');
-  const [selectedMemberIds, setSelectedMemberIds] = useState<Set<string>>(new Set());
-  const [showCampaignPicker, setShowCampaignPicker] = useState(false);
-  const [showCreateCampaign, setShowCreateCampaign] = useState(false);
-  const [campaigns, setCampaigns] = useState<any[]>([]);
-  const [pickedCampaignId, setPickedCampaignId] = useState<number | null>(null);
-  const [addingToCampaign, setAddingToCampaign] = useState(false);
-  const [showAddToContacts, setShowAddToContacts] = useState(false);
-
-  // ── A read from BOSS failed (employee: lost connection): keep the current data of the exact account / group, show "Thử lại" (Retry) ──
-  const [groupsLoadFailed, setGroupsLoadFailed] = useState(false);
-  const [membersLoadFailed, setMembersLoadFailed] = useState(false);
-  const [campaignsLoadFailed, setCampaignsLoadFailed] = useState(false);
-  const [campaignsLoading, setCampaignsLoading] = useState(false);
-  /** Owner of the data on screen: group = `account:channel`, member = `account:group`, campaign = the account. */
-  const groupsOwnerRef = useRef<string | null>(null);
-  const membersOwnerRef = useRef<string | null>(null);
-  const campaignsOwnerRef = useRef<string | null>(null);
-  // Only the latest read is written to state (another group selected / account changed while waiting)
-  const groupsSeqRef = useRef(0);
-  const membersSeqRef = useRef(0);
-  const campaignsSeqRef = useRef(0);
-  const membersRef = useRef<any[]>(members);
-  membersRef.current = members;
-
-  const normaliseMember = useCallback((member: any): {
-    id: string; firstName: string; lastName: string; username: string;
-    phone: string; avatar: string; role: number;
-  } => ({
-    id: String(member.id || member.memberId || member.member_id || ''),
-    firstName: member.firstName || member.displayName || member.display_name || '',
-    lastName: member.lastName || '',
-    username: member.username || '',
-    phone: member.phone || '',
-    avatar: member.avatar || member.avatar_url || '',
-    role: Number(member.role || 0),
-  }), []);
-
-  const loadGroups = useCallback(async () => {
-    if (!activeAccountId) return;
-    const owner = `${activeAccountId}:${channel}`;
-    const seq = ++groupsSeqRef.current;
-    setLoading(true);
-    try {
-      const res = await DataAccessor.getConversations(activeAccountId, 999, 0);
-      if (seq !== groupsSeqRef.current) return; // a newer read exists
-      if (isReadFailure(res)) {
-        // Error → keep the list (and the selected group) of the exact account; drop it for another account
-        if (readOutcome(true, groupsOwnerRef.current, owner) === 'clear') {
-          groupsOwnerRef.current = owner;
-          setGroups([]);
-          setSelectedId(null);
-          setMembers([]);
-          setSelectedMemberIds(new Set());
-        }
-        setGroupsLoadFailed(true);
-        return;
-      }
-      const all = (res as any)?.items || [];
-      const next = all.filter((c: any) => c.contact_type === 'group' && c.channel === channel && isTelegramMemberGroup(c));
-      groupsOwnerRef.current = owner;
-      setGroups(next);
-      setGroupCount(next.length);
-      setGroupsLoadFailed(false);
-      if (selectedId && !next.some((g: any) => g.contact_id === selectedId)) setSelectedId(null);
-    } catch (err) {
-      console.warn('[GroupMembersTab] Telegram loadGroups error:', err);
-      if (seq === groupsSeqRef.current) setGroupsLoadFailed(true);
-    } finally {
-      if (seq === groupsSeqRef.current) setLoading(false);
-    }
-  }, [activeAccountId, channel, selectedId, setGroupCount]);
-
-  // Account / channel changed: drop the previous account's group + members at once (so nothing is selected / acted on by mistake while loading)
-  const viewOwner = `${activeAccountId || ''}:${channel}`;
-  const viewOwnerRef = useRef(viewOwner);
-  useEffect(() => {
-    if (viewOwnerRef.current === viewOwner) return;
-    viewOwnerRef.current = viewOwner;
-    groupsSeqRef.current++; membersSeqRef.current++;
-    groupsOwnerRef.current = null; membersOwnerRef.current = null;
-    setGroups([]); setSelectedId(null); setMembers([]); setSelectedMemberIds(new Set());
-    setGroupsLoadFailed(false); setMembersLoadFailed(false);
-  }, [viewOwner]);
-
-  useEffect(() => { loadGroups(); }, [loadGroups]);
-
-  /**
-   * Resolve only a bounded batch of rows without avatars. This is intentionally
-   * not a whole-account scan: Telegram photo downloads are costly and can make
-   * the MTProto connection unstable on large accounts.
-   */
-  const refreshGroupsAndMissingAvatars = useCallback(async () => {
-    if (!activeAccountId || refreshingGroups) return;
-    if (channel !== 'telegram_user') {
-      await loadGroups();
-      return;
-    }
-    setRefreshingGroups(true);
-    try {
-      const res = await DataAccessor.getConversations(activeAccountId, 999, 0);
-      if (isReadFailure(res)) {
-        // Error → keep the list on screen (before, it was replaced with empty), do not scan avatars based on an empty list
-        setGroupsLoadFailed(true);
-        return;
-      }
-      const all = (res as any)?.items || [];
-      const initialGroups = all.filter((contact: any) => contact.contact_type === 'group' && contact.channel === channel && isTelegramMemberGroup(contact));
-      const candidates = initialGroups.filter((group: any) =>
-        !group.telegram_peer_type || (!group.avatar_url && !group.avatar)
-      ).slice(0, 12);
-      const excludedChannelIds = new Set<string>();
-      const avatarByGroupId = new Map<string, string>();
-
-      for (const group of candidates) {
-        const infoRes = await (ipc.telegramUser as any)?.getGroupInfo({ accountId: activeAccountId, chatId: group.contact_id });
-        if (!infoRes?.success) continue;
-        if (infoRes.info?.peerType === 'channel') {
-          excludedChannelIds.add(String(group.contact_id));
-          continue;
-        }
-        if (infoRes.info?.avatarUrl) avatarByGroupId.set(String(group.contact_id), infoRes.info.avatarUrl);
-      }
-
-      const next = initialGroups.filter((group: any) => !excludedChannelIds.has(String(group.contact_id))).map((group: any) => ({
-        ...group,
-        avatar_url: avatarByGroupId.get(String(group.contact_id)) || group.avatar_url || '',
-      }));
-      groupsOwnerRef.current = `${activeAccountId}:${channel}`;
-      setGroups(next);
-      setGroupCount(next.length);
-      setGroupsLoadFailed(false);
-      if (selectedId && !next.some((group: any) => group.contact_id === selectedId)) {
-        setSelectedId(null);
-        setMembers([]);
-        setSelectedMemberIds(new Set());
-      }
-      const message = [
-        avatarByGroupId.size ? tr('đã cập nhật {{count}} avatar', { count: avatarByGroupId.size }) : '',
-        excludedChannelIds.size ? tr('đã loại {{count}} kênh tin tức', { count: excludedChannelIds.size }) : '',
-      ].filter(Boolean).join(', ');
-      if (message) showNotification(tr('Telegram Nhóm: {{message}}', { message }), 'success');
-    } finally { setRefreshingGroups(false); }
-  }, [activeAccountId, channel, refreshingGroups, selectedId, setGroupCount, showNotification, loadGroups]);
-
-  const loadGroupMembers = useCallback(async (groupId: string) => {
-    if (!activeAccountId || channel !== 'telegram_user') return;
-    const owner = `${activeAccountId}:${groupId}`;
-    const seq = ++membersSeqRef.current;
-    setMemberLoading(true);
-    try {
-      // Show the persistent cache first. Avatar hydration is intentionally
-      // backgrounded by the Telegram service to keep its MTProto connection stable.
-      const cachedRes = await DataAccessor.getGroupMembers({ zaloId: activeAccountId, groupId });
-      if (seq !== membersSeqRef.current) return; // another group was selected / a newer load exists
-      // Reading the cache failed (employee: lost connection to BOSS) → treat the list on screen for THIS group as the cache: do not lose
-      // the members collected from the message history when merging with the Telegram list below
-      const cachedFailed = isReadFailure(cachedRes);
-      const cached = cachedFailed
-        ? (membersOwnerRef.current === owner ? membersRef.current : [])
-        : ((cachedRes?.members || []) as any[])
-          .map(normaliseMember)
-          .filter(member => member.id);
-      if (!cachedFailed && cached.length) {
-        membersOwnerRef.current = owner;
-        setMembers(cached);
-      }
-      setMembersLoadFailed(cachedFailed);
-
-      const [groupInfo, memberRes] = await Promise.all([
-        (ipc.telegramUser as any)?.getGroupInfo({ accountId: activeAccountId, chatId: groupId }),
-        (ipc.telegramUser as any)?.getGroupMembers({ accountId: activeAccountId, chatId: groupId, limit: 200 }),
-      ]);
-      if (seq !== membersSeqRef.current) return;
-      if (groupInfo?.success && groupInfo.info?.avatarUrl) {
-        setGroups(previous => previous.map(group => group.contact_id === groupId
-          ? { ...group, avatar_url: groupInfo.info.avatarUrl }
-          : group));
-      }
-      if (groupInfo?.success && groupInfo.info?.peerType === 'channel') {
-        setGroups(previous => {
-          const next = previous.filter(group => group.contact_id !== groupId);
-          setGroupCount(next.length);
-          return next;
-        });
-        setSelectedId(null);
-        setMembers([]);
-        membersOwnerRef.current = null;
-        setMembersLoadFailed(false);
-        showNotification(tr('Đây là kênh tin tức Telegram, không có danh sách thành viên để quản lý.'), 'info');
-        return;
-      }
-      if (memberRes?.success) {
-        const cachedById = new Map(cached.map((member: any) => [member.id, member]));
-        const fresh = ((memberRes.members || []) as any[])
-          .map(normaliseMember)
-          .filter(member => member.id)
-          .map(member => ({ ...cachedById.get(member.id), ...member, avatar: member.avatar || cachedById.get(member.id)?.avatar || '' }));
-        // Telegram only returns part of the participant list, while the people
-        // who have messaged are stored by group_id in the DB. Keep both sources so
-        // the CRM does not lose the members collected from the message history.
-        const freshIds = new Set(fresh.map((member: any) => member.id));
-        membersOwnerRef.current = owner;
-        setMembers([...fresh, ...cached.filter((member: any) => !freshIds.has(member.id))]);
-      } else if (!cached.length) {
-        showNotification(memberRes?.error || tr('Không thể tải thành viên nhóm'), 'error');
-      }
-    } finally {
-      if (seq === membersSeqRef.current) setMemberLoading(false);
-    }
-  }, [activeAccountId, channel, normaliseMember, showNotification]);
-
-  const selectGroup = useCallback(async (groupId: string) => {
-    setSelectedId(groupId);
-    setMembers([]);
-    membersOwnerRef.current = null;
-    setMembersLoadFailed(false);
-    setSelectedMemberIds(new Set());
-    setMemberQuery('');
-    await loadGroupMembers(groupId);
-  }, [loadGroupMembers]);
-
-  // Patch the currently displayed member as the Telegram main process finishes
-  // downloading each photo into the local group-member cache.
-  useEffect(() => {
-    return ipc.on('event:groupMemberAvatar', (data: any) => {
-      if (data?.zaloId !== activeAccountId || String(data?.groupId) !== String(selectedId) || !data?.avatar) return;
-      setMembers(previous => previous.map(member => String(member.id) === String(data.memberId)
-        ? { ...member, avatar: data.avatar, firstName: member.firstName || data.displayName || '' }
-        : member));
-    });
-  }, [activeAccountId, selectedId]);
-
-  const toggleMember = (memberId: string) => setSelectedMemberIds(previous => {
-    const next = new Set(previous);
-    next.has(memberId) ? next.delete(memberId) : next.add(memberId);
-    return next;
-  });
-
-  // Campaigns for the picker window: error → keep the list of the exact account + show the error; another account's list is dropped
-  const loadPickerCampaigns = useCallback(async (): Promise<boolean> => {
-    if (!activeAccountId) return false;
-    const accountId = activeAccountId;
-    const seq = ++campaignsSeqRef.current;
-    setCampaignsLoading(true);
-    let res: any;
-    try {
-      res = await DataAccessor.getCRMCampaigns({ zaloId: accountId });
-    } catch (err: any) {
-      res = { success: false, error: err?.message };
-    }
-    if (seq !== campaignsSeqRef.current) return false;
-    setCampaignsLoading(false);
-    if (res?.success) {
-      campaignsOwnerRef.current = accountId;
-      setCampaigns((res.campaigns || []).filter((campaign: any) => campaign.status !== 'done' && campaign.channel === channel));
-      setCampaignsLoadFailed(false);
-      return true;
-    }
-    if (isReadFailure(res)) {
-      if (readOutcome(true, campaignsOwnerRef.current, accountId) === 'clear') {
-        campaignsOwnerRef.current = accountId;
-        setCampaigns([]);
-      }
-      setCampaignsLoadFailed(true);
-    }
-    return false;
-  }, [activeAccountId, channel]);
-
-  const openCampaignPicker = useCallback(async () => {
-    if (!activeAccountId || selectedMemberIds.size === 0) return;
-    await loadPickerCampaigns();
-    setPickedCampaignId(null);
-    setShowCampaignPicker(true);
-  }, [activeAccountId, selectedMemberIds.size, loadPickerCampaigns]);
-
-  const handleAddToCampaign = useCallback(async () => {
-    if (!activeAccountId || !pickedCampaignId || selectedMemberIds.size === 0) return;
-    setAddingToCampaign(true);
-    try {
-      const contacts = members.filter(member => selectedMemberIds.has(member.id)).map(member => ({
-        contactId: member.id,
-        displayName: [member.firstName, member.lastName].filter(Boolean).join(' ') || member.username || member.id,
-        avatar: member.avatar || '',
-      }));
-      const res = await DataAccessor.addCampaignContacts({ zaloId: activeAccountId, campaignId: pickedCampaignId, contacts });
-      if (res?.success === false) throw new Error(res.error || tr('Không thể thêm vào chiến dịch'));
-      showNotification(tr('Đã thêm {{count}} thành viên vào chiến dịch', { count: contacts.length }), 'success');
-      setShowCampaignPicker(false);
-      setSelectedMemberIds(new Set());
-    } catch (err: any) {
-      showNotification(err?.message || tr('Không thể thêm vào chiến dịch'), 'error');
-    } finally { setAddingToCampaign(false); }
-  }, [activeAccountId, pickedCampaignId, selectedMemberIds, members, showNotification]);
-
-  const handleCreateCampaign = useCallback(async (data: any) => {
-    if (!activeAccountId) return;
-    const res = await DataAccessor.saveCRMCampaign({ zaloId: activeAccountId, campaign: { ...data, channel } });
-    if (res?.success === false) throw new Error(res.error || tr('Không thể tạo chiến dịch'));
-    if (await loadPickerCampaigns() && res?.id) setPickedCampaignId(res.id);
-  }, [activeAccountId, channel, loadPickerCampaigns]);
-
-  // ── Employee mode: BOSS connection restored → reload the group list; members / campaigns only if they failed last time
-  // (loading members still calls Telegram: do not run it again on every reconnect).
-  useEmployeeResync(() => Promise.allSettled([
-    loadGroups(),
-    selectedId && membersLoadFailed ? loadGroupMembers(selectedId) : Promise.resolve(),
-    showCampaignPicker && campaignsLoadFailed ? loadPickerCampaigns() : Promise.resolve(false),
-  ]));
-
-  const visibleGroups = groups.filter(g => (g.display_name || g.contact_id).toLowerCase().includes(query.toLowerCase()));
-  const visibleMembers = members.filter(member => {
-    const text = `${member.firstName || ''} ${member.lastName || ''} ${member.username || ''} ${member.id || ''}`.toLowerCase();
-    return text.includes(memberQuery.toLowerCase());
-  });
-  const allVisibleSelected = visibleMembers.length > 0 && visibleMembers.every(member => selectedMemberIds.has(member.id));
-  const selectedGroup = groups.find(g => g.contact_id === selectedId);
-  return (
-    <div className="flex flex-1 min-h-0 overflow-hidden">
-      {/* ── Left: Groups ──────────────────────────────────────────────────── */}
-      <aside className="w-80 flex-shrink-0 border-r border-border flex flex-col bg-card">
-        <div className="px-4 pt-4 pb-3 border-b border-border flex items-start gap-2 flex-shrink-0">
-          <div className="flex-1 min-w-0">
-            <h3 className="text-sm font-semibold text-foreground">{tr('Danh sách nhóm')}</h3>
-            <p className="text-[11px] text-muted-foreground mt-0.5">
-              {groups.length > 0 ? tr('{{count}} nhóm Telegram đã đồng bộ', { count: groups.length }) : tr('Nhóm Telegram đã đồng bộ')}
-            </p>
-          </div>
-          <button onClick={refreshGroupsAndMissingAvatars} disabled={loading || refreshingGroups}
-            title={tr('Tải lại nhóm và avatar còn thiếu')}
-            className="flex items-center justify-center w-8 h-8 rounded-lg border border-input text-foreground/80 hover:text-foreground hover:border-border-strong hover:bg-card disabled:opacity-50 transition-colors flex-shrink-0">
-            {loading || refreshingGroups ? SpinIcon : RefreshIcon}
-          </button>
-        </div>
-
-        <div className="px-3 py-2.5 border-b border-border/60 flex-shrink-0">
-          <div className="relative">
-            <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/>
-            </svg>
-            <input value={query} onChange={e => setQuery(e.target.value)} placeholder={tr('Tìm nhóm Telegram...')}
-              className="w-full bg-card border border-input rounded-lg pl-8 pr-3 py-2 text-xs text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500 transition-colors" />
-          </div>
-        </div>
-
-        <div className="flex-1 overflow-y-auto px-2 py-2 space-y-1">
-          {groupsLoadFailed && groups.length > 0 && (
-            <LoadFailedNotice className="justify-start px-1" text={tr('Không tải được danh sách nhóm mới nhất')}
-              onRetry={loadGroups} busy={loading || refreshingGroups} />
-          )}
-          {visibleGroups.map(g => {
-            const active = selectedId === g.contact_id;
-            return (
-              <button key={g.contact_id} onClick={() => selectGroup(g.contact_id)}
-                className={`w-full text-left px-2.5 py-2 rounded-xl flex items-center gap-2.5 transition-colors border
-                  ${active ? 'bg-blue-500/15 border-blue-500/40' : 'border-transparent hover:bg-card/70'}`}>
-                <Avatar src={g.avatar_url || g.avatar} name={g.display_name || g.contact_id} size={34} />
-                <span className="min-w-0 flex-1">
-                  <span className={`block text-xs truncate font-medium ${active ? 'text-foreground' : 'text-foreground'}`}>
-                    {g.display_name || g.contact_id}
-                  </span>
-                  <span className="block text-[10px] text-muted-foreground mt-0.5 truncate">
-                    {g.telegram_peer_type === 'forum' ? tr('Diễn đàn')
-                      : g.telegram_peer_type === 'supergroup' ? tr('Siêu nhóm')
-                      : g.telegram_peer_type === 'basic_group' ? tr('Nhóm')
-                      : tr('Nhóm Telegram')}
-                  </span>
-                </span>
-              </button>
-            );
-          })}
-          {!loading && visibleGroups.length === 0 && (groupsLoadFailed && groups.length === 0 ? (
-            <LoadFailedNotice className="p-5" text={tr('Không tải được danh sách nhóm')} onRetry={loadGroups} busy={refreshingGroups} />
-          ) : (
-            <p className="p-5 text-center text-xs text-muted-foreground leading-relaxed">
-              {tr('Chưa có nhóm Telegram đã đồng bộ.')}
-            </p>
-          ))}
-        </div>
-      </aside>
-
-      {/* ── Right: Members ────────────────────────────────────────────────── */}
-      <section className="flex-1 min-w-0 flex flex-col">
-        {!selectedId ? (
-          <div className="m-auto text-center text-muted-foreground">
-            <p className="text-sm">{tr('Chọn một nhóm để xem CRM nhóm')}</p>
-            <p className="text-xs mt-1">{tr('Chỉ hiển thị nhóm đã có trong dữ liệu Telegram.')}</p>
-          </div>
-        ) : channel === 'telegram_bot' ? (
-          <div className="m-auto text-center text-muted-foreground max-w-sm">
-            <p className="text-sm">{tr('Telegram Bot không có danh sách thành viên đầy đủ.')}</p>
-            <p className="text-xs mt-1">{tr('Bot API chỉ cho phép campaign tới chat mà bot đã nhận được hoặc nhóm bot đang tham gia.')}</p>
-          </div>
-        ) : (
-          <>
-            {/* Members header */}
-            <div className="px-5 py-3.5 border-b border-border flex items-center gap-3 flex-shrink-0">
-              <Avatar
-                src={selectedGroup?.avatar_url || selectedGroup?.avatar}
-                name={selectedGroup?.display_name || selectedId}
-                size={38}
-              />
-              <div className="min-w-0 flex-1">
-                <h3 className="text-sm font-semibold text-foreground truncate">
-                  {selectedGroup?.display_name || selectedId}
-                </h3>
-                <p className="text-[11px] text-muted-foreground mt-0.5">
-                  {members.length > 0 ? tr('{{count}} thành viên', { count: members.length }) : tr('Chưa có dữ liệu thành viên')}
-                </p>
-              </div>
-              <button onClick={() => loadGroupMembers(selectedId)} disabled={memberLoading} title={tr('Tải lại thành viên')}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-medium transition-colors flex-shrink-0">
-                {memberLoading ? SpinIcon : RefreshIcon}
-                {memberLoading ? tr('Đang tải...') : tr('Tải lại')}
-              </button>
-            </div>
-
-            {/* Toolbar */}
-            <div className="px-5 py-2.5 border-b border-border/60 flex items-center gap-2.5 flex-shrink-0">
-              <div className="relative flex-1">
-                <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/>
-                </svg>
-                <input value={memberQuery} onChange={event => setMemberQuery(event.target.value)} placeholder={tr('Tìm thành viên...')}
-                  className="w-full bg-card border border-input rounded-lg pl-8 pr-3 py-2 text-xs text-foreground placeholder-subtle-foreground outline-none focus:border-blue-500 transition-colors" />
-              </div>
-              {visibleMembers.length > 0 && (
-                <button onClick={() => setSelectedMemberIds(allVisibleSelected ? new Set() : new Set(visibleMembers.map(member => member.id)))}
-                  className={`flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-medium whitespace-nowrap flex-shrink-0 transition-colors border
-                    ${allVisibleSelected
-                      ? 'bg-blue-600/20 border-blue-500/50 text-blue-300 hover:bg-blue-600/30'
-                      : 'bg-blue-600 border-blue-600 text-white hover:bg-blue-700'}`}>
-                  {allVisibleSelected ? (
-                    <>
-                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-                      {tr('Bỏ chọn')}
-                    </>
-                  ) : (
-                    <>
-                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><rect x="3" y="3" width="18" height="18" rx="2"/><polyline points="9 11 12 14 22 4"/></svg>
-                      {trx('Tất cả ({{count}})', { count: visibleMembers.length })}
-                    </>
-                  )}
-                </button>
-              )}
-            </div>
-
-            {/* Members list */}
-            <div className="flex-1 overflow-y-auto px-3 py-2">
-              {membersLoadFailed && members.length > 0 && !memberLoading && (
-                <LoadFailedNotice className="justify-start px-2" text={tr('Không tải được thành viên đã lưu — danh sách có thể thiếu')}
-                  onRetry={() => loadGroupMembers(selectedId)} />
-              )}
-              {memberLoading && members.length === 0 ? (
-                <p className="p-5 text-xs text-muted-foreground">{tr('Đang tải thành viên…')}</p>
-              ) : members.length === 0 && membersLoadFailed ? (
-                <LoadFailedNotice className="p-5" text={tr('Không tải được danh sách thành viên')} onRetry={() => loadGroupMembers(selectedId)} />
-              ) : visibleMembers.length === 0 ? (
-                <p className="p-5 text-center text-xs text-muted-foreground">{tr('Không tìm thấy thành viên.')}</p>
-              ) : (
-                <div className="space-y-1">
-                  {visibleMembers.map(member => {
-                    const selected = selectedMemberIds.has(member.id);
-                    const name = [member.firstName, member.lastName].filter(Boolean).join(' ') || member.username || member.id;
-                    const rl = roleLabel(member.role, channel);
-                    return (
-                      <button key={member.id} onClick={() => toggleMember(member.id)}
-                        className={`w-full px-3 py-2.5 flex gap-3 items-center text-left rounded-xl border transition-colors select-none
-                          ${selected ? 'bg-blue-500/15 border-blue-500/30' : 'border-transparent hover:bg-card/60'}`}>
-                        <span className={`w-4 h-4 rounded flex items-center justify-center flex-shrink-0 border transition-colors
-                          ${selected ? 'bg-blue-600 border-blue-600 text-white' : 'border-input bg-card'}`}>
-                          {selected && <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><polyline points="20 6 9 17 4 12"/></svg>}
-                        </span>
-                        <Avatar src={member.avatar} name={name} size={32} />
-                        <span className="min-w-0 flex-1">
-                          <span className={`block text-xs truncate font-medium ${selected ? 'text-foreground' : 'text-foreground'}`}>{name}</span>
-                          <span className="block text-[10px] text-muted-foreground mt-0.5 truncate">
-                            {member.username ? '@' + member.username : member.id}
-                          </span>
-                        </span>
-                        {member.role > 0 && (
-                          <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full flex-shrink-0 border
-                            ${rl.kind === 'owner' ? 'border-yellow-500/30 text-yellow-400' : 'border-blue-500/30 text-blue-400'}`}>
-                            {rl.text}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* ── Bottom action bar ───────────────────────────────────────── */}
-            <div className="border-t border-input px-5 py-3 flex items-center gap-3 bg-card/95 backdrop-blur flex-shrink-0">
-              <span className="text-xs text-muted-foreground flex-1">
-                {selectedMemberIds.size ? (
-                  <>{trx('Đã chọn <0>{{count}}</0> thành viên', { 0: <span className="text-blue-400 font-medium" />, count: selectedMemberIds.size })}</>
-                ) : tr('Chọn thành viên để thao tác')}
-              </span>
-              <button onClick={openCampaignPicker} disabled={!selectedMemberIds.size}
-                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium transition-colors ${
-                  selectedMemberIds.size
-                    ? 'bg-blue-600 hover:bg-blue-700 text-white'
-                    : 'bg-muted text-subtle-foreground cursor-not-allowed'
-                }`}>
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
-                {tr('Thêm vào chiến dịch')}
-              </button>
-              <button onClick={() => setShowAddToContacts(true)} disabled={!selectedMemberIds.size}
-                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium transition-colors ${
-                  selectedMemberIds.size
-                    ? 'bg-green-600 hover:bg-green-700 text-white'
-                    : 'bg-muted text-subtle-foreground cursor-not-allowed'
-                }`}>
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><path d="M20 8v6M23 11h-6"/></svg>
-                {tr('Thêm vào liên hệ')}
-              </button>
-            </div>
-          </>
-        )}
-      </section>
-      {showCampaignPicker && !showCreateCampaign && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={() => setShowCampaignPicker(false)}>
-          <div className="w-80 rounded-2xl border border-input bg-card p-5 shadow-2xl" onClick={event => event.stopPropagation()}>
-            <div className="mb-3 flex items-center justify-between"><h3 className="text-sm font-semibold text-foreground">{tr('Thêm vào chiến dịch')}</h3><button onClick={() => setShowCreateCampaign(true)} className="text-xs text-blue-400 hover:text-blue-300">{tr('+ Tạo mới')}</button></div>
-            <p className="mb-3 text-xs text-muted-foreground">{tr('Chỉ hiển thị chiến dịch Telegram của tài khoản này.')}</p>
-            {campaignsLoadFailed && campaigns.length > 0 && (
-              <LoadFailedNotice className="justify-start px-0 pt-0" text={tr('Không tải được danh sách chiến dịch mới nhất')}
-                onRetry={loadPickerCampaigns} busy={campaignsLoading} />
-            )}
-            <div className="mb-4 max-h-52 space-y-1 overflow-y-auto">{campaigns.length ? campaigns.map(campaign => <button key={campaign.id} onClick={() => setPickedCampaignId(campaign.id)} className={`w-full rounded-lg border px-3 py-2 text-left text-xs ${pickedCampaignId === campaign.id ? 'border-blue-500 bg-blue-500/15 text-foreground' : 'border-input text-foreground/80 hover:border-border-strong'}`}>{campaign.name}</button>) : campaignsLoadFailed ? <LoadFailedNotice className="py-4" text={tr('Không tải được danh sách chiến dịch')} onRetry={loadPickerCampaigns} busy={campaignsLoading} /> : <p className="py-4 text-center text-xs text-muted-foreground">{tr('Chưa có chiến dịch Telegram.')}</p>}</div>
-            <div className="flex gap-2"><button onClick={() => setShowCampaignPicker(false)} className="flex-1 rounded-lg bg-muted py-2 text-xs text-foreground">{tr('Huỷ')}</button><button onClick={handleAddToCampaign} disabled={!pickedCampaignId || addingToCampaign} className="flex-1 rounded-lg bg-blue-600 py-2 text-xs text-white disabled:opacity-40">{addingToCampaign ? tr('Đang thêm…') : tr('Thêm')}</button></div>
-          </div>
-        </div>
-      )}
-      {showCreateCampaign && <CampaignCreateModal channel={channel} onClose={() => setShowCreateCampaign(false)} onSave={handleCreateCampaign} />}
-      {showAddToContacts && <AddToContactsModal
-        contacts={members.filter(member => selectedMemberIds.has(member.id)).map(member => ({ contactId: member.id, displayName: [member.firstName, member.lastName].filter(Boolean).join(' ') || member.username || member.id, avatar: member.avatar || '', phone: member.phone || '' }))}
-        onClose={() => setShowAddToContacts(false)}
-        onDone={() => { setShowAddToContacts(false); setSelectedMemberIds(new Set()); }}
-      />}
-    </div>
-  );
-}
-
 export default function GroupMembersTab() {
   const channel = useAccountStore(s => s.accounts.find(a => a.zalo_id === s.activeAccountId)?.channel);
-  if (channel === 'telegram_user' || channel === 'telegram_bot') return <TelegramGroupMembersTab channel={channel} />;
+  // Telegram, WhatsApp and Instagram: the compact DB view (the hidden member scan and the Zalo group API are Zalo-only)
+  if (channel === 'telegram_user' || channel === 'telegram_bot' || channel === 'whatsapp' || channel === 'instagram') return <TelegramGroupMembersTab channel={channel} />;
   return <ZaloGroupMembersTab />;
 }

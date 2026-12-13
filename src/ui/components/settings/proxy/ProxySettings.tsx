@@ -12,10 +12,9 @@ import { useApplyAccountProxy } from '@/hooks/accounts/useAccountProxy';
 import { showConfirm } from '../../common/ConfirmDialog';
 import { Spinner } from '@/components/common/PageLoading';
 import { CheckIcon, CloseIcon, EditIcon, GlobeIcon, PlusIcon, TrashIcon, UsersIcon } from '@/components/common/icons';
-import { Button, Input, Label } from '@/components/ui';
-import { getChannelLabel, resolveAccountChannel } from '../../../../configs/channels/channelConfig';
+import { Button, Dialog, DialogBody, DialogClose, DialogHeader, DialogTitle, Input, Label, NumberInput } from '@/components/ui';
+import AccountMultiDropdown from '@/components/common/accounts/AccountMultiDropdown';
 import { supportsAccountProxy } from '../../../../shared/accounts/accountProxy';
-import { MiniAccountAvatar } from '../notifications/InAppNotifySettings';
 import { SettingLine, SettingsPage, SettingsSection } from '../settingsUi';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
@@ -97,23 +96,28 @@ function ProxyForm({
   onSave,
   onCancel,
   loading,
+  dialog = false,
 }: {
   initial?: Partial<typeof EMPTY_FORM & { id?: number }>;
   onSave: (data: typeof EMPTY_FORM) => Promise<void>;
   onCancel: () => void;
   loading: boolean;
+  /** Add mode: the form opens in a Dialog. Edit mode stays inline under the list. */
+  dialog?: boolean;
 }) {
   const [form, setForm] = useState({ ...EMPTY_FORM, ...initial });
+  const portNumber = Number(form.port);
+  const portOk = Number.isInteger(portNumber) && portNumber >= 1 && portNumber <= 65535;
 
   const set = (k: string, v: string) => setForm((f) => ({ ...f, [k]: v }));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.host.trim() || !form.port) return;
+    if (!form.host.trim() || !form.port || !portOk) return;
     await onSave(form);
   };
 
-  return (
+  const formEl = (
     <form onSubmit={handleSubmit} className="space-y-3 py-4">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="space-y-1.5">
@@ -131,7 +135,7 @@ function ProxyForm({
                 aria-checked={form.type === t}
                 onClick={() => set('type', t)}
                 disabled={loading}
-                className={cn(
+                className={cn('press', 
                   'h-9 flex-1 rounded-lg border text-xs font-semibold transition-colors',
                   form.type === t ? 'border-primary bg-primary/10 text-primary' : 'border-input text-muted-foreground hover:border-border-strong',
                 )}
@@ -150,8 +154,9 @@ function ProxyForm({
         </div>
         <div className="w-28 space-y-1.5">
           <Label htmlFor="proxy-port">{tr('Cổng')}</Label>
-          <Input id="proxy-port" placeholder="8080" type="number" min={1} max={65535} value={form.port}
-            onChange={(e) => set('port', e.target.value)} required disabled={loading} />
+          <NumberInput id="proxy-port" placeholder="8080" group={false} maxDigits={5} invalid={!!form.port && !portOk}
+            value={form.port} onChange={(digits) => set('port', digits)} required disabled={loading} />
+          {!!form.port && !portOk && <p className="text-11 text-destructive">{tr('Cổng từ 1 đến 65535.')}</p>}
         </div>
       </div>
 
@@ -182,6 +187,18 @@ function ProxyForm({
         </div>
       </div>
     </form>
+  );
+
+  if (!dialog) return formEl;
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onCancel(); }} size="md"
+      dirty={form.name !== '' || form.host !== '' || form.port !== '' || form.username !== '' || form.password !== ''}>
+      <DialogHeader>
+        <DialogTitle>{tr('Thêm proxy')}</DialogTitle>
+        <DialogClose />
+      </DialogHeader>
+      <DialogBody>{formEl}</DialogBody>
+    </Dialog>
   );
 }
 
@@ -220,30 +237,23 @@ export function ProxyAccountsLine({ proxy, proxies, accounts }: {
         {accounts.length === 0 ? (
           <p className="text-xs text-muted-foreground">{tr('Chưa có tài khoản Zalo, Facebook nào.')}</p>
         ) : (
-          <div className="space-y-0.5">
-            {accounts.map((acc) => {
-              const id = acc.zalo_id;
-              const busy = !!pending[id];
-              const other = acc.proxy_id != null && acc.proxy_id !== proxy.id ? proxies.find((p) => p.id === acc.proxy_id) : undefined;
-              return (
-                <div key={id}>
-                  <label className={cn('flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-muted', busy && 'cursor-wait')}>
-                    <input type="checkbox" checked={acc.proxy_id === proxy.id} disabled={busy}
-                      onChange={(e) => void toggleAccount(acc, e.target.checked)} className="accent-primary" />
-                    <MiniAccountAvatar account={acc} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[13px] text-foreground">{accountName(acc)}</span>
-                      <span className="block truncate text-[11px] text-muted-foreground">
-                        {getChannelLabel(resolveAccountChannel(acc))}{other ? tr(' · đang dùng {{name}}', { name: other.name }) : ''}
-                      </span>
-                    </span>
-                    {busy && <span className="flex flex-shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground">{trx('<0/> Đang kết nối lại...', { 0: <Spinner size={3} /> })}</span>}
-                  </label>
-                  {errors[id] && <p role="alert" className="pb-1 pl-9 text-[11px] text-destructive">{errors[id]}</p>}
-                </div>
-              );
-            })}
-            <p className="px-2 pt-1 text-[11px] text-muted-foreground">{tr('Tick là tài khoản tự kết nối lại qua proxy này, không cần đăng nhập lại.')}</p>
+          <div className="space-y-2 px-2">
+            <AccountMultiDropdown
+              accounts={accounts}
+              selectedIds={using.map((acc) => acc.zalo_id)}
+              onChange={(ids) => {
+                accounts.forEach((acc) => {
+                  const wasUsing = acc.proxy_id === proxy.id;
+                  const isUsing = ids.includes(acc.zalo_id);
+                  if (wasUsing !== isUsing) void toggleAccount(acc, isUsing);
+                });
+              }}
+              fullWidth
+            />
+            {accounts.filter((acc) => errors[acc.zalo_id]).map((acc) => (
+              <p key={acc.zalo_id} role="alert" className="text-11 text-destructive">{accountName(acc)}: {errors[acc.zalo_id]}</p>
+            ))}
+            <p className="pt-1 text-11 text-muted-foreground">{tr('Chọn tài khoản là tài khoản tự kết nối lại qua proxy này, không cần đăng nhập lại.')}</p>
           </div>
         )}
       </SettingLine>
@@ -373,12 +383,20 @@ export default function ProxySettings() {
       title={tr('Proxy')}
       description={tr('Proxy riêng cho tài khoản Zalo, Facebook. Đổi lúc nào cũng được.')}
       actions={formMode === 'none' && (
-        <Button size="sm" onClick={() => setFormMode('add')} leftIcon={<PlusIcon className="h-4 w-4" />}>{tr('Thêm proxy')}</Button>
+        <Button size="sm" onClick={() => setFormMode('add')} leftIcon={<PlusIcon className="h-4 w-4" />}>{tr('Thêm proxy…')}</Button>
       )}
     >
       {/* Add / edit */}
-      {formMode !== 'none' && (
-        <SettingsSection title={formMode === 'add' ? tr('Thêm proxy') : tr('Sửa "{{name}}"', { name: editTarget?.name })}>
+      {formMode === 'add' && (
+        <ProxyForm
+          dialog
+          onSave={handleSave}
+          onCancel={() => { setFormMode('none'); setEditTarget(null); }}
+          loading={loading}
+        />
+      )}
+      {formMode === 'edit' && (
+        <SettingsSection title={tr('Sửa "{{name}}"', { name: editTarget?.name })}>
           <ProxyForm
             initial={formMode === 'edit' && editTarget ? {
               name: editTarget.name,
@@ -410,7 +428,7 @@ export default function ProxySettings() {
             return (
               <div key={proxy.id} className="py-3">
               <div className="flex items-center gap-3">
-                <span className="w-16 flex-shrink-0 rounded-md bg-muted px-2 py-0.5 text-center text-[11px] font-semibold text-muted-foreground">
+                <span className="w-16 flex-shrink-0 rounded-md bg-muted px-2 py-0.5 text-center text-11 font-semibold text-muted-foreground">
                   {proxy.type.toUpperCase()}
                 </span>
                 <div className="min-w-0 flex-1">

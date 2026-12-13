@@ -1,0 +1,87 @@
+{
+  "name": "group_join",
+  "description": "Members added",
+  "input": {
+    "kind": "delta",
+    "delta": {
+      "__typename": "SlideUQPPParticipantsAddedToGroupThread",
+      "uq_seq_id": "100123",
+      "thread_fbid": "800000000000777",
+      "message": {
+        "id": "mid.$cAAAgjn001",
+        "message_id": "mid.$cAAAgjn001",
+        "thread_fbid": "800000000000777",
+        "sender_fbid": "100000000000003",
+        "timestamp_ms": "1796999995000",
+        "offline_threading_id": "74000000000gjn001",
+        "content": {
+          "__typename": "SlideMessageAdminText",
+          "text_fragments": [
+            {
+              "plaintext": "Lan Nguyen added Khách Mới to the group."
+            }
+          ]
+        },
+        "content_type": "",
+        "text_body": "",
+        "sender": {
+          "name": "Lan Nguyen",
+          "id": "100000000000003",
+          "igid": "5550003",
+          "user_dict": {
+            "interop_messaging_user_fbid": "100000000000003",
+            "username": "lan.nguyen",
+            "full_name": "Lan Nguyen",
+            "id": "5550003",
+            "profile_pic_url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550003.jpg?stp=dst-jpg&_nc_ht=x&oe=6960A1B2&oh=00_AbC",
+            "is_verified": false,
+            "pk": "5550003"
+          }
+        }
+      },
+      "thread": {
+        "id": "800000000000777",
+        "as_ig_direct_thread": {
+          "id": "800000000000777",
+          "thread_title": "Khách VIP Tết",
+          "users": [
+            {
+              "interop_messaging_user_fbid": "100000000000009",
+              "username": "khach.moi",
+              "full_name": "Khách Mới",
+              "id": "5550009",
+              "profile_pic_url": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550009.jpg?stp=dst-jpg&_nc_ht=x&oe=6960A1B2&oh=00_AbC",
+              "is_verified": false,
+              "pk": "5550009"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "events": [
+    {
+      "type": "groupJoin",
+      "data": {
+        "threadId": "800000000000777",
+        "actorId": "100000000000003",
+        "name": "Khách VIP Tết",
+        "userIds": [
+          "100000000000009"
+        ],
+        "timestamp": 1796999995000,
+        "messageId": "mid.$cAAAgjn001",
+        "text": "Lan Nguyen added Khách Mới to the group.",
+        "participants": [
+          {
+            "id": "100000000000009",
+            "igid": "5550009",
+            "username": "khach.moi",
+            "fullName": "Khách Mới",
+            "avatarUrl": "https://instagram.fhan5-1.fna.fbcdn.net/v/t51.2885-15/pp_5550009.jpg?stp=dst-jpg\u0026_nc_ht=x\u0026oe=6960A1B2\u0026oh=00_AbC"
+          }
+        ]
+      }
+    }
+  ]
+}

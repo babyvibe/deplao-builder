@@ -1,0 +1,34 @@
+[
+  {
+    "type": "lidMapping",
+    "data": {
+      "lid": "222222222222222@lid",
+      "phoneJid": "84912345678@s.whatsapp.net",
+      "phone": "84912345678"
+    }
+  },
+  {
+    "type": "message",
+    "data": {
+      "id": "3EB0LINK00000001",
+      "chat": "222222222222222@lid",
+      "chatType": "lid",
+      "sender": "222222222222222@lid",
+      "senderLid": "222222222222222@lid",
+      "senderPhone": "84912345678",
+      "pushName": "Lan Nguyễn",
+      "fromMe": false,
+      "chatLid": "222222222222222@lid",
+      "chatPhone": "84912345678",
+      "timestamp": 1765500000000,
+      "type": "text",
+      "text": "Xem ở đây https://example.com/san-pham/ao-thun",
+      "linkPreview": {
+        "url": "https://example.com/san-pham/ao-thun",
+        "title": "Áo thun cotton",
+        "description": "Áo thun 100% cotton",
+        "thumbnail": "/9j/"
+      }
+    }
+  }
+]

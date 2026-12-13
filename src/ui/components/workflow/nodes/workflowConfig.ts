@@ -2,8 +2,9 @@
 // Relative import (not the @/ alias) so the main process can also import the node catalog (Public API v1).
 import { CHANNEL } from '../../../lib/channels/channelHelper';
 import { tr } from '../../../../shared/i18n';
+import { retiredIntegrationOfNode } from '../../../../shared/integrations/retiredIntegrations';
 
-type ChannelTag = 'zalo' | 'facebook' | 'telegram_user' | 'telegram_bot' | 'both';
+type ChannelTag = 'zalo' | 'facebook' | 'telegram_user' | 'telegram_bot' | 'whatsapp' | 'instagram' | 'both';
 type NodeGroupItem = { type: string; label: string; desc: string; channel?: ChannelTag };
 type NodeGroup = { label: string; color: string; items: NodeGroupItem[] };
 
@@ -30,6 +31,9 @@ export const NODE_GROUPS: NodeGroup[] = [
       { type: 'tg.trigger.message',    label: tr('Khi nhận tin nhắn Telegram'),  desc: tr('Kích hoạt khi có tin nhắn mới trên Telegram (cá nhân hoặc nhóm)'), channel: 'telegram_user' },
       { type: 'tg.trigger.unsend',     label: tr('Khi thu hồi tin nhắn Telegram'), desc: tr('Kích hoạt khi tin nhắn bị thu hồi trên Telegram'), channel: 'telegram_user' },
       { type: 'tg.trigger.groupEvent', label: tr('Sự kiện nhóm Telegram'),       desc: tr('Kích hoạt khi thành viên vào/rời nhóm Telegram'), channel: 'telegram_user' },
+      // WhatsApp / Instagram triggers
+      { type: 'wa.trigger.message', label: tr('Khi nhận tin nhắn WhatsApp'), desc: tr('Kích hoạt khi có tin nhắn mới trên WhatsApp (cá nhân, nhóm hoặc kênh)'), channel: CHANNEL.WHATSAPP },
+      { type: 'ig.trigger.message', label: tr('Khi nhận tin nhắn Instagram'), desc: tr('Kích hoạt khi có tin nhắn mới trên Instagram (cá nhân hoặc nhóm)'), channel: CHANNEL.INSTAGRAM },
       // Telegram Bot triggers belong with every other workflow entry point.
       // Keep the Bot group below action-only, otherwise users can mistake an
       // event node for an action that sends something.
@@ -95,6 +99,33 @@ export const NODE_GROUPS: NodeGroup[] = [
       { type: 'tg.leaveGroup',      label: tr('Rời nhóm'),                 desc: tr('Rời khỏi nhóm Telegram'), channel: 'telegram_user' },
       { type: 'tg.exportInviteLink', label: tr('Lấy link mời'),             desc: tr('Lấy link mời tham gia nhóm Telegram'), channel: 'telegram_user' },
       { type: 'tg.createForumTopic', label: tr('Tạo topic mới'),            desc: tr('Tạo topic mới trong nhóm Telegram Forum'), channel: 'telegram_user' },
+      // WhatsApp / Instagram actions
+      { type: 'wa.action.sendMessage', label: tr('Gửi tin nhắn'), desc: tr('Gửi tin nhắn văn bản đến hội thoại WhatsApp'), channel: CHANNEL.WHATSAPP },
+      { type: 'wa.action.reply', label: tr('Trả lời tin nhắn'), desc: tr('Trả lời (trích dẫn) tin nhắn vừa nhận trên WhatsApp'), channel: CHANNEL.WHATSAPP },
+      { type: 'wa.action.sendImage', label: tr('Gửi ảnh'), desc: tr('Gửi ảnh kèm chú thích vào hội thoại WhatsApp'), channel: CHANNEL.WHATSAPP },
+      { type: 'wa.action.sendVideo', label: tr('Gửi video'), desc: tr('Gửi video kèm chú thích vào hội thoại WhatsApp'), channel: CHANNEL.WHATSAPP },
+      { type: 'wa.action.sendFile', label: tr('Gửi file đính kèm'), desc: tr('Gửi tài liệu (PDF, Excel, ...) vào hội thoại WhatsApp'), channel: CHANNEL.WHATSAPP },
+      { type: 'wa.action.sendAudio', label: tr('Gửi âm thanh'), desc: tr('Gửi tệp âm thanh vào hội thoại WhatsApp'), channel: CHANNEL.WHATSAPP },
+      { type: 'wa.action.sendVoice', label: tr('Gửi tin nhắn thoại'), desc: tr('Gửi ghi âm (m4a) như tin nhắn thoại WhatsApp'), channel: CHANNEL.WHATSAPP },
+      { type: 'wa.action.sendLocation', label: tr('Gửi vị trí'), desc: tr('Gửi một vị trí trên bản đồ vào hội thoại WhatsApp'), channel: CHANNEL.WHATSAPP },
+      { type: 'wa.action.sendPoll', label: tr('Tạo bình chọn'), desc: tr('Tạo cuộc bình chọn trong hội thoại WhatsApp'), channel: CHANNEL.WHATSAPP },
+      { type: 'wa.action.react', label: tr('Thả reaction'), desc: tr('Thả emoji reaction vào tin nhắn WhatsApp'), channel: CHANNEL.WHATSAPP },
+      { type: 'wa.action.markAsRead', label: tr('Đánh dấu đã đọc'), desc: tr('Đánh dấu hội thoại WhatsApp đã đọc'), channel: CHANNEL.WHATSAPP },
+      { type: 'wa.action.sendTyping', label: tr('Hiệu ứng đang gõ'), desc: tr('Hiển thị trạng thái đang gõ trên WhatsApp'), channel: CHANNEL.WHATSAPP },
+      { type: 'wa.action.forward', label: tr('Chuyển tiếp tin nhắn'), desc: tr('Chuyển tiếp tin nhắn sang hội thoại WhatsApp khác'), channel: CHANNEL.WHATSAPP },
+      { type: 'wa.action.addMember', label: tr('Thêm thành viên nhóm'), desc: tr('Thêm thành viên vào nhóm WhatsApp'), channel: CHANNEL.WHATSAPP },
+      { type: 'wa.action.removeMember', label: tr('Xóa thành viên nhóm'), desc: tr('Xóa thành viên khỏi nhóm WhatsApp'), channel: CHANNEL.WHATSAPP },
+      { type: 'wa.action.setDisappearing', label: tr('Tin nhắn tự huỷ'), desc: tr('Đặt thời gian tự huỷ tin nhắn của hội thoại WhatsApp'), channel: CHANNEL.WHATSAPP },
+      { type: 'ig.action.sendMessage', label: tr('Gửi tin nhắn'), desc: tr('Gửi tin nhắn văn bản đến hội thoại Instagram'), channel: CHANNEL.INSTAGRAM },
+      { type: 'ig.action.reply', label: tr('Trả lời tin nhắn'), desc: tr('Trả lời (trích dẫn) tin nhắn vừa nhận trên Instagram'), channel: CHANNEL.INSTAGRAM },
+      { type: 'ig.action.sendImage', label: tr('Gửi ảnh'), desc: tr('Gửi ảnh vào hội thoại Instagram'), channel: CHANNEL.INSTAGRAM },
+      { type: 'ig.action.sendVideo', label: tr('Gửi video'), desc: tr('Gửi video vào hội thoại Instagram'), channel: CHANNEL.INSTAGRAM },
+      { type: 'ig.action.sendAudio', label: tr('Gửi âm thanh'), desc: tr('Gửi tệp âm thanh vào hội thoại Instagram'), channel: CHANNEL.INSTAGRAM },
+      { type: 'ig.action.sendVoice', label: tr('Gửi tin nhắn thoại'), desc: tr('Gửi ghi âm (m4a) như tin nhắn thoại Instagram'), channel: CHANNEL.INSTAGRAM },
+      { type: 'ig.action.react', label: tr('Thả reaction'), desc: tr('Thả emoji reaction vào tin nhắn Instagram'), channel: CHANNEL.INSTAGRAM },
+      { type: 'ig.action.markAsRead', label: tr('Đánh dấu đã đọc'), desc: tr('Đánh dấu hội thoại Instagram đã đọc'), channel: CHANNEL.INSTAGRAM },
+      { type: 'ig.action.sendTyping', label: tr('Hiệu ứng đang gõ'), desc: tr('Hiển thị trạng thái đang gõ trên Instagram'), channel: CHANNEL.INSTAGRAM },
+      { type: 'ig.action.acceptRequest', label: tr('Chấp nhận tin nhắn chờ'), desc: tr('Chuyển tin nhắn chờ Instagram vào hộp thư chính'), channel: CHANNEL.INSTAGRAM },
       // Telegram Bot actions
       { type: 'tgbot.action.sendMessage', label: tr('Gửi tin nhắn / Keyboard'), desc: tr('Gửi text, Reply Keyboard hoặc Inline Button từ Bot'), channel: 'telegram_bot' },
       { type: 'tgbot.action.sendPhoto',   label: tr('Gửi ảnh'),                  desc: tr('Chọn ảnh từ máy tính, kèm chú thích tùy chọn'), channel: 'telegram_bot' },
@@ -226,20 +257,6 @@ export const NODE_GROUPS: NodeGroup[] = [
     color: 'bg-emerald-600',
     items: [
       { type: 'payment.getTransactions', label: tr('Lấy lịch sử giao dịch'),       desc: tr('Lấy danh sách giao dịch từ Casso hoặc SePay (VietQR)') },
-    ],
-  },
-  {
-    label: tr('Vận chuyển'),
-    color: 'bg-cyan-600',
-    items: [
-      { type: 'ghn.createOrder',   label: tr('GHN: Tạo đơn vận chuyển'),   desc: tr('Tạo đơn giao hàng qua GHN Express') },
-      { type: 'ghn.getTracking',   label: tr('GHN: Tra cứu vận đơn'),       desc: tr('Lấy trạng thái vận đơn GHN theo mã đơn') },
-      { type: 'ghn.getProvinces',  label: tr('GHN: Danh sách tỉnh/thành'),  desc: tr('Lấy danh sách tỉnh/thành chuẩn từ master-data GHN') },
-      { type: 'ghn.getDistricts',  label: tr('GHN: Danh sách quận/huyện'),  desc: tr('Lấy danh sách quận/huyện theo ProvinceID GHN') },
-      { type: 'ghn.getWards',      label: tr('GHN: Danh sách phường/xã'),   desc: tr('Lấy danh sách phường/xã theo DistrictID GHN') },
-      { type: 'ghn.getServices',   label: tr('GHN: Dịch vụ khả dụng'),      desc: tr('Lấy danh sách dịch vụ GHN theo quận gửi / quận nhận') },
-      { type: 'ghtk.createOrder',  label: tr('GHTK: Tạo đơn vận chuyển'),  desc: tr('Tạo đơn giao hàng qua GHTK') },
-      { type: 'ghtk.getTracking',  label: tr('GHTK: Tra cứu vận đơn'),      desc: tr('Lấy trạng thái vận đơn GHTK theo mã tracking') },
     ],
   },
 ];
@@ -379,15 +396,6 @@ export const DEFAULT_CONFIGS: Record<string, Record<string, any>> = {
   'pancake.createOrder':     { order: '{"bill_full_name":"","bill_phone_number":"","shipping_address":{"full_name":"","phone_number":"","address":""},"items":[{"variation_id":"","quantity":1}],"shipping_fee":0,"cod":0,"note":""}' },
   // Payment actions
   'payment.getTransactions': { integrationId: '', limit: 20 },
-  // Shipping
-  'ghn.createOrder':  { integrationId: '', toName: '', toPhone: '', toAddress: '', toWardName: '', toProvinceName: '', toDistrictName: '', toDistrictId: '', toWardCode: '', content: '', weight: 500, serviceTypeId: '2', codAmount: 0, requiredNote: 'CHOXEMHANGKHONGTHU', paymentTypeId: '1', order: '{}' },
-  'ghn.getTracking':  { integrationId: '', orderCode: '' },
-  'ghn.getProvinces': { integrationId: '' },
-  'ghn.getDistricts': { integrationId: '', provinceId: '' },
-  'ghn.getWards':     { integrationId: '', districtId: '' },
-  'ghn.getServices':  { integrationId: '', fromDistrict: '', toDistrict: '' },
-  'ghtk.createOrder': { integrationId: '', order: '{}' },
-  'ghtk.getTracking': { integrationId: '', trackingCode: '' },
   // Facebook
   'fb.trigger.message':    { threadId: '', keyword: '', keywordMode: 'contains_any', threadType: 'all', ...THREAD_LISTS, ignoreOwn: true, onlyOwn: false, fromId: '', groupId: '', debounceSeconds: 0 },
   'fb.trigger.image':      { threadId: '' },
@@ -436,6 +444,35 @@ export const DEFAULT_CONFIGS: Record<string, Record<string, any>> = {
   'tg.leaveGroup':      { chatId: '{{ $trigger.chatId }}' },
   'tg.exportInviteLink':{ chatId: '{{ $trigger.chatId }}' },
   'tg.createForumTopic':{ chatId: '{{ $trigger.chatId }}', title: '' },
+  // WhatsApp / Instagram
+  'wa.trigger.message': { chatType: 'all', chatId: '', ...THREAD_LISTS, keyword: '', keywordMode: 'contains_any', ignoreOwn: true, fromId: '', debounceSeconds: 0 },
+  'ig.trigger.message': { chatType: 'all', chatId: '', ...THREAD_LISTS, keyword: '', keywordMode: 'contains_any', ignoreOwn: true, fromId: '', debounceSeconds: 0 },
+  'wa.action.sendMessage': { threadId: '{{ $trigger.chatId }}', message: '', continueOnError: false },
+  'wa.action.reply': { threadId: '{{ $trigger.chatId }}', messageId: '{{ $trigger.messageId }}', message: '', continueOnError: false },
+  'wa.action.sendImage': { threadId: '{{ $trigger.chatId }}', filePath: '', caption: '' },
+  'wa.action.sendVideo': { threadId: '{{ $trigger.chatId }}', filePath: '', caption: '' },
+  'wa.action.sendAudio': { threadId: '{{ $trigger.chatId }}', filePath: '', caption: '' },
+  'wa.action.sendVoice': { threadId: '{{ $trigger.chatId }}', filePath: '', caption: '' },
+  'wa.action.react': { threadId: '{{ $trigger.chatId }}', messageId: '{{ $trigger.messageId }}', emoji: '👍' },
+  'wa.action.markAsRead': { threadId: '{{ $trigger.chatId }}' },
+  'wa.action.sendTyping': { threadId: '{{ $trigger.chatId }}' },
+  'ig.action.sendMessage': { threadId: '{{ $trigger.chatId }}', message: '', continueOnError: false },
+  'ig.action.reply': { threadId: '{{ $trigger.chatId }}', messageId: '{{ $trigger.messageId }}', message: '', continueOnError: false },
+  'ig.action.sendImage': { threadId: '{{ $trigger.chatId }}', filePath: '', caption: '' },
+  'ig.action.sendVideo': { threadId: '{{ $trigger.chatId }}', filePath: '', caption: '' },
+  'ig.action.sendAudio': { threadId: '{{ $trigger.chatId }}', filePath: '', caption: '' },
+  'ig.action.sendVoice': { threadId: '{{ $trigger.chatId }}', filePath: '', caption: '' },
+  'ig.action.react': { threadId: '{{ $trigger.chatId }}', messageId: '{{ $trigger.messageId }}', emoji: '❤️' },
+  'ig.action.markAsRead': { threadId: '{{ $trigger.chatId }}' },
+  'ig.action.sendTyping': { threadId: '{{ $trigger.chatId }}' },
+  'wa.action.sendFile': { threadId: '{{ $trigger.chatId }}', filePath: '', caption: '' },
+  'wa.action.sendLocation': { threadId: '{{ $trigger.chatId }}', latitude: '', longitude: '', name: '', address: '' },
+  'wa.action.sendPoll': { threadId: '{{ $trigger.chatId }}', question: '', options: tr('Có\nKhông'), multiple: false },
+  'wa.action.forward': { threadId: '{{ $trigger.chatId }}', messageId: '{{ $trigger.messageId }}', targetThreadIds: '' },
+  'wa.action.addMember': { threadId: '{{ $trigger.chatId }}', userIds: '' },
+  'wa.action.removeMember': { threadId: '{{ $trigger.chatId }}', userIds: '' },
+  'wa.action.setDisappearing': { threadId: '{{ $trigger.chatId }}', seconds: 604800 },
+  'ig.action.acceptRequest': { threadId: '{{ $trigger.chatId }}' },
 };
 
 /** Map: nodeType → friendly Vietnamese label (auto-built from NODE_GROUPS) */
@@ -454,7 +491,11 @@ export const PLUGIN_NODE_LABELS: Record<string, string> = {};
 
 /** Get friendly Vietnamese label for a node type. Falls back to the raw type if not found. */
 export function getNodeLabel(type: string): string {
-  return NODE_LABEL_MAP[type] || PLUGIN_NODE_LABELS[type] || type;
+  const known = NODE_LABEL_MAP[type] || PLUGIN_NODE_LABELS[type];
+  if (known) return known;
+  // Steps of removed integrations (GHN, GHTK) can still sit in old workflows
+  const retired = retiredIntegrationOfNode(type);
+  return retired ? tr('{{name}} (đã bỏ)', { name: retired }) : type;
 }
 
 export function nodeTypeGroup(type: string): string {
@@ -469,11 +510,11 @@ export function nodeTypeGroup(type: string): string {
   if (type.startsWith('ai.'))      return 'integration';
   if (type.startsWith('notify.'))  return 'integration';
   if (type.startsWith('output.'))  return 'output';
-  // POS / Shipping / Payment
+  // POS / Payment (and steps of removed integrations left in old workflows)
   if (type.startsWith('kiotviet.') || type.startsWith('haravan.') ||
       type.startsWith('sapo.')     ||
       type.startsWith('nhanh.')    || type.startsWith('pancake.')) return 'integration';
-  if (type.startsWith('payment.') || type.startsWith('ghn.') || type.startsWith('ghtk.')) return 'integration';
+  if (type.startsWith('payment.') || retiredIntegrationOfNode(type)) return 'integration';
   return 'action';
 }
 

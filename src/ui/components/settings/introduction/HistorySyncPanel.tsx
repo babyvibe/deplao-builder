@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertIcon, InfoIcon, MessageCircleIcon, RefreshIcon, SendIcon, SmartphoneIcon } from '@/components/common/icons';
+import { AlertIcon, HistoryIcon, InfoIcon, RefreshIcon, SendIcon, SmartphoneIcon } from '@/components/common/icons';
 import { BulletList, Card, Paragraph, SectionTitle, StepList } from './introUi';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
@@ -37,24 +37,24 @@ export function HistorySyncPanel() {
           {tr('Tin nhắn mới tự về Deplao khi app đang chạy, không cần làm gì thêm. Chỉ khi cần xem lại tin nhắn cũ chưa có trong app (ví dụ tin từ trước khi bạn đăng nhập tài khoản vào Deplao) mới dùng tính năng đồng bộ — mỗi kênh một cách:')}
         </Paragraph>
         <BulletList items={[
-          tr('{{v1}} lấy lịch sử từ Zalo trên điện thoại — nút {{v2}}.', { v1: b('Zalo:'), v2: b(tr('Đồng bộ tin nhắn từ điện thoại')) }),
-          tr('{{v1}} tải lịch sử Messenger — nút {{v2}}. Chỉ dùng khi thật sự cần vì có rủi ro checkpoint.', { v1: b('Facebook:'), v2: b(tr('Đồng bộ tin nhắn Facebook')) }),
+          tr('{{v1}} nút {{v2}} mở {{v3}}: lấy lịch sử từ Zalo trên điện thoại.', { v1: b('Zalo:'), v2: b(tr('Tải tin nhắn cũ')), v3: b(tr('Đồng bộ tin nhắn từ điện thoại')) }),
+          tr('{{v1}} tin bị lỡ tự tải khi kết nối lại. Tin cũ hơn: cùng nút {{v2}}, chọn khoảng thời gian cần tải.', { v1: b(tr('Facebook, Telegram cá nhân, Instagram, WhatsApp:')), v2: b(tr('Tải tin nhắn cũ')) }),
           tr('{{v1}} cuộn lên trong hội thoại là tự tải thêm tin cũ (xem cuối trang).', { v1: b(tr('Telegram cá nhân:')) }),
         ]} />
         <Callout tone="info" icon={<InfoIcon className="w-4 h-4" />} title={tr('Tìm nút đồng bộ ở đâu?')}>
-          {tr('Hai nút nằm trên thanh trên cùng, chỉ hiện khi bạn đang mở tài khoản Zalo / Facebook tương ứng (hoặc khi Gộp trang có tài khoản đó). Đồng bộ chạy trên máy đang đăng nhập tài khoản — máy nhân viên không có hai nút này.')}
+          {tr('Một nút đồng hồ "Tải tin nhắn cũ" trên thanh trên cùng cho mọi kênh, hiện khi đang mở tài khoản Zalo, Facebook, Telegram cá nhân, Instagram hoặc WhatsApp (hoặc khi Gộp trang có tài khoản đó). Nút đỏ: một tài khoản Zalo vừa offline, có thể đã lỡ tin. Đồng bộ chạy trên máy đang đăng nhập tài khoản, máy nhân viên không có nút này.')}
         </Callout>
       </Card>
 
       <Card>
         <SectionTitle>{trx('<0/> Zalo - Đồng bộ tin nhắn từ điện thoại', { 0: <SmartphoneIcon className="w-4 h-4 inline" /> })}</SectionTitle>
         <Paragraph>
-          {tr('Lấy tin nhắn trên Zalo điện thoại trong khoảng thời gian bạn chọn và ghép vào đúng các hội thoại trên Deplao. Đây là cách lấy tin nhắn Zalo cũ về app (thay cho nút "Tải tin nhắn cũ" trước đây).')}
+          {tr('Lấy tin nhắn trên Zalo điện thoại trong khoảng thời gian bạn chọn và ghép vào đúng các hội thoại trên Deplao. Đây là cách lấy tin nhắn Zalo cũ về app.')}
         </Paragraph>
         <StepList steps={[
           {
             title: tr('Mở popup đồng bộ'),
-            desc: tr('Mở tài khoản Zalo, bấm biểu tượng điện thoại {{v1}} trên thanh trên cùng. Khi Gộp trang có nhiều tài khoản Zalo: chọn ở ô {{v2}}.', { v1: b(tr('Đồng bộ tin nhắn từ điện thoại')), v2: b(tr('Tài khoản Zalo cần đồng bộ')) }),
+            desc: tr('Mở tài khoản cần tải, bấm nút đồng hồ {{v1}} trên thanh trên cùng. Có nhiều tài khoản thì đổi ở ô {{v2}} trong hộp thoại.', { v1: b(tr('Tải tin nhắn cũ')), v2: b(tr('Tài khoản')) }),
           },
           {
             title: tr('Chọn khoảng thời gian'),
@@ -86,25 +86,28 @@ export function HistorySyncPanel() {
       </Card>
 
       <Card>
-        <SectionTitle>{trx('<0/> Facebook - Đồng bộ lịch sử Messenger', { 0: <MessageCircleIcon className="w-4 h-4 inline" /> })}</SectionTitle>
+        <SectionTitle>{trx('<0/> Facebook, Telegram, Instagram, WhatsApp - Tin bị lỡ và tin nhắn cũ', { 0: <HistoryIcon className="w-4 h-4 inline" /> })}</SectionTitle>
         <Paragraph>
-          {tr('Tải tin nhắn Messenger trong khoảng thời gian bạn chọn cho mọi hội thoại có hoạt động trong khoảng đó — tải lần lượt từng trang tới hết khoảng, không giới hạn số tin, chạy nền và huỷ được.')}
+          {tr('Tin đến lúc Deplao tắt, máy ngủ hoặc mất mạng tự tải khi kết nối lại, không cần bấm gì: Facebook tối đa 7 ngày, Telegram và Instagram tải tiếp từ chỗ dừng, WhatsApp do máy chủ gửi lại.')}
+        </Paragraph>
+        <Paragraph>
+          {tr('Cần tin cũ hơn thì dùng "Tải tin nhắn cũ": tải mọi hội thoại có hoạt động trong khoảng thời gian bạn chọn, từng trang tới hết khoảng, chạy nền và huỷ được.')}
         </Paragraph>
         <Callout tone="warning" icon={<AlertIcon className="w-4 h-4" />} title={tr('Không cần tin nhắn cũ thì đừng tải')}>
-          {trx('Tin nhắn mới vẫn tự về khi Deplao đang chạy — không cần đồng bộ. Tải lịch sử gửi nhiều yêu cầu tới Facebook: Deplao đã giãn nhịp như người dùng thật (nghỉ ngẫu nhiên giữa các trang, nghỉ giải lao sau mỗi 30–50 trang, tối đa khoảng 240 trang mỗi giờ, tự dừng khi Facebook có dấu hiệu hạn chế) nhưng <0>vẫn có rủi ro bị checkpoint</0> — Facebook yêu cầu xác minh hoặc tạm khoá tài khoản. Hãy chọn khoảng thời gian ngắn nhất đủ dùng.', { 0: <strong className="text-foreground" /> })}
+          {trx('Tin mới và tin bị lỡ vẫn tự về, không cần tải. Tải lịch sử gửi nhiều yêu cầu tới Facebook: Deplao đã giãn nhịp như người dùng thật (nghỉ ngẫu nhiên giữa các trang, nghỉ dài sau 30-50 trang, tối đa khoảng 240 trang / giờ, tự dừng khi Facebook có dấu hiệu hạn chế) nhưng <0>vẫn có thể bị checkpoint</0> (Facebook đòi xác minh hoặc tạm khoá tài khoản). Chọn khoảng thời gian ngắn nhất đủ dùng.', { 0: <strong className="text-foreground" /> })}
         </Callout>
         <StepList steps={[
           {
-            title: tr('Mở popup đồng bộ'),
-            desc: tr('Mở tài khoản Facebook, bấm nút {{v1}} (mũi tên vòng) trên thanh trên cùng. Có nhiều tài khoản Facebook: chọn ở ô {{v2}}.', { v1: b(tr('Đồng bộ tin nhắn Facebook')), v2: b(tr('Tài khoản Facebook cần đồng bộ')) }),
+            title: tr('Mở hộp thoại tải'),
+            desc: tr('Mở tài khoản cần tải, bấm nút đồng hồ {{v1}} trên thanh trên cùng. Có nhiều tài khoản thì đổi ở ô {{v2}} trong hộp thoại.', { v1: b(tr('Tải tin nhắn cũ')), v2: b(tr('Tài khoản')) }),
           },
           {
             title: tr('Chọn khoảng thời gian'),
             desc: tr('{{v1}} (mặc định) · {{v2}} · {{v3}}. "Toàn bộ" lâu nhất, gửi nhiều yêu cầu nhất và rủi ro checkpoint cao nhất — chỉ chọn khi thật sự cần.', { v1: b(tr('1 tuần gần nhất')), v2: b(tr('Chọn ngày')), v3: b(tr('Toàn bộ')) }),
           },
           {
-            title: tr('Xác nhận rủi ro rồi bắt đầu'),
-            desc: tr('Đọc cảnh báo, tích {{v1}} (lượt tải nào cũng phải tích lại) → bấm {{v2}}.', { v1: b(tr('Tôi hiểu rủi ro và vẫn muốn tải')), v2: b(tr('Bắt đầu đồng bộ')) }),
+            title: tr('Bắt đầu tải'),
+            desc: tr('Facebook và Instagram: đọc cảnh báo, tích {{v1}} (lượt tải nào cũng phải tích lại). Bấm {{v2}}.', { v1: b(tr('Tôi hiểu rủi ro và vẫn muốn tải')), v2: b(tr('Bắt đầu đồng bộ')) }),
           },
           {
             title: tr('Theo dõi hoặc để chạy nền'),
@@ -117,6 +120,12 @@ export function HistorySyncPanel() {
           tr('Khi Facebook có dấu hiệu hạn chế, yêu cầu xác minh hoặc phiên hết hạn, đồng bộ tự dừng để bảo vệ tài khoản và tạm ngưng tải lịch sử khoảng 30 phút.'),
           tr('Tài khoản Facebook phải đang kết nối. Nếu báo có hội thoại Facebook chưa trả lời, bấm Đồng bộ lại để thử tiếp.'),
           tr('Cuộn lên đầu một hội thoại Facebook cũng tải thêm tin cũ — dùng chung nhịp tải an toàn ở trên.'),
+          tr('Đang tự tải tin bị lỡ thì hộp thoại "Tải tin nhắn cũ" hiện tiến độ và nút Dừng. Tự tải bỏ qua hội thoại mã hoá đầu cuối.'),
+        ]} />
+        <BulletList items={[
+          tr('{{v1}} mọi hội thoại có tin trong khoảng, cả mục Lưu trữ, tối đa 5.000 tin mỗi hội thoại. Ảnh, video tải khi bạn mở tới. Telegram bắt chờ quá lâu thì tải dừng và báo thời gian chờ.', { v1: b(tr('Telegram cá nhân:')) }),
+          tr('{{v1}} gồm cả tin nhắn chờ, giãn nhịp như Facebook (cũng phải tích "Tôi hiểu rủi ro") và tự dừng khi Instagram đòi xác minh hoặc phiên hết hạn.', { v1: b('Instagram:') }),
+          tr('{{v1}} tin cũ do điện thoại gửi, mỗi lần 50 tin, tối đa 5.000 tin mỗi hội thoại. Điện thoại phải bật và có mạng suốt lúc tải; điện thoại không trả lời thì tải dừng và báo.', { v1: b('WhatsApp:') }),
         ]} />
       </Card>
 
@@ -124,7 +133,6 @@ export function HistorySyncPanel() {
         <SectionTitle><SendIcon className="w-4 h-4 inline" /> Telegram</SectionTitle>
         <BulletList items={[
           tr('{{v1}} cuộn lên đầu hội thoại là tự tải thêm tin cũ từ Telegram. Muốn lấy nhanh nhiều tin, bấm biểu tượng tải xuống {{v2}} ở đầu khung chat và nhập số tin (tối đa 5.000).', { v1: b(tr('Tài khoản Telegram cá nhân:')), v2: b(tr('Tải tin nhắn từ Telegram')) }),
-          tr('Nút {{v1}} trên thanh trên cùng tải lại tin nhắn của cả tài khoản ở nền; hội thoại tự cập nhật.', { v1: b(tr('Đồng bộ hội thoại và tin nhắn Telegram')) }),
           tr('{{v1}} Telegram không cho bot tải lại lịch sử chat tuỳ ý — bot chỉ nhận các tin còn trong hàng đợi.', { v1: b('Telegram Bot:') }),
         ]} />
       </Card>

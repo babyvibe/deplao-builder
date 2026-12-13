@@ -2,6 +2,7 @@ import { ipcMain } from 'electron';
 import Logger from '../../../src/utils/Logger';
 import WorkspaceManager from '../../../src/utils/app/WorkspaceManager';
 import MobileSyncService from '../../../src/services/zalo/mobileSync/MobileSyncService';
+import { dismissZaloOfflineGap, listZaloOfflineGaps } from '../../../src/services/zalo/zaloOfflineGaps';
 import { tr } from '../../../src/shared/i18n';
 
 /** Sync only runs on the machine that holds the Zalo connection (standalone / boss), not on an employee workspace. */
@@ -43,5 +44,16 @@ export function registerMobileSyncIpc() {
     // ─── Status of the latest session (when the modal is reopened) ─────────────────────────
     ipcMain.handle('zalo:mobileSync:status', async (_event, { zaloId }) => {
         return { success: true, status: service.getStatus(zaloId) };
+    });
+
+    // ─── Stretches a Zalo account was offline (messages missed until synced from the phone): the top bar's reminder ──────────
+    ipcMain.handle('zalo:mobileSync:offlineGaps', async () => {
+        return { success: true, gaps: isEmployeeMode() ? [] : listZaloOfflineGaps() };
+    });
+
+    // ─── "Bỏ qua": no reminder for this stretch ──────────────────────────────────────────────────────────────────────────────
+    ipcMain.handle('zalo:mobileSync:dismissOfflineGap', async (_event, { zaloId }) => {
+        if (!zaloId || isEmployeeMode()) return { success: false };
+        return { success: dismissZaloOfflineGap(String(zaloId)) };
     });
 }

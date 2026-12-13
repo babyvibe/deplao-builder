@@ -28,6 +28,7 @@ import ZaloAutoDeleteSection from '../zalo/ZaloAutoDeleteSection';
 import { MY_DOCUMENTS_NAME, isMyDocumentsThread, isSavedMessagesAccount } from '@/lib/chat/zalo/myDocuments';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { DateInput, Input } from '@/components/ui';
 
 function muteUntilToDuration(until: number): number | string {
   if (until === 0) return -1;
@@ -443,8 +444,8 @@ function UserConversationInfo() {
             }
           }
         }
-      } else {
-        // Facebook / other: refresh the user info from the profile HTML + reload the alias from DB
+      } else if (isFacebook(effectiveChannel)) {
+        // Facebook only (other channels have no profile-HTML refresh): refresh the user info from the profile HTML + reload the alias from DB
         // FB: refresh the name + avatar from the profile HTML
         const fbRes = await ipc.fb?.getUserInfoFacebook({ accountId: activeAccountId, userId: activeThreadId });
         if (fbRes?.success && (fbRes.name || fbRes.avatarUrl)) {
@@ -580,8 +581,8 @@ function UserConversationInfo() {
       <div className="w-72 h-full flex-shrink-0 bg-card border-l border-border flex flex-col overflow-hidden">
         <div className="flex items-center gap-2 px-3 py-3 border-b border-border">
           <button onClick={() => setShowMutualGroups(false)}
-            className="p-1 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            className="p-1 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors press-sm">
+            <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <polyline points="15 18 9 12 15 6"/>
             </svg>
           </button>
@@ -609,7 +610,7 @@ function UserConversationInfo() {
                 />
               </span>
               <span className="pv-name text-sm text-foreground truncate flex-1">{g.name || g.groupId}</span>
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground flex-shrink-0">
+              <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground flex-shrink-0">
                 <polyline points="9 18 15 12 9 6"/>
               </svg>
             </button>
@@ -648,8 +649,8 @@ function UserConversationInfo() {
         <span className="flex-1 text-sm font-semibold text-foreground text-center">{tr('Thông tin liên hệ')}</span>
         {(channelCap.supportsAlias || channelCap.supportsPinConversation) && (
         <button title={tr('Cập nhật thông tin')} onClick={handleRefresh} disabled={loading}
-          className="w-8 h-8 rounded-lg flex items-center justify-center transition-colors hover:bg-muted text-muted-foreground hover:text-foreground disabled:opacity-50 flex-shrink-0">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+          className="w-8 h-8 rounded-lg flex items-center justify-center transition-colors hover:bg-muted text-muted-foreground hover:text-foreground disabled:opacity-50 flex-shrink-0 press-sm">
+          <svg width="0.9375rem" height="0.9375rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
             className={loading ? 'animate-spin' : ''}>
             <path d="M23 4v6h-6"/><path d="M1 20v-6h6"/>
             <path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/>
@@ -683,12 +684,12 @@ function UserConversationInfo() {
         )}
         {editingAlias ? (
           <div className="flex items-center gap-2 mt-2 w-full px-2">
-            <input value={aliasValue} onChange={e => setAliasValue(e.target.value)}
-              className="flex-1 bg-muted border border-input rounded-lg px-2 py-1 text-sm text-foreground focus:outline-none focus:border-blue-500 text-center"
+            <Input controlSize="sm" value={aliasValue} onChange={e => setAliasValue(e.target.value)}
+              className="flex-1 text-center"
               placeholder={tr('Nhập biệt danh...')} autoFocus
               onKeyDown={e => { if (e.key === 'Enter') handleSaveAlias(); if (e.key === 'Escape') setEditingAlias(false); }} />
-            <button onClick={handleSaveAlias} className="px-2 py-1 bg-blue-600 rounded-lg text-xs text-white hover:bg-blue-700 flex-shrink-0">{tr('Lưu')}</button>
-            <button onClick={() => setEditingAlias(false)} className="px-2 py-1 bg-muted rounded-lg text-xs text-foreground/80 hover:bg-accent flex-shrink-0">✕</button>
+            <button onClick={handleSaveAlias} className="px-2 py-1 bg-blue-600 rounded-lg text-xs text-white hover:bg-blue-700 flex-shrink-0 press">{tr('Lưu')}</button>
+            <button onClick={() => setEditingAlias(false)} className="px-2 py-1 bg-muted rounded-lg text-xs text-foreground/80 hover:bg-accent flex-shrink-0 press">✕</button>
           </div>
         ) : (
           <div className={`group flex items-center gap-1.5 mt-1 ${canEditAlias ? 'cursor-pointer' : ''}`}
@@ -702,7 +703,7 @@ function UserConversationInfo() {
                 className="text-muted-foreground hover:text-foreground transition-colors flex-shrink-0"
                 disabled={aliasRefreshing}
               >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+                <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
                   className={aliasRefreshing ? 'animate-spin' : ''}>
                   <path d="M23 4v6h-6"/><path d="M1 20v-6h6"/>
                   <path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/>
@@ -710,7 +711,7 @@ function UserConversationInfo() {
               </button>
             )}
             {canEditAlias && (
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
               className={`text-foreground/80 transition-opacity flex-shrink-0 ${hovering ? 'opacity-100' : 'opacity-0'}`}>
               <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
               <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
@@ -793,7 +794,7 @@ function UserConversationInfo() {
             active={isMuted}
           />
           {muteDropdownOpen && !isMuted && muteDropdownPos && (
-            <div className="fixed z-50 bg-card border border-border rounded-xl shadow-2xl min-w-[210px] py-1"
+            <div className="fixed z-50 bg-card border border-border rounded-xl shadow-2xl min-w-[13.125rem] py-1"
               style={{ top: muteDropdownPos.top, left: muteDropdownPos.left }}>
               {[
                 { label: tr('Trong 1 giờ'),             until: () => Date.now() + 60 * 60 * 1000 },
@@ -872,7 +873,7 @@ function UserActionBtn({ icon, label, onClick, active }: { icon: React.ReactNode
       title={label}
     >
       <div className={`w-9 h-9 rounded-full flex items-center justify-center text-lg ${active ? 'bg-primary text-primary-foreground' : 'bg-muted'}`}>{icon}</div>
-      <span className={`text-[9px] leading-tight ${active ? 'text-primary' : 'text-muted-foreground'}`}>{label}</span>
+      <span className={`text-9 leading-tight ${active ? 'text-primary' : 'text-muted-foreground'}`}>{label}</span>
     </button>
   );
 }
@@ -905,37 +906,37 @@ function ContactInfoRow({ icon, label, value, placeholder, editing, editValue, o
   const inputVal = isDate ? toDateInputValue(editValue || '') : (editValue || '');
 
   return (
-    <div className="flex items-center justify-between px-4 py-2.5 hover:bg-muted/20 transition-colors min-h-[44px]">
+    <div className="flex items-center justify-between px-4 py-2.5 hover:bg-muted/20 transition-colors min-h-11">
       <div className="flex items-center gap-2.5 min-w-0 flex-1">
         <span className="text-base flex-shrink-0 leading-none">{icon}</span>
         <div className="min-w-0 flex-1">
-          <p className="text-[10px] text-muted-foreground font-medium uppercase tracking-[0.08em]">{label}</p>
+          <p className="text-10 text-muted-foreground font-medium uppercase tracking-[0.08em]">{label}</p>
           {editing && onEditChange ? (
             <div className="flex items-center gap-1 mt-1">
               {isDate ? (
-                <input type="date"
+                <DateInput controlSize="sm"
                   value={inputVal}
                   onChange={e => onEditChange(fromDateInputValue(e.target.value))}
-                  className="flex-1 bg-muted border border-input rounded-lg px-2 py-1 text-sm text-foreground w-28 focus:outline-none focus:border-blue-500 [color-scheme:dark]"
+                  className="flex-1 w-28 px-2 [color-scheme:dark]"
                   autoFocus
                   onKeyDown={e => { if (e.key === 'Enter') onSave?.(); if (e.key === 'Escape') onCancelEdit?.(); }}
                 />
               ) : (
-                <input
+                <Input controlSize="sm"
                   value={editValue || ''}
                   onChange={e => onEditChange(e.target.value)}
-                  className="flex-1 bg-muted border border-input rounded-lg px-2 py-1 text-sm text-foreground w-24 focus:outline-none focus:border-blue-500"
+                  className="flex-1 w-24"
                   placeholder={placeholder}
                   autoFocus
                   onKeyDown={e => { if (e.key === 'Enter') onSave?.(); if (e.key === 'Escape') onCancelEdit?.(); }}
                 />
               )}
               <button onClick={onSave}
-                className="px-2 py-1 text-xs font-medium text-green-400 hover:text-green-300 bg-muted/50 hover:bg-muted rounded-lg transition-colors flex-shrink-0">
+                className="px-2 py-1 text-xs font-medium text-green-400 hover:text-green-300 bg-muted/50 hover:bg-muted rounded-lg transition-colors flex-shrink-0 press">
                 {tr('Lưu')}
               </button>
               <button onClick={onCancelEdit}
-                className="px-2 py-1 text-xs text-muted-foreground hover:text-foreground bg-muted/50 hover:bg-muted rounded-lg transition-colors flex-shrink-0">
+                className="px-2 py-1 text-xs text-muted-foreground hover:text-foreground bg-muted/50 hover:bg-muted rounded-lg transition-colors flex-shrink-0 press">
                 ✕
               </button>
             </div>
@@ -962,7 +963,7 @@ function ContactInfoRow({ icon, label, value, placeholder, editing, editValue, o
         <button onClick={onStartEdit}
           className="text-muted-foreground hover:text-foreground/80 transition-colors flex-shrink-0 ml-2"
           title={tr('Sửa')}>
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+          <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
             <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
             <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
           </svg>

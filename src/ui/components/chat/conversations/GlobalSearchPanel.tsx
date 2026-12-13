@@ -8,11 +8,14 @@ import { useAppStore } from '@/store/app/appStore';
 import GroupAvatar from '../../common/avatars/GroupAvatar';
 import AddFriendModal from '../../common/profile/AddFriendModal';
 import { channelSupports } from '@/../configs/channels/channelConfig';
-import { CHANNEL, isFacebook, isTelegram } from '@/lib/channels/channelHelper';
+import { CHANNEL, isFacebook, isInstagram, isTelegram, isWhatsApp } from '@/lib/channels/channelHelper';
 import { Spinner } from '@/components/common/PageLoading';
 import { ChatIcon, CloseIcon} from '@/components/common/icons';
 import { lookupZaloUserByPhone } from '@/lib/chat/zalo/zaloPhoneLookup';
 import FacebookPeopleResults from './FacebookPeopleResults';
+import InstagramPeopleResults from './InstagramPeopleResults';
+import WhatsAppStartChatRow from './WhatsAppStartChatRow';
+import { looksLikeWaPhone } from '../../../../services/whatsapp/contacts/waPhoneInput';
 import { useHiddenLockedPredicate } from '@/hooks/zalo/useZaloHidden';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
 import {
@@ -162,7 +165,7 @@ function ContactResultItem({ contact, query, onClick, groupInfoCache }: {
         {isGroup && <p className="text-xs text-muted-foreground mt-0.5">{tr('Nhóm')}</p>}
         {contact._isFriendOnly && <p className="text-xs text-green-500 mt-0.5">{tr('Bạn bè')}</p>}
       </div>
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground opacity-0 group-hover:opacity-100 flex-shrink-0 transition-opacity"><polyline points="9 18 15 12 9 6"/></svg>
+      <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground opacity-0 group-hover:opacity-100 flex-shrink-0 transition-opacity"><polyline points="9 18 15 12 9 6"/></svg>
     </button>
   );
 }
@@ -260,9 +263,9 @@ function PhoneResultCard({ result, searching, onOpen, onAddFriend }: {
       </div>
       <div className="flex gap-1.5 flex-shrink-0">
         {result.isBlocked !== 1 && result.isFr !== 1 && !result._sentRequest && (
-          <button onClick={onAddFriend} className="bg-blue-600 hover:bg-blue-700 text-white text-xs px-2.5 py-1 rounded-lg transition-colors">{tr('+ Kết bạn')}</button>
+          <button onClick={onAddFriend} className="bg-blue-600 hover:bg-blue-700 text-white text-xs px-2.5 py-1 rounded-lg transition-colors press">{tr('+ Kết bạn')}</button>
         )}
-        <button onClick={onOpen} className="bg-muted hover:bg-accent text-foreground text-xs px-2.5 py-1 rounded-lg transition-colors"><ChatIcon className="w-4 h-4" /></button>
+        <button onClick={onOpen} className="bg-muted hover:bg-accent text-foreground text-xs px-2.5 py-1 rounded-lg transition-colors press-sm"><ChatIcon className="w-4 h-4" /></button>
       </div>
     </div>
   );
@@ -293,10 +296,10 @@ function UsernameResultCard({ result, searching, onOpen }: {
       <div className="flex-1 min-w-0">
         <p className="text-sm text-foreground truncate font-medium">{name}</p>
         {result.username && <p className="text-xs text-cyan-400">@{result.username}</p>}
-        {result.id && <p className="text-[11px] text-subtle-foreground">{trx('ID: {{id}}', { id: result.id })}</p>}
+        {result.id && <p className="text-11 text-subtle-foreground">{trx('ID: {{id}}', { id: result.id })}</p>}
       </div>
       <div className="flex gap-1.5 flex-shrink-0">
-        <button onClick={onOpen} className="bg-cyan-600 hover:bg-cyan-700 text-white-important text-xs px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1">
+        <button onClick={onOpen} className="bg-cyan-600 hover:bg-cyan-700 text-white-important text-xs px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1 press">
           {trx('<0/> Nhắn tin', { 0: <ChatIcon className="w-3.5 h-3.5" /> })}
         </button>
       </div>
@@ -353,6 +356,7 @@ export default function GlobalSearchPanel({
 }: GlobalSearchPanelProps) {
   // The conversation list no longer tracks the group avatar cache → the search panel (only while open) reads it itself
   const storeGroupInfoCache = useAppStore(s => s.groupInfoCache);
+  const showNotification = useAppStore(s => s.showNotification);
   const groupInfoCache = groupInfoCacheProp ?? storeGroupInfoCache;
   const [tab, setTab] = useState<SearchTab>('all');
   const [rawMsgResults, setMsgResults] = useState<any[]>([]);
@@ -737,13 +741,19 @@ export default function GlobalSearchPanel({
   }, [query, activeAccountId]);
 
   // ── Derived display data ─────────────────────────────────────────────────────
-  const isPhone = isPhoneNumber(query);
-  const isUsername = isTelegramUsername(query);
+  // The one account being searched (open account, or the only account of the merged inbox): channel rows depend on its channel
+  const searchedAccountId = mergedInboxMode ? (mergedInboxAccounts.length === 1 ? mergedInboxAccounts[0] : '') : activeAccountId;
+  const searchedAccount = searchedAccountId ? allAccounts.find(a => a.zalo_id === searchedAccountId) : null;
+  const waSearchAccountId = searchedAccount && isWhatsApp(searchedAccount.channel) ? String(searchedAccount.zalo_id) : '';
+  const igSearchAccountId = searchedAccount && isInstagram(searchedAccount.channel) ? String(searchedAccount.zalo_id) : '';
+  // Zalo phone lookup does not apply to a WhatsApp account: its own "Nhắn tin tới" row handles numbers
+  const isPhone = isPhoneNumber(query) && !waSearchAccountId;
+  const isUsername = isTelegramUsername(query) && !igSearchAccountId;
   const showContactsSection = (tab === 'all' || tab === 'contacts') && contactResults.length > 0 && !isPhone && !isUsername;
   const showMessagesSection = (tab === 'all' || tab === 'messages') && msgResults.length > 0;
   const msgCountLabel = `${msgResults.length}${msgHasMore ? '+' : ''}`;
   const indexingNote = indexingPercent !== null && query.trim().length >= MESSAGE_SEARCH_MIN_LENGTH
-    ? <p className="px-3 pb-1.5 text-[11px] text-muted-foreground">{tr('Đang lập chỉ mục tin nhắn cũ ({{percent}}%): tin cũ có thể chưa hiện đủ', { percent: indexingPercent })}</p>
+    ? <p className="px-3 pb-1.5 text-11 text-muted-foreground">{tr('Đang lập chỉ mục tin nhắn cũ ({{percent}}%): tin cũ có thể chưa hiện đủ', { percent: indexingPercent })}</p>
     : null;
   // A search source that just failed to read (employee mode: Boss connection lost) → "Không tải được - Thử lại" (Failed to load, retry) instead of "Không tìm thấy"
   const contactSourcesFailed = friendsLoadFailed || serverSearchFailed;
@@ -759,7 +769,8 @@ export default function GlobalSearchPanel({
     return acc && isFacebook(acc.channel) ? String(acc.zalo_id) : '';
   })();
   const isEmpty = !searching && !isPhone && !isUsername && !phoneSearching && !usernameSearching && query.trim()
-    && contactResults.length === 0 && msgResults.length === 0 && !anySearchFailed && !fbSearchAccountId;
+    && contactResults.length === 0 && msgResults.length === 0 && !anySearchFailed && !fbSearchAccountId && !igSearchAccountId
+    && !(waSearchAccountId && looksLikeWaPhone(query));
 
   // Paginated slices
   const contactsForAll = contactResults.slice(0, ALL_CONTACT_LIMIT);
@@ -817,10 +828,10 @@ export default function GlobalSearchPanel({
             className={`flex-1 py-2.5 text-xs font-medium border-b-2 transition-colors ${tab === t.key ? 'border-blue-500 text-blue-400' : 'border-transparent text-muted-foreground hover:text-foreground/80'}`}>
             {t.label}
             {t.key === 'contacts' && contactResults.length > 0 && (
-              <span className="ml-1 text-muted-foreground text-[11px]">({contactResults.length})</span>
+              <span className="ml-1 text-muted-foreground text-11">({contactResults.length})</span>
             )}
             {t.key === 'messages' && msgResults.length > 0 && (
-              <span className="ml-1 text-muted-foreground text-[11px]">({msgCountLabel})</span>
+              <span className="ml-1 text-muted-foreground text-11">({msgCountLabel})</span>
             )}
           </button>
         ))}
@@ -841,7 +852,7 @@ export default function GlobalSearchPanel({
         {isPhone && !phoneSearching && phonePendingAccounts && !phoneResult && (
           <div className="px-3 py-3">
             <p className="text-xs text-yellow-400 mb-2 flex items-center gap-1">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+              <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
               {trx('Chọn trang để tìm <0>{{query}}</0>:', { 0: <span className="text-foreground font-medium" />, query })}
             </p>
             <div className="flex flex-wrap gap-1.5">
@@ -851,11 +862,11 @@ export default function GlobalSearchPanel({
                 return (
                   <button key={zaloId}
                     onClick={() => doPhoneSearch(acc, query)}
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-muted hover:bg-accent text-xs text-foreground transition-colors">
+                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-muted hover:bg-accent text-xs text-foreground transition-colors press">
                     {acc.avatar_url
                       ? <img src={acc.avatar_url} alt="" className="w-5 h-5 rounded-full object-cover flex-shrink-0" />
-                      : <div className="w-5 h-5 rounded-full bg-blue-600 flex items-center justify-center text-white text-[9px] font-bold flex-shrink-0">{(acc.full_name || zaloId).charAt(0).toUpperCase()}</div>}
-                    <span className="truncate max-w-[90px]">{acc.full_name || acc.phone || zaloId}</span>
+                      : <div className="w-5 h-5 rounded-full bg-blue-600 flex items-center justify-center text-white text-9 font-bold flex-shrink-0">{(acc.full_name || zaloId).charAt(0).toUpperCase()}</div>}
+                    <span className="truncate max-w-[5.625rem]">{acc.full_name || acc.phone || zaloId}</span>
                   </button>
                 );
               })}
@@ -885,7 +896,7 @@ export default function GlobalSearchPanel({
         {isUsername && !usernameSearching && usernamePendingAccounts && !usernameResult && (
           <div className="px-3 py-3">
             <p className="text-xs text-yellow-400 mb-2 flex items-center gap-1">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+              <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
               {trx('Chọn tài khoản Telegram để tìm <0>{{query}}</0>:', { 0: <span className="text-foreground font-medium" />, query })}
             </p>
             <div className="flex flex-wrap gap-1.5">
@@ -896,11 +907,11 @@ export default function GlobalSearchPanel({
                 .map(acc => (
                   <button key={acc.zalo_id}
                     onClick={() => doUsernameSearch(acc, query)}
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-muted hover:bg-accent text-xs text-foreground transition-colors">
+                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-muted hover:bg-accent text-xs text-foreground transition-colors press">
                     {acc.avatar_url
                       ? <img src={acc.avatar_url} alt="" className="w-5 h-5 rounded-full object-cover flex-shrink-0" />
-                      : <div className="w-5 h-5 rounded-full bg-cyan-600 flex items-center justify-center text-white text-[9px] font-bold flex-shrink-0">{(acc.full_name || acc.zalo_id).charAt(0).toUpperCase()}</div>}
-                    <span className="truncate max-w-[90px]">{acc.full_name || acc.zalo_id}</span>
+                      : <div className="w-5 h-5 rounded-full bg-cyan-600 flex items-center justify-center text-white text-9 font-bold flex-shrink-0">{(acc.full_name || acc.zalo_id).charAt(0).toUpperCase()}</div>}
+                    <span className="truncate max-w-[5.625rem]">{acc.full_name || acc.zalo_id}</span>
                   </button>
                 ))}
             </div>
@@ -946,6 +957,20 @@ export default function GlobalSearchPanel({
                 accountId={fbSearchAccountId}
                 query={query}
                 onOpen={(threadId, threadType, info) => onSelectConversation(threadId, threadType, fbSearchAccountId !== activeAccountId ? fbSearchAccountId : undefined, info)}
+              />
+            )}
+            {waSearchAccountId && !isUsername && (
+              <WhatsAppStartChatRow
+                accountId={waSearchAccountId}
+                query={query}
+                onOpen={(threadId, threadType, info) => onSelectConversation(threadId, threadType, waSearchAccountId !== activeAccountId ? waSearchAccountId : undefined, info)}
+              />
+            )}
+            {igSearchAccountId && (
+              <InstagramPeopleResults
+                accountId={igSearchAccountId}
+                query={query}
+                onOpen={(threadId, threadType, info) => onSelectConversation(threadId, threadType, igSearchAccountId !== activeAccountId ? igSearchAccountId : undefined, info)}
               />
             )}
             {/* Messages section */}
@@ -1039,7 +1064,7 @@ export default function GlobalSearchPanel({
         {/* Empty state */}
         {isEmpty && (
           <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
-            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="mb-3 opacity-30">
+            <svg width="2.5rem" height="2.5rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="mb-3 opacity-30">
               <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
             </svg>
             <p className="text-sm">{tr('Không tìm thấy kết quả')}</p>
@@ -1050,7 +1075,7 @@ export default function GlobalSearchPanel({
         {/* Initial state */}
         {!query.trim() && !searching && (
           <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
-            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="mb-3">
+            <svg width="2.5rem" height="2.5rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="mb-3">
               <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
             </svg>
             <p className="text-sm">{tr('Nhập từ khoá để tìm kiếm')}</p>
@@ -1078,7 +1103,7 @@ export default function GlobalSearchPanel({
               setPhoneResult((p: any) => p?.uid === addFriendModal.userId ? { ...p, _sentRequest: true } : p);
               setAddFriendModal(null);
             } catch (err: any) {
-              alert(tr('Gửi lời mời thất bại: {{v1}}', { v1: (err?.message || err) }));
+              showNotification(tr('Gửi lời mời thất bại: {{v1}}', { v1: (err?.message || err) }), 'error');
             } finally {
               setSendingFriendReq(false);
             }

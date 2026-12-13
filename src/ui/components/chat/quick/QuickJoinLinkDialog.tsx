@@ -6,6 +6,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { AccountInfo } from '@/store/accounts/accountStore';
 import ipc, { buildZaloAuth } from '@/lib/ipc';
+import { isWaFailure, waIpc } from '@/lib/whatsapp/waIpc';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import { classifyZaloJoinResult } from '@/lib/zalo/zaloJoinGroupResult';
 import {
@@ -61,6 +62,17 @@ async function previewLink(account: AccountInfo, target: GroupLinkTarget, link: 
       },
     };
   }
+  if (target.channel === 'whatsapp') {
+    const res = await waIpc.joinGroup({ accountId: account.zalo_id, link: target.link, preview: true });
+    if (isWaFailure(res)) return { error: res.error || tr('Không đọc được thông tin nhóm từ link này') };
+    const group = res.group;
+    return {
+      preview: {
+        title: group?.name || tr('Nhóm WhatsApp'), membersCount: group?.size || undefined, about: group?.topic || undefined,
+        requestNeeded: group?.isJoinApprovalRequired === true, threadId: res.jid || group?.jid,
+      },
+    };
+  }
   return { error: tr('Facebook chưa hỗ trợ tham gia nhóm bằng link') };
 }
 
@@ -88,6 +100,12 @@ async function joinLink(account: AccountInfo, target: GroupLinkTarget, link: str
       message: res.already ? tr('Bạn đã là thành viên của nhóm này') : tr('Đã tham gia nhóm'),
       threadId: res.chatId, title: res.title || preview?.title,
     };
+  }
+  if (target.channel === 'whatsapp') {
+    const res = await waIpc.joinGroup({ accountId: account.zalo_id, link: target.link });
+    if (isWaFailure(res)) return { status: 'error', message: res.error || tr('Không tham gia được nhóm') };
+    if (!res.threadId && preview?.requestNeeded) return { status: 'pending', message: tr('Nhóm cần quản trị viên duyệt — đã gửi yêu cầu tham gia') };
+    return { status: 'joined', message: tr('Đã tham gia nhóm'), threadId: res.threadId, title: res.group?.name || preview?.title };
   }
   return { status: 'error', message: tr('Facebook chưa hỗ trợ tham gia nhóm bằng link') };
 }
@@ -177,9 +195,9 @@ export default function QuickJoinLinkDialog({ entries, initialAccountId, initial
   };
 
   const linkHint = !link.trim()
-    ? tr('Hỗ trợ link nhóm Zalo (zalo.me/g/…) và Telegram (t.me/…, @tên_nhóm)')
+    ? tr('Hỗ trợ link nhóm Zalo (zalo.me/g/…), Telegram (t.me/…, @tên_nhóm) và WhatsApp (chat.whatsapp.com/…)')
     : !target
-      ? tr('Không nhận ra link — dán link nhóm Zalo hoặc Telegram')
+      ? tr('Không nhận ra link: dán link nhóm Zalo, Telegram hoặc WhatsApp')
       : target.channel === 'facebook'
         ? tr('Facebook chưa hỗ trợ tham gia nhóm bằng link')
         : '';
@@ -198,14 +216,14 @@ export default function QuickJoinLinkDialog({ entries, initialAccountId, initial
           <label htmlFor="quick-join-link" className="text-xs font-medium text-muted-foreground">{tr('Link nhóm')}</label>
           <Input id="quick-join-link" autoFocus value={link} onChange={e => setLink(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter') void join(); }}
-            placeholder="https://zalo.me/g/… · https://t.me/… · @ten_nhom" invalid={!!link.trim() && (!target || target.channel === 'facebook')} />
-          {linkHint && <p className={!link.trim() ? 'text-[11px] text-subtle-foreground' : 'text-[11px] text-destructive'}>{linkHint}</p>}
+            placeholder="https://zalo.me/g/… · https://t.me/… · https://chat.whatsapp.com/…" invalid={!!link.trim() && (!target || target.channel === 'facebook')} />
+          {linkHint && <p className={!link.trim() ? 'text-11 text-subtle-foreground' : 'text-11 text-destructive'}>{linkHint}</p>}
         </div>
 
         {target && target.channel !== 'facebook' && (
           pickerEntries.length === 0 ? (
             <p className="rounded-lg bg-warning/10 px-3 py-2 text-xs text-warning">
-              {trx('Chưa có tài khoản {{v1}} nào để tham gia nhóm này', { v1: target.channel === 'zalo' ? 'Zalo' : 'Telegram' })}
+              {trx('Chưa có tài khoản {{v1}} nào để tham gia nhóm này', { v1: target.channel === 'zalo' ? 'Zalo' : target.channel === 'whatsapp' ? 'WhatsApp' : 'Telegram' })}
             </p>
           ) : (
             <QuickAccountPicker entries={pickerEntries} value={accountId} disabledReason={disabledReason}
@@ -222,7 +240,7 @@ export default function QuickJoinLinkDialog({ entries, initialAccountId, initial
               : <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary"><UsersIcon className="h-5 w-5" /></span>}
             <div className="min-w-0 flex-1 space-y-1">
               <p className="truncate text-sm font-semibold text-foreground">{preview.title}</p>
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+              <div className="flex flex-wrap items-center gap-1.5 text-11 text-muted-foreground">
                 {preview.membersCount ? <span>{trx('{{v1}} thành viên', { v1: preview.membersCount.toLocaleString(appLocale()) })}</span> : null}
                 {preview.isChannel && <Badge size="sm">{tr('Kênh')}</Badge>}
                 {preview.requestNeeded && <Badge size="sm" variant="warning">{tr('Cần duyệt')}</Badge>}

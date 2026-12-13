@@ -32,6 +32,7 @@ import {
 } from '../../../../shared/facebook/facebookTemplate';
 import { facebookPlayableVideoUrl } from '../../../../shared/facebook/facebookVideoStream';
 import { tr } from '../../../../shared/i18n';
+import { rem } from '@/lib/app/uiScale';
 
 function openUrl(url?: string): void {
   if (url && /^https?:\/\//i.test(url)) ipc.shell?.openExternal(url);
@@ -58,7 +59,7 @@ const SHAPES: Record<FbTemplateKind, { start: number; min: number; max: number }
 };
 
 /** Card width per look: reels are narrow and tall as in Messenger. */
-const CARD_WIDTH: Record<FbTemplateKind, string> = { video: 'w-[220px]', post: 'w-[300px]', card: 'w-[300px]' };
+const CARD_WIDTH: Record<FbTemplateKind, string> = { video: 'w-[13.75rem]', post: 'w-[18.75rem]', card: 'w-[18.75rem]' };
 
 function PlayMark() {
   return (
@@ -155,7 +156,7 @@ function SharedVideoMedia({ accountId, template, kind }: { accountId: string; te
       onClick={(e) => { e.stopPropagation(); openUrl(link); }}
       title={tr('Mở trên Facebook')}
       aria-label={tr('Mở trên Facebook')}
-      className="absolute right-1.5 top-1.5 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-black/45 text-white ring-1 ring-white/30 transition-colors hover:bg-black/65"
+      className="absolute right-1.5 top-1.5 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-black/45 text-white ring-1 ring-white/30 transition-colors hover:bg-black/65 press-sm"
     >
       <ButtonGlyph kind="url" />
     </button>
@@ -198,7 +199,7 @@ function SharedVideoMedia({ accountId, template, kind }: { accountId: string; te
         pressTitle={failed ? tr('Thử lại') : tr('Phát video')}
       />
       {failed && (
-        <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-black/65 px-2 py-1.5 text-center text-[11px] leading-snug text-white">
+        <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-black/65 px-2 py-1.5 text-center text-11 leading-snug text-white">
           {state.error}
         </span>
       )}
@@ -219,7 +220,7 @@ function ClampedText({ text, className }: { text: string; className: string }) {
         <button
           type="button"
           onClick={(e) => { e.stopPropagation(); setOpen(value => !value); }}
-          className="mt-0.5 text-[12px] font-semibold text-muted-foreground hover:text-foreground hover:underline"
+          className="mt-0.5 text-12 font-semibold text-muted-foreground hover:text-foreground hover:underline"
         >
           {open ? tr('Thu gọn') : tr('Xem thêm')}
         </button>
@@ -229,7 +230,7 @@ function ClampedText({ text, className }: { text: string; className: string }) {
 }
 
 function ButtonGlyph({ kind }: { kind: FbTemplateButton['kind'] }) {
-  const common = { width: 13, height: 13, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true };
+  const common = { width: rem(13), height: rem(13), viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true };
   if (kind === 'url') {
     return <svg {...common}><path d="M14 4h6v6" /><path d="M10 14 20 4" /><path d="M20 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5" /></svg>;
   }
@@ -259,7 +260,7 @@ function ButtonList({ buttons, isSent, sending, onPress }: {
             title={buttonHint(button, isSent)}
             disabled={inactive || sending === button.title}
             onClick={(e) => { e.stopPropagation(); onPress(button); }}
-            className={`flex items-center justify-center gap-1.5 px-3 py-2 text-[13px] font-medium transition-colors ${
+            className={`flex items-center justify-center gap-1.5 px-3 py-2 text-13 font-medium transition-colors ${
               inactive ? 'text-muted-foreground cursor-default' : 'text-primary hover:bg-foreground/5 cursor-pointer'
             } disabled:opacity-70`}
           >
@@ -277,21 +278,21 @@ function CardTexts({ template }: { template: Pick<FbTemplate, 'header' | 'title'
   if (!template.header && !template.title && !template.subtitle && !template.body && !template.footer && !template.source) return null;
   return (
     <div className="px-3 pt-2.5 pb-2 flex flex-col gap-0.5 select-text">
-      {template.source && <p className="text-[11px] uppercase tracking-wide text-muted-foreground truncate">{template.source}</p>}
-      {template.header && <p className="text-[12px] font-semibold text-muted-foreground break-words">{template.header}</p>}
+      {template.source && <p className="text-11 uppercase tracking-wide text-muted-foreground truncate">{template.source}</p>}
+      {template.header && <p className="text-12 font-semibold text-muted-foreground break-words">{template.header}</p>}
       {template.title && (
         <p className="text-sm font-semibold leading-snug text-foreground whitespace-pre-line break-words line-clamp-3" title={template.title}>{template.title}</p>
       )}
       {template.subtitle && (
-        <p className="text-[13px] leading-snug text-muted-foreground whitespace-pre-line break-words line-clamp-3" title={template.subtitle}>{template.subtitle}</p>
+        <p className="text-13 leading-snug text-muted-foreground whitespace-pre-line break-words line-clamp-3" title={template.subtitle}>{template.subtitle}</p>
       )}
       {template.body && (
         // Text + button message (no title): text at the normal message size, as in Messenger
-        <p className={`${template.title || template.subtitle || template.header ? 'text-[13px] leading-snug' : 'text-sm leading-relaxed'} text-foreground whitespace-pre-line break-words`}>
+        <p className={`${template.title || template.subtitle || template.header ? 'text-13 leading-snug' : 'text-sm leading-relaxed'} text-foreground whitespace-pre-line break-words`}>
           {template.body}
         </p>
       )}
-      {template.footer && <p className="text-[11px] text-subtle-foreground whitespace-pre-line">{template.footer}</p>}
+      {template.footer && <p className="text-11 text-subtle-foreground whitespace-pre-line">{template.footer}</p>}
     </div>
   );
 }
@@ -302,11 +303,11 @@ function SharedTexts({ template, kind }: { template: FbTemplate; kind: 'post' | 
   return (
     <div className="px-3 pt-2 pb-1 flex flex-col gap-0.5 select-text">
       {template.title && (kind === 'post'
-        ? <ClampedText text={template.title} className="text-[13px] leading-snug text-foreground" />
-        : <p className="text-[13px] font-semibold leading-snug text-foreground break-words line-clamp-2" title={template.title}>{template.title}</p>)}
-      {template.subtitle && <p className="text-[12px] text-muted-foreground truncate" title={template.subtitle}>{template.subtitle}</p>}
-      {template.body && <ClampedText text={template.body} className="text-[13px] leading-snug text-foreground" />}
-      {template.footer && <p className="text-[11px] text-subtle-foreground whitespace-pre-line">{template.footer}</p>}
+        ? <ClampedText text={template.title} className="text-13 leading-snug text-foreground" />
+        : <p className="text-13 font-semibold leading-snug text-foreground break-words line-clamp-2" title={template.title}>{template.title}</p>)}
+      {template.subtitle && <p className="text-12 text-muted-foreground truncate" title={template.subtitle}>{template.subtitle}</p>}
+      {template.body && <ClampedText text={template.body} className="text-13 leading-snug text-foreground" />}
+      {template.footer && <p className="text-11 text-subtle-foreground whitespace-pre-line">{template.footer}</p>}
     </div>
   );
 }
@@ -315,7 +316,7 @@ function ItemCard({ item, isSent, sending, onPress }: {
   item: FbTemplateItem; isSent: boolean; sending: string | null; onPress: (b: FbTemplateButton) => void;
 }) {
   return (
-    <div className="w-[220px] flex-shrink-0 snap-start flex flex-col overflow-hidden rounded-lg border border-foreground/10 bg-background/40">
+    <div className="w-[13.75rem] flex-shrink-0 snap-start flex flex-col overflow-hidden rounded-lg border border-foreground/10 bg-background/40">
       {item.imageUrl && <CardMedia key={item.imageUrl} src={item.imageUrl} kind="card" link={item.url} />}
       <CardTexts template={{ title: item.title, subtitle: item.subtitle }} />
       <div className="flex-1" />
@@ -433,7 +434,7 @@ export default function FacebookTemplateCard({ msg, isSent }: { msg: any; isSent
           onClick={() => openUrl(template.url)}
           disabled={!template.url}
           title={template.url || template.header}
-          className="px-3 pt-2.5 pb-2 text-left text-[13px] font-semibold leading-snug text-foreground truncate enabled:hover:underline disabled:cursor-text"
+          className="px-3 pt-2.5 pb-2 text-left text-13 font-semibold leading-snug text-foreground truncate enabled:hover:underline disabled:cursor-text"
         >
           {template.header}
         </button>
@@ -456,7 +457,7 @@ export default function FacebookTemplateCard({ msg, isSent }: { msg: any; isSent
   ) : null;
 
   const carousel = template.items?.length ? (
-    <div className="flex gap-2 overflow-x-auto snap-x snap-mandatory pb-1 max-w-[min(100%,680px)]">
+    <div className="flex gap-2 overflow-x-auto snap-x snap-mandatory pb-1 max-w-[min(100%,42.5rem)]">
       {template.items.map((item, index) => (
         <ItemCard key={`${index}_${item.title || ''}`} item={item} isSent={isSent} sending={sending} onPress={press} />
       ))}
@@ -466,7 +467,7 @@ export default function FacebookTemplateCard({ msg, isSent }: { msg: any; isSent
   return (
     <div className="flex flex-col gap-1.5 max-w-full" data-fb-template="1">
       {typed && (
-        <div data-fb-template-text="1" className={`rounded-lg px-3 py-2 border w-fit max-w-[300px] ${tone}`}>
+        <div data-fb-template-text="1" className={`rounded-lg px-3 py-2 border w-fit max-w-[18.75rem] ${tone}`}>
           <p className="text-sm whitespace-pre-line break-words">{linkifyText(typed, { detectMentions: false })}</p>
         </div>
       )}
@@ -478,7 +479,7 @@ export default function FacebookTemplateCard({ msg, isSent }: { msg: any; isSent
           type="button"
           onClick={() => openUrl(messengerThreadUrl(msg?.thread_id))}
           title={tr('Nút của Trang chỉ gửi đúng dữ liệu ẩn khi bấm trên Messenger; ở đây Trang nhận tên nút như một tin nhắn')}
-          className="self-start px-1 text-[11px] text-muted-foreground hover:text-foreground hover:underline"
+          className="self-start px-1 text-11 text-muted-foreground hover:text-foreground hover:underline"
         >
           {tr('Mở trên Messenger')}
         </button>
@@ -490,7 +491,7 @@ export default function FacebookTemplateCard({ msg, isSent }: { msg: any; isSent
 /** Old saved Facebook message with an empty payload (earlier build could not read template / attachment messages): show the fallback text + open on Messenger. */
 export function FacebookEmptyMessage({ msg }: { msg: any }) {
   return (
-    <span className="text-[13px] italic text-muted-foreground">
+    <span className="text-13 italic text-muted-foreground">
       {tr('Tin nhắn chưa hiển thị được. ')}
       <button
         type="button"

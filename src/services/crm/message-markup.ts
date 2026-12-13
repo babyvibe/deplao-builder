@@ -5,7 +5,7 @@
 // the substitution is done → the offsets always match the real text being sent.
 
 /** Map of tags → zca-js TextStyle codes (dist/apis/sendMessage: enum TextStyle). */
-const TAG_TO_STYLE: Record<string, string> = {
+export const TAG_TO_STYLE: Record<string, string> = {
     b: 'b',            // Bold
     i: 'i',            // Italic
     u: 'u',            // Underline
@@ -74,4 +74,70 @@ export function parseMarkup(raw: string): ParsedMarkup {
     text += raw.slice(lastIndex);
 
     return { text, styles };
+}
+
+/** Inverse of TAG_TO_STYLE: zca-js style code → markup tag. */
+export const STYLE_TO_TAG: Record<string, string> = Object.fromEntries(
+    Object.entries(TAG_TO_STYLE).map(([tag, st]) => [st, tag]),
+);
+
+/** Canonical order in which tags are opened when several start at the same character. */
+export const MARKUP_STYLE_ORDER: readonly string[] = Object.values(TAG_TO_STYLE);
+
+/** Per-UTF-16-unit style sets; a low surrogate always shares its high surrogate's set. */
+export function markupCharStyles(m: ParsedMarkup): Set<string>[] {
+    const n = m.text.length;
+    const sets: Set<string>[] = Array.from({ length: n }, () => new Set<string>());
+    for (const s of m.styles) {
+        if (!(s.st in STYLE_TO_TAG)) continue;
+        const from = Math.max(0, s.start);
+        const to = Math.min(n, s.start + s.len);
+        for (let i = from; i < to; i++) sets[i].add(s.st);
+    }
+    for (let i = 1; i < n; i++) {
+        const c = m.text.charCodeAt(i);
+        const prev = m.text.charCodeAt(i - 1);
+        if (c >= 0xdc00 && c <= 0xdfff && prev >= 0xd800 && prev <= 0xdbff) sets[i] = new Set(sets[i - 1]);
+    }
+    return sets;
+}
+
+/**
+ * Inverse of parseMarkup: builds the tag string from clean text + styles.
+ * Runs of characters with the same style set share one pair of tags; tags are always properly
+ * nested (closed in reverse order of opening). Unknown style codes are dropped.
+ * Limitation: there is no escape syntax, so literal "[b]" text in `text` reads back as a tag.
+ */
+export function serializeMarkup(m: ParsedMarkup): string {
+    const text = m.text || '';
+    if (!text) return '';
+    const sets = markupCharStyles({ text, styles: m.styles || [] });
+    const stack: string[] = [];
+    let out = '';
+    let i = 0;
+    while (i < text.length) {
+        const cur = sets[i];
+        let j = i + 1;
+        while (j < text.length && sameSet(sets[j], cur)) j++;
+        // Keep the longest prefix of open tags still active, close the rest (innermost first).
+        let keep = 0;
+        while (keep < stack.length && cur.has(stack[keep])) keep++;
+        while (stack.length > keep) out += `[/${STYLE_TO_TAG[stack.pop() as string]}]`;
+        for (const st of MARKUP_STYLE_ORDER) {
+            if (cur.has(st) && !stack.includes(st)) {
+                stack.push(st);
+                out += `[${STYLE_TO_TAG[st]}]`;
+            }
+        }
+        out += text.slice(i, j);
+        i = j;
+    }
+    while (stack.length) out += `[/${STYLE_TO_TAG[stack.pop() as string]}]`;
+    return out;
+}
+
+function sameSet(a: Set<string>, b: Set<string>): boolean {
+    if (a.size !== b.size) return false;
+    for (const x of a) if (!b.has(x)) return false;
+    return true;
 }

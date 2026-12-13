@@ -4,6 +4,7 @@ import { ActivityIcon, AlertIcon, BookIcon, BugIcon, CheckIcon, ClipboardListIco
 import { BulletList, Card, SectionTitle, StepList } from './introUi';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { GITHUB_ISSUES_URL, GITHUB_NEW_ISSUE_URL } from '@/lib/app/appLinks';
 
 export function BugReportPanel() {
   return (
@@ -15,7 +16,7 @@ export function BugReportPanel() {
           <p className="text-muted-foreground text-xs mt-0.5 leading-relaxed">
             {trx('Tìm thấy lỗi? Báo cáo chi tiết giúp nhóm phát triển xác định và sửa lỗi nhanh hơn.<0> Báo cáo có bước tái hiện, ảnh chụp và nhật ký lỗi rõ ràng sẽ được ưu tiên xử lý trước.</0>', { 0: <strong className="text-warning" /> })}
           </p>
-          <p className="text-muted-foreground text-[11px] mt-1">
+          <p className="text-muted-foreground text-11 mt-1">
             {trx('Mở nhanh trang này: nút <0>⋯</0> trên thanh tiêu đề → <1>Báo lỗi</1>.', { 0: <strong className="text-foreground" />, 1: <strong className="text-foreground" /> })}
           </p>
         </div>
@@ -23,14 +24,14 @@ export function BugReportPanel() {
 
       <div className="flex justify-center gap-2">
         <button
-          onClick={() => ipc.shell?.openExternal('https://github.com/babyvibe/deplao-builder/issues/new')}
-          className="px-4 py-2 bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-medium rounded-lg transition-colors"
+          onClick={() => ipc.shell?.openExternal(GITHUB_NEW_ISSUE_URL)}
+          className="px-4 py-2 bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-medium rounded-lg transition-colors press"
         >
           {tr('Tạo Issue mới trên GitHub →')}
         </button>
         <button
-          onClick={() => ipc.shell?.openExternal('https://github.com/babyvibe/deplao-builder/issues')}
-          className="px-4 py-2 bg-muted hover:bg-accent text-foreground text-xs font-medium rounded-lg transition-colors"
+          onClick={() => ipc.shell?.openExternal(GITHUB_ISSUES_URL)}
+          className="px-4 py-2 bg-muted hover:bg-accent text-foreground text-xs font-medium rounded-lg transition-colors press"
         >
           {tr('Xem danh sách Issues')}
         </button>
@@ -76,7 +77,7 @@ export function BugReportPanel() {
         <SectionTitle>{trx('<0/> Ví dụ: Báo cáo lỗi chất lượng cao', { 0: <BookIcon className="w-4 h-4 inline" /> })}</SectionTitle>
         <div className="bg-muted rounded-lg border border-border/50 p-3 space-y-2 text-xs">
           <div className="flex items-center gap-2">
-            <span className="bg-destructive/15 text-destructive text-[10px] px-2 py-0.5 rounded-full font-medium">{tr('bug')}</span>
+            <span className="bg-destructive/15 text-destructive text-10 px-2 py-0.5 rounded-full font-medium">{tr('bug')}</span>
             <span className="text-foreground font-semibold">{tr('Chiến dịch CRM: Không gửi được tin khi chọn hơn 100 liên hệ')}</span>
           </div>
           <p className="text-muted-foreground leading-relaxed">
@@ -92,10 +93,10 @@ export function BugReportPanel() {
             </ol>
           </div>
           <p className="text-muted-foreground leading-relaxed">
-            {trx('<0>Môi trường:</0> Deplao v26.12.1, Windows 11, Zalo cá nhân, dùng một mình (không có nhân viên). Đã thử 50 người (bình thường), 100 người (bình thường), 150 người (lỗi). Đính kèm: ảnh chụp + file nhật ký.', { 0: <strong className="text-foreground" /> })}
+            {trx('<0>Môi trường:</0> Deplao v26.12.2, Windows 11, Zalo cá nhân, dùng một mình (không có nhân viên). Đã thử 50 người (bình thường), 100 người (bình thường), 150 người (lỗi). Đính kèm: ảnh chụp + file nhật ký.', { 0: <strong className="text-foreground" /> })}
           </p>
           <div className="bg-success/10 border border-success/30 rounded-lg p-2 mt-2">
-            <p className="text-[11px] text-success">
+            <p className="text-11 text-success">
               {trx('<0/> Báo cáo này có: bước tái hiện chính xác, so sánh kết quả, nhật ký lỗi và thông tin môi trường đủ để xác định lỗi.', { 0: <CheckIcon className="w-4 h-4 inline" /> })}
             </p>
           </div>
@@ -117,9 +118,9 @@ export function BugReportPanel() {
             <div key={i} className="bg-muted rounded-lg p-2.5 border border-input/30">
               <div className="flex items-center gap-1.5 mb-1">
                 <span className="text-muted-foreground">{item.icon}</span>
-                <p className="text-[11px] font-semibold text-foreground">{item.type}</p>
+                <p className="text-11 font-semibold text-foreground">{item.type}</p>
               </div>
-              <p className="text-[11px] text-muted-foreground leading-relaxed">{item.tips}</p>
+              <p className="text-11 text-muted-foreground leading-relaxed">{item.tips}</p>
             </div>
           ))}
         </div>

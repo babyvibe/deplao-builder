@@ -9,8 +9,8 @@ import {
 import { Badge, BulletList, Card, SectionTitle } from './introUi';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { GITHUB_RELEASES_URL } from '@/lib/app/appLinks';
 
-const RELEASES_URL = 'https://github.com/babyvibe/deplao-builder/releases';
 
 type InfoItem = { icon: React.ReactNode; title: string; desc: string };
 
@@ -18,7 +18,7 @@ type InfoItem = { icon: React.ReactNode; title: string; desc: string };
 const TARGET_USERS: InfoItem[] = [
   { icon: <HomeIcon className="w-5 h-5" />, title: tr('Doanh nghiệp vừa và nhỏ (SME)'), desc: tr('Nhiều nhân viên cùng xử lý inbox của nhiều tài khoản Zalo, Facebook, Telegram; giao tài khoản cho từng người và theo dõi hiệu suất qua báo cáo.') },
   { icon: <MegaphoneIcon className="w-5 h-5" />, title: tr('Marketing Agency / Freelancer Marketing'), desc: tr('Quản lý tài khoản của nhiều khách hàng (tách riêng bằng workspace), chạy chiến dịch gửi tin, quét thành viên nhóm để tìm khách mới, tự động chăm sóc khách tiềm năng.') },
-  { icon: <ShoppingCartIcon className="w-5 h-5" />, title: tr('Shop online / Thương mại điện tử'), desc: tr('Chốt đơn, chăm sóc khách qua Zalo, Facebook, Telegram; tra cứu và tạo đơn POS ngay khi đang chat, kết nối vận chuyển GHN, GHTK và thanh toán Sepay, Casso.') },
+  { icon: <ShoppingCartIcon className="w-5 h-5" />, title: tr('Shop online / Thương mại điện tử'), desc: tr('Chốt đơn, chăm sóc khách qua Zalo, Facebook, Telegram; tra cứu và tạo đơn POS ngay khi đang chat, tạo vận đơn Ship Nhanh và nhận thanh toán SePay, Casso.') },
   { icon: <PhoneIcon className="w-5 h-5" />, title: tr('Sales & Telesales'), desc: tr('Theo dõi khách bằng nhãn, ghi chú nội bộ, lịch hẹn; lọc và sắp xếp theo tin nhắn gần nhất; dùng workflow để tự gửi tin nhắc lại (follow-up).') },
   { icon: <AwardIcon className="w-5 h-5" />, title: tr('Trung tâm đào tạo / Giáo dục'), desc: tr('Gửi thông báo lịch học, nhắc học viên, chăm sóc phụ huynh hàng loạt; phân nhóm theo lớp / khoá học bằng nhãn.') },
   { icon: <HeartIcon className="w-5 h-5" />, title: tr('Phòng khám / Spa / Làm đẹp'), desc: tr('Nhắc lịch hẹn và chăm sóc sau dịch vụ bằng workflow; lọc khách có sinh nhật hôm nay / tuần này trong CRM để gửi lời chúc, kéo khách quay lại.') },
@@ -31,7 +31,7 @@ const TARGET_USERS: InfoItem[] = [
 
 // From the README "✨ Điểm nổi bật" (Highlights)
 const HIGHLIGHTS: InfoItem[] = [
-  { icon: <UsersIcon className="w-4 h-4" />, title: tr('Đa tài khoản, đa kênh'), desc: tr('Zalo, Facebook, Telegram, Telegram Bot - không giới hạn tài khoản') },
+  { icon: <UsersIcon className="w-4 h-4" />, title: tr('Đa tài khoản, đa kênh'), desc: tr('Zalo, Messenger, WhatsApp, Instagram, Telegram, Telegram Bot - không giới hạn tài khoản') },
   { icon: <InboxIcon className="w-4 h-4" />, title: tr('Hộp thư tập trung'), desc: tr('Gộp hội thoại của nhiều tài khoản vào một danh sách') },
   { icon: <RefreshIcon className="w-4 h-4" />, title: tr('Đồng bộ tin nhắn cũ'), desc: tr('Zalo từ điện thoại, Facebook Messenger theo khoảng thời gian') },
   { icon: <CampaignIcon className="w-4 h-4" />, title: tr('CRM & Chiến dịch'), desc: tr('Liên hệ, nhãn, ghi chú, quét thành viên nhóm, gửi tin hàng loạt') },
@@ -58,7 +58,7 @@ export function OverviewPanel() {
         <div>
           <h3 className="text-foreground font-bold text-base">Deplao</h3>
           <p className="text-muted-foreground text-xs mt-0.5 leading-relaxed">
-            {trx('Phần mềm desktop quản lý nhiều tài khoản <0>Zalo</0> (cá nhân / Business), <1>Facebook Messenger</1>, <2>Telegram</2> (tài khoản cá nhân) và <3>Telegram Bot</3> trong một ứng dụng. Tích hợp CRM, chiến dịch gửi tin, Workflow tự động, Trợ lý AI, POS - vận chuyển - thanh toán và quản lý công việc nội bộ, giúp đội bán hàng, chăm sóc khách hàng và marketing làm việc tập trung.', { 0: <strong className="text-foreground" />, 1: <strong className="text-foreground" />, 2: <strong className="text-foreground" />, 3: <strong className="text-foreground" /> })}
+            {trx('Phần mềm desktop quản lý nhiều tài khoản <0>Zalo</0> (cá nhân / Business), <1>Facebook Messenger</1>, <2>WhatsApp</2>, <3>Instagram</3>, <4>Telegram</4> (tài khoản cá nhân) và <5>Telegram Bot</5> trong một ứng dụng. Tích hợp CRM, chiến dịch gửi tin, Workflow tự động, Trợ lý AI, POS - vận chuyển - thanh toán và quản lý công việc nội bộ, giúp đội bán hàng, chăm sóc khách hàng và marketing làm việc tập trung.', { 0: <strong className="text-foreground" />, 1: <strong className="text-foreground" />, 2: <strong className="text-foreground" />, 3: <strong className="text-foreground" />, 4: <strong className="text-foreground" />, 5: <strong className="text-foreground" /> })}
           </p>
           <div className="flex gap-1.5 mt-2 flex-wrap">
             <Badge text={tr('Desktop App')} color="bg-primary/15 text-primary" />
@@ -76,8 +76,8 @@ export function OverviewPanel() {
             <div key={i} className="flex gap-2.5 bg-muted rounded-lg p-2.5">
               <span className="flex-shrink-0 mt-0.5 text-foreground/80">{item.icon}</span>
               <div>
-                <p className="text-foreground text-[11px] font-semibold">{item.title}</p>
-                <p className="text-muted-foreground text-[11px] mt-0.5 leading-relaxed">{item.desc}</p>
+                <p className="text-foreground text-11 font-semibold">{item.title}</p>
+                <p className="text-muted-foreground text-11 mt-0.5 leading-relaxed">{item.desc}</p>
               </div>
             </div>
           ))}
@@ -95,7 +95,7 @@ export function OverviewPanel() {
               <span className="text-primary flex-shrink-0 mt-0.5">{f.icon}</span>
               <div className="min-w-0">
                 <p className="text-foreground text-xs font-medium">{f.title}</p>
-                <p className="text-muted-foreground text-[11px] mt-0.5 leading-relaxed">{f.desc}</p>
+                <p className="text-muted-foreground text-11 mt-0.5 leading-relaxed">{f.desc}</p>
               </div>
             </div>
           ))}
@@ -107,7 +107,7 @@ export function OverviewPanel() {
         <BulletList items={[
           tr('<strong class="text-foreground">Thanh bên trái:</strong> avatar các tài khoản (bấm để chuyển tài khoản, nút <strong class="text-foreground">+</strong> để thêm) và các mục Dashboard · Chat · CRM · Báo cáo · Công cụ · Cài đặt.'),
           tr('<strong class="text-foreground">Công cụ:</strong> Workflow, Tích hợp, Quản lý công việc (ERP) và Ứng dụng, API &amp; Webhook.'),
-          tr('<strong class="text-foreground">Thanh trên cùng:</strong> nút <em>Tất cả tính năng</em> để tìm và mở nhanh mọi trang (có thể ẩn / hiện từng mục trên thanh bên), đồng bộ tin nhắn cũ Zalo / Facebook, đổi giao diện Sáng / Tối.'),
+          tr('<strong class="text-foreground">Thanh trên cùng:</strong> nút <em>Tất cả tính năng</em> để tìm và mở nhanh mọi trang (có thể ẩn / hiện từng mục trên thanh bên), đồng bộ tin nhắn cũ (Zalo từ điện thoại, kênh khác chọn khoảng thời gian), đổi giao diện Sáng / Tối.'),
           tr('<strong class="text-foreground">Cài đặt:</strong> Hội thoại, Tin nhắn nhanh/Nhãn, Giao diện, Thông báo, Tài khoản, Proxy, Bảo mật, Nhân viên, Workspace, Lưu trữ, Internet &amp; Cloud, Giới thiệu, Log phiên bản, Nhật ký.'),
         ]} />
       </Card>
@@ -127,8 +127,8 @@ export function OverviewPanel() {
         <div className="flex justify-end">
           <button
             type="button"
-            onClick={() => ipc.shell?.openExternal(RELEASES_URL)}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-muted hover:bg-accent text-foreground text-xs font-medium rounded-lg transition-colors"
+            onClick={() => ipc.shell?.openExternal(GITHUB_RELEASES_URL)}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-muted hover:bg-accent text-foreground text-xs font-medium rounded-lg transition-colors press"
           >
             {trx('<0/> Tải bộ cài / xem tất cả phiên bản', { 0: <ExternalLinkIcon className="w-3.5 h-3.5" /> })}
           </button>

@@ -63,6 +63,9 @@ export const RELAY_CHANNELS: readonly string[] = Object.freeze([
   'fb:onConnectionStatus',
   'fb:onThreadsSynced', // conversations saved by the bridge inbox / history sync → reload the list
   'fb:onMessagePatch', // a stored Facebook message changed (poll votes, refreshed media links)
+  // WhatsApp / Instagram: one event channel each ({ type, accountId, data }, src/services/*/waEvents.ts / igEvents.ts)
+  'wa:event',
+  'ig:event',
   // ─── Conversation settings / labels / quick messages / CRM ─────────────────────
   'db:localLabelChanged',
   'db:localLabelThreadChanged',
@@ -82,6 +85,11 @@ export const RELAY_CHANNELS: readonly string[] = Object.freeze([
   'crm:campaignAutoStopped', // auto-stopped after consecutive errors → notify (campaign data changes via crm:campaignChanged)
   'crm:queueUpdate',
   'crm:queueStatus',
+  // ─── Ship Nhanh (changed / cardAdded carry accountId; state / resync are workspace-wide) ───
+  'nhanhship:state',
+  'nhanhship:changed',
+  'nhanhship:cardAdded',
+  'nhanhship:resync',
   // ─── Media library ──────────────────────────────────────────────────────
   'library:itemAdded',
   'library:itemUpdated',
@@ -144,7 +152,9 @@ export const BOSS_ONLY_CHANNELS: Readonly<Record<string, string>> = Object.freez
   // To notify the employee assigned the account: move to RELAY_CHANNELS + EPHEMERAL (the ring state is not replayed during catch-up)
   'event:telegramCall': 'Báo cuộc gọi Telegram đến (đang làm) — Deplao không nghe máy được, chỉ báo trên máy Boss / điện thoại',
   'event:mobileSync': 'Tiến độ "Đồng bộ từ điện thoại" chạy trên máy Boss; xong thì nhân viên tải lại qua event:messagesSynced',
-  'event:fbHistorySync': 'Tiến độ "Đồng bộ tin nhắn Facebook" chạy trên máy Boss; xong thì nhân viên tải lại qua event:messagesSynced',
+  'event:zaloOfflineGap': 'Nhắc "Đồng bộ từ điện thoại" khi Zalo vừa offline: chỉ máy Boss giữ kết nối Zalo và có nút đồng bộ',
+  'event:fbHistorySync': 'Tiến độ "Tải tin nhắn cũ" và tự tải tin Facebook bị lỡ chạy trên máy Boss; xong thì nhân viên tải lại qua event:messagesSynced',
+  'event:historySync': 'Tiến độ "Tải tin nhắn cũ" Telegram / Instagram / WhatsApp chạy trên máy Boss; xong thì nhân viên tải lại qua event:messagesSynced',
   'event:mediaProgress': 'Nhịp tiến độ tải video ("2.1 / 5.0 MB") trên máy Boss đang tải; file xong tới nhân viên qua event:localPath',
   'event:telegramBotEditedMessage': 'Chỉ làm trigger workflow trên Boss (renderer không nghe)',
   'event:telegramBotJoinRequest': 'Chỉ làm trigger workflow trên Boss (renderer không nghe)',

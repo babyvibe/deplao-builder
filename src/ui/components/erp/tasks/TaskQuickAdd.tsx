@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useErpTaskStore } from '@/store/erp/erpTaskStore';
 import type { ErpTaskStatus } from '../../../../models/erp';
 import { tr } from '../../../../shared/i18n';
+import { Button, Input } from '@/components/ui';
 
 interface Props {
   status: ErpTaskStatus;
@@ -11,34 +12,49 @@ interface Props {
 
 export default function TaskQuickAdd({ status, projectId, onClose }: Props) {
   const [title, setTitle] = useState('');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
   const { createTask } = useErpTaskStore();
+
+  const validate = (value: string) => {
+    const msg = value.trim() ? '' : tr('Nhập tên task');
+    setError(msg);
+    return !msg;
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) return;
-    await createTask({ title: title.trim(), project_id: projectId, status });
-    onClose();
+    if (saving) return;
+    if (!validate(title)) { inputRef.current?.focus(); return; }
+    setSaving(true);
+    try {
+      await createTask({ title: title.trim(), project_id: projectId, status });
+      onClose();
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
-    <form onSubmit={handleSubmit} className="bg-muted/60 rounded-lg p-2">
-      <input
+    <form onSubmit={handleSubmit} className="rounded-lg border border-border bg-card p-2">
+      <Input
+        ref={inputRef}
+        controlSize="sm"
         autoFocus
         value={title}
+        invalid={!!error}
         onChange={e => setTitle(e.target.value)}
+        onBlur={() => { if (title) validate(title); }}
         onKeyDown={e => e.key === 'Escape' && onClose()}
         placeholder={tr('Tên task...')}
-        className="w-full bg-card border border-input rounded px-2 py-1.5 text-xs text-foreground placeholder-subtle-foreground outline-none focus:border-blue-500"
+        className="w-full"
       />
-      <div className="flex gap-1 mt-1.5">
-        <button type="submit" className="flex-1 py-1 text-xs bg-blue-600 hover:bg-blue-500 text-white rounded transition-colors">
-          {tr('Thêm')}
-        </button>
-        <button type="button" onClick={onClose} className="px-2 py-1 text-xs text-muted-foreground hover:text-foreground hover:bg-muted rounded transition-colors">
-          {tr('Huỷ')}
-        </button>
+      {error && <p className="mt-1 text-13 text-destructive">{error}</p>}
+      <div className="mt-2 flex gap-2">
+        <Button type="button" variant="secondary" size="sm" onClick={onClose}>{tr('Huỷ')}</Button>
+        <Button type="submit" size="sm" className="flex-1">{tr('Thêm')}</Button>
       </div>
     </form>
   );
 }
-

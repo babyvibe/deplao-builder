@@ -160,7 +160,7 @@ export default function EmployeeKPIPanel() {
                             <button
                                 key={key}
                                 onClick={() => setDateRange(key)}
-                                className={`text-[11px] px-2.5 py-1 transition-colors ${
+                                className={`text-11 px-2.5 py-1 transition-colors ${
                                     dateRange === key
                                         ? 'bg-blue-600 text-white font-medium'
                                         : 'text-muted-foreground hover:text-foreground'
@@ -173,7 +173,7 @@ export default function EmployeeKPIPanel() {
                     {/* Export */}
                     <button
                         onClick={handleExportCSV}
-                        className="text-[11px] text-muted-foreground hover:text-foreground px-2 py-1 rounded-lg hover:bg-muted transition-colors"
+                        className="text-11 text-muted-foreground hover:text-foreground px-2 py-1 rounded-lg hover:bg-muted transition-colors press"
                         title={tr('Xuất CSV')}
                     >{trx('<0/> Export', { 0: <InboxIcon className="w-4 h-4 inline" /> })}
                     </button>
@@ -181,7 +181,7 @@ export default function EmployeeKPIPanel() {
                     <button
                         onClick={loadStats}
                         disabled={loading}
-                        className="text-[11px] text-muted-foreground hover:text-foreground px-1.5 py-1 rounded-lg hover:bg-muted transition-colors"
+                        className="text-11 text-muted-foreground hover:text-foreground px-1.5 py-1 rounded-lg hover:bg-muted transition-colors press-sm"
                         title={tr('Làm mới')}
                     >
                         {loading ? <Spinner size={3} /> : <RefreshIcon className="w-4 h-4" />}
@@ -193,15 +193,15 @@ export default function EmployeeKPIPanel() {
             <div className="grid grid-cols-3 gap-2">
                 <div className="bg-muted rounded-lg p-2.5 text-center">
                     <p className="text-lg font-bold text-blue-400">{totals.messages_sent}</p>
-                    <p className="text-[10px] text-muted-foreground">{tr('Tổng tin gửi')}</p>
+                    <p className="text-10 text-muted-foreground">{tr('Tổng tin gửi')}</p>
                 </div>
                 <div className="bg-muted rounded-lg p-2.5 text-center">
                     <p className="text-lg font-bold text-green-400">{totals.conversations_handled}</p>
-                    <p className="text-[10px] text-muted-foreground">{tr('Hội thoại xử lý')}</p>
+                    <p className="text-10 text-muted-foreground">{tr('Hội thoại xử lý')}</p>
                 </div>
                 <div className="bg-muted rounded-lg p-2.5 text-center">
                     <p className="text-lg font-bold text-amber-400">{totals.total_online_hours}h</p>
-                    <p className="text-[10px] text-muted-foreground">{tr('Tổng giờ online')}</p>
+                    <p className="text-10 text-muted-foreground">{tr('Tổng giờ online')}</p>
                 </div>
             </div>
 
@@ -234,7 +234,7 @@ export default function EmployeeKPIPanel() {
                                         <tr className="border-b border-border/50 hover:bg-muted transition-colors">
                                             <td className="py-2 px-2">
                                                 <div className="flex items-center gap-2">
-                                                    <div className="w-6 h-6 rounded-full bg-accent flex items-center justify-center text-[10px] flex-shrink-0 overflow-hidden">
+                                                    <div className="w-6 h-6 rounded-full bg-accent flex items-center justify-center text-10 flex-shrink-0 overflow-hidden">
                                                         {s.avatar_url ? (
                                                             <img src={s.avatar_url} className="w-full h-full object-cover" alt="" />
                                                         ) : (
@@ -255,7 +255,7 @@ export default function EmployeeKPIPanel() {
                                             <td className="text-right py-2 px-2">
                                                 <button
                                                     onClick={() => handleExpandSessions(s.employee_id)}
-                                                    className="text-[10px] text-blue-400 hover:text-blue-300 transition-colors"
+                                                    className="text-10 text-blue-400 hover:text-blue-300 transition-colors"
                                                     title={tr('Xem phiên đăng nhập')}
                                                 >
                                                     <svg className={`w-3 h-3 transition-transform ${expandedId === s.employee_id ? '' : '-rotate-90'}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="6 9 12 15 18 9" /></svg>
@@ -268,15 +268,15 @@ export default function EmployeeKPIPanel() {
                                             <tr>
                                                 <td colSpan={6} className="px-2 pb-2">
                                                     <div className="bg-muted rounded-lg p-2 mt-1">
-                                                        <p className="text-[10px] text-muted-foreground font-semibold mb-1.5">{trx('<0/> Lịch sử phiên đăng nhập gần nhất', { 0: <ClipboardListIcon className="w-4 h-4 inline" /> })}</p>
+                                                        <p className="text-10 text-muted-foreground font-semibold mb-1.5">{trx('<0/> Lịch sử phiên đăng nhập gần nhất', { 0: <ClipboardListIcon className="w-4 h-4 inline" /> })}</p>
                                                         {sessionsLoading ? (
-                                                            <p className="text-[10px] text-muted-foreground">{tr('Đang tải...')}</p>
+                                                            <p className="text-10 text-muted-foreground">{tr('Đang tải...')}</p>
                                                         ) : sessions.length === 0 ? (
-                                                            <p className="text-[10px] text-muted-foreground">{tr('Chưa có phiên nào')}</p>
+                                                            <p className="text-10 text-muted-foreground">{tr('Chưa có phiên nào')}</p>
                                                         ) : (
                                                             <div className="space-y-1 max-h-40 overflow-y-auto">
                                                                 {sessions.map((sess: any, i: number) => (
-                                                                    <div key={i} className="flex items-center gap-3 text-[10px]">
+                                                                    <div key={i} className="flex items-center gap-3 text-10">
                                                                         <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${sess.disconnected_at ? 'bg-accent' : 'bg-green-400'}`} />
                                                                         <span className="text-muted-foreground">
                                                                             {new Date(sess.connected_at).toLocaleString(appLocale())}

@@ -39,6 +39,9 @@ export const GLOBAL_RELAY_CHANNELS: ReadonlySet<string> = new Set([
   'db:localLabelChanged', // shared label definitions (the local_labels table is not per account)
   'workflow:executed', // workflow run / save state
   'workflow:changed', // the workflow list changed (only id + action): each machine reloads its own list, filtered by permission
+  // Ship Nhanh connection signal (no customer data / page list): every machine refreshes its own state
+  'nhanhship:state',
+  'nhanhship:resync',
   // integration:payment / integration:webhook: no longer relayed (they only trigger workflows on Boss): relayChannels.ts
   'erp:event:projectCreated',
   'erp:event:projectUpdated',
@@ -56,7 +59,8 @@ export const GLOBAL_RELAY_CHANNELS: ReadonlySet<string> = new Set([
 ]);
 
 /** Chat / CRM / Facebook channels always belong to ONE account: without an account id nobody is sent the event (safer than sending it to everyone). */
-export const ACCOUNT_REQUIRED_PREFIXES: readonly string[] = ['event:', 'crm:', 'fb:'];
+// wa: / ig: reserved for the WhatsApp / Instagram channel events (per account, like fb:)
+export const ACCOUNT_REQUIRED_PREFIXES: readonly string[] = ['event:', 'crm:', 'fb:', 'wa:', 'ig:'];
 
 /**
  * Config channels (db:*, library:*) whose data belongs to ONE conversation / account: if the sender forgets the account id, nobody
@@ -74,9 +78,15 @@ export const ACCOUNT_REQUIRED_CHANNELS: ReadonlySet<string> = new Set([
   'db:contactProfileUpdated',
   'db:conversationDeleted',
   'db:unreadChanged',
+  // Ship Nhanh: the payload must name the account (order card / status change of one page)
+  'nhanhship:changed',
+  'nhanhship:cardAdded',
   'library:itemAdded',
   'library:itemUpdated',
   'library:itemDeleted',
+  // WhatsApp / Instagram events always name their account (payload.accountId): never sent to every employee
+  'wa:event',
+  'ig:event',
 ]);
 
 /**

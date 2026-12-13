@@ -18,7 +18,7 @@ export function DashboardPanel() {
       <Card>
         <SectionTitle>{trx('<0/> Dashboard - Quản lý tài khoản', { 0: <DashboardIcon className="w-4 h-4 inline" /> })}</SectionTitle>
         <Paragraph>
-          {trx('Dashboard là trang mở ra đầu tiên khi vào app (mục <0>Dashboard</0> ở thanh bên trái). Mỗi tài khoản Zalo, Facebook, Telegram, Telegram Bot là một thẻ, kèm trạng thái kết nối và các thao tác nhanh.', { 0: <strong className="text-foreground" /> })}
+          {trx('Dashboard là trang mở ra đầu tiên khi vào app (mục <0>Dashboard</0> ở thanh bên trái). Mỗi tài khoản Zalo, Facebook, WhatsApp, Instagram, Telegram, Telegram Bot là một thẻ, kèm trạng thái kết nối và các thao tác nhanh.', { 0: <strong className="text-foreground" /> })}
         </Paragraph>
         <BulletList items={[
           tr('<strong class="text-foreground">Thanh công cụ:</strong> số tài khoản; nút <em>Thêm tài khoản</em>; <em>Gộp tài khoản</em> (khi có từ 2 tài khoản); <em>Thêm workspace</em> (mở Cài đặt → Workspace); <em>Hỗ trợ, báo lỗi</em> (mở trang GitHub của Deplao).'),
@@ -34,8 +34,8 @@ export function DashboardPanel() {
             <div key={s.label} className="flex items-start gap-2 bg-muted rounded-lg px-2.5 py-2">
               <span className={`w-2.5 h-2.5 rounded-full flex-shrink-0 mt-1 ${s.dot}`} />
               <div className="min-w-0">
-                <p className="text-foreground text-[11px] font-medium">{s.label}</p>
-                <p className="text-muted-foreground text-[11px] mt-0.5">{s.desc}</p>
+                <p className="text-foreground text-11 font-medium">{s.label}</p>
+                <p className="text-muted-foreground text-11 mt-0.5">{s.desc}</p>
               </div>
             </div>
           ))}
@@ -44,7 +44,7 @@ export function DashboardPanel() {
           tr('<strong class="text-foreground">Thông tin trên thẻ:</strong> ảnh đại diện kèm biểu tượng kênh và chấm trạng thái, tên, UID (bấm để sao chép), số điện thoại hoặc @username.'),
           tr('<strong class="text-foreground">Nút nhanh:</strong> <em>Chat</em> mở hội thoại của tài khoản; <em>Ngắt kết nối</em> dừng nhận tin (tài khoản chuyển Offline); <em>Kết nối lại</em> để nhận tin trở lại.'),
           tr('<strong class="text-foreground">Menu ⋮:</strong> <em>Cập nhật thông tin</em> (Zalo: số điện thoại · Facebook: tên, ảnh · Telegram: ảnh đại diện), <em>Mở Chat</em>, <em>Copy UID</em>, <em>Xóa tài khoản</em>.'),
-          tr('<strong class="text-foreground">Mất kết nối nhận tin:</strong> nút Chat tạm ẩn, thay bằng <em>Reconnect</em> và <em>Quét QR mới</em> (Zalo) hoặc <em>Đăng nhập lại</em> (Facebook, Telegram). Đăng nhập lại đúng tài khoản cũ thì dữ liệu chat được giữ - xem chi tiết ở mục Đa tài khoản.'),
+          tr('<strong class="text-foreground">Mất kết nối nhận tin:</strong> nút Chat tạm ẩn, thay bằng <em>Reconnect</em> và <em>Quét QR mới</em> (Zalo) hoặc <em>Đăng nhập lại</em> (Facebook, WhatsApp, Instagram, Telegram). Đăng nhập lại đúng tài khoản cũ thì dữ liệu chat được giữ - xem chi tiết ở mục Đa tài khoản.'),
           tr('<strong class="text-foreground">Xóa tài khoản:</strong> gỡ tài khoản khỏi app nhưng giữ tin nhắn, hội thoại và dữ liệu CRM trên máy (mọi kênh); muốn dùng lại thì đăng nhập lại đúng tài khoản đó. Muốn xoá cả dữ liệu, hãy xoá ở Cài đặt → Tài khoản → <em>Xóa</em> → <em>Xoá tất cả dữ liệu</em> (xoá vĩnh viễn, không khôi phục được).'),
         ]} />
       </Card>

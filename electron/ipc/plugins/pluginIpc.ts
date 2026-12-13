@@ -11,6 +11,7 @@ import Logger from '../../../src/utils/Logger';
 import { ApiError } from '../../../src/services/api/types';
 import PluginsPlatform from '../../../src/services/plugins/PluginsPlatform';
 import PluginNodeRegistry from '../../../src/services/plugins/PluginNodeRegistry';
+import PluginStore from '../../../src/services/plugins/PluginStore';
 import { tr } from '../../../src/shared/i18n';
 
 function fail(err: any): { success: false; error: string; code?: string; status?: number; details?: any } {
@@ -86,6 +87,36 @@ export function registerPluginIpc(): void {
             guardMachine();
             if (!path || !/\.zip$/i.test(path) || !fs.existsSync(path)) return { success: false, error: tr('Chọn file .zip của ứng dụng') };
             return { success: true, preview: platform().manager.inspectZip(path) };
+        } catch (err) {
+            return fail(err);
+        }
+    });
+
+    // App store: finds + downloads a zip from GitHub, then the same InstallDialog review and plugins:confirmInstall as a zip install.
+    ipcMain.handle('plugins:storeList', async (_e, args?: { refresh?: boolean }) => {
+        try {
+            guardMachine();
+            return { success: true, ...(await PluginStore.getInstance().list({ refresh: !!args?.refresh })) };
+        } catch (err) {
+            return fail(err);
+        }
+    });
+
+    ipcMain.handle('plugins:storeInstall', async (e, { id }: { id: string }) => {
+        try {
+            guardMachine();
+            const send = (p: any) => { if (!e.sender.isDestroyed()) e.sender.send('plugins:storeProgress', p); };
+            return { success: true, ...(await PluginStore.getInstance().install(String(id || ''), send)) };
+        } catch (err) {
+            return fail(err);
+        }
+    });
+
+    ipcMain.handle('plugins:storeInstallRepo', async (e, { repo }: { repo: string }) => {
+        try {
+            guardMachine();
+            const send = (p: any) => { if (!e.sender.isDestroyed()) e.sender.send('plugins:storeProgress', p); };
+            return { success: true, ...(await PluginStore.getInstance().installRepo(String(repo || ''), send)) };
         } catch (err) {
             return fail(err);
         }

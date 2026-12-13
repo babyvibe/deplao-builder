@@ -438,6 +438,106 @@ function getForumCacheKey(accountId: string, chatId: string): string {
   return `${accountId}:${chatId}`;
 }
 
+/** In-memory forum flag per chat. Cleared on process restart; the durable
+ * value lives in contacts.is_forum. */
+const forumMemCache = new Map<string, boolean>();
+
+/**
+ * Persist a forum flag read from a real Channel entity and tell the UI when it
+ * changes. A group whose topics were turned off on Telegram keeps a stale
+ * is_forum=1 in the DB, so every authoritative Channel reading must be able to
+ * clear it, not only set it.
+ */
+function writeTelegramForumFlag(accountId: string, chatId: string, wanted: boolean): void {
+  const db = DatabaseService.getInstance();
+  if (!db || !accountId || !chatId) return;
+  const cacheKey = getForumCacheKey(accountId, chatId);
+  // Hot path: cacheTelegramPeer runs for every entity of every history page and
+  // every live message. Once the memory cache agrees, skip the DB read.
+  if (forumMemCache.get(cacheKey) === wanted) return;
+  // Read the row directly: a chat with no contacts row (a forward source, a
+  // channel seen in a link) must never create one or emit an event.
+  let row: any = null;
+  try {
+    row = db.queryOne<any>(
+      `SELECT is_forum FROM contacts
+       WHERE owner_zalo_id = ? AND contact_id = ? AND channel = 'telegram_user' LIMIT 1`,
+      [accountId, chatId],
+    );
+  } catch {
+    // cacheTelegramPeer runs on hot paths: a schema error must never abort a message.
+    return;
+  }
+  if (!row) return;
+  const stored = row.is_forum == null ? null : Number(row.is_forum);
+  forumMemCache.set(cacheKey, wanted);
+  if (stored === (wanted ? 1 : 0)) return;
+  db.setIsForum(accountId, chatId, wanted);
+  // NULL -> 0 only records "not a forum"; it is not a visible state change.
+  if (stored === null && !wanted) return;
+  EventBroadcaster.emit('event:forumTopicsChanged', {
+    zaloId: accountId,
+    threadId: chatId,
+    isForum: wanted,
+  });
+}
+
+/**
+ * Sync contacts.is_forum from a full Channel. Min constructors are not
+ * reliable for flags, so they are ignored completely.
+ */
+function syncTelegramForumFlag(accountId: string, chatId: string, entity: any): void {
+  if (entity?.className !== 'Channel' || entity.min) return;
+  writeTelegramForumFlag(accountId, chatId, !!entity.forum);
+}
+
+/**
+ * Telegram answered CHANNEL_FORUM_MISSING: topics were turned off on the
+ * group. Store that state, restore the non-forum peer types so the normal
+ * chat window is used, and notify the UI only when something really changed.
+ */
+function markTelegramNotForum(accountId: string, chatId: string): void {
+  const db = DatabaseService.getInstance();
+  if (!db || !accountId || !chatId) return;
+  const cacheKey = getForumCacheKey(accountId, chatId);
+  const peer = db.getTelegramPeer(accountId, chatId);
+  const contact = db.queryOne<any>(
+    `SELECT is_forum, telegram_peer_type FROM contacts
+     WHERE owner_zalo_id = ? AND contact_id = ? AND channel = 'telegram_user'`,
+    [accountId, chatId],
+  );
+  const hadForum = db.getIsForum(accountId, chatId) === 1
+    || forumMemCache.get(cacheKey) === true
+    || peer?.peer_type === 'forum'
+    || contact?.telegram_peer_type === 'forum';
+  db.setIsForum(accountId, chatId, false);
+  forumMemCache.set(cacheKey, false);
+  db.run(
+    `UPDATE telegram_peers SET peer_type = 'supergroup', updated_at = ?
+     WHERE owner_zalo_id = ? AND peer_id = ? AND peer_type = 'forum'`,
+    [Date.now(), accountId, chatId],
+  );
+  db.run(
+    `UPDATE contacts SET telegram_peer_type = 'supergroup'
+     WHERE owner_zalo_id = ? AND contact_id = ? AND channel = 'telegram_user' AND telegram_peer_type = 'forum'`,
+    [accountId, chatId],
+  );
+  if (hadForum) {
+    EventBroadcaster.emit('event:forumTopicsChanged', {
+      zaloId: accountId,
+      threadId: chatId,
+      isForum: false,
+    });
+  }
+}
+
+/** CHANNEL_FORUM_MISSING from any forumTopicRequest call means the group no
+ * longer has topics; never retry it. */
+function isChannelForumMissingError(err: any): boolean {
+  const message = String(err?.errorMessage || err?.message || err || '');
+  return message.includes('CHANNEL_FORUM_MISSING');
+}
+
 function getTelegramPeerType(entity: any): TelegramPeerType {
   if (entity?.className === 'Chat' || entity?.className === 'ChatForbidden') return 'basic_group';
   if (entity?.className === 'Channel' || entity?.className === 'ChannelForbidden') {
@@ -454,18 +554,26 @@ function cacheTelegramPeer(accountId: string, peerId: string, entity: any): void
   const db = DatabaseService.getInstance();
   if (!db || !peerId || !entity) return;
   const displayName = entity?.title || [entity?.firstName, entity?.lastName].filter(Boolean).join(' ') || entity?.username || '';
-  const peerType = getTelegramPeerType(entity);
+  let peerType = getTelegramPeerType(entity);
+  // A min Channel carries no reliable flags. It must not downgrade the
+  // durable registry from 'forum' to 'supergroup'.
+  if (entity?.className === 'Channel' && entity?.min) {
+    const stored = db.getTelegramPeer(accountId, peerId);
+    if (stored?.peer_type === 'forum') peerType = 'forum';
+  }
   db.upsertTelegramPeer(accountId, {
     peerId,
     peerType,
-    accessHash: entity?.accessHash != null ? String(entity.accessHash) : '',
+    // A min entity carries a hash that Telegram refuses for InputUser / InputPeerUser. Saving it would overwrite a good
+    // stored hash, so pass '' here: upsertTelegramPeer keeps the existing hash. Names / username still update.
+    accessHash: !entity?.min && entity?.accessHash != null ? String(entity.accessHash) : '',
     username: entity?.username || '',
     displayName,
     phone: entity?.phone || '',
   });
-  // A Channel carrying forum=true is authoritative and must immediately heal
-  // the denormalized contact flag used by the renderer conversation list.
-  if (peerType === 'forum') db.setIsForum(accountId, peerId, true);
+  // A full Channel carries the authoritative forum flag: heal or clear the
+  // denormalized contact flag used by the renderer conversation list.
+  syncTelegramForumFlag(accountId, peerId, entity);
 }
 
 type TelegramMembershipState = 'member' | 'joinable' | 'request' | 'pending' | 'left' | 'forbidden';
@@ -1520,6 +1628,14 @@ function getBasicGroupId(chatId: string): bigint {
   return BigInt(String(chatId).replace(/^-100/, '').replace(/^-/, ''));
 }
 
+/**
+ * Exact 64-bit conversion. GramJS longs are `big-integer` instances whose valueOf() is a lossy JS number
+ * (BigInt(bigInt('-5107633908203289154')) === -5107633908203289600n), so always go through the decimal string.
+ */
+function exactBigInt(value: any): bigint {
+  return BigInt(String(value));
+}
+
 /** Telegram stickers are documents; DocumentAttributeSticker is the authoritative marker. */
 function getTelegramStickerAttachment(message: any): Record<string, any> | null {
   const document = message?.document as any;
@@ -1800,10 +1916,13 @@ function normalizeTelegramMessageMedia(message: any, peerType?: TelegramPeerType
     });
   } else if (mediaClass === 'MessageMediaContact') {
     msgType = 'telegram.contact';
-    const displayName = [media?.firstName, media?.lastName].filter(Boolean).join(' ').trim();
+    const firstName = String(media?.firstName || '');
+    const lastName = String(media?.lastName || '');
+    const displayName = [firstName, lastName].filter(Boolean).join(' ').trim();
     content ||= displayName || media?.phoneNumber || tr('Liên hệ');
     attachments.push({
-      type: 'contact', user_id: String(media?.userId || ''), name: displayName,
+      type: 'contact', user_id: media?.userId != null ? String(media.userId) : '', name: displayName,
+      first_name: firstName, last_name: lastName,
       phone: media?.phoneNumber || '', vcard: media?.vcard || '',
     });
   } else if (mediaClass === 'MessageMediaGeo' || mediaClass === 'MessageMediaGeoLive' || mediaClass === 'MessageMediaVenue') {
@@ -2422,6 +2541,95 @@ function cacheRawChannelEntity(accountId: string, update: any, chatId: string): 
     }
   }
   return null;
+}
+
+// UpdateChannel says only "this channel changed", not which flag changed. When
+// the update carries no usable Channel entity, one GetChannels re-reads the
+// forum flag. Debounced 2 s per channel, at most once per 60 s per channel,
+// and one request at a time per account.
+const FORUM_CHANNEL_PROBE_DEBOUNCE_MS = 2_000;
+const FORUM_CHANNEL_PROBE_MIN_INTERVAL_MS = 60_000;
+const forumChannelProbeTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const forumChannelProbeLastAt = new Map<string, number>();
+const forumChannelProbeQueue = new Map<string, Set<string>>();
+const forumChannelProbeRunning = new Set<string>();
+
+function scheduleForumChannelProbe(accountId: string, chatId: string): void {
+  const key = getForumCacheKey(accountId, chatId);
+  if (forumChannelProbeTimers.has(key)) return;
+  if (Date.now() - (forumChannelProbeLastAt.get(key) || 0) < FORUM_CHANNEL_PROBE_MIN_INTERVAL_MS) return;
+  const timer = setTimeout(() => {
+    forumChannelProbeTimers.delete(key);
+    const queue = forumChannelProbeQueue.get(accountId) || new Set<string>();
+    queue.add(chatId);
+    forumChannelProbeQueue.set(accountId, queue);
+    void drainForumChannelProbes(accountId);
+  }, FORUM_CHANNEL_PROBE_DEBOUNCE_MS);
+  forumChannelProbeTimers.set(key, timer);
+}
+
+async function drainForumChannelProbes(accountId: string): Promise<void> {
+  if (forumChannelProbeRunning.has(accountId)) return;
+  forumChannelProbeRunning.add(accountId);
+  try {
+    for (;;) {
+      const queue = forumChannelProbeQueue.get(accountId);
+      const chatId = queue ? queue.values().next().value as string | undefined : undefined;
+      if (!chatId) {
+        forumChannelProbeQueue.delete(accountId);
+        return;
+      }
+      queue!.delete(chatId);
+      const listener = activeListeners.get(accountId);
+      if (!listener || listener.stopped || !listener.client || !listener.connected) return;
+      const key = getForumCacheKey(accountId, chatId);
+      forumChannelProbeLastAt.set(key, Date.now());
+      try {
+        const { Api } = require('telegram');
+        const channel = await resolveInputChannel(accountId, listener.client, chatId);
+        const result: any = await listener.client.invoke(new Api.channels.GetChannels({ id: [channel] }));
+        for (const chat of result?.chats || []) {
+          if (chat?.className === 'Channel' && !chat.min) cacheTelegramPeer(accountId, chatId, chat);
+        }
+      } catch (err: any) {
+        tgLog('warn', accountId, 'topic_api', `UpdateChannel refresh for ${chatId}: ${err?.message || err}`);
+      }
+    }
+  } finally {
+    forumChannelProbeRunning.delete(accountId);
+  }
+}
+
+/**
+ * UpdateChannel arrives when a channel's settings change, including forum mode
+ * being turned off. Only channels the account already knows are checked, and
+ * the embedded full Channel is used when GramJS supplies one.
+ */
+function handleTelegramUpdateChannel(accountId: string, update: any): void {
+  const db = DatabaseService.getInstance();
+  const channelId = update?.channelId;
+  if (!db || channelId == null) return;
+  const chatId = `-100${String(channelId)}`;
+  const contact = db.queryOne<any>(
+    `SELECT 1 AS ok FROM contacts
+     WHERE owner_zalo_id = ? AND contact_id = ? AND channel = 'telegram_user' LIMIT 1`,
+    [accountId, chatId],
+  );
+  if (!contact) return;
+  const entities = update?._entities;
+  if (entities instanceof Map) {
+    for (const entity of entities.values()) {
+      try {
+        if (entity?.className === 'Channel' && !entity.min && getCanonicalChatId(entity) === chatId) {
+          cacheTelegramPeer(accountId, chatId, entity);
+          return;
+        }
+      } catch {
+        // Ignore a malformed unrelated entity.
+      }
+    }
+  }
+  scheduleForumChannelProbe(accountId, chatId);
 }
 
 /**
@@ -4457,6 +4665,13 @@ async function connectListenerNow(listener: ActiveListener): Promise<void> {
           return;
         }
 
+        // A channel's settings changed (forum mode on/off, title, ...). Use the
+        // embedded Channel when present, otherwise re-read it once.
+        if (update instanceof Api.UpdateChannel) {
+          handleTelegramUpdateChannel(account.accountId, update);
+          return;
+        }
+
         // Pinned / unpinned / reordered on another device: read the main list's pinned chats again (archive pins are not shown)
         if (update?.className === 'UpdateDialogPinned' || update?.className === 'UpdatePinnedDialogs') {
           if (update.folderId == null || Number(update.folderId) === 0) scheduleTelegramPinsRefresh(listener);
@@ -4708,6 +4923,8 @@ async function connectListenerNow(listener: ActiveListener): Promise<void> {
         Api.UpdateChannelUserTyping,
         Api.UpdateMessageReactions,
         Api.UpdateChannelTooLong,
+        // Forum mode (and other channel settings) changed for a channel.
+        Api.UpdateChannel,
         // Phase C (P0.4): Add UpdateNewMessage/UpdateNewChannelMessage to raw
         // handler to catch MessageService that GramJS NewMessage builder filters out.
         // Normal messages may be processed twice (here + NewMessage event) but
@@ -4938,7 +5155,7 @@ async function handleServiceMessage(
       systemText = tr('Thành viên mới tham gia nhóm');
     }
     groupEventType = 'member_join';
-  } else if (className === 'MessageActionChatJoinedByLink') {
+  } else if (className === 'MessageActionChatJoinedByLink' || className === 'MessageActionChatJoinedByRequest') {
     // The action itself contains no user. Telegram identifies the joiner as
     // MessageService.fromId/senderId, so hydrate that peer rather than relying
     // on the older group-member cache.
@@ -4950,9 +5167,12 @@ async function handleServiceMessage(
       accountId, serviceChatId, senderId, db, client, senderEntity,
     );
     if (sender) systemMembers = [sender];
+    const byRequest = className === 'MessageActionChatJoinedByRequest';
     systemText = sender?.dName
-      ? tr('{{dName}} tham gia nhóm qua link mời', { dName: sender.dName })
-      : tr('Thành viên tham gia qua link mời');
+      ? (byRequest
+        ? tr('{{dName}} đã được duyệt vào nhóm', { dName: sender.dName })
+        : tr('{{dName}} tham gia nhóm qua link mời', { dName: sender.dName }))
+      : (byRequest ? tr('Thành viên đã được duyệt vào nhóm') : tr('Thành viên tham gia qua link mời'));
     groupEventType = 'member_join';
   } else if (className === 'MessageActionChatDeleteUser') {
     const deletedUserId = String(action.userId?.valueOf?.() || action.user_id?.valueOf?.() || '');
@@ -5064,6 +5284,25 @@ async function handleServiceMessage(
             timestamp: serviceTimestamp,
           });
         }
+        // Membership evidence from the service message. setGroupMemberLeft only applies to an existing row whose newest
+        // evidence is not newer, so a message replayed from history cannot undo a fresh member list.
+        try {
+          const apply = (db as any).setGroupMemberLeft;
+          if (apply) {
+            if (className === 'MessageActionChatDeleteUser') {
+              const deletedUserId = String(action.userId?.valueOf?.() || action.user_id?.valueOf?.() || '');
+              if (deletedUserId) apply.call(db, accountId, serviceChatId, deletedUserId, serviceTimestamp, serviceTimestamp);
+            } else if (className === 'MessageActionChatAddUser') {
+              for (const user of action.users || []) {
+                const userId = String(user?.id || user?.userId || user?.valueOf?.() || '');
+                if (userId) apply.call(db, accountId, serviceChatId, userId, null, serviceTimestamp);
+              }
+            } else if (className === 'MessageActionChatJoinedByLink' || className === 'MessageActionChatJoinedByRequest') {
+              const joinedId = getCanonicalChatId(message?.fromId) || String(message?.senderId?.valueOf?.() || '');
+              if (joinedId) apply.call(db, accountId, serviceChatId, joinedId, null, serviceTimestamp);
+            }
+          }
+        } catch { /* best effort */ }
         return { status: 'inserted', chatId: serviceChatId, messageId: serviceMsgId };
       }
       return { status: 'duplicate', chatId: serviceChatId, messageId: serviceMsgId };
@@ -7253,6 +7492,103 @@ export async function hydrateUserAvatars(
   return { success: true, avatars };
 }
 
+export interface ContactCardPeerResult {
+  success: boolean;
+  avatarUrl?: string;
+  isContact?: boolean;
+  error?: string;
+}
+
+/** Contact card lookups live 10 minutes: every bubble of the same person shares one request. */
+const CONTACT_CARD_TTL_MS = 10 * 60 * 1000;
+const contactCardPeers = new Map<string, { at: number; result: ContactCardPeerResult }>();
+const contactCardRequests = new Map<string, Promise<ContactCardPeerResult>>();
+
+function contactCardKey(accountId: string, userId: string): string {
+  return `${accountId}:${userId}`;
+}
+
+/** After "Thêm liên hệ" the open card stops offering the button: update the memo already on screen. */
+function setContactCardIsContact(accountId: string, userId: string, isContact: boolean): void {
+  if (!userId) return;
+  const hit = contactCardPeers.get(contactCardKey(accountId, userId));
+  if (hit) hit.result = { ...hit.result, isContact };
+}
+
+async function loadContactCardPeer(accountId: string, userId: string): Promise<ContactCardPeerResult> {
+  const db = DatabaseService.getInstance();
+  // A card read never touches page_group_member: there is no index for member_id (240 ms on a real DB).
+  const readDbAvatar = (): string => {
+    const contact = db?.queryOne<any>(
+      `SELECT avatar_url FROM contacts WHERE owner_zalo_id = ? AND contact_id = ? AND channel = 'telegram_user'`,
+      [accountId, userId],
+    );
+    const peer = db?.getTelegramPeer(accountId, userId);
+    return String(contact?.avatar_url || peer?.avatar_url || '');
+  };
+  let avatarUrl = readDbAvatar();
+  const conn = ensureConnected(accountId);
+  // Offline: the saved avatar still shows, and nothing is memoized so the next open asks again.
+  if ('error' in conn) return { success: true, avatarUrl: avatarUrl || undefined };
+  try {
+    const { Api } = require('telegram');
+    const inputUser = await resolveInputUser(accountId, conn.client, userId);
+    const users: any[] = await conn.client.invoke(new Api.users.GetUsers({ id: [inputUser] }));
+    const user = (users || []).find((item: any) => item?.className === 'User' && String(item?.id) === userId) || null;
+    const isContact = !!user?.contact;
+    if (user) cacheTelegramPeer(accountId, userId, user);
+    if (!avatarUrl && user?.photo?.className === 'UserProfilePhoto' && shouldFetchAvatar(accountId, userId)) {
+      markAvatarFetched(accountId, userId);
+      try {
+        const photo = await downloadProfilePhotoQueued(accountId, conn.client, user, 'card:' + userId, false, { urgency: 'visible' });
+        if (photo && photo.length > 0) {
+          const savedPath = await saveAvatarToDisk(Buffer.from(photo), `tg_card_${userId}_${Date.now()}.jpg`);
+          if (savedPath) {
+            const normalized = savedPath.replace(/\\/g, '/');
+            avatarUrl = 'local-media://' + (normalized.startsWith('/') ? normalized : '/' + normalized);
+            // telegram_peers keeps an old non-empty avatar; the conversation row only fills an empty one.
+            db?.upsertTelegramPeer(accountId, { peerId: userId, peerType: 'user', avatarUrl });
+            db?.run(
+              `UPDATE contacts SET avatar_url = ?
+               WHERE owner_zalo_id = ? AND contact_id = ? AND channel = 'telegram_user' AND (avatar_url IS NULL OR avatar_url = '')`,
+              [avatarUrl, accountId, userId],
+            );
+            markAvatarSuccess(accountId, userId);
+          }
+        }
+      } catch { /* the card still shows without a photo */ }
+    }
+    return { success: true, avatarUrl: avatarUrl || undefined, isContact };
+  } catch (err: any) {
+    const message = String(err?.errorMessage || err?.message || err);
+    tgLog('warn', accountId, 'history', 'CONTACT_CARD_PEER_FAILED', { userId, error: message });
+    return { success: true, avatarUrl: avatarUrl || undefined };
+  }
+}
+
+/**
+ * Data the Telegram contact card shows for a person: saved avatar (DB first) and whether the
+ * account already has them as a contact. Not connected → the saved avatar only, not memoized.
+ */
+export async function getContactCardPeer(accountId: string, userId: string): Promise<ContactCardPeerResult> {
+  const id = String(userId ?? '').trim();
+  if (!/^[1-9]\d*$/.test(id)) return { success: false, error: tr('Mã người dùng Telegram không hợp lệ') };
+  const key = contactCardKey(accountId, id);
+  const memo = contactCardPeers.get(key);
+  if (memo && Date.now() - memo.at < CONTACT_CARD_TTL_MS) return memo.result;
+  const running = contactCardRequests.get(key);
+  if (running) return running;
+  const request = loadContactCardPeer(accountId, id)
+    .then((result) => {
+      // Success with a known contact state (connected) is memoized; errors and offline answers are not.
+      if (result.isContact !== undefined) contactCardPeers.set(key, { at: Date.now(), result });
+      return result;
+    })
+    .finally(() => { contactCardRequests.delete(key); });
+  contactCardRequests.set(key, request);
+  return request;
+}
+
 /** Cache for bot commands: `${accountId}_${botId}` → { commands, fetchedAt } */
 const botCommandsCache = new Map<string, { commands: Array<{ command: string; description: string }>; fetchedAt: number }>();
 const BOT_COMMANDS_CACHE_TTL = 60 * 60 * 1000; // 1 hour
@@ -7929,7 +8265,7 @@ async function resolveInputChannel(accountId: string, client: TelegramClient, ch
   const entity = await resolvePeerEntity(accountId, client, chatId);
   const liveAccessHash = entity?.accessHash;
   if (entity?.className === 'Channel' && liveAccessHash != null) {
-    return new Api.InputChannel({ channelId: BigInt(entity.id), accessHash: BigInt(liveAccessHash) });
+    return new Api.InputChannel({ channelId: BigInt(entity.id), accessHash: exactBigInt(liveAccessHash) });
   }
 
   // 3. Fall back to DB-persisted peer (may have stale access hash)
@@ -7952,7 +8288,7 @@ async function resolveInputUser(accountId: string, client: TelegramClient, userI
   const { Api } = require('telegram');
   const entity = await resolvePeerEntity(accountId, client, userId);
   if (entity?.className === 'User' && entity.accessHash != null) {
-    return new Api.InputUser({ userId: BigInt(entity.id), accessHash: BigInt(entity.accessHash) });
+    return new Api.InputUser({ userId: BigInt(entity.id), accessHash: exactBigInt(entity.accessHash) });
   }
   const cached = DatabaseService.getInstance()?.getTelegramPeer(accountId, userId);
   if (cached?.peer_type && cached.peer_type !== 'user') {
@@ -7960,12 +8296,167 @@ async function resolveInputUser(accountId: string, client: TelegramClient, userI
   }
   const accessHash = String(cached?.access_hash || '');
   if (!accessHash) {
-    throw new Error(`Telegram user ${userId} chÆ°a cÃ³ access hash há»£p lá»‡.`);
+    // Stable code: the caller retries with a fresh entity, and must not depend on the (translated) message text.
+    throw Object.assign(new Error(tr('Telegram user {{userId}} chưa có access hash hợp lệ.', { userId })), { code: 'TG_NO_ACCESS_HASH' });
   }
   return new Api.InputUser({
     userId: BigInt(String(userId).replace(/^-/, '')),
     accessHash: BigInt(accessHash),
   });
+}
+
+/** USER_ID_INVALID / PEER_ID_INVALID / a min or missing access hash: the peer input must be refreshed from the chat first. */
+function isRefreshableMemberInputError(err: any): boolean {
+  if (err?.code === 'TG_NO_ACCESS_HASH') return true;
+  const text = String(err?.errorMessage || err?.message || err || '');
+  return /USER_ID_INVALID|PEER_ID_INVALID|access hash|ACCESS_HASH|Could not find the input entity|Cannot find any entity/i.test(text);
+}
+
+function isTelegramNotParticipantError(err: any): boolean {
+  return /USER_NOT_PARTICIPANT/.test(String(err?.errorMessage || err?.message || err || ''));
+}
+
+/** Membership tracking is best effort: a DB that is not ready must not turn a successful RPC into an error. */
+function markTelegramGroupMemberLeft(accountId: string, chatId: string, userId: string, at: number): void {
+  try {
+    (DatabaseService.getInstance() as any)?.setGroupMemberLeft?.(accountId, chatId, userId, at, at);
+  } catch { /* best effort */ }
+}
+
+function markTelegramGroupMemberPresent(accountId: string, chatId: string, userId: string, at: number): void {
+  try {
+    (DatabaseService.getInstance() as any)?.applyGroupMembership?.(accountId, chatId, [userId], { complete: false, at });
+  } catch { /* best effort */ }
+}
+
+/**
+ * Fresh InputUser for a member-management RPC. A basic group answers messages.GetFullChat with fresh users and the
+ * authoritative participant list; a supergroup only answers channels.GetParticipant when the request points at one of
+ * that person's stored messages (InputPeerUserFromMessage), because a bare id has no access hash.
+ * `{ notParticipant: true }` means Telegram says the person is no longer in the group.
+ */
+async function refreshTelegramMemberInput(
+  accountId: string,
+  client: TelegramClient,
+  chatId: string,
+  userId: string,
+  peerType: TelegramPeerType,
+): Promise<{ input?: any; notParticipant?: boolean }> {
+  const { Api } = require('telegram');
+
+  if (isChannelPeerType(peerType)) {
+    const db: any = DatabaseService.getInstance();
+    const row = db?.queryOne(
+      `SELECT msg_id FROM messages
+       WHERE owner_zalo_id = ? AND thread_id = ? AND sender_id = ? AND channel = 'telegram_user'
+       ORDER BY timestamp DESC LIMIT 1`,
+      [accountId, chatId, userId],
+    );
+    const msgId = Number(row?.msg_id);
+    if (!row || !Number.isFinite(msgId) || msgId <= 0) return {};
+    const inputChannel = await resolveInputChannel(accountId, client, chatId);
+    // InputPeerUserFromMessage.peer is a nested TL field: GramJS does not auto-cast nested values, so it must be an
+    // InputPeerChannel, never the InputChannel used as the top-level request argument.
+    const channelPeer = new Api.InputPeerChannel({
+      channelId: inputChannel.channelId,
+      accessHash: inputChannel.accessHash,
+    });
+    let result: any;
+    try {
+      result = await client.invoke(new Api.channels.GetParticipant({
+        channel: inputChannel,
+        participant: new Api.InputPeerUserFromMessage({
+          peer: channelPeer,
+          msgId,
+          userId: BigInt(String(userId).replace(/^-/, '')),
+        }),
+      }));
+    } catch (err: any) {
+      if (isTelegramNotParticipantError(err)) return { notParticipant: true };
+      return {};
+    }
+    for (const user of result?.users || []) cacheTelegramPeer(accountId, String(user.id), user);
+    // Banned = kicked (left flag says they are gone); either way they no longer take part in the group.
+    const participantKind = String(result?.participant?.className || '');
+    if (participantKind === 'ChannelParticipantLeft' || participantKind === 'ChannelParticipantBanned') {
+      return { notParticipant: true };
+    }
+    const fresh = (result?.users || []).find((user: any) => String(user.id) === String(userId));
+    if (!fresh || fresh.accessHash == null) return {};
+    return { input: new Api.InputUser({ userId: BigInt(fresh.id), accessHash: exactBigInt(fresh.accessHash) }) };
+  }
+
+  let fullChat: any;
+  try {
+    fullChat = await client.invoke(new Api.messages.GetFullChat({ chatId: getBasicGroupId(chatId) }));
+  } catch (err: any) {
+    if (isTelegramNotParticipantError(err)) return { notParticipant: true };
+    return {};
+  }
+  for (const user of fullChat?.users || []) cacheTelegramPeer(accountId, String(user.id), user);
+  const participants = fullChat?.fullChat?.participants;
+  if (participants?.className === 'ChatParticipants') {
+    const present = (participants.participants || []).some((entry: any) => String(entry.userId || '') === String(userId));
+    if (!present) return { notParticipant: true };
+  }
+  const fresh = (fullChat?.users || []).find((user: any) => String(user.id) === String(userId));
+  if (!fresh || fresh.accessHash == null) return {};
+  return { input: new Api.InputUser({ userId: BigInt(fresh.id), accessHash: exactBigInt(fresh.accessHash) }) };
+}
+
+/**
+ * Run a member-management RPC with the current input first; when Telegram rejects the input (USER_ID_INVALID,
+ * PEER_ID_INVALID, min / missing access hash), refresh the person from the chat and retry exactly once.
+ */
+async function runTelegramMemberInputWithRetry<T>(
+  accountId: string,
+  client: TelegramClient,
+  chatId: string,
+  userId: string,
+  peerType: TelegramPeerType,
+  attempt: (input: any) => Promise<T>,
+  // Channel participant RPCs take an InputPeer: keep GramJS's entity cache first (it never holds a min hash), as before.
+  firstInput: 'user' | 'peer' = 'user',
+): Promise<{ ok: boolean; value?: T; code?: 'NOT_PARTICIPANT' | 'UNRESOLVED' | 'FAILED'; error?: any }> {
+  try {
+    const input = firstInput === 'peer'
+      ? await resolveInputPeer(accountId, client, userId)
+      : await resolveInputUser(accountId, client, userId);
+    return { ok: true, value: await attempt(input) };
+  } catch (err: any) {
+    if (isTelegramNotParticipantError(err)) return { ok: false, code: 'NOT_PARTICIPANT' };
+    if (!isRefreshableMemberInputError(err)) return { ok: false, code: 'FAILED', error: err };
+  }
+  const refreshed = await refreshTelegramMemberInput(accountId, client, chatId, userId, peerType);
+  if (refreshed.notParticipant) return { ok: false, code: 'NOT_PARTICIPANT' };
+  if (!refreshed.input) return { ok: false, code: 'UNRESOLVED' };
+  try {
+    return { ok: true, value: await attempt(refreshed.input) };
+  } catch (err: any) {
+    if (isTelegramNotParticipantError(err)) return { ok: false, code: 'NOT_PARTICIPANT' };
+    Logger.log(`[TelegramUserListener] Member action failed after refresh for ${userId} in ${chatId}: ${err?.errorMessage || err?.message || err}`);
+    return { ok: false, code: 'UNRESOLVED', error: err };
+  }
+}
+
+type TelegramMemberOutcome = { ok: boolean; code?: 'NOT_PARTICIPANT' | 'UNRESOLVED' | 'FAILED'; error?: any };
+
+function telegramMemberRemovalResult(
+  accountId: string,
+  chatId: string,
+  userId: string,
+  outcome: TelegramMemberOutcome,
+): { success: boolean; code?: string; error?: string } {
+  if (outcome.ok) {
+    markTelegramGroupMemberLeft(accountId, chatId, userId, Date.now());
+    return { success: true };
+  }
+  if (outcome.code === 'NOT_PARTICIPANT') {
+    markTelegramGroupMemberLeft(accountId, chatId, userId, Date.now());
+    return { success: false, code: 'NOT_PARTICIPANT', error: tr('Người này đã rời nhóm') };
+  }
+  if (outcome.code === 'FAILED') return { success: false, error: outcome.error?.message || String(outcome.error || '') };
+  return { success: false, error: tr('Không xác định được người này trên Telegram. Hãy tải lại danh sách thành viên rồi thử lại.') };
 }
 
 // ─── Send Message ────────────────────────────────────────────────────────────
@@ -8484,8 +8975,24 @@ export async function deleteMessages(accountId: string, chatId: string, messageI
 export async function getMessages(
   accountId: string,
   chatId: string,
-  opts?: { limit?: number; offsetId?: number; addOffset?: number; topicRootMessageId?: string; returnMessages?: boolean }
-): Promise<{ success: boolean; messages?: any[]; count?: number; inserted?: number; fetched?: number; newer?: number; error?: string }> {
+  opts?: {
+    limit?: number; offsetId?: number; addOffset?: number; topicRootMessageId?: string; returnMessages?: boolean;
+    /** Start below this time (ms) when no offsetId is given: range download ("Tải tin nhắn cũ"). */
+    offsetDateMs?: number;
+    /** Stop paging once a page reaches messages older than this time (ms). */
+    minDateMs?: number;
+    /** Media downloads to schedule for this call (default 12); 0 leaves them to the on-view repair. */
+    mediaDownloads?: number;
+    /** Skip the unread refresh broadcast (the caller reloads once at the end). */
+    quiet?: boolean;
+  }
+): Promise<{
+  success: boolean; messages?: any[]; count?: number; inserted?: number; fetched?: number; newer?: number; error?: string;
+  /** Oldest message id / time (ms) of the fetched pages, to continue below them. */
+  oldestId?: number; oldestDate?: number;
+  /** Paging stopped because it reached minDateMs. */
+  reachedMinDate?: boolean;
+}> {
   const listener = activeListeners.get(accountId);
   if (!listener?.client || !listener.connected) return { success: false, error: 'Not connected' };
   // Channel post without a topic: filtering by replyTo returns COMMENTS (messages of the discussion group) → saving them into the channel conversation then
@@ -8511,6 +9018,15 @@ export async function getMessages(
     const PAGE_DELAY_MS = 1000;
     let offsetId = Number(opts?.offsetId || 0);
     const addOffset = Math.min(0, Math.floor(Number(opts?.addOffset) || 0));
+    // GetHistory takes offset_date in unix seconds (a Date or milliseconds breaks the int32 field)
+    const offsetDateSec = offsetId === 0 && Number(opts?.offsetDateMs) > 0
+      ? Math.floor(Number(opts?.offsetDateMs) / 1000)
+      : 0;
+    const minDateMs = Number(opts?.minDateMs) > 0 ? Number(opts?.minDateMs) : 0;
+    let reachedMinDate = false;
+    const mediaDownloadBudget = Number.isFinite(Number(opts?.mediaDownloads))
+      ? Math.max(0, Math.floor(Number(opts?.mediaDownloads)))
+      : 12;
     if (addOffset < 0) {
       const fetchOpts: any = { limit: Math.min(PAGE_SIZE, limit), offsetId, addOffset };
       if (opts?.topicRootMessageId) fetchOpts.replyTo = Number(opts.topicRootMessageId);
@@ -8519,6 +9035,8 @@ export async function getMessages(
     while (addOffset === 0 && rawMessages.length < limit) {
       const pageLimit = Math.min(PAGE_SIZE, limit - rawMessages.length);
       const fetchOpts: any = { limit: pageLimit, offsetId };
+      // First page of a range download starts below the range end
+      if (offsetId === 0 && offsetDateSec > 0) fetchOpts.offsetDate = offsetDateSec;
       // For forum topics, use replyToMsgId filter.
       if (opts?.topicRootMessageId) fetchOpts.replyTo = Number(opts.topicRootMessageId);
       const page: any[] = await listener.client.getMessages(peer, fetchOpts);
@@ -8526,6 +9044,13 @@ export async function getMessages(
       rawMessages.push(...page);
 
       const oldestId = Math.min(...page.map((message: any) => Number(message?.id || 0)).filter(Boolean));
+      if (minDateMs > 0) {
+        const pageDates = page.map((message: any) => Number(message?.date || 0)).filter(date => date > 0);
+        if (pageDates.length && Math.min(...pageDates) * 1000 < minDateMs) {
+          reachedMinDate = true;
+          break;
+        }
+      }
       if (!Number.isFinite(oldestId) || (offsetId > 0 && oldestId >= offsetId) || page.length < pageLimit) break;
       offsetId = oldestId;
 
@@ -8658,7 +9183,7 @@ export async function getMessages(
       // listener. Hydrate the visible item and let event:localPath update the
       // same store row; existing files are never downloaded again.
       const hasLocalMedia = !!existingMessage?.local_paths && existingMessage.local_paths !== '{}';
-      if ((msg as any).media && !hasLocalMedia && scheduledMediaDownloads < 12) {
+      if ((msg as any).media && !hasLocalMedia && scheduledMediaDownloads < mediaDownloadBudget) {
         scheduledMediaDownloads++;
         downloadMediaForMessage(accountId, listener.client, msg, msgId, msgType, chatId).catch(() => {});
       }
@@ -8683,26 +9208,44 @@ export async function getMessages(
     // row with no time and the conversation just opened dropped to the bottom of the list.
     if (messages.length > 0) {
       refreshTelegramContactLastMessage(accountId, chatId);
-      EventBroadcaster.emit('db:unreadChanged', { zaloId: accountId, source: 'telegram_get_messages' });
+      if (!opts?.quiet) EventBroadcaster.emit('db:unreadChanged', { zaloId: accountId, source: 'telegram_get_messages' });
     }
     // Supergroup upgraded from a basic group: past the supergroup's first message the history goes on in the old group (Telegram shows
     // both as one chat), older than what is stored there. The rest of the page comes from that group; if it cannot be read, the page ends.
     let olderGroup: { messages?: any[]; count?: number; inserted?: number } | null = null;
-    if (addOffset === 0 && rawMessages.length < limit && !opts?.topicRootMessageId && db && /^-100\d+$/.test(chatId)) {
+    if (addOffset === 0 && !reachedMinDate && rawMessages.length < limit && !opts?.topicRootMessageId && db && /^-100\d+$/.test(chatId)) {
       const oldChatId = db.getTelegramUpgradedFrom(accountId, chatId);
       if (oldChatId) {
         const oldest = db.queryOne<{ id: number | null }>(
           `SELECT MIN(CAST(msg_id AS INTEGER)) AS id FROM messages
            WHERE owner_zalo_id = ? AND thread_id = ? AND channel = 'telegram_user' AND CAST(msg_id AS INTEGER) > 0`,
           [accountId, oldChatId]);
-        const res = await getMessages(accountId, oldChatId, { ...opts, limit: limit - rawMessages.length, offsetId: Number(oldest?.id) || 0 });
+        const oldOffsetId = Number(oldest?.id) || 0;
+        const res = await getMessages(accountId, oldChatId, {
+          ...opts,
+          limit: limit - rawMessages.length,
+          offsetId: oldOffsetId,
+          // The range end only applies when the old group has nothing stored yet
+          offsetDateMs: oldOffsetId ? undefined : opts?.offsetDateMs,
+        });
         if (res.success) olderGroup = res;
       }
     }
     const count = messages.length + Number(olderGroup?.count || 0);
+    let oldestFetchedId = 0;
+    let oldestFetchedDate = 0;
+    for (const rawMessage of rawMessages) {
+      const id = Number(rawMessage?.id || 0);
+      const date = Number(rawMessage?.date || 0) * 1000;
+      if (id > 0 && (!oldestFetchedId || id < oldestFetchedId)) oldestFetchedId = id;
+      if (date > 0 && (!oldestFetchedDate || date < oldestFetchedDate)) oldestFetchedDate = date;
+    }
     const pageInfo = {
       inserted: inserted + Number(olderGroup?.inserted || 0),
       fetched: rawMessages.length,
+      ...(oldestFetchedId ? { oldestId: oldestFetchedId } : {}),
+      ...(oldestFetchedDate ? { oldestDate: oldestFetchedDate } : {}),
+      ...(reachedMinDate ? { reachedMinDate: true } : {}),
       ...(addOffset < 0 ? { newer: rawMessages.filter((message: any) => Number(message?.id || 0) >= offsetId).length } : {}),
     };
     // Manual history import only needs the persisted rows. Returning thousands
@@ -9507,7 +10050,7 @@ export async function sendFile(accountId: string, chatId: string, filePath: stri
 
         attachments.push({
           type: isSticker ? 'sticker' : isVoice ? 'voice' : isAudio ? 'audio' : isVideo ? 'video' : 'file',
-          file_id: String(doc.id?.valueOf?.() || doc.id || ''),
+          file_id: String(doc.id ?? ''),
           file_name: fileName,
           mime_type: mimeType,
           file_size: doc.size || 0,
@@ -10021,7 +10564,7 @@ export async function sendTopicFile(accountId: string, chatId: string, topicRoot
         if (isVoice) msgType = 'voice';
         else if (isVideo) msgType = 'video';
         else if (isAudio) msgType = 'audio';
-        attachments.push({ type: isVoice ? 'voice' : isAudio ? 'audio' : isVideo ? 'video' : 'file', file_id: String(doc.id?.valueOf?.() || doc.id || ''), file_name: fileName, mime_type: mimeType, file_size: doc.size || 0 });
+        attachments.push({ type: isVoice ? 'voice' : isAudio ? 'audio' : isVideo ? 'video' : 'file', file_id: String(doc.id ?? ''), file_name: fileName, mime_type: mimeType, file_size: doc.size || 0 });
       }
     }
     // Fallback: determine from extension
@@ -10196,6 +10739,62 @@ export function getActiveListeners(): Array<{ accountId: string; connected: bool
 export function isConnected(accountId: string): boolean {
   const listener = activeListeners.get(accountId);
   return !!(listener?.connected && listener.client?.connected);
+}
+
+/** Dialog of the range download ("Tải tin nhắn cũ"): canonical chat id, title, newest message time (ms). */
+export interface TelegramHistoryDialog {
+  threadId: string;
+  name: string;
+  lastActivity: number;
+}
+
+const HISTORY_DIALOG_LIMIT = 1000;
+const HISTORY_ARCHIVED_DIALOG_LIMIT = 300;
+
+/**
+ * Dialogs (main list + archived) whose newest message is at or after fromTs, newest first. Telegram sorts dialogs by
+ * their newest message with pinned ones on top, so the walk stops at the first unpinned dialog older than the range.
+ * GramJS owns the dialog cursor. Peers are cached so getMessages can resolve them afterwards.
+ */
+export async function listTelegramDialogsForHistory(
+  accountId: string,
+  fromTs: number | null,
+  shouldStop?: () => boolean,
+): Promise<TelegramHistoryDialog[]> {
+  const listener = activeListeners.get(accountId);
+  if (!listener?.client || !listener.connected) throw new Error('Not connected');
+  const client = listener.client;
+  const minMs = Number(fromTs) > 0 ? Number(fromTs) : 0;
+  const seen = new Map<string, TelegramHistoryDialog>();
+  const walk = async (limit: number, folder?: number) => {
+    const iterOpts: any = { limit };
+    if (folder != null) iterOpts.folder = folder;
+    for await (const dialog of client.iterDialogs(iterOpts)) {
+      if (shouldStop?.()) return;
+      const lastActivity = Number((dialog as any)?.date || 0) * 1000;
+      if (minMs && lastActivity > 0 && lastActivity < minMs) {
+        if ((dialog as any)?.pinned) continue;
+        return;
+      }
+      const chatId = getCanonicalChatId((dialog as any).id);
+      if (!chatId || seen.has(chatId)) continue;
+      if ((dialog as any).entity) cacheTelegramPeer(accountId, chatId, (dialog as any).entity);
+      seen.set(chatId, {
+        threadId: chatId,
+        name: String((dialog as any).title || (dialog as any).name || ''),
+        lastActivity,
+      });
+    }
+  };
+  await walk(HISTORY_DIALOG_LIMIT);
+  if (!shouldStop?.()) {
+    try {
+      await walk(HISTORY_ARCHIVED_DIALOG_LIMIT, 1);
+    } catch (err: any) {
+      Logger.warn(`[TelegramUserListener] History range: archived dialogs failed: ${err?.message || err}`);
+    }
+  }
+  return [...seen.values()].sort((a, b) => b.lastActivity - a.lastActivity);
 }
 
 /**
@@ -10805,20 +11404,25 @@ export function normalizeTelegramPhone(phone: string): string {
 }
 
 /**
- * Add a Telegram contact: by phone number (contacts.ImportContacts) or by @username
- * (contacts.ResolveUsername + contacts.AddContact). A 1-1 conversation is created in the list.
+ * Add a Telegram contact: by phone number (contacts.ImportContacts), by @username
+ * (contacts.ResolveUsername + contacts.AddContact) or by a known user id (contact card,
+ * contacts.AddContact with an exact InputUser). A 1-1 conversation is created in the list,
+ * except when adding from a contact card: that must not create or bump a conversation row.
  */
 export async function addContact(
   accountId: string,
-  params: { phone?: string; username?: string; firstName?: string; lastName?: string },
+  params: { phone?: string; username?: string; firstName?: string; lastName?: string; userId?: string },
 ): Promise<{ success: boolean; userId?: string; displayName?: string; username?: string; phone?: string; error?: string }> {
   const conn = ensureConnected(accountId);
   if ('error' in conn) return { success: false, error: conn.error };
   const { Api } = require('telegram');
   const firstName = String(params.firstName || '').trim();
   const lastName = String(params.lastName || '').trim();
+  const requestedUserId = String(params.userId ?? '').trim();
+  const cardUserId = /^[1-9]\d*$/.test(requestedUserId) ? requestedUserId : '';
   try {
     let user: any = null;
+    let fromCard = false;
     const username = String(params.username || '').trim().replace(/^@/, '');
     if (username) {
       const resolved: any = await conn.client.invoke(new Api.contacts.ResolveUsername({ username }));
@@ -10831,6 +11435,34 @@ export async function addContact(
         lastName: firstName ? lastName : (user.lastName || ''),
         phone: '',
       }));
+    } else if (cardUserId) {
+      // Contact card: the id comes from the message, so the InputUser is exact. No conversation row is created or moved.
+      fromCard = true;
+      const phone = normalizeTelegramPhone(params.phone || '');
+      try {
+        const inputUser = await resolveInputUser(accountId, conn.client, cardUserId);
+        const result: any = await conn.client.invoke(new Api.contacts.AddContact({
+          id: inputUser,
+          firstName: firstName || phone || cardUserId,
+          lastName: lastName || '',
+          phone: phone || '',
+          addPhonePrivacyException: false,
+        }));
+        const returned: any[] = [...(result?.users || []), ...(result?.updates?.users || [])];
+        user = returned.find((item: any) => item?.className === 'User' && String(item?.id) === cardUserId) || null;
+        if (user) cacheTelegramPeer(accountId, cardUserId, user);
+      } catch (err: any) {
+        const message = String(err?.errorMessage || err?.message || err);
+        const staleInput = err?.code === 'TG_NO_ACCESS_HASH' || /TG_NO_ACCESS_HASH|USER_ID_INVALID|PEER_ID_INVALID/.test(message);
+        if (!staleInput || phone.replace(/\D/g, '').length < 8) throw err;
+        // The stored access hash cannot be used: Telegram can still find the person by phone (no conversation row).
+        const imported: any = await conn.client.invoke(new Api.contacts.ImportContacts({
+          contacts: [new Api.InputPhoneContact({ clientId: Date.now(), phone, firstName: firstName || phone, lastName })],
+        }));
+        user = (imported?.users || []).find((item: any) => item?.className === 'User') || null;
+        if (!user) return { success: false, error: tr('Số này chưa dùng Telegram hoặc không cho tìm theo số điện thoại') };
+        cacheTelegramPeer(accountId, String(user.id), user);
+      }
     } else {
       const phone = normalizeTelegramPhone(params.phone || '');
       if (phone.replace(/\D/g, '').length < 8) return { success: false, error: tr('Nhập số điện thoại hoặc @tên người dùng') };
@@ -10840,9 +11472,20 @@ export async function addContact(
       user = (imported?.users || []).find((item: any) => item?.className === 'User') || null;
       if (!user) return { success: false, error: tr('Số này chưa dùng Telegram hoặc không cho tìm theo số điện thoại') };
     }
+    if (!user) {
+      // A card add answers with Updates that may omit the person: the id and the typed name are still enough.
+      const displayName = [firstName, lastName].filter(Boolean).join(' ') || cardUserId;
+      if (fromCard) {
+        setContactCardIsContact(accountId, cardUserId, true);
+        tgLog('info', accountId, 'history', 'CONTACT_ADDED', { userId: cardUserId, by: 'card' });
+        return { success: true, userId: cardUserId, displayName, phone: normalizeTelegramPhone(params.phone || '') || undefined };
+      }
+      return { success: false, error: tr('Không tìm thấy người dùng Telegram này') };
+    }
     const displayName = [user.firstName, user.lastName].filter(Boolean).join(' ') || user.username || firstName;
-    const userId = rememberQuickActionPeer(accountId, user, tr('Đã thêm liên hệ'));
-    tgLog('info', accountId, 'history', 'CONTACT_ADDED', { userId, by: username ? 'username' : 'phone' });
+    const userId = fromCard ? String(user.id) : rememberQuickActionPeer(accountId, user, tr('Đã thêm liên hệ'));
+    if (fromCard) setContactCardIsContact(accountId, cardUserId, true);
+    tgLog('info', accountId, 'history', 'CONTACT_ADDED', { userId, by: username ? 'username' : fromCard ? 'card' : 'phone' });
     return { success: true, userId, displayName, username: user.username || undefined, phone: user.phone || undefined };
   } catch (err: any) {
     const message = String(err?.errorMessage || err?.message || err);
@@ -11620,14 +12263,15 @@ function endRingingTelegramCall(accountId: string, callId: string, reason: strin
 
 async function handleTelegramPhoneCallUpdate(accountId: string, client: TelegramClient, call: any): Promise<void> {
   if (!call) return;
-  const callId = String(call.id?.valueOf?.() ?? call.id ?? '');
+  // String(big-integer) is exact; valueOf() would round a 64-bit call id / access hash.
+  const callId = String(call.id ?? '');
   if (!callId) return;
   if (call.className === 'PhoneCallRequested') {
     // Only calls to this account (calls made from another machine do not come here)
-    if (String(call.participantId?.valueOf?.() ?? call.participantId ?? '') !== String(accountId)) return;
+    if (String(call.participantId ?? '') !== String(accountId)) return;
     const key = `${accountId}:${callId}`;
     if (ringingTelegramCalls.has(key)) return;
-    const userId = String(call.adminId?.valueOf?.() ?? call.adminId ?? '');
+    const userId = String(call.adminId ?? '');
     let name = telegramKnownName(accountId, userId);
     if (name === userId) {
       try {
@@ -11646,7 +12290,7 @@ async function handleTelegramPhoneCallUpdate(accountId: string, client: Telegram
       zaloId: accountId,
       state: 'ringing',
       callId,
-      accessHash: String(call.accessHash?.valueOf?.() ?? call.accessHash ?? ''),
+      accessHash: String(call.accessHash ?? ''),
       userId,
       name,
       avatar,
@@ -11765,6 +12409,9 @@ export async function getGroupMembers(accountId: string, chatId: string, limit =
     const peerType = await resolveChatPeerType(accountId, conn.client, chatId);
     let participants: any[] = [];
     const participantRoles = new Map<string, number>();
+    // Membership snapshot of this RPC. `complete` only when the answer provably lists every member: a partial or hidden
+    // list must never mark people as left.
+    let membership: { presentIds: string[]; complete: boolean } | null = null;
 
     if (isChannelPeerType(peerType)) {
       const result = await conn.client.invoke(new Api.channels.GetParticipants({
@@ -11775,22 +12422,48 @@ export async function getGroupMembers(accountId: string, chatId: string, limit =
         hash: BigInt(0),
       }));
       if (result && 'users' in result) {
-        participants = (result as any).users || [];
+        const presentIds: string[] = [];
         for (const participant of (result as any).participants || []) {
           const memberId = String(participant.userId || participant.peer?.userId || '');
           if (!memberId) continue;
           const kind = participant.className || '';
+          if (kind === 'ChannelParticipantLeft') continue;
           participantRoles.set(memberId, kind === 'ChannelParticipantCreator' ? 1 : kind === 'ChannelParticipantAdmin' ? 2 : 0);
+          if (!(participant as any).left) presentIds.push(memberId);
         }
+        // The users vector also holds inviters / promoters; only people with a participant entry are members.
+        const present = new Set(presentIds);
+        participants = ((result as any).users || []).filter((user: any) => user?.id != null && present.has(String(user.id)));
+        // Hidden lists return only admins / bots but still carry the real count, so `count` alone is never trusted.
+        let complete = false;
+        try {
+          const full: any = await conn.client.invoke(new Api.channels.GetFullChannel({
+            channel: await resolveInputChannel(accountId, conn.client, chatId),
+          }));
+          const fullChat = full?.fullChat;
+          const count = Number(fullChat?.participantsCount);
+          complete = !!fullChat && !fullChat.participantsHidden && Number.isFinite(count)
+            && count === presentIds.length && count <= limit;
+        } catch { complete = false; }
+        membership = { presentIds, complete };
       }
     } else {
       const fullChat = await conn.client.invoke(new Api.messages.GetFullChat({ chatId: getBasicGroupId(chatId) }));
-      participants = (fullChat as any)?.users || [];
-      for (const participant of (fullChat as any)?.fullChat?.participants?.participants || []) {
+      const chatParticipants = (fullChat as any)?.fullChat?.participants;
+      const completeList = chatParticipants?.className === 'ChatParticipants';
+      for (const participant of chatParticipants?.participants || []) {
         const memberId = String(participant.userId || '');
         if (!memberId) continue;
         const kind = participant.className || '';
         participantRoles.set(memberId, kind === 'ChatParticipantCreator' ? 1 : kind === 'ChatParticipantAdmin' ? 2 : 0);
+      }
+      if (completeList) {
+        const present = new Set(Array.from(participantRoles.keys()));
+        participants = ((fullChat as any)?.users || []).filter((user: any) => user?.id != null && present.has(String(user.id)));
+        membership = { presentIds: Array.from(present), complete: true };
+      } else {
+        // ChatParticipantsForbidden: save as before, no membership change.
+        participants = (fullChat as any)?.users || [];
       }
     }
 
@@ -11834,6 +12507,13 @@ export async function getGroupMembers(accountId: string, chatId: string, limit =
       role: member.role || 0,
       username: member.username || '', // the @mention box reads @usernames from the DB, without asking each person again
     })));
+
+    // A complete list marks absent rows as left; a partial / hidden list only refreshes the people it returned.
+    if (membership) {
+      try {
+        (db as any)?.applyGroupMembership?.(accountId, chatId, membership.presentIds, { complete: membership.complete });
+      } catch { /* best effort */ }
+    }
 
     return { success: true, members: membersResult };
   } catch (err: any) {
@@ -11912,6 +12592,10 @@ export async function searchGroupMembers(
         };
       }));
       scheduleGroupMemberAvatarHydration(accountId, chatId, conn.client, users, cachedAvatars, roles);
+      // A search result is never a full list: refresh the people found, never mark anyone left.
+      try {
+        (db as any)?.applyGroupMembership?.(accountId, chatId, users.map((user: any) => String(user.id)), { complete: false });
+      } catch { /* best effort */ }
     }
     const count = Number(result?.count);
     const complete = users.length < pageSize || (Number.isFinite(count) && count <= users.length);
@@ -11964,6 +12648,10 @@ export async function getGroupAdmins(
     } else {
       return { success: true, admins: [] };
     }
+    // Admins are always current members; refresh them without treating the admin list as every member.
+    try {
+      (DatabaseService.getInstance() as any)?.applyGroupMembership?.(accountId, chatId, admins.map((admin) => admin.memberId), { complete: false });
+    } catch { /* best effort */ }
     DatabaseService.getInstance()?.replaceTelegramGroupAdmins(accountId, chatId, admins);
     return { success: true, admins };
   } catch (err: any) {
@@ -12503,6 +13191,7 @@ export async function addChatUser(accountId: string, chatId: string, userId: str
     } else {
       await conn.client.invoke(new Api.messages.AddChatUser({ chatId: getBasicGroupId(chatId), userId: user, fwdLimit: 0 }));
     }
+    markTelegramGroupMemberPresent(accountId, chatId, userId, Date.now());
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err.message };
@@ -12512,21 +13201,24 @@ export async function addChatUser(accountId: string, chatId: string, userId: str
 /**
  * Remove / leave a member from the group
  */
-export async function deleteChatUser(accountId: string, chatId: string, userId: string, revokeHistory = false): Promise<{ success: boolean; error?: string }> {
+export async function deleteChatUser(accountId: string, chatId: string, userId: string, revokeHistory = false): Promise<{ success: boolean; code?: string; error?: string }> {
   const conn = ensureConnected(accountId);
   if ('error' in conn) return { success: false, error: conn.error };
   try {
     const { Api } = require('telegram');
     const peerType = await resolveChatPeerType(accountId, conn.client, chatId);
+    const selfRemoval = userId === 'self' || userId === accountId;
 
     if (isChannelPeerType(peerType)) {
       // userId = 'self' → leave
-      if (userId === 'self' || userId === accountId) {
+      if (selfRemoval) {
         await conn.client.invoke(new Api.channels.LeaveChannel({ channel: await resolveInputChannel(accountId, conn.client, chatId) }));
-      } else {
-        const user = await resolveInputPeer(accountId, conn.client, userId);
-        await conn.client.invoke(new Api.channels.EditBanned({
-          channel: await resolveInputChannel(accountId, conn.client, chatId),
+        return { success: true };
+      }
+      const inputChannel = await resolveInputChannel(accountId, conn.client, chatId);
+      const outcome = await runTelegramMemberInputWithRetry(accountId, conn.client, chatId, userId, peerType, (user) =>
+        conn.client.invoke(new Api.channels.EditBanned({
+          channel: inputChannel,
           participant: user,
           bannedRights: new Api.ChatBannedRights({
             untilDate: 0,
@@ -12542,17 +13234,17 @@ export async function deleteChatUser(accountId: string, chatId: string, userId: 
             inviteUsers: true,
             pinMessages: true,
           }),
-        }));
-      }
-    } else {
-      if (userId === 'self' || userId === accountId) {
-        await conn.client.invoke(new Api.messages.DeleteChatUser({ chatId: getBasicGroupId(chatId), userId: new Api.InputUserSelf() }));
-      } else {
-        const user = await resolveInputUser(accountId, conn.client, userId);
-        await conn.client.invoke(new Api.messages.DeleteChatUser({ chatId: getBasicGroupId(chatId), userId: user, revokeHistory }));
-      }
+        })), 'peer');
+      return telegramMemberRemovalResult(accountId, chatId, userId, outcome);
     }
-    return { success: true };
+
+    if (selfRemoval) {
+      await conn.client.invoke(new Api.messages.DeleteChatUser({ chatId: getBasicGroupId(chatId), userId: new Api.InputUserSelf() }));
+      return { success: true };
+    }
+    const outcome = await runTelegramMemberInputWithRetry(accountId, conn.client, chatId, userId, peerType, (user) =>
+      conn.client.invoke(new Api.messages.DeleteChatUser({ chatId: getBasicGroupId(chatId), userId: user, revokeHistory })));
+    return telegramMemberRemovalResult(accountId, chatId, userId, outcome);
   } catch (err: any) {
     return { success: false, error: err.message };
   }
@@ -12603,25 +13295,34 @@ export async function editChatAdmin(accountId: string, chatId: string, userId: s
   try {
     const { Api } = require('telegram');
     const peerType = await resolveChatPeerType(accountId, conn.client, chatId);
-    const user = await resolveInputUser(accountId, conn.client, userId);
+    const inputChannel = isChannelPeerType(peerType) ? await resolveInputChannel(accountId, conn.client, chatId) : null;
 
-    if (isChannelPeerType(peerType)) {
-      const adminRights = isAdmin ? new Api.ChatAdminRights({
-        changeInfo: true, postMessages: true, editMessages: true,
-        deleteMessages: true, banUsers: true, inviteUsers: true,
-        pinMessages: true, addAdmins: true, anonymous: false,
-        manageCall: true, other: true,
-      }) : new Api.ChatAdminRights({
-        changeInfo: false, postMessages: false, editMessages: false,
-        deleteMessages: false, banUsers: false, inviteUsers: false,
-        pinMessages: false, addAdmins: false, anonymous: false,
-        manageCall: false, other: false,
-      });
-      await conn.client.invoke(new Api.channels.EditAdmin({ channel: await resolveInputChannel(accountId, conn.client, chatId), userId: user, adminRights, rank: '' }));
-    } else {
-      await conn.client.invoke(new Api.messages.EditChatAdmin({ chatId: getBasicGroupId(chatId), userId: user, isAdmin }));
+    // Same retry as deleteChatUser: a min / stale access hash fails the first attempt, a fresh entity from the chat fixes it.
+    const outcome = await runTelegramMemberInputWithRetry(accountId, conn.client, chatId, userId, peerType, async (user) => {
+      if (inputChannel) {
+        const adminRights = isAdmin ? new Api.ChatAdminRights({
+          changeInfo: true, postMessages: true, editMessages: true,
+          deleteMessages: true, banUsers: true, inviteUsers: true,
+          pinMessages: true, addAdmins: true, anonymous: false,
+          manageCall: true, other: true,
+        }) : new Api.ChatAdminRights({
+          changeInfo: false, postMessages: false, editMessages: false,
+          deleteMessages: false, banUsers: false, inviteUsers: false,
+          pinMessages: false, addAdmins: false, anonymous: false,
+          manageCall: false, other: false,
+        });
+        await conn.client.invoke(new Api.channels.EditAdmin({ channel: inputChannel, userId: user, adminRights, rank: '' }));
+      } else {
+        await conn.client.invoke(new Api.messages.EditChatAdmin({ chatId: getBasicGroupId(chatId), userId: user, isAdmin }));
+      }
+    });
+    if (outcome.ok) return { success: true };
+    if (outcome.code === 'NOT_PARTICIPANT') {
+      markTelegramGroupMemberLeft(accountId, chatId, userId, Date.now());
+      return { success: false, error: tr('Người này đã rời nhóm') };
     }
-    return { success: true };
+    if (outcome.code === 'FAILED') return { success: false, error: outcome.error?.message || String(outcome.error || '') };
+    return { success: false, error: tr('Không xác định được người này trên Telegram. Hãy tải lại danh sách thành viên rồi thử lại.') };
   } catch (err: any) {
     return { success: false, error: err.message };
   }
@@ -12791,8 +13492,6 @@ export async function getFullChat(accountId: string, chatId: string): Promise<{ 
 
 // ─── Forum / Topics APIs ─────────────────────────────────────────────────────
 
-/** In-memory cache: accountId + chatId → isForum (loaded from DB or API) */
-const forumMemCache = new Map<string, boolean>();
 type MemberAvatarHydrationJob = {
   client: TelegramClient;
   users: Map<string, any>;
@@ -12927,20 +13626,25 @@ export async function isForum(accountId: string, chatId: string, forceApi = fals
   // is more reliable than the denormalized contacts.is_forum flag. In
   // particular, a cold GetFullChannel response previously overwrote valid
   // forums with false. Heal the contact row before any forced API probe.
-  if (db?.getTelegramPeer(accountId, chatId)?.peer_type === 'forum') {
+  const registryPeerType = db?.getTelegramPeer(accountId, chatId)?.peer_type;
+  if (registryPeerType === 'forum') {
     forumMemCache.set(cacheKey, true);
     db.setIsForum(accountId, chatId, true);
     touchActiveChannel(accountId, chatId);
     return { success: true, isForum: true };
   }
 
+  // The registry says this channel is NOT a forum. A cached `true` can then
+  // only be stale (topics were turned off on Telegram), so ask the API.
+  const registrySaysNotForum = registryPeerType === 'supergroup' || registryPeerType === 'channel';
+
   // 1. Memory cache
-  if (!forceApi && forumMemCache.get(cacheKey) === true) {
+  if (!forceApi && !registrySaysNotForum && forumMemCache.get(cacheKey) === true) {
     return { success: true, isForum: true };
   }
 
   // 2. DB cache
-  if (!forceApi) {
+  if (!forceApi && !registrySaysNotForum) {
     if (db) {
       const dbVal = db.getIsForum(accountId, chatId);
       if (dbVal === 1) {
@@ -12961,33 +13665,51 @@ export async function isForum(accountId: string, chatId: string, forceApi = fals
     const withTimeout = <T>(p: Promise<T>, ms: number): Promise<T> =>
       Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error('Timeout')), ms))]);
 
-    let isForumResult = false;
+    const storedForum = !!db && (db.getIsForum(accountId, chatId) === 1 || forumMemCache.get(cacheKey) === true);
+    let isForumResult: boolean;
 
     const entity = await withTimeout(resolvePeerEntity(accountId, conn.client, chatId), 5000);
     const peerType = entity ? getTelegramPeerType(entity) : await resolveChatPeerType(accountId, conn.client, chatId);
     if (!isChannelPeerType(peerType)) {
+      // A basic group or a user chat can never be a forum.
       isForumResult = false;
     } else {
-      // `forum` belongs to Channel. ChannelFull is a compatibility fallback
-      // for peers restored from the durable registry after a process restart.
-      isForumResult = !!(entity as any)?.forum || peerType === 'forum';
-      const full = await withTimeout(
-        conn.client.invoke(new Api.channels.GetFullChannel({
-          channel: await resolveInputChannel(accountId, conn.client, chatId),
-        })),
-        5000
-      );
-      isForumResult = isForumResult || !!((full?.fullChat as any)?.forum);
-      // ChannelFull.pts is a snapshot of *now*, not a recovery cursor. Never
-      // write it here: opening the forum details during an offline gap would
-      // otherwise advance PTS past messages that getChannelDifference must read.
+      // `forum` belongs to Channel. The full Channel in the GetFullChannel
+      // answer is authoritative; the resolved entity is the fallback.
+      const rawChannelId = String(chatId).replace(/^-100/, '');
+      let channelFlag: boolean | null = null;
+      try {
+        const full: any = await withTimeout(
+          conn.client.invoke(new Api.channels.GetFullChannel({
+            channel: await resolveInputChannel(accountId, conn.client, chatId),
+          })),
+          5000
+        );
+        const chats = Array.isArray(full?.chats) ? full.chats : [];
+        const fullChannel = chats.find((chat: any) => chat?.className === 'Channel'
+          && !chat.min && String(chat.id) === rawChannelId);
+        if (fullChannel) channelFlag = !!fullChannel.forum;
+        // ChannelFull.pts is a snapshot of *now*, not a recovery cursor. Never
+        // write it here: opening the forum details during an offline gap would
+        // otherwise advance PTS past messages that getChannelDifference must read.
+      } catch (fullErr: any) {
+        Logger.warn(`[TelegramUserListener] isForum(${chatId}) GetFullChannel: ${fullErr?.message || fullErr}`);
+      }
+      if (channelFlag === null && entity?.className === 'Channel' && !entity.min) {
+        channelFlag = !!entity.forum;
+      }
+      if (channelFlag === null) {
+        // A cold response without a real Channel says nothing about the flag:
+        // keep the stored value and write nothing.
+        Logger.log(`[TelegramUserListener] isForum(${chatId}): no Channel entity, kept stored forum=${storedForum}`);
+        touchActiveChannel(accountId, chatId);
+        return { success: true, isForum: storedForum };
+      }
+      isForumResult = channelFlag;
     }
 
-    // 4. Save to DB + memory cache
-    forumMemCache.set(cacheKey, isForumResult);
-    if (db) {
-      db.setIsForum(accountId, chatId, isForumResult);
-    }
+    // 4. Save to DB + memory cache (event only when the flag really changes)
+    writeTelegramForumFlag(accountId, chatId, isForumResult);
 
     Logger.log(`[TelegramUserListener] isForum(${chatId}): forum=${isForumResult} (from API)`);
     touchActiveChannel(accountId, chatId);
@@ -13026,7 +13748,7 @@ export async function checkForumForNewGroups(accountId: string): Promise<void> {
 /**
  * Get the list of topics in a forum group
  */
-export async function getForumTopics(accountId: string, chatId: string): Promise<{ success: boolean; topics?: any[]; error?: string }> {
+export async function getForumTopics(accountId: string, chatId: string): Promise<{ success: boolean; topics?: any[]; error?: string; code?: string }> {
   touchActiveChannel(accountId, chatId);
   const conn = ensureConnected(accountId);
   if ('error' in conn) return { success: false, error: conn.error };
@@ -13077,6 +13799,13 @@ export async function getForumTopics(accountId: string, chatId: string): Promise
     return { success: true, topics: mappedTopics };
     } catch (err: any) {
       const errMsg = err.message || String(err);
+      // Topics were turned off on Telegram: store that state and stop here.
+      // Retrying can only produce the same error.
+      if (isChannelForumMissingError(err)) {
+        markTelegramNotForum(accountId, chatId);
+        tgLog('info', accountId, 'topic_api', `TOPICS_DISABLED for ${chatId}`);
+        return { success: false, code: 'NOT_FORUM', error: tr('Nhóm này đã tắt chủ đề') };
+      }
       // CHANNEL_INVALID (PEER_ID_INVALID with messages.getForumTopics) on first attempt: refresh the entity cache and retry
       if ((errMsg.includes('CHANNEL_INVALID') || errMsg.includes('PEER_ID_INVALID')) && attempt === 0) {
         Logger.warn(`[TelegramUserListener] getForumTopics: CHANNEL_INVALID for ${chatId} on attempt 1 — refreshing entity cache`);
@@ -13285,7 +14014,7 @@ async function forumTopicRequest(
 /**
  * Create a new topic in a forum group
  */
-export async function createForumTopic(accountId: string, chatId: string, title: string, iconColor?: number, iconEmojiId?: string): Promise<{ success: boolean; topicId?: string; error?: string }> {
+export async function createForumTopic(accountId: string, chatId: string, title: string, iconColor?: number, iconEmojiId?: string): Promise<{ success: boolean; topicId?: string; error?: string; code?: string }> {
   const conn = ensureConnected(accountId);
   if ('error' in conn) return { success: false, error: conn.error };
   try {
@@ -13297,6 +14026,10 @@ export async function createForumTopic(accountId: string, chatId: string, title:
     const topicId = getMessageIdFromUpdates(result);
     return { success: true, topicId };
   } catch (err: any) {
+    if (isChannelForumMissingError(err)) {
+      markTelegramNotForum(accountId, chatId);
+      return { success: false, code: 'NOT_FORUM', error: tr('Nhóm này đã tắt chủ đề') };
+    }
     return { success: false, error: err.message };
   }
 }
@@ -13304,7 +14037,7 @@ export async function createForumTopic(accountId: string, chatId: string, title:
 /**
  * Rename / close / reopen a topic
  */
-export async function editForumTopic(accountId: string, chatId: string, topicId: string, opts: { title?: string; iconEmojiId?: string; closed?: boolean; pinned?: boolean }): Promise<{ success: boolean; error?: string }> {
+export async function editForumTopic(accountId: string, chatId: string, topicId: string, opts: { title?: string; iconEmojiId?: string; closed?: boolean; pinned?: boolean }): Promise<{ success: boolean; error?: string; code?: string }> {
   const conn = ensureConnected(accountId);
   if ('error' in conn) return { success: false, error: conn.error };
   try {
@@ -13325,6 +14058,10 @@ export async function editForumTopic(accountId: string, chatId: string, topicId:
     }
     return { success: true };
   } catch (err: any) {
+    if (isChannelForumMissingError(err)) {
+      markTelegramNotForum(accountId, chatId);
+      return { success: false, code: 'NOT_FORUM', error: tr('Nhóm này đã tắt chủ đề') };
+    }
     return { success: false, error: err.message };
   }
 }
@@ -14434,6 +15171,28 @@ export const __test = {
   refreshTelegramContactLastMessage,
   repairTelegramContactLastMessages,
   getMessages,
+  // Group members: peer caching, removal / admin retry, membership snapshots, service messages
+  cacheTelegramPeer,
+  // Forum flag: authoritative Channel sync, topics-turned-off handling, UpdateChannel refresh
+  syncTelegramForumFlag,
+  markTelegramNotForum,
+  handleTelegramUpdateChannel,
+  isForum,
+  getForumTopics,
+  createForumTopic,
+  editForumTopic,
+  forumChannelProbeTimers,
+  forumChannelProbeLastAt,
+  forumChannelProbeQueue,
+  forumChannelProbeRunning,
+  forumMemCache,
+  deleteChatUser,
+  addChatUser,
+  editChatAdmin,
+  getGroupMembers,
+  searchGroupMembers,
+  getGroupAdmins,
+  handleServiceMessage,
   // Quick actions (create group / join by link / add contact)
   createGroup,
   createChannel,
@@ -14538,4 +15297,8 @@ export const __test = {
   scheduleGroupMemberAvatarHydration,
   memberAvatarHydrationJobs,
   memberAvatarFailedAt,
+  // Contact card: saved avatar / contact state by user id (memo + in-flight dedupe)
+  getContactCardPeer,
+  contactCardPeers,
+  contactCardRequests,
 };

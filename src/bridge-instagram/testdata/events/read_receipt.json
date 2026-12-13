@@ -1,0 +1,26 @@
+{
+  "name": "read_receipt",
+  "description": "Peer read up to a time",
+  "input": {
+    "kind": "delta",
+    "delta": {
+      "__typename": "SlideUQPPReadReceipt",
+      "uq_seq_id": "100123",
+      "thread_fbid": "113546890001",
+      "read_receipt": {
+        "participant_fbid": "100000000000002",
+        "watermark_timestamp_ms": "1797000000000"
+      }
+    }
+  },
+  "events": [
+    {
+      "type": "readReceipt",
+      "data": {
+        "threadId": "100000000000002",
+        "readerId": "100000000000002",
+        "watermark": 1797000000000
+      }
+    }
+  ]
+}

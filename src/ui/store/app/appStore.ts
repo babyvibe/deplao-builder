@@ -11,7 +11,14 @@ import {
   normalizeAiSuggestKinds, normalizeComposerSuggestionCount, type AiSuggestKind, type AiSuggestKinds,
 } from '@/lib/chat/composer/aiReplySuggestions';
 import { tr } from '../../../shared/i18n';
+import {
+  NHANH_SHIP_TYPE, SHIP_CREATE_ORDER_ACTION, SHIP_CUSTOMER_ORDERS_ACTION,
+} from '../../../shared/integrations/nhanhship/constants';
+import { isRetiredIntegrationType } from '../../../shared/integrations/retiredIntegrations';
 import { normalizeFontName } from '@/lib/app/appFont';
+import {
+  applyRootFontPx, rootFontPxFor, snapFontScale, FONT_SCALE_MIN, FONT_SCALE_MAX, FONT_SCALE_STEP,
+} from '@/lib/app/uiScale';
 
 type AppView = 'chat' | 'friends' | 'settings' | 'dashboard' | 'crm' | 'workflow' | 'integration' | 'analytics' | 'erp' | 'plugin';
 /** The theme in use (what the CSS sees as html[data-theme]). */
@@ -29,6 +36,8 @@ export interface GroupMember {
   statusText?: string;
   lastSeenAt?: number;
   onlineUntil?: number;
+  /** Time the person left the group (ms). Undefined = still in the group. */
+  leftAt?: number;
 }
 
 export interface CachedGroupInfo {
@@ -109,6 +118,8 @@ interface AppStore {
   showGroupBoard: boolean;
   showIntegrationQuickPanel: boolean;
   showAIQuickPanel: boolean;
+  /** Conversation notes panel on the right of the chat (docked; stays open while the chat is used). */
+  showNotesPanel: boolean;
   openReminderPanel: boolean;
   searchOpen: boolean;
   // AI Suggestions
@@ -170,6 +181,9 @@ interface AppStore {
   syncSystemTheme: () => void;
   fontSizeScale: number;
   setFontSizeScale: (scale: number) => void;
+  /** Font size follows the screen width (lib/app/uiScale); off once a manual size is picked. */
+  fontSizeAuto: boolean;
+  setFontSizeAuto: (on: boolean) => void;
   /** App font family ('' = the system font), lib/app/appFont loads it. */
   fontFamily: string;
   setFontFamily: (name: string) => void;
@@ -185,6 +199,8 @@ interface AppStore {
   setShowGroupBoard: (open: boolean) => void;
   toggleIntegrationQuickPanel: () => void;
   toggleAIQuickPanel: () => void;
+  toggleNotesPanel: () => void;
+  setShowNotesPanel: (open: boolean) => void;
   setAiSuggestionsEnabled: (enabled: boolean) => void;
   setAiSuggestKind: (kind: AiSuggestKind, enabled: boolean) => void;
   setAiSuggestCount: (count: number) => void;
@@ -300,6 +316,9 @@ interface AppStore {
   // ── Sidebar expanded ────────────────────────────────────────────
   sidebarExpanded: boolean;
   toggleSidebarExpanded: () => void;
+  /** With more than 5 accounts, the account that just received a new message moves to the top of the list (Cài đặt → Hội thoại → Danh sách tài khoản). On by default. */
+  accountAutoBump: boolean;
+  setAccountAutoBump: (enabled: boolean) => void;
 
   accountSwitcherOpen: boolean;
   accountSwitcherIndex: number;
@@ -310,20 +329,32 @@ interface AppStore {
 }
 
 // ─── fontSizeScale persists in localStorage ─────────────────────────────────
-// Scale range: 0.75 (12px) → 1.5 (24px), step 0.0625 (1px), default 1 (16px)
-export const FONT_SCALE_MIN = 0.75;
-export const FONT_SCALE_MAX = 1.5;
-export const FONT_SCALE_STEP = 0.0625;
+// Scale range: 0.75 (12px) → 2 (32px), step 0.05 (5%), default 1 (16px). The constants live in lib/app/uiScale.
+export { FONT_SCALE_MIN, FONT_SCALE_MAX, FONT_SCALE_STEP };
 const FONT_SCALE_KEY = 'app_fontSizeScale';
 const loadFontSizeScale = (): number => {
   try {
     const stored = localStorage.getItem(FONT_SCALE_KEY);
     if (stored !== null) {
       const parsed = Number(stored);
-      if (parsed >= FONT_SCALE_MIN && parsed <= FONT_SCALE_MAX) return parsed;
+      if (parsed >= FONT_SCALE_MIN && parsed <= FONT_SCALE_MAX) return snapFontScale(parsed);
     }
   } catch {}
   return 1;
+};
+
+const FONT_AUTO_KEY = 'app_fontSizeAuto';
+// Automatic by default. Someone who already picked a size (the scale key exists) keeps that size.
+const loadFontSizeAuto = (): boolean => {
+  try {
+    const stored = localStorage.getItem(FONT_AUTO_KEY);
+    if (stored !== null) return stored === '1';
+    return localStorage.getItem(FONT_SCALE_KEY) === null;
+  } catch {}
+  return true;
+};
+const applyFontSize = (auto: boolean, scale: number) => {
+  applyRootFontPx(rootFontPxFor({ auto, scale, screenWidth: window.screen.width, screenHeight: window.screen.height }));
 };
 
 // ─── theme persists in localStorage ─────────────────────────────────────────
@@ -333,7 +364,8 @@ const loadThemeMode = (): AppThemeMode => {
     const stored = localStorage.getItem('app_theme');
     if (stored === 'light' || stored === 'dark' || stored === 'system') return stored;
   } catch {}
-  return 'light';
+  // Nothing chosen yet (new install, or never changed): dark, like the window and the boot screen
+  return 'dark';
 };
 
 /** Light / dark of Windows / macOS (Electron follows the OS: nativeTheme.themeSource is left at 'system'). */
@@ -380,12 +412,89 @@ const saveNotifOverrides = (overrides: Record<string, NotifSettingsOverride>) =>
 };
 
 // ─── Pinned shortcuts persist in localStorage ────────────────────────────────
+/** The "Tạo vận đơn" pin seeded next to "Gợi ý AI" the first time (contract §6). Removed = never seeded again. */
+export const NHANH_SHIP_PIN_FLAG = 'nhanhship_pin_seeded';
+export const NHANH_SHIP_CREATE_ORDER_PIN: PinnedIntegrationShortcut = {
+  id: 'pin_nhanhship_createOrder',
+  integrationId: 'nhanhship',
+  integrationType: 'nhanhship',
+  integrationName: 'Ship Nhanh',
+  action: 'createOrder',
+  actionLabel: 'Tạo vận đơn',
+  icon: 'truck-plus',
+};
+
+/**
+ * Adds the Ship Nhanh pin once. `seeded` = the flag is already set (first run happened, even if the shop removed the pin).
+ * A pin seeded before the truck got its "+" (icon 'truck') is moved to the new icon.
+ */
+export function seedNhanhShipPin(
+  shortcuts: PinnedIntegrationShortcut[],
+  options: { seeded: boolean; markSeeded: () => void },
+): PinnedIntegrationShortcut[] {
+  const upgraded = shortcuts.some(shortcut => shortcut.id === NHANH_SHIP_CREATE_ORDER_PIN.id && shortcut.icon === 'truck')
+    ? shortcuts.map(shortcut => (shortcut.id === NHANH_SHIP_CREATE_ORDER_PIN.id && shortcut.icon === 'truck'
+      ? { ...shortcut, icon: NHANH_SHIP_CREATE_ORDER_PIN.icon }
+      : shortcut))
+    : shortcuts;
+  if (options.seeded) return upgraded;
+  options.markSeeded();
+  if (upgraded.some(shortcut => shortcut.id === NHANH_SHIP_CREATE_ORDER_PIN.id)) return upgraded;
+  return [...upgraded, NHANH_SHIP_CREATE_ORDER_PIN];
+}
+
+/** "Đơn của khách", seeded once by its own flag, so shops that already got "Tạo vận đơn" get it too. Removed = never seeded again. */
+export const NHANH_SHIP_ORDERS_PIN_FLAG = 'nhanhship_orders_pin_seeded';
+export const NHANH_SHIP_CUSTOMER_ORDERS_PIN: PinnedIntegrationShortcut = {
+  id: 'pin_nhanhship_customerOrders',
+  integrationId: NHANH_SHIP_TYPE,
+  integrationType: NHANH_SHIP_TYPE,
+  integrationName: 'Ship Nhanh',
+  action: SHIP_CUSTOMER_ORDERS_ACTION,
+  actionLabel: 'Đơn của khách',
+  icon: 'truck',
+};
+
+const isShipPinOf = (shortcut: PinnedIntegrationShortcut, action: string): boolean =>
+  shortcut.integrationType === NHANH_SHIP_TYPE && shortcut.action === action;
+
+/**
+ * Adds the "Đơn của khách" pin once, right after "Tạo vận đơn" (at the end when that pin is gone).
+ * A pin of the same action the user made by hand (any id) counts as present.
+ */
+export function seedNhanhShipOrdersPin(
+  shortcuts: PinnedIntegrationShortcut[],
+  options: { seeded: boolean; markSeeded: () => void },
+): PinnedIntegrationShortcut[] {
+  if (options.seeded) return shortcuts;
+  options.markSeeded();
+  if (shortcuts.some(shortcut => isShipPinOf(shortcut, SHIP_CUSTOMER_ORDERS_ACTION))) return shortcuts;
+  const createAt = shortcuts.findIndex(shortcut => isShipPinOf(shortcut, SHIP_CREATE_ORDER_ACTION));
+  if (createAt < 0) return [...shortcuts, NHANH_SHIP_CUSTOMER_ORDERS_PIN];
+  return [...shortcuts.slice(0, createAt + 1), NHANH_SHIP_CUSTOMER_ORDERS_PIN, ...shortcuts.slice(createAt + 1)];
+}
+
+/** Drops pins of removed integrations (direct GHN / GHTK, retiredIntegrations.ts): their panel no longer exists. Same array when none. */
+export function dropRetiredPins(shortcuts: PinnedIntegrationShortcut[]): PinnedIntegrationShortcut[] {
+  const kept = shortcuts.filter(shortcut => !isRetiredIntegrationType(shortcut?.integrationType));
+  return kept.length === shortcuts.length ? shortcuts : kept;
+}
+
+const seedFlag = (key: string) => ({
+  seeded: (() => { try { return !!localStorage.getItem(key); } catch { return false; } })(),
+  markSeeded: () => { try { localStorage.setItem(key, '1'); } catch {} },
+});
+
 function loadPinnedShortcuts(): PinnedIntegrationShortcut[] {
+  let list: PinnedIntegrationShortcut[] = [];
   try {
     const s = localStorage.getItem('integration_pinned_shortcuts');
-    if (s) return JSON.parse(s);
+    if (s) list = JSON.parse(s);
   } catch {}
-  return [];
+  const withCreate = seedNhanhShipPin(dropRetiredPins(Array.isArray(list) ? list : []), seedFlag(NHANH_SHIP_PIN_FLAG));
+  const next = seedNhanhShipOrdersPin(withCreate, seedFlag(NHANH_SHIP_ORDERS_PIN_FLAG));
+  if (next !== list) savePinnedShortcuts(next);
+  return next;
 }
 function savePinnedShortcuts(shortcuts: PinnedIntegrationShortcut[]) {
   try { localStorage.setItem('integration_pinned_shortcuts', JSON.stringify(shortcuts)); } catch {}
@@ -451,6 +560,16 @@ function loadAiThreadAssistantMap(): Record<string, string> {
   return {};
 }
 
+// ─── Account list jumps to the top on a new message: on by default, saved on this machine ───
+const ACCOUNT_AUTO_BUMP_KEY = 'app_accountAutoBump';
+function loadAccountAutoBump(): boolean {
+  try {
+    const stored = localStorage.getItem(ACCOUNT_AUTO_BUMP_KEY);
+    return stored === null ? true : stored === 'true';
+  } catch {}
+  return true;
+}
+
 // ─── Helper: write flag to DB via IPC (fire-and-forget) ─────────────────────
 /**
  * Save the mute / "Khác" flags. The UI changes first (optimistic); if the write fails (employee lost connection to the owner's machine, no permission…)
@@ -482,7 +601,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   setPluginHubSection: (section) => set({ pluginHubSection: section }),
   activePluginPanel: null,
   setActivePluginPanel: (panel) => set(panel
-    ? { activePluginPanel: panel, showConversationInfo: false, showGroupBoard: false, showIntegrationQuickPanel: false, showAIQuickPanel: false }
+    ? { activePluginPanel: panel, showConversationInfo: false, showGroupBoard: false, showIntegrationQuickPanel: false, showAIQuickPanel: false, showNotesPanel: false }
     : { activePluginPanel: null }),
   isLoading: false,
   notification: null,
@@ -494,6 +613,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   showGroupBoard: false,
   showIntegrationQuickPanel: false,
   showAIQuickPanel: false,
+  showNotesPanel: false,
   openReminderPanel: false,
   searchOpen: false,
   searchHighlightQuery: '',
@@ -519,6 +639,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   theme: resolveTheme(loadThemeMode()),
   fontFamily: loadFontFamily(),
   fontSizeScale: loadFontSizeScale(),
+  fontSizeAuto: loadFontSizeAuto(),
   groupInfoCache: {},
   othersConversations: {},
   hiddenConversations: {},
@@ -531,10 +652,16 @@ export const useAppStore = create<AppStore>((set, get) => ({
   analyticsInitialTab: null as string | null,
   crmRequestUnseenByAccount: loadCRMRequestUnseen(),
   sidebarExpanded: false,
+  accountAutoBump: loadAccountAutoBump(),
   accountSwitcherOpen: false,
   accountSwitcherIndex: 0,
 
   toggleSidebarExpanded: () => set((s) => ({ sidebarExpanded: !s.sidebarExpanded })),
+
+  setAccountAutoBump: (enabled) => {
+    try { localStorage.setItem(ACCOUNT_AUTO_BUMP_KEY, String(enabled)); } catch {}
+    set({ accountAutoBump: enabled });
+  },
 
   openQuickChat: (opts) => set({
     quickChatOpen: true,
@@ -573,25 +700,33 @@ export const useAppStore = create<AppStore>((set, get) => ({
     showGroupBoard: !s.showConversationInfo ? false : s.showGroupBoard,
     showIntegrationQuickPanel: !s.showConversationInfo ? false : s.showIntegrationQuickPanel,
     showAIQuickPanel: !s.showConversationInfo ? false : s.showAIQuickPanel,
+    showNotesPanel: !s.showConversationInfo ? false : s.showNotesPanel,
   })),
   setShowGroupBoard: (open) => set((s) => ({
     showGroupBoard: open,
     showConversationInfo: open ? false : s.showConversationInfo,
     showIntegrationQuickPanel: open ? false : s.showIntegrationQuickPanel,
     showAIQuickPanel: open ? false : s.showAIQuickPanel,
+    showNotesPanel: open ? false : s.showNotesPanel,
   })),
   toggleIntegrationQuickPanel: () => set((s) => ({
     showIntegrationQuickPanel: !s.showIntegrationQuickPanel,
     showConversationInfo: !s.showIntegrationQuickPanel ? false : s.showConversationInfo,
     showGroupBoard: !s.showIntegrationQuickPanel ? false : s.showGroupBoard,
     showAIQuickPanel: !s.showIntegrationQuickPanel ? false : s.showAIQuickPanel,
+    showNotesPanel: !s.showIntegrationQuickPanel ? false : s.showNotesPanel,
   })),
   toggleAIQuickPanel: () => set((s) => ({
     showAIQuickPanel: !s.showAIQuickPanel,
     showConversationInfo: !s.showAIQuickPanel ? false : s.showConversationInfo,
     showGroupBoard: !s.showAIQuickPanel ? false : s.showGroupBoard,
     showIntegrationQuickPanel: !s.showAIQuickPanel ? false : s.showIntegrationQuickPanel,
+    showNotesPanel: !s.showAIQuickPanel ? false : s.showNotesPanel,
   })),
+  toggleNotesPanel: () => get().setShowNotesPanel(!get().showNotesPanel),
+  setShowNotesPanel: (open) => set(open
+    ? { showNotesPanel: true, showConversationInfo: false, showGroupBoard: false, showIntegrationQuickPanel: false, showAIQuickPanel: false, activePluginPanel: null }
+    : { showNotesPanel: false }),
   setAiSuggestionsEnabled: (enabled) => {
     try { localStorage.setItem('ai_suggestions_enabled', String(enabled)); } catch {}
     // Suggestions currently shown in the composer: hooks/chat/useAiReplySuggestions drops them itself when turned off
@@ -895,9 +1030,18 @@ export const useAppStore = create<AppStore>((set, get) => ({
   },
 
   setFontSizeScale: (scale) => {
-    try { localStorage.setItem(FONT_SCALE_KEY, String(scale)); } catch {}
-    set({ fontSizeScale: scale });
-    document.documentElement.style.fontSize = `${16 * scale}px`;
+    try {
+      localStorage.setItem(FONT_SCALE_KEY, String(scale));
+      localStorage.setItem(FONT_AUTO_KEY, '0');
+    } catch {}
+    set({ fontSizeScale: scale, fontSizeAuto: false });
+    applyFontSize(false, scale);
+  },
+
+  setFontSizeAuto: (on) => {
+    try { localStorage.setItem(FONT_AUTO_KEY, on ? '1' : '0'); } catch {}
+    set({ fontSizeAuto: on });
+    applyFontSize(on, get().fontSizeScale);
   },
 
   // ─── Others folder ───────────────────────────────────────────────────

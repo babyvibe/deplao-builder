@@ -1,32 +1,20 @@
-import DateInputVN from '@/components/common/inputs/DateInputVN';
 import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import DataAccessor from '@/lib/data/DataAccessor';
 import ipc from '@/lib/ipc';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { formatPhone } from '@/lib/contacts/phoneUtils';
-import { CampaignIcon, ChatIcon, ClipboardListIcon, SearchIcon, UserCheckIcon, UsersIcon } from '@/components/common/icons';
+import { CampaignIcon, ChatIcon, ClipboardListIcon, UserCheckIcon, UsersIcon } from '@/components/common/icons';
 import type { Channel } from '../../../../configs/channels/channelConfig';
 import { CHANNEL } from '@/lib/channels/channelHelper';
 import { tr, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
-
-interface SendLogEntry {
-  id: number;
-  owner_zalo_id: string;
-  channel?: string;
-  contact_id: string;
-  display_name: string;
-  phone: string;
-  contact_type: string;
-  campaign_id: number | null;
-  message: string;
-  sent_at: number;
-  status: 'sent' | 'failed';
-  error: string;
-  send_type: string;
-  data_request?: string;
-  data_response?: string;
-}
+import { StyledLogText } from '../campaigns/CampaignParts';
+import SendLogDetailDialog, { type SendLogEntry } from './SendLogDetailDialog';
+import {
+  DateInput,
+  Input,
+  Select,
+} from '@/components/ui';
 
 interface SendHistoryLogProps {
   campaigns?: Array<{ id: number; name: string }>;
@@ -45,90 +33,6 @@ function escapeCSV(val: any): string {
   if (s.includes(',') || s.includes('"') || s.includes('\n') || s.includes('\r'))
     return '"' + s.replace(/"/g, '""') + '"';
   return s;
-}
-
-function tryFmtJson(raw: string | undefined): string {
-  if (!raw?.trim()) return tr('(trống)');
-  try { return JSON.stringify(JSON.parse(raw), null, 2); }
-  catch { return raw; }
-}
-
-// ── Debug modal ──────────────────────────────────────────────────────────────
-function DebugModal({ log, onClose }: { log: SendLogEntry; onClose: () => void }) {
-  const campName = log.campaign_id ? `#${log.campaign_id}` : '-';
-  const fmt = (ts: number) => ts
-    ? new Date(ts).toLocaleString(appLocale(), { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
-    : '-';
-
-  return (
-    <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-[100]" onClick={onClose}>
-      <div className="bg-popover border border-input rounded-2xl w-[680px] max-w-[96vw] max-h-[90vh] flex flex-col shadow-2xl"
-        onClick={e => e.stopPropagation()}>
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-border flex-shrink-0">
-          <div>
-            <h3 className="text-sm font-semibold text-foreground">{trx('<0/> Debug Log #{{id}}', { 0: <SearchIcon className="w-4 h-4 inline" />, id: log.id })}</h3>
-            <p className="text-[11px] text-muted-foreground mt-0.5">
-              {trx('{{v1}}{{v2}} · Chiến dịch {{campName}} · {{v3}}', { v1: log.display_name || log.contact_id, v2: log.phone ? ` · ${formatPhone(log.phone)}` : '', campName, v3: fmt(log.sent_at) })}
-            </p>
-          </div>
-          <button onClick={onClose}
-            className="text-muted-foreground hover:text-foreground transition-colors text-lg leading-none">✕</button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-5 space-y-4">
-          {/* Meta row */}
-          <div className="flex flex-wrap gap-2 text-xs">
-            <span className="px-2 py-1 rounded-lg bg-muted text-foreground/80">
-              {trx('UID: <0>{{contact_id}}</0>', { 0: <span className="text-foreground font-mono" />, contact_id: log.contact_id })}
-            </span>
-            <span className={`px-2 py-1 rounded-lg font-medium ${
-              log.status === 'sent' ? 'bg-green-500/15 text-green-400' : 'bg-red-500/15 text-red-400'
-            }`}>
-              {log.status === 'sent' ? tr('✓ Đã gửi') : tr('✕ Lỗi')}
-            </span>
-            {log.send_type && (
-              <span className="px-2 py-1 rounded-lg bg-blue-500/15 text-blue-300">{log.send_type}</span>
-            )}
-            {log.error && (
-              <span className="flex-1 px-2 py-1 rounded-lg bg-red-500/10 text-red-400 truncate">⚠ {log.error}</span>
-            )}
-          </div>
-
-          {/* Message */}
-          <div>
-            <p className="text-[11px] text-muted-foreground uppercase tracking-wide mb-1.5">{tr('Nội dung gửi')}</p>
-            <div className="bg-card border border-border rounded-xl px-3 py-2.5 text-xs text-foreground whitespace-pre-wrap break-word">
-              {log.message || tr('(trống)')}
-            </div>
-          </div>
-
-          {/* Request */}
-          <div>
-            <p className="text-[11px] text-muted-foreground uppercase tracking-wide mb-1.5">{tr('Data Request')}</p>
-            <pre className="bg-card border border-border rounded-xl px-3 py-2.5 text-[11px] text-green-300 overflow-x-auto whitespace-pre-wrap break-word leading-relaxed max-h-48 overflow-y-auto">
-              {tryFmtJson(log.data_request)}
-            </pre>
-          </div>
-
-          {/* Response */}
-          <div>
-            <p className="text-[11px] text-muted-foreground uppercase tracking-wide mb-1.5">{tr('Data Response')}</p>
-            <pre className="bg-card border border-border rounded-xl px-3 py-2.5 text-[11px] text-blue-300 overflow-x-auto whitespace-pre-wrap break-word leading-relaxed max-h-48 overflow-y-auto">
-              {tryFmtJson(log.data_response)}
-            </pre>
-          </div>
-        </div>
-
-        <div className="px-5 py-3 border-t border-border flex-shrink-0">
-          <button onClick={onClose}
-            className="w-full py-2 rounded-xl bg-muted text-foreground/80 text-sm hover:bg-accent transition-colors">
-            {tr('Đóng')}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
 }
 
 // ── Main component ────────────────────────────────────────────────────────────
@@ -290,7 +194,7 @@ export default function SendHistoryLog(_props: SendHistoryLogProps) {
   return (
     <div className="flex flex-col h-full">
       {/* Debug modal */}
-      {debugLog && <DebugModal log={debugLog} onClose={() => setDebugLog(null)} />}
+      {debugLog && <SendLogDetailDialog log={debugLog} onClose={() => setDebugLog(null)} />}
 
       {/* Header */}
       <div className="flex items-center gap-3 px-5 py-3 border-b border-border flex-shrink-0">
@@ -304,8 +208,8 @@ export default function SendHistoryLog(_props: SendHistoryLogProps) {
           {filtered.length > 0 && (
             <button onClick={exportToCSV}
               title={tr('Xuất {{count}} dòng đang hiển thị ra CSV', { count: filtered.length })}
-              className="flex items-center gap-1.5 text-xs text-foreground/80 hover:text-foreground bg-muted hover:bg-accent px-3 py-1.5 rounded-lg transition-colors border border-input hover:border-border-strong">
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+              className="flex items-center gap-1.5 text-xs text-foreground/80 hover:text-foreground bg-muted hover:bg-accent px-3 py-1.5 rounded-lg transition-colors border border-input hover:border-border-strong press">
+              <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                 <polyline points="7 10 12 15 17 10"/>
                 <line x1="12" y1="15" x2="12" y2="3"/>
@@ -320,30 +224,29 @@ export default function SendHistoryLog(_props: SendHistoryLogProps) {
       {/* Filters */}
       <div className="flex items-center gap-2 px-5 py-2 border-b border-border flex-shrink-0 flex-wrap">
         {/* Search */}
-        <div className="relative">
-          <svg width="12" height="12" className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
-            viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
-          </svg>
-          <input value={filterSearch} onChange={e => { setFilterSearch(e.target.value); setPage(0); }}
-            placeholder={tr('Tên, SĐT, UID, nội dung...')}
-            className="bg-muted border border-input rounded-full pl-7 pr-3 py-1.5 text-xs text-foreground placeholder-subtle-foreground focus:outline-none focus:border-blue-500 w-44" />
-        </div>
+        <Input controlSize="sm" value={filterSearch} onChange={e => { setFilterSearch(e.target.value); setPage(0); }}
+          placeholder={tr('Tên, SĐT, UID, nội dung...')}
+          leftIcon={
+            <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            </svg>
+          }
+          wrapperClassName="w-44" />
 
         {/* Campaign autocomplete */}
         <div ref={campaignInputRef} className="relative">
-          <div className="flex items-center bg-muted border border-input rounded-full overflow-hidden focus-within:border-blue-500 transition-colors">
-            <input value={filterCampaignName}
-              onChange={e => handleCampaignInput(e.target.value)}
-              onFocus={() => { if (filterCampaignName.trim()) setShowSuggestions(true); }}
-              placeholder={tr('Tên chiến dịch...')}
-              className="bg-transparent pl-3 pr-1 py-1.5 text-xs text-foreground placeholder-subtle-foreground focus:outline-none w-36" />
-            {filterCampaignName && (
-              <button onClick={clearCampaignFilter} className="pr-2.5 text-muted-foreground hover:text-foreground text-xs flex-shrink-0">✕</button>
-            )}
-          </div>
+          <Input controlSize="sm" value={filterCampaignName}
+            onChange={e => handleCampaignInput(e.target.value)}
+            onFocus={() => { if (filterCampaignName.trim()) setShowSuggestions(true); }}
+            placeholder={tr('Tên chiến dịch...')}
+            className="rounded-full"
+            wrapperClassName="w-36"
+            rightSlot={filterCampaignName ? (
+              <button type="button" onClick={clearCampaignFilter} aria-label={tr('Xoá')}
+                className="text-muted-foreground hover:text-foreground text-xs">✕</button>
+            ) : undefined} />
           {showSuggestions && suggestions.length > 0 && (
-            <div className="absolute top-full left-0 mt-1 bg-card border border-input rounded-xl shadow-xl z-50 min-w-[200px] max-h-48 overflow-y-auto">
+            <div className="absolute top-full left-0 mt-1 bg-card border border-input rounded-xl shadow-xl z-50 min-w-[12.5rem] max-h-48 overflow-y-auto">
               {suggestions.map(c => (
                 <button key={c.id} onClick={() => selectCampaign(c)}
                   className="w-full text-left px-3 py-2 text-xs text-foreground hover:bg-muted transition-colors truncate"><CampaignIcon className="w-4 h-4 inline" /> {c.name}
@@ -352,7 +255,7 @@ export default function SendHistoryLog(_props: SendHistoryLogProps) {
             </div>
           )}
           {showSuggestions && filterCampaignName.trim() && suggestions.length === 0 && (
-            <div className="absolute top-full left-0 mt-1 bg-card border border-input rounded-xl shadow-xl z-50 px-3 py-2 min-w-[200px]">
+            <div className="absolute top-full left-0 mt-1 bg-card border border-input rounded-xl shadow-xl z-50 px-3 py-2 min-w-[12.5rem]">
               <p className="text-xs text-muted-foreground">{tr('Không tìm thấy chiến dịch')}</p>
             </div>
           )}
@@ -361,11 +264,11 @@ export default function SendHistoryLog(_props: SendHistoryLogProps) {
         {/* Date range */}
         <div className="flex items-center gap-1 text-xs text-muted-foreground">
           <span className="flex-shrink-0">{tr('Từ')}</span>
-          <DateInputVN value={dateFrom} onChange={e => { setDateFrom(e.target.value); setPage(0); }}
-            className="bg-muted border border-input rounded-lg px-2 py-1 text-xs text-foreground focus:outline-none focus:border-blue-500 w-32" />
+          <DateInput controlSize="sm" value={dateFrom} onChange={e => { setDateFrom(e.target.value); setPage(0); }}
+            wrapperClassName="w-32" />
           <span className="flex-shrink-0">→</span>
-          <DateInputVN value={dateTo} onChange={e => { setDateTo(e.target.value); setPage(0); }}
-            className="bg-muted border border-input rounded-lg px-2 py-1 text-xs text-foreground focus:outline-none focus:border-blue-500 w-32" />
+          <DateInput controlSize="sm" value={dateTo} onChange={e => { setDateTo(e.target.value); setPage(0); }}
+            wrapperClassName="w-32" />
           {(dateFrom || dateTo) && (
             <button onClick={() => { setDateFrom(''); setDateTo(''); setPage(0); }}
               className="text-muted-foreground hover:text-foreground text-xs" title={tr('Xóa lọc ngày')}>✕</button>
@@ -373,25 +276,25 @@ export default function SendHistoryLog(_props: SendHistoryLogProps) {
         </div>
 
         {/* Status filter */}
-        <select
+        <Select controlSize="sm"
           value={filterStatus}
           onChange={e => { setFilterStatus(e.target.value as typeof filterStatus); setPage(0); }}
-          className="bg-muted border border-input rounded-full text-xs text-foreground/80 px-2.5 py-1.5 focus:outline-none focus:border-blue-500 flex-shrink-0">
+ wrapperClassName="flex-shrink-0">
           <option value="all">{tr('Tất cả trạng thái')}</option>
           <option value="sent">{tr('✓ Đã gửi')}</option>
           <option value="failed">{tr('✕ Lỗi')}</option>
-        </select>
+        </Select>
 
         {/* Send type filter */}
-        <select
+        <Select controlSize="sm"
           value={filterSendType}
           onChange={e => { setFilterSendType(e.target.value as typeof filterSendType); setPage(0); }}
-          className="bg-muted border border-input rounded-full text-xs text-foreground/80 px-2.5 py-1.5 focus:outline-none focus:border-blue-500 flex-shrink-0">
+ wrapperClassName="flex-shrink-0">
           <option value="all">{tr('Tất cả loại')}</option>
           <option value="message"><ChatIcon className="w-4 h-4 inline" /> Tin nhắn</option>
           {supportsZaloCampaignActions && <option value="friend_request"><UserCheckIcon className="w-4 h-4 inline" /> Kết bạn</option>}
           {supportsZaloCampaignActions && <option value="invite_to_group"><UsersIcon className="w-4 h-4 inline" /> Mời nhóm</option>}
-        </select>
+        </Select>
 
         <span className="ml-auto text-xs text-muted-foreground">{trx('{{count}} kết quả', { count: filtered.length })}</span>
       </div>
@@ -402,7 +305,7 @@ export default function SendHistoryLog(_props: SendHistoryLogProps) {
           <div className="p-5 space-y-2">{[...Array(8)].map((_, i) => <div key={i} className="h-9 bg-muted/50 rounded animate-pulse" />)}</div>
         ) : paged.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-muted-foreground py-16">
-            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="mb-3 opacity-40">
+            <svg width="2.5rem" height="2.5rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="mb-3 opacity-40">
               <path d="M9 12h6m-6 4h6m2 5H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5.586a1 1 0 0 1 .707.293l5.414 5.414a1 1 0 0 1 .293.707V19a2 2 0 0 1-2 2z"/>
             </svg>
             <p className="text-sm">{tr('Không có lịch sử gửi')}</p>
@@ -414,7 +317,7 @@ export default function SendHistoryLog(_props: SendHistoryLogProps) {
         ) : (
           <>
             {/* Column headers - added debug col at end */}
-            <div className="grid grid-cols-[1fr_2fr_1fr_90px_80px_28px] gap-2 px-5 py-2 text-[11px] text-muted-foreground border-b border-border sticky top-0 bg-card z-10">
+            <div className="grid grid-cols-[1fr_2fr_1fr_6.5rem_6.5rem_1.75rem] gap-2 px-5 py-2 text-11 text-muted-foreground border-b border-border sticky top-0 bg-card z-10">
               <span>{tr('Người nhận')}</span>
               <span>{tr('Nội dung')}</span>
               <span>{tr('Chiến dịch')}</span>
@@ -431,7 +334,7 @@ export default function SendHistoryLog(_props: SendHistoryLogProps) {
               const phone = log.phone ? formatPhone(log.phone) : '';
               return (
                 <div key={log.id}
-                  className={`grid grid-cols-[1fr_2fr_1fr_90px_80px_28px] gap-2 px-5 py-2.5 border-b border-border/50 text-xs hover:bg-card/50 transition-colors group ${
+                  className={`grid grid-cols-[1fr_2fr_1fr_6.5rem_6.5rem_1.75rem] gap-2 px-5 py-2.5 border-b border-border/50 text-xs hover:bg-card/50 transition-colors group ${
                     log.status === 'failed' ? 'bg-red-500/5' : ''
                   }`}>
                   {/* Recipient */}
@@ -439,23 +342,32 @@ export default function SendHistoryLog(_props: SendHistoryLogProps) {
                     <div className="flex items-center gap-1.5">
                       <p className="text-foreground/80 truncate font-medium">{recipientName}</p>
                       {log.contact_type === 'group' && (
-                        <span className="text-[9px] text-purple-400 flex-shrink-0 bg-purple-400/10 px-1 rounded">{tr('nhóm')}</span>
+                        <span className="text-9 text-purple-400 flex-shrink-0 bg-purple-400/10 px-1 rounded">{tr('nhóm')}</span>
                       )}
                       {log.channel?.startsWith('telegram') && (
-                        <span className="text-[9px] text-sky-400 flex-shrink-0 bg-sky-400/10 px-1 rounded">Telegram</span>
+                        <span className="text-9 text-sky-400 flex-shrink-0 bg-sky-400/10 px-1 rounded">Telegram</span>
+                      )}
+                      {log.channel === 'facebook' && (
+                        <span className="text-9 text-blue-400 flex-shrink-0 bg-blue-400/10 px-1 rounded">Messenger</span>
+                      )}
+                      {log.channel === 'whatsapp' && (
+                        <span className="text-9 text-green-400 flex-shrink-0 bg-green-400/10 px-1 rounded">WhatsApp</span>
+                      )}
+                      {log.channel === 'instagram' && (
+                        <span className="text-9 text-pink-400 flex-shrink-0 bg-pink-400/10 px-1 rounded">Instagram</span>
                       )}
                     </div>
                     {phone
-                      ? <p className="text-muted-foreground text-[11px] font-mono truncate">{phone}</p>
+                      ? <p className="text-muted-foreground text-11 font-mono truncate">{phone}</p>
                       : log.contact_id && log.contact_id !== log.display_name
-                        ? <p className="text-muted-foreground font-mono text-[11px] truncate">{log.contact_id}</p>
+                        ? <p className="text-muted-foreground font-mono text-11 truncate">{log.contact_id}</p>
                         : null
                     }
                   </div>
                   {/* Message */}
                   <div className="min-w-0">
-                    <p className="text-foreground truncate">{log.message}</p>
-                    {log.error && <p className="text-red-400 text-[11px] truncate">⚠ {log.error}</p>}
+                    <p className="text-foreground truncate"><StyledLogText log={log} /></p>
+                    {log.error && <p className="text-red-400 text-11 truncate">⚠ {log.error}</p>}
                   </div>
                   {/* Campaign */}
                   <span className="text-muted-foreground truncate self-center">
@@ -464,11 +376,11 @@ export default function SendHistoryLog(_props: SendHistoryLogProps) {
                   {/* Send type badge - 3 types only */}
                   <span className="flex-shrink-0 self-center">
                     {sendType === 'friend_request' ? (
-                      <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-purple-500/20 text-purple-400 border border-purple-500/30">{trx('<0/> Kết bạn', { 0: <UserCheckIcon className="w-4 h-4 inline" /> })}</span>
+                      <span className="text-11 px-1.5 py-0.5 rounded-full bg-purple-500/20 text-purple-400 border border-purple-500/30">{trx('<0/> Kết bạn', { 0: <UserCheckIcon className="w-4 h-4 inline" /> })}</span>
                     ) : sendType === 'invite_to_group' ? (
-                      <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-orange-500/20 text-orange-400 border border-orange-500/30">{trx('<0/> Mời nhóm', { 0: <UsersIcon className="w-4 h-4 inline" /> })}</span>
+                      <span className="text-11 px-1.5 py-0.5 rounded-full bg-orange-500/20 text-orange-400 border border-orange-500/30">{trx('<0/> Mời nhóm', { 0: <UsersIcon className="w-4 h-4 inline" /> })}</span>
                     ) : (
-                      <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-blue-500/20 text-blue-400 border border-blue-500/30">{trx('<0/> Tin nhắn', { 0: <ChatIcon className="w-4 h-4 inline" /> })}</span>
+                      <span className="text-11 px-1.5 py-0.5 rounded-full bg-blue-500/20 text-blue-400 border border-blue-500/30">{trx('<0/> Tin nhắn', { 0: <ChatIcon className="w-4 h-4 inline" /> })}</span>
                     )}
                   </span>
                   {/* Status + time */}
@@ -481,15 +393,15 @@ export default function SendHistoryLog(_props: SendHistoryLogProps) {
                         <button
                             onClick={() => setDebugLog(log)}
                             title={tr('Xem data request / response')}
-                            className="transition-opacity w-5 h-5 rounded flex items-center justify-center text-muted-foreground hover:text-blue-400 hover:bg-blue-500/10">
-                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                            className="transition-opacity w-5 h-5 rounded flex items-center justify-center text-muted-foreground hover:text-blue-400 hover:bg-blue-500/10 press-sm">
+                          <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                             <polyline points="16 18 22 12 16 6"/>
                             <polyline points="8 6 2 12 8 18"/>
                           </svg>
                         </button>
                       </span>
                     </div>
-                    <span className="text-[11px] text-muted-foreground">{fmt(log.sent_at)}</span>
+                    <span className="text-11 text-muted-foreground">{fmt(log.sent_at)}</span>
                   </div>
                 </div>
               );
@@ -502,10 +414,10 @@ export default function SendHistoryLog(_props: SendHistoryLogProps) {
       {totalPages > 1 && (
         <div className="flex items-center justify-center gap-2 px-4 py-2.5 border-t border-border flex-shrink-0">
           <button disabled={page === 0} onClick={() => setPage(p => p - 1)}
-            className="px-2.5 py-1 rounded-lg bg-muted text-xs text-foreground/80 hover:bg-accent disabled:opacity-40">‹</button>
+            className="px-2.5 py-1 rounded-lg bg-muted text-xs text-foreground/80 hover:bg-accent disabled:opacity-40 press">‹</button>
           <span className="text-xs text-muted-foreground">{page + 1} / {totalPages}</span>
           <button disabled={page >= totalPages - 1} onClick={() => setPage(p => p + 1)}
-            className="px-2.5 py-1 rounded-lg bg-muted text-xs text-foreground/80 hover:bg-accent disabled:opacity-40">›</button>
+            className="px-2.5 py-1 rounded-lg bg-muted text-xs text-foreground/80 hover:bg-accent disabled:opacity-40 press">›</button>
         </div>
       )}
     </div>

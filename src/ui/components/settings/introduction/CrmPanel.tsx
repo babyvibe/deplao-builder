@@ -1,6 +1,6 @@
 import React from 'react';
 import {
-  AlertIcon, CalendarIcon, CampaignIcon, ChatIcon, ClockIcon, CloudIcon, DatabaseIcon, EditIcon, GiftIcon,
+  AlertIcon, CalendarIcon, CampaignIcon, ChatIcon, ClockIcon, CloudIcon, EditIcon, GiftIcon,
   HardDriveIcon, ImageIcon, InfoIcon, SearchIcon, ShieldIcon, ShuffleIcon, TagIcon, TrendingUpIcon, UserPlusIcon,
   UsersIcon,
 } from '@/components/common/icons';
@@ -12,8 +12,8 @@ import { trx } from '@/lib/i18n/trx';
 function Tile({ icon, title, desc }: { icon: React.ReactNode; title: string; desc: string }) {
   return (
     <div className="bg-muted rounded-lg px-2.5 py-2">
-      <p className="flex items-center gap-1.5 text-foreground text-[11px] font-semibold">{icon}{title}</p>
-      <p className="text-muted-foreground text-[11px] mt-0.5 leading-relaxed">{desc}</p>
+      <p className="flex items-center gap-1.5 text-foreground text-11 font-semibold">{icon}{title}</p>
+      <p className="text-muted-foreground text-11 mt-0.5 leading-relaxed">{desc}</p>
     </div>
   );
 }
@@ -24,8 +24,8 @@ function Note({ tone = 'info', title, children }: { tone?: 'info' | 'warning'; t
   const head = tone === 'warning' ? 'text-warning' : 'text-primary';
   return (
     <div className={`border rounded-lg px-3 py-2 space-y-1.5 ${box}`}>
-      {title && <p className={`flex items-center gap-1.5 text-[11px] font-semibold ${head}`}>{title}</p>}
-      <div className="text-foreground/80 text-[11px] leading-relaxed">{children}</div>
+      {title && <p className={`flex items-center gap-1.5 text-11 font-semibold ${head}`}>{title}</p>}
+      <div className="text-foreground/80 text-11 leading-relaxed">{children}</div>
     </div>
   );
 }
@@ -43,8 +43,9 @@ export function CrmPanel() {
         </Note>
         <BulletList items={[
           tr('<strong class="text-foreground">Zalo:</strong> Tìm kiếm · Liên hệ · Nhóm · Lời mời · Chiến dịch · Lịch sử'),
+          tr('<strong class="text-foreground">WhatsApp, Instagram:</strong> Liên hệ · Nhóm · Chiến dịch · Lịch sử'),
           tr('<strong class="text-foreground">Telegram (tài khoản cá nhân và Bot):</strong> Liên hệ · Nhóm · Chiến dịch · Lịch sử'),
-          tr('<strong class="text-foreground">Facebook:</strong> Liên hệ · Quét dữ liệu · Lịch sử quét · Thống kê'),
+          tr('<strong class="text-foreground">Facebook:</strong> Liên hệ'),
           tr('<strong class="text-foreground">Tìm kiếm</strong> (Zalo): nhập số điện thoại để tìm người dùng và gửi kết bạn; bên dưới có danh sách Gợi ý kết bạn'),
           tr('<strong class="text-foreground">Lời mời</strong> (Zalo): lời mời kết bạn Nhận được / Đã gửi - chấp nhận, từ chối hoặc huỷ; chấm đỏ báo có lời mời mới'),
         ]} />
@@ -93,7 +94,7 @@ export function CrmPanel() {
         </Paragraph>
         <div className="grid grid-cols-2 gap-2">
           <div className="bg-muted rounded-lg p-2.5 space-y-1.5">
-            <p className="flex items-center gap-1.5 text-foreground text-[11px] font-semibold">{trx('<0/> Nhãn Zalo', { 0: <CloudIcon className="w-3.5 h-3.5" /> })}</p>
+            <p className="flex items-center gap-1.5 text-foreground text-11 font-semibold">{trx('<0/> Nhãn Zalo', { 0: <CloudIcon className="w-3.5 h-3.5" /> })}</p>
             <BulletList items={[
               tr('Đồng bộ hai chiều với Zalo: gán trong app thì hiện trên Zalo điện thoại và ngược lại'),
               tr('Mỗi hội thoại chỉ gắn được 1 nhãn Zalo'),
@@ -102,10 +103,10 @@ export function CrmPanel() {
             ]} />
           </div>
           <div className="bg-muted rounded-lg p-2.5 space-y-1.5">
-            <p className="flex items-center gap-1.5 text-foreground text-[11px] font-semibold">{trx('<0/> Nhãn Local (khuyến nghị)', { 0: <HardDriveIcon className="w-3.5 h-3.5" /> })}</p>
+            <p className="flex items-center gap-1.5 text-foreground text-11 font-semibold">{trx('<0/> Nhãn Local (khuyến nghị)', { 0: <HardDriveIcon className="w-3.5 h-3.5" /> })}</p>
             <BulletList items={[
               tr('Không giới hạn số nhãn; một hội thoại gắn được nhiều nhãn'),
-              tr('Dùng chung cho nhiều tài khoản Zalo, Facebook, Telegram'),
+              tr('Dùng chung cho nhiều tài khoản Zalo, Facebook, WhatsApp, Instagram, Telegram'),
               tr('Tuỳ chỉnh màu, emoji, thứ tự, phím tắt'),
               tr('Chỉ có trong Deplao, không hiện trên điện thoại'),
             ]} />
@@ -175,21 +176,6 @@ export function CrmPanel() {
       </Card>
 
       <Card>
-        <SectionTitle>{trx('<0/> Quét dữ liệu Facebook', { 0: <DatabaseIcon className="w-4 h-4 inline" /> })}</SectionTitle>
-        <Paragraph>
-          {trx('Với tài khoản Facebook, CRM có tab <0>Quét dữ liệu</0>: mỗi phiên quét là một tab (đổi tên, lưu trữ được), dữ liệu được giữ lại để xem tiếp.', { 0: <strong className="text-foreground" /> })}
-        </Paragraph>
-        <BulletList items={[
-          tr('<strong class="text-foreground">Loại quét:</strong> Thành viên nhóm · Nhóm theo từ khóa · Fanpage theo từ khóa · Bình luận bài viết · Bài viết theo từ khóa'),
-          tr('Nhập link hoặc từ khoá (thành viên nhóm và bình luận nhập được nhiều link cùng lúc); bộ lọc tuỳ loại: năm, gần đây, công khai, sắp xếp / lọc bình luận, chỉ bình luận có SĐT'),
-          tr('Kết quả xem dạng bảng và <strong class="text-foreground">Xuất Excel</strong>; tab Lịch sử quét ghi lại từng lần quét, tab Thống kê tổng hợp số dữ liệu và tỷ lệ thành công'),
-        ]} />
-        <Note tone="warning" title={<>{trx('<0/> Nên dùng tài khoản phụ', { 0: <AlertIcon className="w-3.5 h-3.5" /> })}</>}>
-          {tr('Facebook có thể phát hiện việc quét dữ liệu; tài khoản chính dễ bị đăng xuất, checkpoint hoặc mất ổn định.')}
-        </Note>
-      </Card>
-
-      <Card>
         <SectionTitle>{trx('<0/> Chiến dịch gửi hàng loạt', { 0: <CampaignIcon className="w-4 h-4 inline" /> })}</SectionTitle>
         <Paragraph>
           {trx('CRM → <0>Chiến dịch</0>: gửi tin nhắn, kết bạn hoặc mời vào nhóm cho cả danh sách khách, chạy nền theo hàng đợi có giãn cách và giới hạn mỗi ngày.', { 0: <strong className="text-foreground" /> })}
@@ -206,6 +192,8 @@ export function CrmPanel() {
         </div>
         <BulletList items={[
           tr('<strong class="text-foreground">Zalo:</strong> đủ 4 loại chiến dịch'),
+          tr('<strong class="text-foreground">WhatsApp:</strong> loại Tin nhắn; gửi chữ rồi ảnh, chọn gộp thì chữ thành chú thích ảnh đầu tiên (tối đa 1024 ký tự). Theo SĐT: app kiểm tra số có dùng WhatsApp không, số không có chỉ bị bỏ qua. Bị WhatsApp khoá tạm thì chiến dịch tự dừng.'),
+          tr('<strong class="text-foreground">Instagram:</strong> loại Tin nhắn; ảnh gửi trước, chữ gửi thành tin riêng, không gửi được file. Instagram yêu cầu xác minh hoặc giới hạn tốc độ thì chiến dịch tự dừng.'),
           tr('<strong class="text-foreground">Telegram và Telegram Bot:</strong> loại Tin nhắn (không có định dạng chữ kiểu Zalo); chọn người nhận từ danh bạ, nhãn Local, UID hoặc thành viên nhóm (không có Theo SĐT và nhãn Zalo); Bot chỉ gửi được tới chat bot đã biết hoặc nhóm bot đang tham gia'),
           tr('<strong class="text-foreground">Facebook:</strong> chưa hỗ trợ chiến dịch'),
         ]} />
@@ -235,8 +223,8 @@ export function CrmPanel() {
           tr('<strong class="text-foreground">Danh sách chiến dịch:</strong> tìm theo tên, lọc Nháp · Đang chạy · Tạm dừng · Hoàn thành; mỗi thẻ có thanh tiến độ đã gửi / tổng và số lỗi'),
           tr('<strong class="text-foreground">Menu ⋯</strong> trên thẻ: Bắt đầu / Tạm dừng / Tiếp tục, Nhân bản (Chỉ clone template hoặc Clone giống hệt kèm danh sách khách), Xóa chiến dịch'),
           tr('<strong class="text-foreground">Nhân bản sang nhiều tài khoản:</strong> ở ô Tài khoản nhận bản sao chọn một hay nhiều tài khoản cùng kênh (tìm theo tên, SĐT), mỗi tài khoản nhận một bản nháp. Mã người nhận và nhóm chỉ dùng được ở tài khoản gốc, nên tài khoản khác chỉ nhận người nhận có SĐT (Zalo) và cần chọn lại nhóm mời'),
-          tr('<strong class="text-foreground">Màn chi tiết:</strong> giãn cách, giờ chạy mỗi ngày, giới hạn/ngày; 4 ô Tổng liên hệ · Đã gửi · Đang chờ · Lỗi và thanh Đã xử lý x/y (kèm Hôm nay a/b khi có giới hạn) cập nhật ngay khi gửi'),
-          tr('<strong class="text-foreground">Danh sách liên hệ</strong> của chiến dịch: tìm tên / UID / SĐT, lọc Tất cả · Chờ gửi · Đã gửi · Lỗi, xem lỗi và giờ gửi từng người, xuất CSV'),
+          tr('<strong class="text-foreground">Màn chi tiết</strong> có 4 tab. <strong class="text-foreground">Tổng quan</strong>: 4 ô Tổng liên hệ · Đã gửi · Đang chờ · Lỗi, thanh Đã xử lý x/y (kèm Hôm nay a/b khi có giới hạn) và Hiệu quả tin đã gửi, cập nhật ngay khi gửi'),
+          tr('<strong class="text-foreground">Danh sách gửi</strong>: tìm tên / UID / SĐT, lọc Tất cả · Chờ gửi · Đã gửi · Lỗi, xem lỗi và giờ gửi từng người, xuất CSV. <strong class="text-foreground">Nội dung gửi</strong>: xem trước và Ảnh kèm chữ. <strong class="text-foreground">Log gửi tin</strong>: từng lần gửi của chiến dịch, gồm giờ, nội dung, lỗi'),
           tr('<strong class="text-foreground">Hiệu quả tin đã gửi:</strong> Đã nhận · Đã xem · Đã phản hồi (kèm %), nút Cập nhật; mỗi người nhận hiện mức cao nhất đã đạt. Lọc <strong class="text-foreground">Đã phản hồi · Đã xem, chưa phản hồi · Chưa xem · Chưa nhận</strong>, rồi bấm <strong class="text-foreground">Tạo chiến dịch từ N liên hệ</strong> để gửi tiếp đúng nhóm khách (chiến dịch nháp, chép nội dung để bạn sửa). Đã xem tính cả khách đã trả lời; Zalo chỉ báo đã xem khi người nhận bật trạng thái Đã xem, Telegram không báo đã nhận, Deplao cần đang mở để nhận các báo này'),
           tr('<strong class="text-foreground">Hỗn hợp:</strong> người nhận có hành động lỗi (vd đã nhắn tin nhưng kết bạn lỗi) hiện <strong class="text-foreground">Gửi một phần</strong> kèm hành động lỗi và có bộ lọc Lỗi một phần; mọi hành động đều lỗi thì hiện Lỗi'),
           tr('<strong class="text-foreground">Tab Lịch sử:</strong> nhật ký gửi của mọi chiến dịch, lọc theo chiến dịch, khoảng ngày, trạng thái, loại gửi (Tin nhắn / Kết bạn / Mời nhóm); bấm một dòng để xem chi tiết; Xuất CSV'),

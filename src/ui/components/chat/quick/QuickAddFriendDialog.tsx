@@ -85,6 +85,7 @@ export default function QuickAddFriendDialog({ account, onClose, onOpenConversat
 
   const sendZaloRequest = async () => {
     if (!found) return;
+    if (greeting.length > 150) { setError(tr('Lời nhắn tối đa 150 ký tự')); return; }
     setBusy(true); setError('');
     try {
       const res: any = await ipc.zalo?.sendFriendRequest({ auth: buildZaloAuth(account, account.zalo_id), userId: found.id, msg: greeting.trim() || DEFAULT_GREETING });
@@ -150,12 +151,10 @@ export default function QuickAddFriendDialog({ account, onClose, onOpenConversat
           <label htmlFor="quick-friend-query" className="text-xs font-medium text-muted-foreground">
             {isZalo ? tr('Số điện thoại') : tr('Số điện thoại hoặc @tên người dùng')}
           </label>
-          <div className="relative">
-            <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-subtle-foreground" />
-            <Input id="quick-friend-query" autoFocus value={query} onChange={e => reset(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter' && !found) void (isZalo ? searchZalo() : addTelegram()); }}
-              placeholder={isZalo ? '0912 345 678' : tr('0912 345 678 hoặc @ten_nguoi_dung')} className="pl-8" inputMode={isZalo ? 'tel' : 'text'} />
-          </div>
+          <Input id="quick-friend-query" autoFocus value={query} onChange={e => reset(e.target.value)}
+            leftIcon={<SearchIcon className="size-3.5" />}
+            onKeyDown={e => { if (e.key === 'Enter' && !found) void (isZalo ? searchZalo() : addTelegram()); }}
+            placeholder={isZalo ? '0912 345 678' : tr('0912 345 678 hoặc @ten_nguoi_dung')} inputMode={isZalo ? 'tel' : 'text'} />
         </div>
 
         {!isZalo && !found && (
@@ -176,7 +175,7 @@ export default function QuickAddFriendDialog({ account, onClose, onOpenConversat
         {isZalo && found && !found.isFriend && !found.requested && (
           <div className="space-y-1.5">
             <label htmlFor="quick-friend-greeting" className="text-xs font-medium text-muted-foreground">{tr('Lời nhắn kèm lời mời')}</label>
-            <Textarea id="quick-friend-greeting" value={greeting} maxLength={150} onChange={e => setGreeting(e.target.value)} className="min-h-[72px]" />
+            <Textarea id="quick-friend-greeting" value={greeting} limit={150} onChange={e => setGreeting(e.target.value)} className="min-h-[4.5rem]" />
           </div>
         )}
 

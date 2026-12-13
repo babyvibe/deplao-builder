@@ -102,19 +102,19 @@ export default function ZaloHiddenPinSection({ accountId }: { accountId: string 
           ? (error ? tr('Không rõ') : tr('Đang đọc...'))
           : status.hasPin ? tr('Đã đặt mã PIN · {{hiddenCount}} hội thoại đang ẩn', { hiddenCount: status.hiddenCount }) : tr('Chưa đặt mã PIN')}
       </p>
-      <p className="text-[11px] leading-4 text-muted-foreground">
+      <p className="text-11 leading-4 text-muted-foreground">
         {tr('Chuột phải một hội thoại Zalo → "Ẩn hội thoại". Gõ đúng 4 số PIN vào ô tìm kiếm để xem; PIN dùng chung với app Zalo.')}
       </p>
-      {error && <p role="alert" className="text-[11px] text-destructive">{error}</p>}
+      {error && <p role="alert" className="text-11 text-destructive">{error}</p>}
       {status !== null && (
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={() => void openDialog()} disabled={resetting}
-            className="rounded-lg border border-input px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50">
+            className="rounded-lg border border-input px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50 press">
             {status.hasPin ? tr('Đổi mã PIN') : tr('Đặt mã PIN')}
           </button>
           {status.hasPin && (
             <button type="button" onClick={() => void resetPin()} disabled={resetting}
-              className="rounded-lg px-2 py-1.5 text-xs font-medium text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-50">
+              className="rounded-lg px-2 py-1.5 text-xs font-medium text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-50 press">
               {resetting ? tr('Đang đặt lại...') : tr('Quên mã PIN? Đặt lại')}
             </button>
           )}

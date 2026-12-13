@@ -14,11 +14,11 @@ export function LoadOlderButton({ handleLoadMore, loadError, loadingMore }: Load
       <button
         onClick={handleLoadMore}
         disabled={loadingMore}
-        className={`text-xs px-4 py-2 rounded-full shadow-md transition-all disabled:opacity-50 flex items-center gap-2 ${
+        className={`text-xs px-4 py-2 rounded-full shadow-md transition-[color,background-color,border-color,opacity,transform,box-shadow] disabled:opacity-50 flex items-center gap-2 ${
           loadError
             ? 'bg-red-800 text-red-200 hover:bg-red-700'
             : 'bg-muted text-foreground hover:bg-accent hover:scale-105'
-        }`}
+        } press`}
       >
         {loadingMore ? (
           <>
@@ -27,7 +27,7 @@ export function LoadOlderButton({ handleLoadMore, loadError, loadingMore }: Load
           </>
         ) : loadError ? (
           <>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <circle cx="12" cy="12" r="10"/>
               <line x1="12" y1="8" x2="12" y2="12"/>
               <line x1="12" y1="16" x2="12.01" y2="16"/>
@@ -36,7 +36,7 @@ export function LoadOlderButton({ handleLoadMore, loadError, loadingMore }: Load
           </>
         ) : (
           <>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <polyline points="18 15 12 9 6 15"/>
             </svg>
             <span>{tr('Tải tin nhắn cũ hơn')}</span>

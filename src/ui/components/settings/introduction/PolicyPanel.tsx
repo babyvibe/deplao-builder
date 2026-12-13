@@ -4,15 +4,15 @@ import { FileTextIcon } from '@/components/common/icons';
 import { BulletList, Card, Paragraph, SectionTitle } from './introUi';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { GITHUB_ISSUES_URL, linkLabel } from '@/lib/app/appLinks';
 
-const ISSUES_URL = 'https://github.com/babyvibe/deplao-builder/issues';
 
 export function PolicyPanel() {
   return (
     <div className="space-y-4">
       <div className="bg-primary/5 border border-primary/30 rounded-xl p-4">
         <p className="text-primary text-xs font-semibold mb-1">{trx('<0/> Chính sách sử dụng & Tuyên bố miễn trách nhiệm pháp lý', { 0: <FileTextIcon className="w-4 h-4 inline" /> })}</p>
-        <p className="text-muted-foreground text-[11px]">{tr('Phiên bản 1.0 - có hiệu lực từ ngày 01/01/2025')}</p>
+        <p className="text-muted-foreground text-11">{tr('Phiên bản 1.0 - có hiệu lực từ ngày 01/01/2025')}</p>
       </div>
 
       <Card>
@@ -60,11 +60,11 @@ export function PolicyPanel() {
       <Card>
         <SectionTitle>{tr('5. Liên hệ & Báo lỗi')}</SectionTitle>
         <BulletList items={[
-          tr('Báo lỗi, góp ý hoặc cần hỗ trợ: <strong class="text-foreground">github.com/babyvibe/deplao-builder/issues</strong>'),
+          tr('Báo lỗi, góp ý hoặc cần hỗ trợ: <strong class="text-foreground">{{url}}</strong>', { url: linkLabel(GITHUB_ISSUES_URL) }),
         ]} />
         <button
-          onClick={() => ipc.shell?.openExternal(ISSUES_URL)}
-          className="text-[11px] text-primary hover:underline text-left"
+          onClick={() => ipc.shell?.openExternal(GITHUB_ISSUES_URL)}
+          className="text-11 text-primary hover:underline text-left"
         >
           {tr('Mở trang Issues trên GitHub →')}
         </button>

@@ -4,6 +4,8 @@
  * Default (text first, no merge) keeps the old send method:
  *   Zalo: text message (markup + @all) → 500 ms → one send of all images → videos → files;
  *   Telegram: text message → each image one by one → videos → files.
+ *   WhatsApp: text → images (an album: separate media messages in order) → videos → documents; "gộp" puts the text as the caption of the first image.
+ *   Instagram: images → text (media has no caption, so the text is always its own message after the images) → videos; no documents.
  */
 import * as fs from 'fs';
 import * as path from 'path';
@@ -13,6 +15,8 @@ import { parseMarkup } from './message-markup';
 import * as TelegramUser from '../telegram/TelegramUserListener';
 import * as TelegramBot from '../telegram/bot/TelegramBotChannelService';
 import FacebookSendService from '../facebook/send/FacebookSendService';
+import * as WhatsAppSend from '../whatsapp/send';
+import * as InstagramSend from '../instagram/send';
 import {
   COMBINE_FALLBACK_LABEL,
   planBlockSend,
@@ -32,7 +36,7 @@ export interface CampaignContentBlock {
 }
 
 export interface CampaignSendTarget {
-  /** 'zalo' | 'facebook' | 'telegram_user' | 'telegram_bot' */
+  /** 'zalo' | 'facebook' | 'telegram_user' | 'telegram_bot' | 'whatsapp' | 'instagram' */
   channel: string;
   accountId: string;
   threadId: string;
@@ -45,6 +49,9 @@ export interface CampaignSendTarget {
 
 /** Pause between two sends of the same block on Zalo (as before: text → 500 ms → images). */
 const ZALO_STEP_GAP_MS = 500;
+
+/** Pause between two sends of the same block on WhatsApp / Instagram (each channel also paces its own sends per account). */
+const WA_IG_STEP_GAP_MS = 500;
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -225,6 +232,44 @@ export async function sendCampaignBlock(
           responses.push(await sendFacebookAttachment(accountId, threadId, typeChat, filePath, 'image', ''));
         }
       }
+    }
+    return responses;
+  }
+
+  if (channel === 'whatsapp') {
+    // WhatsApp: plain text (no Zalo markup, no @all). Bridge errors (BridgeError with a code) are thrown as they are, so the queue can read TEMP_BANNED.
+    for (let index = 0; index < plan.steps.length; index++) {
+      const step = plan.steps[index];
+      if (index > 0) await sleep(WA_IG_STEP_GAP_MS);
+      if (step.kind === 'text') {
+        responses.push(await WhatsAppSend.sendText({ accountId, threadId, text: cleanText }));
+      } else if (step.kind === 'images') {
+        responses.push(await WhatsAppSend.sendAlbum({ accountId, threadId, filePaths: step.images, kind: 'image' }));
+      } else if (step.kind === 'captioned') {
+        responses.push(await WhatsAppSend.sendAlbum({ accountId, threadId, filePaths: step.images, kind: 'image', caption: cleanText }));
+      } else {
+        const list = step.kind === 'videos' ? step.videos : step.files;
+        for (const filePath of list) {
+          responses.push(await WhatsAppSend.sendMedia({ accountId, threadId, filePath, kind: step.kind === 'videos' ? 'video' : 'document' }));
+        }
+      }
+    }
+    return responses;
+  }
+
+  if (channel === 'instagram') {
+    if (files.length > 0) throw new Error(tr('Instagram không gửi được tệp đính kèm'));
+    for (let index = 0; index < plan.steps.length; index++) {
+      const step = plan.steps[index];
+      if (index > 0) await sleep(WA_IG_STEP_GAP_MS);
+      if (step.kind === 'text') {
+        responses.push(await InstagramSend.sendText({ accountId, threadId, text: cleanText }));
+      } else if (step.kind === 'images') {
+        responses.push(await InstagramSend.sendAlbum({ accountId, threadId, filePaths: step.images, kind: 'image' }));
+      } else if (step.kind === 'videos') {
+        for (const filePath of step.videos) responses.push(await InstagramSend.sendMedia({ accountId, threadId, filePath, kind: 'video' }));
+      }
+      // 'captioned' is never planned for Instagram (no caption) and 'files' was refused above
     }
     return responses;
   }

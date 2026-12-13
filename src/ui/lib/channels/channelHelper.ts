@@ -18,6 +18,8 @@ export const CHANNEL = {
   FACEBOOK: 'facebook',
   TELEGRAM_BOT: 'telegram_bot',
   TELEGRAM_USER: 'telegram_user',
+  WHATSAPP: 'whatsapp',
+  INSTAGRAM: 'instagram',
 } as const;
 
 export type ChannelKey = typeof CHANNEL[keyof typeof CHANNEL];
@@ -38,6 +40,14 @@ export function isTelegram(ch?: string): boolean {
 
 export function isTelegramBot(ch?: string): boolean {
   return ch === CHANNEL.TELEGRAM_BOT;
+}
+
+export function isWhatsApp(ch?: string): boolean {
+  return ch === CHANNEL.WHATSAPP;
+}
+
+export function isInstagram(ch?: string): boolean {
+  return ch === CHANNEL.INSTAGRAM;
 }
 
 export function isTelegramUser(ch?: string): boolean {

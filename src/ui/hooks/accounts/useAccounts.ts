@@ -3,6 +3,7 @@ import { useAccountStore, AccountInfo } from '../../store/accounts/accountStore'
 import { useAppStore } from '../../store/app/appStore';
 import ipc, { buildZaloAuth } from '../../lib/ipc';
 import { tr } from '../../../shared/i18n';
+import { showConfirm } from '../../components/common/ConfirmDialog';
 
 /**
  * Hook for managing Zalo accounts: connect, disconnect, reload
@@ -65,7 +66,11 @@ export function useAccounts() {
   /** Delete one account completely */
   const deleteAccount = useCallback(
     async (zaloId: string) => {
-      const confirmed = window.confirm(tr('Bạn có chắc muốn xóa tài khoản này?'));
+      const confirmed = await showConfirm({
+        title: tr('Bạn có chắc muốn xóa tài khoản này?'),
+        confirmText: tr('Xóa tài khoản'),
+        variant: 'danger',
+      });
       if (!confirmed) return;
       try {
         const res = await ipc.login?.removeAccount(zaloId);

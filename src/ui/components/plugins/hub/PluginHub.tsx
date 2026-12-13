@@ -4,27 +4,31 @@
  *    the "Phát triển ứng dụng" (App development) button (next to "Cài ứng dụng" (Install app)) opens a drawer: add dev folder, steps, API/SDK docs.
  *  - API (previously under Settings → API): server, remote access, API keys, logs, advanced settings.
  *  - Webhook: incoming data (previously under Settings → Webhooks) and outgoing events (previously the Webhook tab of the API).
- * Installing from .zip or a dev folder both go through the permission review screen (InstallDialog).
+ * Apps come from the store (GitHub releases), a GitHub link, a .zip or a dev folder; all go through one permission review screen (InstallDialog in StoreInstallHost).
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import ipc, { PluginInfo, PluginInstallPreview, PluginUiContribution } from '@/lib/ipc';
+import ipc, { PluginInfo, PluginUiContribution, StoreApp } from '@/lib/ipc';
 import { useAppStore } from '@/store/app/appStore';
 import { usePluginStore } from '@/store/plugins/pluginStore';
+import { initPluginCatalogStore, usePluginCatalogStore } from '@/store/plugins/pluginCatalogStore';
 import { Spinner } from '@/components/common/PageLoading';
-import { BookIcon, CloseIcon, KeyIcon, PluginIcon, PlusIcon, SearchIcon, SettingsIcon, TerminalIcon, WebhookIcon } from '@/components/common/icons';
-import { Badge, Button, Input } from '@/components/ui';
+import { BookIcon, CloseIcon, FileIcon, KeyIcon, MoreHorizontalIcon, PluginIcon, PlusIcon, SearchIcon, SettingsIcon, StoreIcon, TerminalIcon, WebhookIcon } from '@/components/common/icons';
+import { Badge, Button, DropdownMenu, DropdownMenuItem, Input, SegmentedControl } from '@/components/ui';
+import { useOverlayMotion } from '@/components/ui/dialog';
 import { cn } from '@/lib/cn';
 import { markFeatureSeen, useFeatureSeen } from '@/lib/app/settingsSeenTabs';
-import { OneTimeSecret } from '@/components/settings/api/apiUi';
 import ApiSettings from '@/components/settings/api/ApiSettings';
 import WebhooksSection from '@/components/settings/api/WebhooksSection';
 import PluginAvatar from './PluginAvatar';
 import PluginDetail from './PluginDetail';
 import PluginDevPanel, { openDocs } from './PluginDevPanel';
 import PluginLimitsDialog from './PluginLimitsDialog';
-import { InstallDialog, RUNTIME } from './pluginUi';
+import { RUNTIME } from './pluginUi';
+import PluginStoreView from '../store/PluginStoreView';
+import StoreInstallHost from '../store/StoreInstallHost';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { rem } from '@/lib/app/uiScale';
 
 /** What the app can do: chip on the tile. */
 export function pluginFeatures(p: PluginInfo): string[] {
@@ -41,11 +45,6 @@ export function pluginFeatures(p: PluginInfo): string[] {
 
 type HubSection = 'plugins' | 'api' | 'webhooks';
 
-type Modal =
-  | { kind: 'install'; preview: PluginInstallPreview }
-  | { kind: 'credentials'; name: string; apiKey: string; secret: string; baseUrl: string }
-  | null;
-
 export default function PluginHub() {
   const plugins = usePluginStore(s => s.plugins);
   const pages = usePluginStore(s => s.contributions.pages);
@@ -59,9 +58,18 @@ export default function PluginHub() {
   const setSection = useAppStore(s => s.setPluginHubSection);
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
-  const [modal, setModal] = useState<Modal>(null);
+  const modal = usePluginCatalogStore(s => s.modal);
+  const storeApps = usePluginCatalogStore(s => s.apps);
+  const catalogLoad = usePluginCatalogStore(s => s.load);
+  const storeView = usePluginCatalogStore(s => s.view);
+  const setStoreView = usePluginCatalogStore(s => s.setView);
+  const setFocusId = usePluginCatalogStore(s => s.setFocusId);
+  const setGithubOpen = usePluginCatalogStore(s => s.setGithubDialogOpen);
+  const pickFile = usePluginCatalogStore(s => s.pick);
+  const catalogBusy = usePluginCatalogStore(s => s.busyId);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [limitsOpen, setLimitsOpen] = useState(false);
+  const devMotionRef = useOverlayMotion('drawer-right');
   const [apiState, setApiState] = useState<{ running: boolean; port: number } | null>(null);
   const [webhookState, setWebhookState] = useState<{ inbound: number; outbound: number } | null>(null);
 
@@ -84,6 +92,10 @@ export default function PluginHub() {
     });
     return () => { alive = false; };
   }, [section]);
+
+  // The store listens for download progress and keeps the "update available" hints on installed apps fresh.
+  useEffect(() => initPluginCatalogStore(), []);
+  useEffect(() => { if (section === 'plugins') void catalogLoad(); }, [section, catalogLoad]);
 
   // API is a new feature, Webhook was just moved from Settings: red dot on the card (and on Tools in the rail) until it is opened for the first time.
   const apiSeen = useFeatureSeen('api');
@@ -112,16 +124,10 @@ export default function PluginHub() {
   }, [modal, limitsOpen, detailId, tab, setTab]);
   const pagesOf = (id: string) => pages.filter(pg => pg.pluginId === id);
 
-  const pick = async (kind: 'zip' | 'dev') => {
-    setBusy(`pick-${kind}`);
-    try {
-      const res = kind === 'zip' ? await ipc.plugins!.pickZip() : await ipc.plugins!.pickDevFolder();
-      if (!res.success) { showNotification(res.error || tr('Gói ứng dụng không hợp lệ'), 'error'); return; }
-      if (!res.canceled && res.preview) setModal({ kind: 'install', preview: res.preview });
-    } finally {
-      setBusy(null);
-    }
-  };
+  // Default view: the store while nothing is installed, otherwise the installed apps.
+  const view = storeView ?? (loaded && plugins.length === 0 ? 'store' : 'installed');
+  const updateOf = (id: string): StoreApp | undefined => storeApps.find(a => a.id === id && a.state === 'update');
+  const pick = (kind: 'zip' | 'dev') => { void pickFile(kind); };
 
   const enable = async (p: PluginInfo) => {
     setBusy(p.id);
@@ -199,7 +205,7 @@ export default function PluginHub() {
                 aria-selected={active}
                 data-value={sec.id}
                 onClick={() => setSection(sec.id)}
-                className={cn(
+                className={cn('press-lg', 
                   'group relative flex items-center gap-3 rounded-xl border-2 p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                   active ? 'border-primary bg-primary/10 shadow-sm' : 'border-border bg-card hover:border-primary/40',
                 )}
@@ -212,7 +218,7 @@ export default function PluginHub() {
                   {sec.icon}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className={cn('flex flex-wrap items-center gap-2 text-[15px] font-semibold', active ? 'text-primary' : 'text-foreground')}>
+                  <span className={cn('flex flex-wrap items-center gap-2 text-15 font-semibold', active ? 'text-primary' : 'text-foreground')}>
                     {sec.title}{sec.meta}
                   </span>
                   <span className="mt-0.5 block text-xs text-muted-foreground">{sec.desc}</span>
@@ -224,22 +230,32 @@ export default function PluginHub() {
 
         {section === 'plugins' && (
           <div className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
-            <h2 className="mr-auto text-base font-semibold text-foreground">{tr('Ứng dụng đã cài')}</h2>
-            {plugins.length > 0 && (
-              <div className="relative">
+            <SegmentedControl
+              className="mr-auto max-w-full"
+              value={view}
+              onValueChange={setStoreView}
+              items={[
+                { value: 'installed', label: tr('Đã cài ({{count}})', { count: plugins.length }) },
+                { value: 'store', label: tr('Kho ứng dụng'), icon: <StoreIcon className="size-4" /> },
+              ]}
+            />
+            {(view === 'store' || plugins.length > 0) && (
+              <div className="relative min-w-0">
                 <SearchIcon className="w-4 h-4 text-subtle-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
-                <Input value={query} onChange={e => setQuery(e.target.value)} placeholder={tr('Tìm ứng dụng…')} className="w-56 pl-8" />
+                <Input value={query} onChange={e => setQuery(e.target.value)} placeholder={tr('Tìm ứng dụng…')} className="w-56 max-w-full pl-8" />
               </div>
             )}
-            <Button variant="outline" size="icon" aria-label={tr('Giới hạn chung cho ứng dụng')} title={tr('Giới hạn chung cho ứng dụng')} onClick={() => setLimitsOpen(true)}>
-              <SettingsIcon className="w-4 h-4" />
-            </Button>
             <Button variant="outline" leftIcon={<TerminalIcon className="w-4 h-4" />} title={tr('Thêm thư mục đang phát triển, hướng dẫn và tài liệu API')} onClick={() => setTab('dev')}>
               {tr('Phát triển ứng dụng')}
             </Button>
-            <Button leftIcon={<PlusIcon className="w-4 h-4" />} disabled={!!busy} onClick={() => pick('zip')}>
-              {tr('Cài ứng dụng')}
-            </Button>
+            <DropdownMenu
+              align="end"
+              trigger={<Button variant="outline" size="icon" aria-label={tr('Thêm tuỳ chọn')} title={tr('Thêm tuỳ chọn')}><MoreHorizontalIcon className="w-4 h-4" /></Button>}
+            >
+              <DropdownMenuItem icon={<FileIcon className="size-4" />} disabled={!!catalogBusy} onSelect={() => pick('zip')}>{tr('Cài từ file .zip…')}</DropdownMenuItem>
+              <DropdownMenuItem icon={<PlusIcon className="size-4" />} disabled={!!catalogBusy} onSelect={() => setGithubOpen(true)}>{tr('Cài từ link GitHub…')}</DropdownMenuItem>
+              <DropdownMenuItem icon={<SettingsIcon className="size-4" />} onSelect={() => setLimitsOpen(true)}>{tr('Giới hạn chung…')}</DropdownMenuItem>
+            </DropdownMenu>
           </div>
         )}
 
@@ -250,32 +266,35 @@ export default function PluginHub() {
         ) : (
         <>
 
-        {!loaded ? (
+        {view === 'store' ? (
+          <PluginStoreView query={query} />
+        ) : !loaded ? (
           <div className="flex justify-center py-16"><Spinner /></div>
         ) : plugins.length === 0 ? (
-          <EmptyHub onInstall={() => pick('zip')} onDev={() => setTab('dev')} busy={!!busy} />
+          <EmptyHub onStore={() => setStoreView('store')} onZip={() => pick('zip')} busy={!!catalogBusy} />
         ) : (
-          <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(270px, 1fr))' }}>
+          <div className="grid gap-4" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${rem(270)}, 100%), 1fr))` }}>
             {filtered.map(p => (
               <PluginTile
                 key={p.id}
                 plugin={p}
                 pages={pagesOf(p.id)}
                 busy={busy === p.id}
+                updateVersion={updateOf(p.id)?.latest?.version}
                 onOpen={pg => openPluginPage(p.id, pg.id)}
                 onEnable={() => enable(p)}
                 onDetail={() => setDetailId(p.id)}
+                onUpdate={() => { setFocusId(p.id); setStoreView('store'); }}
               />
             ))}
             {!query && (
               <button
                 type="button"
-                onClick={() => pick('zip')}
-                disabled={!!busy}
-                className="rounded-2xl border-2 border-dashed border-border hover:border-primary/60 text-muted-foreground hover:text-foreground min-h-[190px] flex flex-col items-center justify-center gap-2 transition-colors"
+                onClick={() => setStoreView('store')}
+                className="press-lg rounded-2xl border-2 border-dashed border-border hover:border-primary/60 text-muted-foreground hover:text-foreground min-h-[11.875rem] flex flex-col items-center justify-center gap-2 transition-colors"
               >
                 <PlusIcon className="w-7 h-7" />
-                <span className="text-sm font-medium">{tr('Cài ứng dụng từ file .zip')}</span>
+                <span className="text-sm font-medium">{tr('Thêm ứng dụng')}</span>
               </button>
             )}
             {filtered.length === 0 && <p className="text-sm text-subtle-foreground col-span-full">{trx('Không có ứng dụng khớp "{{query}}".', { query })}</p>}
@@ -288,9 +307,10 @@ export default function PluginHub() {
       {limitsOpen && <PluginLimitsDialog onClose={() => setLimitsOpen(false)} />}
 
       {tab === 'dev' && (
-        <div className="fixed inset-0 z-40 flex justify-end bg-black/40" onClick={() => setTab('installed')}>
+        <div ref={devMotionRef} className="fixed inset-0 z-40 flex justify-end bg-black/40" onClick={() => setTab('installed')}>
           <aside
-            className="h-full w-full max-w-[920px] bg-background border-l border-border shadow-2xl flex flex-col"
+            data-overlay-panel
+            className="h-full w-full max-w-[57.5rem] bg-background border-l border-border shadow-2xl flex flex-col"
             onClick={e => e.stopPropagation()}
             aria-label={tr('Phát triển ứng dụng')}
           >
@@ -300,7 +320,7 @@ export default function PluginHub() {
                 <p className="text-lg font-semibold text-foreground">{tr('Phát triển ứng dụng')}</p>
                 <p className="text-xs text-subtle-foreground">{tr('Thêm thư mục đang phát triển, các bước làm ứng dụng, tài liệu API và SDK')}</p>
               </div>
-              <button type="button" onClick={() => setTab('installed')} title={tr('Đóng')} className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-card hover:text-foreground">
+              <button type="button" onClick={() => setTab('installed')} title={tr('Đóng')} className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-card hover:text-foreground press-sm">
                 <CloseIcon className="w-4 h-4" />
               </button>
             </div>
@@ -315,42 +335,21 @@ export default function PluginHub() {
         <PluginDetail plugin={detail} pages={pagesOf(detail.id)} onClose={() => setDetailId(null)} onChanged={() => { reload(); }} />
       )}
 
-      {modal && (
-        <div className="fixed inset-0 z-[45] bg-black/50 flex items-center justify-center p-4">
-          <div className="w-full max-w-2xl max-h-[88vh] overflow-y-auto rounded-2xl bg-popover border border-border shadow-2xl">
-            {modal.kind === 'install' && (
-              <div className="p-4">
-                <InstallDialog
-                  preview={modal.preview}
-                  onCancel={async () => { await ipc.plugins!.cancelInstall(modal.preview.token); setModal(null); }}
-                  onDone={(name, creds) => {
-                    reload();
-                    if (creds) setModal({ kind: 'credentials', name, ...creds });
-                    else { setModal(null); showNotification(tr('Đã cài {{name}}', { name }), 'success'); }
-                  }}
-                />
-              </div>
-            )}
-            {modal.kind === 'credentials' && (
-              <div className="p-4 space-y-3">
-                <OneTimeSecret title={tr('API key cho "{{name}}" (server {{baseUrl}} dùng để gọi ngược Deplao)', { name: modal.name, baseUrl: modal.baseUrl })} value={modal.apiKey || tr('(ứng dụng không xin quyền API nào)')} onDone={() => undefined} />
-                <OneTimeSecret title={tr('Secret ký request (cấu hình ở server của ứng dụng để kiểm tra X-Deplao-Signature)')} value={modal.secret} onDone={() => setModal(null)} />
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+      <StoreInstallHost />
     </div>
   );
 }
 
-export function PluginTile({ plugin: p, pages, busy, onOpen, onEnable, onDetail }: {
+export function PluginTile({ plugin: p, pages, busy, updateVersion, onOpen, onEnable, onDetail, onUpdate }: {
   plugin: PluginInfo;
   pages: PluginUiContribution[];
   busy: boolean;
+  /** Newer version in the store, if any. */
+  updateVersion?: string;
   onOpen: (page: PluginUiContribution) => void;
   onEnable: () => void;
   onDetail: () => void;
+  onUpdate?: () => void;
 }) {
   const enabled = p.status === 'enabled';
   const broken = p.status === 'invalid' || p.status === 'disabled_crash';
@@ -371,36 +370,41 @@ export function PluginTile({ plugin: p, pages, busy, onOpen, onEnable, onDetail 
         <PluginAvatar id={p.id} name={p.name} icon={p.icon} size={48} rounded={14} />
         <div className="flex-1 min-w-0">
           <p className="text-sm font-semibold text-foreground truncate" title={p.name}>{p.name}</p>
-          <p className="text-[11px] text-subtle-foreground truncate">{p.manifest.author ? `${p.manifest.author} · ` : ''}v{p.version}{p.source_type === 'dev' ? tr(' · dev') : ''}</p>
-          <div className="mt-1 flex items-center gap-1.5 text-[11px]">
+          <p className="text-11 text-subtle-foreground truncate">{p.manifest.author ? `${p.manifest.author} · ` : ''}v{p.version}{p.source_type === 'dev' ? tr(' · dev') : ''}</p>
+          <div className="mt-1 flex items-center gap-1.5 text-11">
             <span className={`w-1.5 h-1.5 rounded-full ${enabled ? 'bg-success' : broken ? 'bg-destructive' : 'bg-accent'}`} />
             <span className={enabled ? 'text-success' : broken ? 'text-destructive' : 'text-muted-foreground'}>{enabled ? tr('Đang bật') : broken ? tr('Có lỗi') : tr('Đang tắt')}</span>
             <span className="text-subtle-foreground">·</span>
             <span className="text-muted-foreground">{RUNTIME[p.runtime].label}</span>
           </div>
+          {updateVersion && onUpdate && (
+            <button type="button" onClick={e => { e.stopPropagation(); onUpdate(); }} className="mt-1 text-11 font-medium text-primary hover:underline">
+              {tr('Có bản {{version}}', { version: updateVersion })}
+            </button>
+          )}
         </div>
       </div>
       <p className="text-xs text-muted-foreground leading-relaxed line-clamp-3 min-h-[3.2em]">{p.manifest.description || tr('Không có mô tả.')}</p>
       {features.length > 0 && (
         <div className="flex flex-wrap gap-1">
-          {features.map(f => <span key={f} className="px-2 py-0.5 rounded-full text-[10px] bg-muted text-foreground/80">{f}</span>)}
+          {features.map(f => <span key={f} className="px-2 py-0.5 rounded-full text-10 bg-muted text-foreground/80">{f}</span>)}
         </div>
       )}
       <div className="mt-auto flex items-center gap-2 pt-1" onClick={e => e.stopPropagation()}>
         {enabled && pages.length > 0 && (
-          <button type="button" onClick={() => onOpen(pages[0])} className="flex-1 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-medium">
+          <button type="button" onClick={() => onOpen(pages[0])} className="press flex-1 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-medium">
             {tr('Mở')}
           </button>
         )}
         {enabled && !pages.length && (
-          <span className="flex-1 text-[11px] text-muted-foreground">{where ? tr('Dùng trong {{where}}', { where }) : tr('Đang chạy nền')}</span>
+          <span className="flex-1 text-11 text-muted-foreground">{where ? tr('Dùng trong {{where}}', { where }) : tr('Đang chạy nền')}</span>
         )}
         {!enabled && (
-          <button type="button" disabled={busy} onClick={onEnable} className="flex-1 py-2 rounded-lg bg-muted hover:bg-accent text-foreground text-sm font-medium disabled:opacity-50">
+          <button type="button" disabled={busy} onClick={onEnable} className="press flex-1 py-2 rounded-lg bg-muted hover:bg-accent text-foreground text-sm font-medium disabled:opacity-50">
             {busy ? tr('Đang bật…') : broken ? tr('Bật lại') : tr('Bật')}
           </button>
         )}
-        <button type="button" onClick={onDetail} title={tr('Chi tiết, cài đặt, nhật ký')} className="w-9 h-9 rounded-lg bg-muted hover:bg-accent text-foreground/80 flex items-center justify-center">
+        <button type="button" onClick={onDetail} title={tr('Chi tiết, cài đặt, nhật ký')} className="w-9 h-9 rounded-lg bg-muted hover:bg-accent text-foreground/80 flex items-center justify-center press-sm">
           <SettingsIcon className="w-4 h-4" />
         </button>
       </div>
@@ -408,21 +412,17 @@ export function PluginTile({ plugin: p, pages, busy, onOpen, onEnable, onDetail 
   );
 }
 
-function EmptyHub({ onInstall, onDev, busy }: { onInstall: () => void; onDev: () => void; busy: boolean }) {
+function EmptyHub({ onStore, onZip, busy }: { onStore: () => void; onZip: () => void; busy: boolean }) {
   return (
     <div className="rounded-2xl border border-border bg-card px-6 py-14 text-center">
       <div className="mx-auto w-14 h-14 rounded-2xl bg-primary/15 text-primary flex items-center justify-center mb-4">
         <PluginIcon className="w-7 h-7" />
       </div>
       <p className="text-base font-semibold text-foreground">{tr('Chưa có ứng dụng nào')}</p>
-      <p className="text-sm text-muted-foreground mt-1 max-w-md mx-auto">{tr('Cài ứng dụng từ file .zip do nhà cung cấp gửi. Ứng dụng hiện ngay tại đây, trong màn chat và trong Workflow.')}</p>
-      <div className="mt-5 flex justify-center gap-2">
-        <button type="button" disabled={busy} onClick={onInstall} className="px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-sm font-medium disabled:opacity-50">
-          {trx('<0/>Cài ứng dụng', { 0: <PlusIcon className="w-4 h-4 inline mr-1" /> })}
-        </button>
-        <button type="button" onClick={onDev} className="px-4 py-2 rounded-lg bg-muted hover:bg-accent text-foreground text-sm">
-          {tr('Tự làm ứng dụng')}
-        </button>
+      <p className="text-sm text-muted-foreground mt-1 max-w-md mx-auto">{tr('Vào Kho ứng dụng để cài ngay, hoặc cài từ file .zip do nhà cung cấp gửi.')}</p>
+      <div className="mt-5 flex flex-wrap justify-center gap-2">
+        <Button leftIcon={<StoreIcon className="size-4" />} onClick={onStore}>{tr('Xem Kho ứng dụng')}</Button>
+        <Button variant="secondary" disabled={busy} onClick={onZip}>{tr('Cài từ file .zip')}</Button>
       </div>
     </div>
   );

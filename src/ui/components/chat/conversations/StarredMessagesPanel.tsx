@@ -27,6 +27,7 @@ import {
 } from '@/lib/chat/messages/starredMessages';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { rem } from '@/lib/app/uiScale';
 
 const PAGE_SIZE = 50;
 
@@ -54,14 +55,14 @@ function Avatar({ sources, name, size = 40, zaloId, id }: { sources: string[]; n
   // Failures are counted per source list: a new list (avatar refreshed elsewhere) starts again from the first
   const [failed, setFailed] = useState({ key: sourcesKey, count: 0 });
   const src = sources[failed.key === sourcesKey ? failed.count : 0];
-  const style = { width: size, height: size };
+  const style = { width: rem(size), height: rem(size) };
   if (src) {
     return (
       <img key={src} src={toLocalMediaUrl(src, zaloId)} alt="" style={style} className="rounded-full object-cover flex-shrink-0"
         onError={() => setFailed(prev => ({ key: sourcesKey, count: (prev.key === sourcesKey ? prev.count : 0) + 1 }))} />
     );
   }
-  return <PeerInitials id={id} name={name} single={size < 24} style={{ ...style, fontSize: Math.max(8, Math.round(size * 0.34)) }} />;
+  return <PeerInitials id={id} name={name} single={size < 24} style={{ ...style, fontSize: rem(Math.max(8, Math.round(size * 0.34))) }} />;
 }
 
 /** Merged inbox: the account a starred message belongs to (small avatar + name). */
@@ -69,7 +70,7 @@ function AccountChip({ ownerId, account }: { ownerId: string; account?: StarredA
   const name = starredAccountName(account, ownerId);
   return (
     <span title={tr('Tài khoản: {{name}}', { name })}
-      className="ml-auto inline-flex items-center gap-1 min-w-0 max-w-[50%] flex-shrink-0 rounded-full bg-muted py-0.5 pl-0.5 pr-2 text-[11px] text-foreground/80">
+      className="ml-auto inline-flex items-center gap-1 min-w-0 max-w-[50%] flex-shrink-0 rounded-full bg-muted py-0.5 pl-0.5 pr-2 text-11 text-foreground/80">
       <Avatar sources={account?.avatar_url ? [account.avatar_url] : []} name={name} size={16} zaloId={ownerId} />
       <span className="truncate">{name}</span>
     </span>
@@ -80,7 +81,7 @@ function PreviewThumb({ src, video }: { src: string; video?: boolean }) {
   const [failed, setFailed] = useState(false);
   if (failed) {
     return (
-      <div className="w-[120px] h-[90px] rounded-lg bg-muted flex items-center justify-center text-muted-foreground">
+      <div className="w-[7.5rem] h-[5.625rem] rounded-lg bg-muted flex items-center justify-center text-muted-foreground">
         <ImageIcon className="w-5 h-5" />
       </div>
     );
@@ -88,7 +89,7 @@ function PreviewThumb({ src, video }: { src: string; video?: boolean }) {
   return (
     <div className="relative w-fit">
       <img src={src} alt="" loading="lazy" onError={() => setFailed(true)}
-        className="max-w-[160px] max-h-[120px] rounded-lg object-cover border border-border" />
+        className="max-w-40 max-h-[7.5rem] rounded-lg object-cover border border-border" />
       {video && (
         <span className="absolute inset-0 flex items-center justify-center">
           <span className="w-8 h-8 rounded-full bg-black/55 flex items-center justify-center text-white text-xs">▶</span>
@@ -210,7 +211,7 @@ export default function StarredMessagesPanel({ accountIds, showChannel, onOpen, 
       {/* Header */}
       <div className="flex items-center gap-2 px-3 py-2.5 border-b border-border flex-shrink-0">
         <button type="button" onClick={onClose} title={tr('Quay lại danh sách hội thoại')}
-          className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors">
+          className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors press-sm">
           <ArrowLeftIcon className="w-4 h-4" />
         </button>
         <span className="text-yellow-500 flex-shrink-0"><StarIcon className="w-4 h-4" /></span>
@@ -234,7 +235,7 @@ export default function StarredMessagesPanel({ accountIds, showChannel, onOpen, 
         ) : (
           groups.map(group => (
             <section key={group.label}>
-              <div className="px-4 pt-3 pb-1.5 text-[13px] font-semibold text-foreground">{group.label}</div>
+              <div className="px-4 pt-3 pb-1.5 text-13 font-semibold text-foreground">{group.label}</div>
               {group.items.map(item => {
                 const preview = buildStarredPreview(item, path => toLocalMediaUrl(path));
                 const account = accountsById.get(item.ownerId);
@@ -280,7 +281,7 @@ export default function StarredMessagesPanel({ accountIds, showChannel, onOpen, 
                     </div>
                     <button type="button" title={tr('Bỏ đánh dấu')}
                       onClick={e => { e.stopPropagation(); void unstar(item); }}
-                      className="absolute top-2.5 right-3 w-7 h-7 rounded-md flex items-center justify-center text-yellow-500 opacity-0 group-hover/star:opacity-100 hover:bg-yellow-500/15 transition">
+                      className="absolute top-2.5 right-3 w-7 h-7 rounded-md flex items-center justify-center text-yellow-500 opacity-0 group-hover/star:opacity-100 hover:bg-yellow-500/15 transition press-sm">
                       <StarIcon className="w-4 h-4" />
                     </button>
                   </div>

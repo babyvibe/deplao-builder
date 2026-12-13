@@ -155,6 +155,8 @@ const CORE_BY_CHANNEL: Record<string, string[]> = {
   zalo: ['trigger.message', 'trigger.friendRequest', 'trigger.groupEvent', 'zalo.sendMessage', 'zalo.sendTyping', 'zalo.sendImage', 'zalo.assignLabel', 'zalo.acceptFriendRequest', 'logic.forEachContact'],
   facebook: ['fb.trigger.message', 'fb.action.sendMessage', 'fb.action.sendImage', 'fb.action.sendTyping'],
   telegram_user: ['tg.trigger.message', 'tg.trigger.groupEvent', 'tg.sendMessage', 'tg.sendPhoto', 'tg.sendTyping'],
+  whatsapp: ['wa.trigger.message', 'wa.action.sendMessage', 'wa.action.reply', 'wa.action.sendImage', 'wa.action.sendTyping'],
+  instagram: ['ig.trigger.message', 'ig.action.sendMessage', 'ig.action.reply', 'ig.action.sendImage', 'ig.action.sendTyping'],
   telegram_bot: ['tgbot.trigger.message', 'tgbot.trigger.command', 'tgbot.trigger.callback', 'tgbot.trigger.memberUpdate', 'tgbot.trigger.joinRequest', 'tgbot.action.sendMessage', 'tgbot.action.sendPhoto', 'tgbot.action.sendChatAction', 'tgbot.action.approveJoinRequest'],
 };
 const CORE_GENERIC = [
@@ -184,6 +186,8 @@ const NODE_NOTES: Record<string, string> = {
   'trigger.message': KEYWORD_NOTE + DEBOUNCE_NOTE,
   'fb.trigger.message': KEYWORD_NOTE + DEBOUNCE_NOTE,
   'tg.trigger.message': KEYWORD_NOTE + DEBOUNCE_NOTE,
+  'wa.trigger.message': KEYWORD_NOTE + DEBOUNCE_NOTE,
+  'ig.trigger.message': KEYWORD_NOTE + DEBOUNCE_NOTE,
   'tgbot.trigger.message': KEYWORD_NOTE + ' Tin bắt đầu bằng "/" (lệnh) KHÔNG kích hoạt trigger này (ignoreCommands mặc định true) → lệnh dùng tgbot.trigger.command; keyword bắt đầu bằng "/" thì vẫn nhận lệnh đó.',
   'tgbot.trigger.command': 'Ghi chú: command = tên lệnh không cần "/" (VD "start", "donhang"). {{ $trigger.command }} = tên lệnh, {{ $trigger.args }} = phần khách gõ sau lệnh (VD "/donhang 0901234567" → args = "0901234567").',
   'tgbot.trigger.joinRequest': 'Ghi chú: Bot phải là admin có quyền mời. Nối tgbot.action.approveJoinRequest (decision "approve" | "decline", userId "{{ $trigger.fromId }}") để duyệt; trước khi duyệt Bot nhắn riêng được cho người xin vào: tgbot.action.sendMessage chatId "{{ $trigger.fromId }}".',

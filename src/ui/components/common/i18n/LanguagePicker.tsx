@@ -40,7 +40,7 @@ export default function LanguagePicker({ variant, heading = false, onPicked, cla
               onClick={() => pick(o.code)}
               className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-60 ${selected
                 ? 'border-primary bg-primary/10 text-foreground'
-                : 'border-input bg-card text-muted-foreground hover:bg-muted hover:text-foreground'}`}
+                : 'border-input bg-card text-muted-foreground hover:bg-muted hover:text-foreground'} press`}
             >
               <LanguageFlag code={o.code} />
               {o.label}
@@ -69,7 +69,7 @@ export default function LanguagePicker({ variant, heading = false, onPicked, cla
             <LanguageFlag code={o.code} />
             <span className="flex-1 min-w-0 truncate">{o.label}</span>
             {selected && (
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="text-primary shrink-0" aria-hidden>
+              <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="text-primary shrink-0" aria-hidden>
                 <polyline points="20 6 9 17 4 12" />
               </svg>
             )}

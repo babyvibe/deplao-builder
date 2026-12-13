@@ -18,6 +18,8 @@ import Logger from '../../../src/utils/Logger';
 import type { TelegramChatContext, TelegramForumTopicContext } from '../../../src/models/telegram/telegram';
 import { employeeRoutedIpcMain } from '../network/proxyHelper';
 import { tr } from '../../../src/shared/i18n';
+import { cancelHistoryRangeSync, getHistoryRangeSyncStatus, startHistoryRangeSync } from '../../../src/services/chat/history/historyRangeSyncActions';
+import { telegramHistoryDriverFor } from '../../../src/services/telegram/messages/telegramRangeSync';
 
 /**
  * Employee mode: `ipcMain.handle` in this file registers handlers wrapped by the employeeChannelRoutes table
@@ -168,6 +170,11 @@ export function registerTelegramUserIpc(): void {
     }
   });
 
+  // ── "Tải tin nhắn cũ" over a time range (Boss only, progress via event:historySync) ──
+  ipcMain.handle('telegramUser:startHistorySync', (_event, p: any) => startHistoryRangeSync(p, telegramHistoryDriverFor));
+  ipcMain.handle('telegramUser:cancelHistorySync', (_event, p: any) => cancelHistoryRangeSync(p));
+  ipcMain.handle('telegramUser:getHistorySyncStatus', (_event, p: any) => getHistoryRangeSyncStatus(p));
+
   // ── Fetch self avatar ──────────────────────────────────────────────────
   ipcMain.handle('telegramUser:fetchSelfAvatar', async (_event, accountId: string) => {
     try {
@@ -194,6 +201,16 @@ export function registerTelegramUserIpc(): void {
       return await TelegramUser.hydrateUserAvatars(params.accountId, Array.isArray(params.chatIds) ? params.chatIds : []);
     } catch (err: any) {
       Logger.error(`[telegramUser:hydrateAvatars] ${err.message}`);
+      return { success: false, error: err.message };
+    }
+  });
+
+  // ── Contact card (Telegram shared contact): saved avatar + whether it is already a contact ──
+  ipcMain.handle('telegramUser:getContactCardPeer', async (_event, params: { accountId: string; userId: string }) => {
+    try {
+      return await TelegramUser.getContactCardPeer(params.accountId, String(params.userId || ''));
+    } catch (err: any) {
+      Logger.error(`[telegramUser:getContactCardPeer] ${err.message}`);
       return { success: false, error: err.message };
     }
   });
@@ -489,10 +506,10 @@ export function registerTelegramUserIpc(): void {
     catch (err: any) { return { success: false, error: err.message }; }
   });
 
-  ipcMain.handle('telegramUser:addContact', async (_event, params: { accountId: string; phone?: string; username?: string; firstName?: string; lastName?: string }) => {
+  ipcMain.handle('telegramUser:addContact', async (_event, params: { accountId: string; phone?: string; username?: string; firstName?: string; lastName?: string; userId?: string }) => {
     try {
       return await TelegramUser.addContact(params.accountId, {
-        phone: params.phone, username: params.username, firstName: params.firstName, lastName: params.lastName,
+        phone: params.phone, username: params.username, firstName: params.firstName, lastName: params.lastName, userId: params.userId,
       });
     }
     catch (err: any) { return { success: false, error: err.message }; }

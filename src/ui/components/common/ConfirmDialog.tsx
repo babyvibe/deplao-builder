@@ -1,5 +1,7 @@
 /**
- * ConfirmDialog - Beautiful confirm dialog, replacement for window.confirm()
+ * ConfirmDialog - Confirm dialog, replacement for window.confirm().
+ * A thin wrapper over the kit Dialog (size sm): the title with its icon, the message, an optional tick box,
+ * then Huỷ (left, grey) and the confirm button (destructive for `danger`).
  *
  * Usage (imperative, anywhere):
  *   import { showConfirm } from '../common/ConfirmDialog';
@@ -8,9 +10,11 @@
  * Usage (as component):
  *   <ConfirmDialog open={open} title="..." message="..." onConfirm={...} onCancel={...} />
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { tr } from '../../../shared/i18n';
+import { Button, Checkbox, Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui';
+import { cn } from '@/lib/cn';
 
 export type ConfirmVariant = 'danger' | 'warning' | 'info';
 
@@ -24,13 +28,45 @@ export interface ConfirmOptions {
   option?: { label: string; hint?: string; defaultChecked?: boolean };
 }
 
+const ICON_CLASS: Record<ConfirmVariant, string> = {
+  danger: 'bg-destructive/10 text-destructive',
+  warning: 'bg-warning/15 text-warning',
+  info: 'bg-info/10 text-info',
+};
+
+const ICON_PATH: Record<ConfirmVariant, React.ReactNode> = {
+  danger: (
+    <>
+      <polyline points="3 6 5 6 21 6" />
+      <path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6" />
+      <path d="M10 11v6" />
+      <path d="M14 11v6" />
+      <path d="M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2" />
+    </>
+  ),
+  warning: (
+    <>
+      <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+      <line x1="12" y1="9" x2="12" y2="13" />
+      <line x1="12" y1="17" x2="12.01" y2="17" />
+    </>
+  ),
+  info: (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <line x1="12" y1="8" x2="12" y2="12" />
+      <line x1="12" y1="16" x2="12.01" y2="16" />
+    </>
+  ),
+};
+
 // ─── Component ────────────────────────────────────────────────────────────────
 export function ConfirmDialog({
   open,
   title,
   message,
   confirmText = tr('Xác nhận'),
-  cancelText = tr('Hủy'),
+  cancelText = tr('Huỷ'),
   variant = 'danger',
   option,
   onConfirm,
@@ -41,108 +77,60 @@ export function ConfirmDialog({
   onConfirm: (checked: boolean) => void;
   onCancel: () => void;
 }) {
-  const dialogRef = useRef<HTMLDivElement>(null);
   const [checked, setChecked] = useState(!!option?.defaultChecked);
 
-  // Close on Escape
+  // Enter confirms (Escape and the overlay go through Dialog's onOpenChange).
   useEffect(() => {
     if (!open) return;
     const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCancel();
-      if (e.key === 'Enter') onConfirm(checked);
+      if (e.key !== 'Enter' || e.defaultPrevented || e.isComposing) return;
+      // A focused control acts on Enter itself (Huỷ, the confirm button, a field); only the panel confirms.
+      const target = e.target as Element | null;
+      if (target?.closest?.('button, a, textarea, input, [role="button"], [role="checkbox"], [role="switch"]')) return;
+      onConfirm(checked);
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [open, onCancel, onConfirm, checked]);
-
-  if (!open) return null;
-
-  const iconMap: Record<ConfirmVariant, React.ReactNode> = {
-    danger: (
-      <div className="w-12 h-12 rounded-full bg-red-500/15 flex items-center justify-center flex-shrink-0">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-red-400">
-          <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/>
-          <path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2"/>
-        </svg>
-      </div>
-    ),
-    warning: (
-      <div className="w-12 h-12 rounded-full bg-yellow-500/15 flex items-center justify-center flex-shrink-0">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-yellow-400">
-          <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/>
-          <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
-        </svg>
-      </div>
-    ),
-    info: (
-      <div className="w-12 h-12 rounded-full bg-blue-500/15 flex items-center justify-center flex-shrink-0">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-blue-400">
-          <circle cx="12" cy="12" r="10"/>
-          <line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
-        </svg>
-      </div>
-    ),
-  };
-
-  const confirmBtnClass: Record<ConfirmVariant, string> = {
-    danger:  'bg-red-600 hover:bg-red-700 text-white',
-    warning: 'bg-yellow-600 hover:bg-yellow-700 text-white',
-    info:    'bg-blue-600 hover:bg-blue-700 text-white',
-  };
+  }, [open, onConfirm, checked]);
 
   return (
-    <div
-      className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-[10001]"
-      onClick={e => { if (e.target === e.currentTarget) onCancel(); }}
-    >
-      <div
-        ref={dialogRef}
-        className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-sm mx-4 overflow-hidden"
-        style={{ animation: 'dialogIn 0.15s ease-out' }}
-      >
-        <div className="px-6 pt-6 pb-5 flex items-start gap-4">
-          {iconMap[variant]}
-          <div className="flex-1 min-w-0 pt-0.5">
-            <h3 className="text-foreground font-semibold text-base leading-snug mb-1">{title}</h3>
-            {message && (
-              <p className="text-muted-foreground text-sm leading-relaxed whitespace-pre-line">{message}</p>
-            )}
-            {option && (
-              <label className="mt-3 flex items-start gap-2 cursor-pointer select-none">
-                <input type="checkbox" checked={checked} onChange={e => setChecked(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 flex-shrink-0 accent-red-600 cursor-pointer" />
-                <span className="min-w-0">
-                  <span className="block text-sm text-foreground">{option.label}</span>
-                  {option.hint && <span className="block text-xs text-muted-foreground mt-0.5">{option.hint}</span>}
-                </span>
-              </label>
-            )}
-          </div>
+    <Dialog open={open} onOpenChange={(next) => { if (!next) onCancel(); }} size="sm">
+      <DialogHeader>
+        <div className="flex min-w-0 items-start gap-3">
+          <span className={cn('flex size-10 shrink-0 items-center justify-center rounded-full', ICON_CLASS[variant])}>
+            <svg width="1.25rem" height="1.25rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              {ICON_PATH[variant]}
+            </svg>
+          </span>
+          <DialogTitle className="min-w-0 pt-1.5">{title}</DialogTitle>
         </div>
-        <div className="flex items-center justify-end gap-2 px-6 py-4 border-t border-border/60">
-          <button
-            onClick={onCancel}
-            className="px-4 py-2 rounded-xl text-sm font-medium text-foreground/80 hover:text-foreground hover:bg-muted transition-colors"
-          >
-            {cancelText}
-          </button>
-          <button
-            onClick={() => onConfirm(checked)}
-            autoFocus
-            className={`px-5 py-2 rounded-xl text-sm font-semibold transition-colors ${confirmBtnClass[variant]}`}
-          >
-            {confirmText}
-          </button>
-        </div>
-      </div>
-
-      <style>{`
-        @keyframes dialogIn {
-          from { opacity: 0; transform: scale(0.95) translateY(4px); }
-          to   { opacity: 1; transform: scale(1) translateY(0); }
-        }
-      `}</style>
-    </div>
+      </DialogHeader>
+      {message || option ? (
+        <DialogBody>
+          {message ? <p className="whitespace-pre-line text-sm leading-relaxed text-muted-foreground">{message}</p> : null}
+          {option ? (
+            <Checkbox
+              checked={checked}
+              onCheckedChange={setChecked}
+              label={option.label}
+              description={option.hint}
+            />
+          ) : null}
+        </DialogBody>
+      ) : null}
+      <DialogFooter>
+        <Button variant="secondary" onClick={onCancel}>
+          {cancelText}
+        </Button>
+        <Button
+          variant={variant === 'danger' ? 'destructive' : 'primary'}
+          autoFocus
+          onClick={() => onConfirm(checked)}
+        >
+          {confirmText}
+        </Button>
+      </DialogFooter>
+    </Dialog>
   );
 }
 
@@ -243,4 +231,3 @@ export function useConfirm() {
 
   return { confirm, ConfirmModal };
 }
-

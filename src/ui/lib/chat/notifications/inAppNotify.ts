@@ -27,7 +27,7 @@ export function isFreshForNotify(timestamp: number | string | null | undefined, 
   return ts <= 0 || now - ts <= NOTIFY_FRESH_MS;
 }
 /** Fade-out time when the card expires / is closed with ✕. */
-export const IN_APP_TOAST_LEAVE_MS = 160;
+export const IN_APP_TOAST_LEAVE_MS = 200;
 /** Hovering over a card pauses the timer; after the mouse leaves it stays for at least this long before hiding. */
 export const IN_APP_TOAST_RESUME_MS = 1_200;
 

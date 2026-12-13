@@ -9,6 +9,7 @@ import { Spinner } from '@/components/common/PageLoading';
 import { copyImageToClipboard } from '@/lib/chat/media/copyImage';
 import { galleryInsertShift, galleryItemKey } from '@/lib/chat/media/mediaGallery';
 import { tr, appLocale } from '../../../../shared/i18n';
+import { rem, scalePx } from '@/lib/app/uiScale';
 
 export interface MediaViewerImage {
   src: string;           // remote/view URL (highest priority)
@@ -49,7 +50,7 @@ interface MediaViewerProps {
 // ── Gallery strip geometry ───────────────────────────────────────────────────
 // Fixed square tiles: no layout shift while thumbnails load, O(1) windowing and an exact scroll
 // compensation (inserted tiles × pitch) when an older page is merged in above the visible ones.
-const THUMB_SIZE = 60;
+const THUMB_SIZE = 60; // 16 px root value: JS math uses scalePx(), styles use rem()
 const THUMB_GAP = 6;
 const THUMB_PITCH = THUMB_SIZE + THUMB_GAP;
 const STRIP_PAD = 6;
@@ -326,8 +327,8 @@ export default function MediaViewer({
     e.preventDefault();
     e.stopPropagation();
     setContextMenu({
-      x: Math.min(e.clientX, window.innerWidth - 220),
-      y: Math.min(e.clientY, window.innerHeight - 160),
+      x: Math.min(e.clientX, window.innerWidth - scalePx(220)),
+      y: Math.min(e.clientY, window.innerHeight - scalePx(160)),
     });
   }, []);
 
@@ -420,48 +421,48 @@ export default function MediaViewer({
             {/* Zoom out */}
             <button onClick={() => transformRef.current?.zoomOut(0.5, 200)}
               title={tr('Thu nhỏ (-)')} disabled={zoomLevel <= 0.25}
-              className="w-8 h-8 rounded-lg bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-foreground/80 hover:text-foreground transition-colors disabled:opacity-30">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              className="w-8 h-8 rounded-lg bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-foreground/80 hover:text-foreground transition-colors disabled:opacity-30 press-sm">
+              <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="5" y1="12" x2="19" y2="12"/></svg>
             </button>
             {/* Zoom level */}
             <button onClick={() => transformRef.current?.resetTransform(200)}
               title={tr('Reset zoom (0)')}
-              className="text-xs text-foreground/60 hover:text-foreground bg-foreground/10 hover:bg-foreground/20 rounded-lg px-2 h-8 min-w-[44px] transition-colors font-mono">
+              className="text-xs text-foreground/60 hover:text-foreground bg-foreground/10 hover:bg-foreground/20 rounded-lg px-2 h-8 min-w-11 transition-colors font-mono press">
               {Math.round(zoomLevel * 100)}%
             </button>
             {/* Zoom in */}
             <button onClick={() => transformRef.current?.zoomIn(0.5, 200)}
               title={tr('Phóng to (+)')} disabled={zoomLevel >= 6}
-              className="w-8 h-8 rounded-lg bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-foreground/80 hover:text-foreground transition-colors disabled:opacity-30">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              className="w-8 h-8 rounded-lg bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-foreground/80 hover:text-foreground transition-colors disabled:opacity-30 press-sm">
+              <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
             </button>
             <div className="w-px h-5 bg-foreground/20 mx-1" />
             {/* Copy image (straight to the clipboard) */}
             <button onClick={handleCopyImage} title={tr('Copy hình ảnh')}
-              className="w-8 h-8 rounded-lg bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-foreground/80 hover:text-foreground transition-colors">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+              className="w-8 h-8 rounded-lg bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-foreground/80 hover:text-foreground transition-colors press-sm">
+              <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
             </button>
             {/* Open external */}
             {!inMemory && (
             <button onClick={() => { void openExternally(viewSrc); }} title={tr('Mở trong trình duyệt')}
-              className="w-8 h-8 rounded-lg bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-foreground/80 hover:text-foreground transition-colors">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+              className="w-8 h-8 rounded-lg bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-foreground/80 hover:text-foreground transition-colors press-sm">
+              <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
             </button>
             )}
             {/* Save */}
             {!inMemory && (
             <button onClick={handleSave} disabled={saving} title={tr('Lưu ảnh')}
-              className="w-8 h-8 rounded-lg bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-foreground/80 hover:text-foreground transition-colors disabled:opacity-40">
+              className="w-8 h-8 rounded-lg bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-foreground/80 hover:text-foreground transition-colors disabled:opacity-40 press-sm">
               {saving
                 ? <Spinner size={3} />
-                : <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                : <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               }
             </button>
             )}
             {/* Close */}
             <button onClick={onClose} title={tr('Đóng (Esc)')}
-              className="w-8 h-8 rounded-lg bg-white/10 hover:bg-red-600/70 flex items-center justify-center text-white/80 hover:text-white transition-colors">
-              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5"><line x1="1" y1="1" x2="11" y2="11"/><line x1="11" y1="1" x2="1" y2="11"/></svg>
+              className="w-8 h-8 rounded-lg bg-white/10 hover:bg-red-600/70 flex items-center justify-center text-white/80 hover:text-white transition-colors press-sm">
+              <svg width="0.75rem" height="0.75rem" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5"><line x1="1" y1="1" x2="11" y2="11"/><line x1="11" y1="1" x2="1" y2="11"/></svg>
             </button>
           </div>
         </div>
@@ -469,20 +470,20 @@ export default function MediaViewer({
         {/* Prev (older) / Next (newer) buttons - hidden at the real ends, no wrap-around */}
         {canPrev && (
           <button onClick={goPrev}
-            className="absolute left-3 top-1/2 -translate-y-1/2 z-20 w-10 h-10 bg-black/50 hover:bg-black/80 text-white rounded-full flex items-center justify-center transition-colors shadow-lg"
+            className="absolute left-3 top-1/2 -translate-y-1/2 z-20 w-10 h-10 bg-black/50 hover:bg-black/80 text-white rounded-full flex items-center justify-center transition-colors shadow-lg press-sm"
             title={tr('Ảnh cũ hơn (←)')}>
             {pendingStep?.dir === -1 && loadingOlder
               ? <Spinner size={4} />
-              : <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="15 18 9 12 15 6"/></svg>}
+              : <svg width="1.125rem" height="1.125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="15 18 9 12 15 6"/></svg>}
           </button>
         )}
         {canNext && (
           <button onClick={goNext}
-            className="absolute right-3 top-1/2 -translate-y-1/2 z-20 w-10 h-10 bg-black/50 hover:bg-black/80 text-white rounded-full flex items-center justify-center transition-colors shadow-lg"
+            className="absolute right-3 top-1/2 -translate-y-1/2 z-20 w-10 h-10 bg-black/50 hover:bg-black/80 text-white rounded-full flex items-center justify-center transition-colors shadow-lg press-sm"
             title={tr('Ảnh mới hơn (→)')}>
             {pendingStep?.dir === 1 && loadingNewer
               ? <Spinner size={4} />
-              : <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="9 18 15 12 9 6"/></svg>}
+              : <svg width="1.125rem" height="1.125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="9 18 15 12 9 6"/></svg>}
           </button>
         )}
 
@@ -627,7 +628,7 @@ export default function MediaViewer({
             >
               <ViewerMenuItem
                 icon={
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <rect x="9" y="9" width="13" height="13" rx="2"/>
                     <path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/>
                   </svg>
@@ -638,7 +639,7 @@ export default function MediaViewer({
               {!inMemory && (
               <ViewerMenuItem
                 icon={
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/>
                   </svg>
                 }
@@ -712,12 +713,12 @@ const GalleryStrip = React.memo(function GalleryStrip(props: GalleryStripProps) 
   // Images merged in above the visible tiles (an older page): keep what the user looks at in place, like the
   // chat's load-older - move the render window in this render and the scrollTop before paint (layout effect).
   if (seenItems !== items) {
-    const anchor = Math.floor(Math.max(0, viewport.top - STRIP_PAD) / THUMB_PITCH);
+    const anchor = Math.floor(Math.max(0, viewport.top - scalePx(STRIP_PAD)) / scalePx(THUMB_PITCH));
     const shift = galleryInsertShift(seenItems, items, anchor);
     setSeenItems(items);
     if (shift !== 0) {
-      setViewport({ top: Math.max(0, viewport.top + shift * THUMB_PITCH), height: viewport.height });
-      setScrollFix(scrollFix + shift * THUMB_PITCH);
+      setViewport({ top: Math.max(0, viewport.top + shift * scalePx(THUMB_PITCH)), height: viewport.height });
+      setScrollFix(scrollFix + shift * scalePx(THUMB_PITCH));
     }
   }
 
@@ -732,7 +733,7 @@ const GalleryStrip = React.memo(function GalleryStrip(props: GalleryStripProps) 
   useLayoutEffect(() => {
     const el = scrollerRef.current;
     if (!el) return;
-    el.scrollTop = Math.max(0, STRIP_PAD + currentIndex * THUMB_PITCH - (el.clientHeight - THUMB_SIZE) / 2);
+    el.scrollTop = Math.max(0, scalePx(STRIP_PAD + currentIndex * THUMB_PITCH) - (el.clientHeight - scalePx(THUMB_SIZE)) / 2);
     lastScrolledKeyRef.current = currentKey;
     setViewport({ top: el.scrollTop, height: el.clientHeight });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -745,10 +746,10 @@ const GalleryStrip = React.memo(function GalleryStrip(props: GalleryStripProps) 
     lastScrolledKeyRef.current = currentKey;
     const el = scrollerRef.current;
     if (!el) return;
-    const top = STRIP_PAD + currentIndex * THUMB_PITCH;
+    const top = scalePx(STRIP_PAD + currentIndex * THUMB_PITCH);
     let target = -1;
-    if (top - THUMB_GAP < el.scrollTop) target = Math.max(0, top - THUMB_PITCH);
-    else if (top + THUMB_SIZE + THUMB_GAP > el.scrollTop + el.clientHeight) target = top + THUMB_SIZE + THUMB_PITCH - el.clientHeight;
+    if (top - scalePx(THUMB_GAP) < el.scrollTop) target = Math.max(0, top - scalePx(THUMB_PITCH));
+    else if (top + scalePx(THUMB_SIZE + THUMB_GAP) > el.scrollTop + el.clientHeight) target = top + scalePx(THUMB_SIZE + THUMB_PITCH) - el.clientHeight;
     if (target < 0) return;
     el.scrollTo({ top: target, behavior: Math.abs(target - el.scrollTop) > el.clientHeight * 2 ? 'auto' : 'smooth' });
   }, [currentKey, currentIndex]);
@@ -758,8 +759,8 @@ const GalleryStrip = React.memo(function GalleryStrip(props: GalleryStripProps) 
     const el = scrollerRef.current;
     if (!el) return;
     const p = latestRef.current;
-    if (p.hasOlder && !p.loadingOlder && el.scrollTop < STRIP_EDGE_PX) p.onReachStart?.();
-    if (p.hasNewer && !p.loadingNewer && el.scrollHeight - el.scrollTop - el.clientHeight < STRIP_EDGE_PX) p.onReachEnd?.();
+    if (p.hasOlder && !p.loadingOlder && el.scrollTop < scalePx(STRIP_EDGE_PX)) p.onReachStart?.();
+    if (p.hasNewer && !p.loadingNewer && el.scrollHeight - el.scrollTop - el.clientHeight < scalePx(STRIP_EDGE_PX)) p.onReachEnd?.();
   }, []);
 
   // After every page / flag change: keeps loading while the strip is not filled or still near an end
@@ -797,8 +798,8 @@ const GalleryStrip = React.memo(function GalleryStrip(props: GalleryStripProps) 
 
   const count = items.length;
   const viewHeight = viewport.height || window.innerHeight;
-  const first = Math.max(0, Math.floor((viewport.top - STRIP_PAD) / THUMB_PITCH) - STRIP_OVERSCAN);
-  const last = Math.min(count - 1, Math.ceil((viewport.top + viewHeight - STRIP_PAD) / THUMB_PITCH) + STRIP_OVERSCAN);
+  const first = Math.max(0, Math.floor((viewport.top - scalePx(STRIP_PAD)) / scalePx(THUMB_PITCH)) - STRIP_OVERSCAN);
+  const last = Math.min(count - 1, Math.ceil((viewport.top + viewHeight - scalePx(STRIP_PAD)) / scalePx(THUMB_PITCH)) + STRIP_OVERSCAN);
   const tiles: React.ReactNode[] = [];
   const usedKeys = new Set<string>();
   for (let i = first; i <= last; i++) {
@@ -818,7 +819,7 @@ const GalleryStrip = React.memo(function GalleryStrip(props: GalleryStripProps) 
         onBackgroundClick();
       }}
     >
-      <div className="px-2 py-2 text-[11px] text-white/40 font-medium text-center border-b border-white/10 flex-shrink-0">
+      <div className="px-2 py-2 text-11 text-white/40 font-medium text-center border-b border-white/10 flex-shrink-0">
         {tr('BỘ SƯU TẬP')}
       </div>
       <div className="relative flex-1 min-h-0">
@@ -828,7 +829,7 @@ const GalleryStrip = React.memo(function GalleryStrip(props: GalleryStripProps) 
           className="absolute inset-0 overflow-y-auto overflow-x-hidden"
           style={{ scrollbarWidth: 'thin', scrollbarColor: 'rgba(255,255,255,0.2) transparent', overflowAnchor: 'none' }}
         >
-          <div className="relative" style={{ height: count ? STRIP_PAD * 2 + count * THUMB_PITCH - THUMB_GAP : 0 }}>
+          <div className="relative" style={{ height: count ? rem(STRIP_PAD * 2 + count * THUMB_PITCH - THUMB_GAP) : 0 }}>
             {tiles}
           </div>
         </div>
@@ -877,11 +878,11 @@ const GalleryThumb = React.memo(function GalleryThumb({ img, index, active, onSe
           : 'border-transparent opacity-50 hover:opacity-80 scale-95 hover:scale-100'
       }`}
       style={{
-        top: STRIP_PAD + index * THUMB_PITCH,
+        top: rem(STRIP_PAD + index * THUMB_PITCH),
         left: '50%',
-        width: THUMB_SIZE,
-        height: THUMB_SIZE,
-        marginLeft: -THUMB_SIZE / 2,
+        width: rem(THUMB_SIZE),
+        height: rem(THUMB_SIZE),
+        marginLeft: rem(-THUMB_SIZE / 2),
         transition: 'opacity 150ms, transform 150ms',
       }}
       title={img.timestamp ? thumbTimeFormat.format(img.timestamp) : tr('Ảnh {{v1}}{{v2}}', { v1: index + 1, v2: img.alt ? ': ' + img.alt : '' })}
