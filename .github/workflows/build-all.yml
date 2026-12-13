@@ -146,6 +146,11 @@ jobs:
     # không tự đổi môi trường.
     runs-on: macos-15
     timeout-minutes: 45
+    # The macOS runner has about 7 GB of RAM, so Node caps its heap near 2 GB, while the 16 GB Windows / Ubuntu
+    # runners get 4 GB. tsc for the electron build needs a bit over 2 GB (run 49149396217 died with "JavaScript heap
+    # out of memory"), so give every Node process in this job the same 4 GB.
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
 
     steps:
       - name: 📥 Checkout code
