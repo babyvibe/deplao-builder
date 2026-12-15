@@ -1,0 +1,69 @@
+/**
+ * A Zalo 1-1 call as the call window shows it (main → call window). Shared by main and renderer: no Node, no DOM.
+ *
+ * Phases: outgoing `starting` (microphone) → `calling` → `ringing` (the peer's phone rings) → `connecting` → `connected`;
+ * incoming `incoming` → `connecting` (accepted) → `connected`; both end in `ended` with an end reason.
+ */
+
+export type ZaloCallPhase = 'starting' | 'calling' | 'ringing' | 'incoming' | 'connecting' | 'connected' | 'ended';
+
+export type ZaloCallEndReason =
+    /** We ended it (or cancelled before the peer answered). */
+    | 'hangup'
+    /** The peer ended a connected call, or cancelled while we were connecting. */
+    | 'peer_hangup'
+    /** We declined an incoming call. */
+    | 'declined'
+    /** The peer declined our call. */
+    | 'peer_declined'
+    /** The peer's phone answered that it cannot take the call. */
+    | 'peer_unavailable'
+    | 'busy'
+    /** Our call rang for 45 s without an answer. */
+    | 'no_answer'
+    /** Our call never reached the peer's phone (no ring_ring). */
+    | 'unreachable'
+    /** An incoming call that stopped ringing before we answered. */
+    | 'missed'
+    /** Answered on another device of the same account. */
+    | 'answered_elsewhere'
+    /** No Zalo call relay answered over UDP. */
+    | 'relay_failed'
+    /** Zalo refused to set up the call (requestcall). */
+    | 'call_refused'
+    /** Zalo refused to ring the peer (request). */
+    | 'request_refused'
+    /** Media could not start or broke. */
+    | 'media_failed'
+    | 'mic_error'
+    | 'account_offline'
+    | 'failed';
+
+export interface ZaloCallView {
+    callId: number;
+    /** The Deplao account (Zalo id) the call goes through, and its name. */
+    zaloId: string;
+    accountName: string;
+    peerId: string;
+    peerName: string;
+    peerAvatar: string;
+    role: 'caller' | 'callee';
+    video: boolean;
+    phase: ZaloCallPhase;
+    muted: boolean;
+    peerMuted: boolean;
+    /** Video call: our camera should be on (the call window opens it; it reports a failure by turning this off). */
+    cameraOn: boolean;
+    /** Video call: the peer said its camera is off. */
+    peerCameraOff: boolean;
+    /** Epoch ms when media started. */
+    connectedAt: number | null;
+    endReason: ZaloCallEndReason | null;
+    /** Zalo's error code when it refused the call. */
+    errorCode: string | null;
+    /** The call window should hold the microphone open (outgoing from the start, incoming once accepted). */
+    micWanted: boolean;
+}
+
+/** The reasons that mean the other side (or Zalo) ended the call, not us: the window stays open a little longer. */
+export const ZALO_CALL_ENDED_BY_US: ReadonlySet<ZaloCallEndReason> = new Set<ZaloCallEndReason>(['hangup', 'declined']);

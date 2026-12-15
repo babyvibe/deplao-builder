@@ -1,7 +1,7 @@
 /**
  * Consent to "Quét thành viên nhóm ẩn qua máy chủ Deplao" (Hidden group member scan via the Deplao server) (Zalo). Saved per machine (localStorage), OFF by default from 26.11.0.
  *
- * Why consent is needed: the hidden group member scan runs on the deplaoapp.com server (kept private, not in the app's open source code),
+ * Why consent is needed: the hidden group member scan runs on the deplaoapp.com server (kept private, not in the app's public source code),
  * so the app must send the ZALO LOGIN SESSION (cookie + IMEI) of the account being scanned to the server
  * (`scanGroupViaBackend`, lib/crm/backendService.ts). Anyone with that cookie can use the Zalo account, so it is only sent when the user
  * has clearly agreed:

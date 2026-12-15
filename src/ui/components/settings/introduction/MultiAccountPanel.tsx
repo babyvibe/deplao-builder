@@ -40,7 +40,7 @@ export function MultiAccountPanel() {
           { title: tr('Chọn proxy (Zalo, Facebook)'), desc: tr('Ở bước <em>Chọn Proxy (tuỳ chọn)</em>: chọn proxy đã lưu rồi bấm <em>Test ngay</em>, hoặc chọn <em>Không dùng proxy</em> để kết nối trực tiếp. Bỏ qua cũng được: thêm hoặc đổi proxy sau ở Cài đặt → Tài khoản. Telegram không có bước này.') },
           { title: tr('Đăng nhập'), desc: tr('Làm theo hướng dẫn từng kênh ở mục bên dưới. Xong, tài khoản hiện trên Dashboard và thanh bên trái, tin nhắn mới bắt đầu về.') },
           { title: tr('Dùng tiếp những lần sau'), desc: tr('Phiên đăng nhập được lưu trên máy: mở app là tự kết nối lại, không phải đăng nhập lại (trừ khi phiên hết hạn). Khi mất mạng, app tự thử kết nối lại.') },
-          { title: tr('Chuyển tài khoản'), desc: tr('Bấm avatar ở thanh bên trái, hoặc giữ <strong class="text-foreground">Ctrl</strong> và nhấn <strong class="text-foreground">Tab</strong> để chọn rồi thả Ctrl (Shift+Tab: đi ngược, Esc: huỷ). Ở màn Chat, nút ☰ trên cùng thanh bên mở danh sách tài khoản đầy đủ kèm ô tìm kiếm.') },
+          { title: tr('Chuyển tài khoản'), desc: tr('Bấm avatar ở thanh bên trái, hoặc giữ <strong class="text-foreground">Ctrl</strong> và nhấn <strong class="text-foreground">Tab</strong> để chọn rồi thả Ctrl (Shift+Tab: đi ngược, Esc: huỷ). Ở màn Chat, nút <strong class="text-foreground">»</strong> trên cùng danh sách tài khoản mở rộng danh sách kèm ô tìm kiếm.') },
         ]} />
       </Card>
 

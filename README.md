@@ -9,13 +9,13 @@ CRM · Marketing · ERP · POS · Workflow · AI Assistant — all in one unifie
 
 [🌐 Website](https://deplaoapp.com/) · [🇻🇳 Tiếng Việt](./README.vi.md)
 
-![Version](https://img.shields.io/badge/version-26.12.2-22c55e)
+![Version](https://img.shields.io/badge/version-26.12.3-22c55e)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Ubuntu-3b82f6)
 ![Electron](https://img.shields.io/badge/Electron-41-47848f?logo=electron&logoColor=white)
 ![React](https://img.shields.io/badge/React-18-61dafb?logo=react&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178c6?logo=typescript&logoColor=white)
 ![Node.js](https://img.shields.io/badge/Node.js-18+-339933?logo=node.js&logoColor=white)
-![License](https://img.shields.io/github/license/babyvibe/deplao-builder)
+![License](https://img.shields.io/badge/license-PolyForm%20Shield%201.0.0-f59e0b)
 ![Stars](https://img.shields.io/github/stars/babyvibe/deplao-builder?style=social)
 ![Forks](https://img.shields.io/github/forks/babyvibe/deplao-builder?style=social)
 
@@ -28,7 +28,7 @@ CRM · Marketing · ERP · POS · Workflow · AI Assistant — all in one unifie
   <a href="#tech-stack">🛠️ Tech Stack</a> &nbsp;|&nbsp;
   <a href="#installation">📦 Install</a> &nbsp;|&nbsp;
   <a href="#public-api">🌐 Public API</a> &nbsp;|&nbsp;
-  <a href="#license">📝 MIT</a> &nbsp;|&nbsp;
+  <a href="#license">📝 License</a> &nbsp;|&nbsp;
   <a href="#contact">📞 Contact</a>
 </p>
 
@@ -42,41 +42,41 @@ CRM · Marketing · ERP · POS · Workflow · AI Assistant — all in one unifie
 <tr>
 <td align="center" width="50%">
 
-<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-Setup-26.12.2.exe">
-<img src="https://img.shields.io/badge/🪟_Windows_10/11-v26.12.2-0078d4?style=for-the-badge&logo=windows&logoColor=white" alt="Download Windows" />
+<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-Setup-26.12.3.exe">
+<img src="https://img.shields.io/badge/🪟_Windows_10/11-v26.12.3-0078d4?style=for-the-badge&logo=windows&logoColor=white" alt="Download Windows" />
 </a>
 
-<big><strong>Deplao-Setup-26.12.2.exe</strong></big>
+<big><strong>Deplao-Setup-26.12.3.exe</strong></big>
 
 </td>
 <td align="center" width="50%">
 
-<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-26.12.2-arm64.dmg">
-<img src="https://img.shields.io/badge/🍎_macOS_M1+-v26.12.2-000000?style=for-the-badge&logo=apple&logoColor=white" alt="Download macOS Apple Silicon" />
+<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-26.12.3-arm64.dmg">
+<img src="https://img.shields.io/badge/🍎_macOS_M1+-v26.12.3-000000?style=for-the-badge&logo=apple&logoColor=white" alt="Download macOS Apple Silicon" />
 </a>
 
-<big><strong>Deplao-26.12.2-arm64.dmg</strong></big>
+<big><strong>Deplao-26.12.3-arm64.dmg</strong></big>
 
 </td>
 </tr>
 <tr>
 <td align="center" width="50%">
 
-<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-26.12.2.AppImage">
-<img src="https://img.shields.io/badge/🐧_Ubuntu_Linux-v26.12.2-e95420?style=for-the-badge&logo=ubuntu&logoColor=white" alt="Download Ubuntu" />
+<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-26.12.3.AppImage">
+<img src="https://img.shields.io/badge/🐧_Ubuntu_Linux-v26.12.3-e95420?style=for-the-badge&logo=ubuntu&logoColor=white" alt="Download Ubuntu" />
 </a>
 
-<big><strong>Deplao-26.12.2.AppImage</strong></big><br>
+<big><strong>Deplao-26.12.3.AppImage</strong></big><br>
 <big>works on any distro - <code>chmod +x</code> & run</big>
 
 </td>
 <td align="center" width="50%">
 
-<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-26.12.2.dmg">
-<img src="https://img.shields.io/badge/🍎_macOS_Intel-v26.12.2-555555?style=for-the-badge&logo=apple&logoColor=white" alt="Download macOS Intel" />
+<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-26.12.3.dmg">
+<img src="https://img.shields.io/badge/🍎_macOS_Intel-v26.12.3-555555?style=for-the-badge&logo=apple&logoColor=white" alt="Download macOS Intel" />
 </a>
 
-<big><strong>Deplao-26.12.2.dmg</strong></big>
+<big><strong>Deplao-26.12.3.dmg</strong></big>
 
 </td>
 </tr>
@@ -170,98 +170,10 @@ At a glance, Deplao is:
 - 🔐 **Local-first data** - prioritizes data ownership and security on the user's machine
 
 
-### Screenshots
-
-Screens are ordered by real usage flow: dashboard → chat → CRM → workflow → integrations / reports / ERP → extension tools (demo data; the app UI is in Vietnamese).
-
-<table>
-  <tr>
-    <td>
-      <img src="./assets/dashboard.png" alt="Multi-account dashboard for Zalo, Facebook Messenger, WhatsApp, Instagram, Telegram in Deplao" width="360" />
-      <br />
-      <sub><strong>Multi-account dashboard</strong></sub>
-    </td>
-    <td>
-      <img src="./assets/chat.png" alt="Unified chat interface in Deplao" width="360" />
-      <br />
-      <sub><strong>Unified chat with AI reply suggestions</strong></sub>
-    </td>
-    <td>
-      <img src="./assets/crm.png" alt="CRM and contact management in Deplao" width="360" />
-      <br />
-      <sub><strong>CRM & contacts</strong></sub>
-    </td>
-  </tr>
-  <tr>
-    <td>
-      <img src="./assets/campaign.png" alt="Campaigns for friends and customers who have messaged you in Deplao" width="360" />
-      <br />
-      <sub><strong>Campaigns for friends & customers</strong></sub>
-    </td>
-    <td>
-      <img src="./assets/workflow.png" alt="Drag-and-drop workflow designer in Deplao" width="360" />
-      <br />
-      <sub><strong>Workflow editor</strong></sub>
-    </td>
-    <td>
-      <img src="./assets/detail-workflow.png" alt="Workflow node configuration in Deplao" width="360" />
-      <br />
-      <sub><strong>Workflow details</strong></sub>
-    </td>
-  </tr>
-  <tr>
-    <td>
-      <img src="./assets/workflow-ai.png" alt="AI-powered workflow creation in Deplao" width="360" />
-      <br />
-      <sub><strong>Create workflows by talking to AI</strong></sub>
-    </td>
-    <td>
-      <img src="./assets/pos.png" alt="POS and sales integrations in Deplao" width="360" />
-      <br />
-      <sub><strong>POS, shipping & payment integrations</strong></sub>
-    </td>
-    <td>
-      <img src="./assets/report.png" alt="Reports and performance analytics in Deplao" width="360" />
-      <br />
-      <sub><strong>Reports & analytics</strong></sub>
-    </td>
-  </tr>
-  <tr>
-    <td>
-      <img src="./assets/employees.png" alt="Employee management and permissions in Deplao" width="360" />
-      <br />
-      <sub><strong>Employee management</strong></sub>
-    </td>
-    <td>
-      <img src="./assets/erp.png" alt="Internal ERP and team coordination in Deplao" width="360" />
-      <br />
-      <sub><strong>Internal ERP</strong></sub>
-    </td>
-    <td>
-      <img src="./assets/apps-api.png" alt="Apps, API and Webhook in Deplao" width="360" />
-      <br />
-      <sub><strong>Apps, API & Webhook</strong></sub>
-    </td>
-  </tr>
-  <tr>
-    <td>
-      <img src="./assets/cloud.png" alt="Internet and Cloud with Cloudflare and Google Drive in Deplao" width="360" />
-      <br />
-      <sub><strong>Internet & Cloud (Cloudflare · Google Drive)</strong></sub>
-    </td>
-    <td>
-      <img src="./assets/mobile-sync.png" alt="Sync old Zalo messages from the phone in Deplao" width="360" />
-      <br />
-      <sub><strong>Sync old messages from your phone</strong></sub>
-    </td>
-  </tr>
-</table>
-
 ## 🎯 Who is it for?
 
 Deplao is a great fit for:
 
-- Online shops and sales teams closing orders via Zalo, Facebook Messenger, WhatsApp, Instagram, Telegram
 - Workflow automation and customer care, with campaigns for friends and customers who have messaged you
 - SMEs needing multiple staff handling inboxes simultaneously
 - Marketing agencies or freelancers managing multiple client accounts
@@ -288,6 +200,7 @@ Deplao is a great fit for:
 - Send rich text, images, albums, videos, files, voice messages
 - Send emoji, stickers, replies, member mentions, reactions
 - Send polls, group notes, reminders, contact cards
+- Calling and Video call
 - Quick messages: save message templates and trigger them by keyword
 - Unlimited pinned messages, Starred messages, Zalo My Documents, media and file management
 - Correct forwarding for every Zalo message type, date markers while scrolling, photo gallery
@@ -645,18 +558,18 @@ node packages/plugin-cli/bin/deplao-plugin.js pack my-app --out my-app.zip
 
 - Bug reports, feedback or support: 👉 [Open an issue](https://github.com/babyvibe/deplao-builder/issues)
 
-## 🙏 Acknowledgements
-
-Special thanks to the projects: zca-js, fbchat-v2 (mautrix-meta) & GramJS.
-
 ---
 
 <a id="license"></a>
 
 ## 📝 License
 
-Distributed under the **MIT** license.
-See [LICENSE](LICENSE) for details.
+Deplao is source-available under the [PolyForm Shield License 1.0.0](LICENSE): you can use it, change it and share it for
+any purpose, including running it for your own business, but not to build or offer a product that competes with Deplao.
+
+- The Messenger and Instagram bridges (`src/bridge-e2ee`, `src/bridge-instagram`) are AGPL-3.0. Other third-party parts
+  are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- The license does not cover the Deplao name and logo: see [TRADEMARKS.md](TRADEMARKS.md).
 
 ---
 

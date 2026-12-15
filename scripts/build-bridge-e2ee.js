@@ -9,6 +9,8 @@
  *   deplao-whatsapp-bridge  - WhatsApp bridge (protocol v3), src/bridge-whatsapp; output <dir>/build/
  *   deplao-instagram-bridge - Instagram bridge (protocol v3), src/bridge-instagram; output <dir>/build/
  * The protocol v3 bridges import src/bridge-core (go vet + go test run on it too).
+ * Upstream meta/ fixes newer than the pinned revision: manifest.metaOverlays, applied with
+ * `go -overlay` (see prepareMetaOverlay).
  * A bridge whose folder does not exist yet is skipped.
  *
  * Usage:
@@ -33,6 +35,7 @@
 const { execSync } = require('child_process');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const BRIDGE_DIR = path.join(ROOT_DIR, 'src', 'bridge-e2ee');
@@ -168,8 +171,8 @@ function darwinUniversalArchs() {
  * set, builds each architecture and merges them with lipo, so one file serves
  * both the arm64 and the x64 app.
  */
-function goBuild({ cwd, outputPath, pkg = '.', ldflags, env = {} }) {
-  const flags = `-trimpath -buildvcs=false -ldflags="${ldflags}"`;
+function goBuild({ cwd, outputPath, pkg = '.', ldflags, env = {}, extraFlags = '' }) {
+  const flags = `-trimpath -buildvcs=false${extraFlags ? ` ${extraFlags}` : ''} -ldflags="${ldflags}"`;
   const archs = darwinUniversalArchs();
   if (!archs) {
     const escapedOutput = outputPath.replace(/\\/g, '/');
@@ -266,6 +269,45 @@ function validateMetaSubmodule(manifest) {
   }
 }
 
+/**
+ * DEPLAO_ADAPTER: upstream mautrix/meta fixes that the pinned meta/ does not have yet. Each file
+ * in manifest.metaOverlays.files replaces the same path in meta/ through `go -overlay`, so meta/
+ * stays an untouched checkout of the pinned revision (CI checks it out fresh). The overlay names
+ * the meta revision it was written for: moving the pin stops the build here until each file is
+ * dropped (upstream has it) or refreshed. Returns the -overlay flag, or '' when there is none.
+ */
+function prepareMetaOverlay(manifest) {
+  const overlay = manifest.metaOverlays;
+  const files = Object.keys(overlay?.files || {});
+  if (files.length === 0) return '';
+  const pinned = manifest.submodules['bridge-e2ee/meta'].commit.toLowerCase();
+  const writtenFor = String(overlay.metaCommit || '').toLowerCase();
+  if (writtenFor !== pinned) {
+    throw new Error(
+      `metaOverlays was written for meta ${writtenFor.slice(0, 12) || '?'} but meta/ is pinned at ${pinned.slice(0, 12)}: ` +
+      'drop the files upstream now has and refresh the others',
+    );
+  }
+  if (typeof overlay.dir !== 'string' || !overlay.dir) {
+    throw new Error('metaOverlays.dir is missing');
+  }
+  const overlayDir = path.join(ROOT_DIR, ...overlay.dir.split('/'));
+  const replace = {};
+  for (const rel of files) {
+    const original = path.join(META_DIR, ...rel.split('/'));
+    const backing = path.join(overlayDir, ...rel.split('/'));
+    if (!fs.existsSync(original)) throw new Error(`metaOverlays: meta/${rel} does not exist`);
+    if (!fs.existsSync(backing)) throw new Error(`metaOverlays: ${path.relative(ROOT_DIR, backing)} is missing`);
+    replace[original] = backing;
+  }
+  const overlayPath = path.join(os.tmpdir(), `deplao-meta-overlay-${process.pid}.json`);
+  fs.writeFileSync(overlayPath, JSON.stringify({ Replace: replace }, null, 2));
+  // Also on process.exit() from a failed test / vet step.
+  process.once('exit', () => fs.rmSync(overlayPath, { force: true }));
+  console.log(`[build-bridge] 🩹 meta overlay: ${files.join(', ')}`);
+  return `-overlay="${overlayPath.replace(/\\/g, '/')}"`;
+}
+
 function buildMessengerE2EE(bridge, manifest) {
   // ── 3. Ensure build/ directory ────────────────────────────────────────
   fs.mkdirSync(BUILD_DIR, { recursive: true });
@@ -276,6 +318,10 @@ function buildMessengerE2EE(bridge, manifest) {
     console.log(`[build-bridge] ⏭️ Fast dev build: bridge source unchanged; reusing ${binaryName(bridge)} (${(fileSize / 1024 / 1024).toFixed(1)} MB)`);
     return;
   }
+
+  // Tests and vet compile meta/ too: they see the same overlay as the binary.
+  const overlayFlag = prepareMetaOverlay(manifest);
+  const goFlags = overlayFlag ? ` ${overlayFlag}` : '';
 
   // ── 4. Download the already-pinned module graph ───────────────────────
   // Never run `go mod tidy` here: it mutates go.mod/go.sum based on the
@@ -291,7 +337,7 @@ function buildMessengerE2EE(bridge, manifest) {
   if (!skipTests && !fastBuild) {
     console.log('[build-bridge] 🧪 go test...');
     try {
-      run('go test ./...', { env: hostEnv() });
+      run(`go test${goFlags} ./...`, { env: hostEnv() });
       console.log('[build-bridge] ✅ Tests passed');
     } catch {
       console.error('[build-bridge] ❌ Tests failed');
@@ -307,7 +353,7 @@ function buildMessengerE2EE(bridge, manifest) {
   } else {
     console.log('[build-bridge] 🔍 go vet...');
     try {
-      run('go vet ./...', { env: hostEnv() });
+      run(`go vet${goFlags} ./...`, { env: hostEnv() });
       console.log('[build-bridge] ✅ Vet passed');
     } catch {
       console.error('[build-bridge] ❌ Vet failed');
@@ -322,7 +368,7 @@ function buildMessengerE2EE(bridge, manifest) {
   // metadata available in a packaged/dev environment. Version is injected
   // explicitly above, so VCS stamping is unnecessary and can otherwise make
   // predev keep an older binary after a failed rebuild.
-  goBuild({ cwd: BRIDGE_DIR, outputPath, ldflags: `-s -w -X main.bridgeVersion=${bridgeVersion}` });
+  goBuild({ cwd: BRIDGE_DIR, outputPath, ldflags: `-s -w -X main.bridgeVersion=${bridgeVersion}`, extraFlags: overlayFlag });
 
   const fileSize = fs.statSync(outputPath).size;
   console.log(`[build-bridge] ✅ Built: ${binaryName(bridge)} v${bridgeVersion} (${(fileSize / 1024 / 1024).toFixed(1)} MB)`);

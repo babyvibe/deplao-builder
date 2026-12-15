@@ -9,7 +9,7 @@
  * ─── Hidden group scan: data leaves the machine (read carefully before changing it / when reviewing security) ────────────────────────────────
  * - WHAT IS SENT: the Zalo login session (cookie + IMEI) of the account being scanned + groupId + page_id (= zalo_id). The cookie lets
  *   anyone use the Zalo account, so this is the most sensitive data the app has ever sent out.
- * - WHY VIA THE SERVER: the hidden member scan runs on the server to keep it private (the app is open source). The server uses the
+ * - WHY VIA THE SERVER: the hidden member scan runs on the server to keep it private (the app source code is public). The server uses the
  *   cookie to call Zalo (getLoginInfo → list of IDs → member info), then returns the list; it does not store the cookie, and does not
  *   write the cookie to the log. Server log: endpoint, IP, user agent, page_id, group_id, time, result code
  *   (repo dep-lao-backend-payment: controllers/scan.controller.ts, services/scan.service.ts, middleware/publicApiLogger.ts).
@@ -118,7 +118,7 @@ async function callBackend<T>(endpoint: string, body: object): Promise<T> {
  * Only runs when the user has agreed (`hasHiddenScanConsent()`); the caller must ask first with `ensureHiddenScanConsent()`.
  * Does not check the plan or the expiry date (the server is free for every account).
  * Why via the backend:
- * - Zalo can fix the hidden group scanning vulnerability at any time, so the hidden group scanning must run on the server to maintain confidentiality (the app is open source). The server uses cookies to call Zalo (getLoginInfo → list of IDs → member info), then returns the list; it does not store cookies or log them. Server logs include: endpoint, IP, user agent, page_id, group_id, time...
+ * - Zalo can fix the hidden group scanning vulnerability at any time, so the hidden group scanning must run on the server to maintain confidentiality (the app source code is public). The server uses cookies to call Zalo (getLoginInfo → list of IDs → member info), then returns the list; it does not store cookies or log them. Server logs include: endpoint, IP, user agent, page_id, group_id, time...
  * - The server does not store cookies or log cookie activity. This feature is not enabled by default; users must agree. Disagreement will result in no cookie submission and no scanning of hidden groups..
  */
 export async function scanGroupViaBackend(params: {

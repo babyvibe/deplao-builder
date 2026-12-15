@@ -1,6 +1,6 @@
 {
   "name": "Deplao",
-  "version": "26.12.2",
+  "version": "26.12.3",
   "description": "Phần mềm desktop quản lý Zalo, Facebook & Telegram cá nhân Đa tài khoản tích hợp CRM, ERP, POS, Workflow và AI Assistant giúp đội nhóm bán hàng, chăm sóc khách hàng và marketing trên Zalo vận hành tập trung trong một ứng dụng duy nhất.",
   "main": "dist-electron/electron/bootstrap.js",
   "scripts": {
@@ -16,7 +16,7 @@
   },
   "author": "babyvibe <babyvibe@users.noreply.github.com>",
   "homepage": "https://deplaoapp.com",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "dependencies": {
     "@ngrok/ngrok": "^1.7.0",
     "axios": "^1.7.8",
@@ -133,6 +133,34 @@
         "filter": [
           "**/*"
         ]
+      },
+      {
+        "from": "LICENSE",
+        "to": "licenses/LICENSE.txt"
+      },
+      {
+        "from": "TRADEMARKS.md",
+        "to": "licenses/TRADEMARKS.md"
+      },
+      {
+        "from": "THIRD_PARTY_NOTICES.md",
+        "to": "licenses/THIRD_PARTY_NOTICES.md"
+      },
+      {
+        "from": "src/services/zalo/calls/NOTICE",
+        "to": "licenses/zalo-calls-NOTICE.txt"
+      },
+      {
+        "from": "src/bridge-e2ee/LICENSE",
+        "to": "licenses/AGPL-3.0.txt"
+      },
+      {
+        "from": "src/bridge-whatsapp/NOTICE",
+        "to": "licenses/whatsapp-bridge-NOTICE.txt"
+      },
+      {
+        "from": "src/bridge-core/LICENSE",
+        "to": "licenses/bridge-core-LICENSE.txt"
       }
     ],
     "directories": {
@@ -158,7 +186,7 @@
       "dist-electron/src/services/database/read/**",
       "dist-electron/src/services/database/checkpoint/**",
       "dist-electron/src/services/telegram/crypto/**",
-      "node_modules/@cryptography/aes/**"
+      "dist-electron/src/services/zalo/calls/media/**"
     ],
     "afterPack": "./scripts/after-pack.js",
     "win": {
@@ -213,7 +241,11 @@
       "icon": "resources/icons/icon.icns",
       "category": "public.app-category.social-networking",
       "hardenedRuntime": false,
-      "gatekeeperAssess": false
+      "gatekeeperAssess": false,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Deplao uses the microphone for Zalo voice and video calls.",
+        "NSCameraUsageDescription": "Deplao uses the camera for Zalo video calls."
+      }
     },
     "dmg": {
       "title": "Deplao"

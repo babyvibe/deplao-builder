@@ -911,7 +911,7 @@ export default function TopBar() {
         <button
           onClick={() => ipc.shell?.openExternal(GITHUB_REPO_URL)}
           className="w-9 h-9 flex items-center justify-center text-muted-foreground hover:bg-muted hover:text-yellow-400 transition-colors relative group/gh press-sm"
-          title={tr('Star Deplao trên GitHub\nDự án mã nguồn mở - Ủng hộ team bằng cách ghé thăm và thả sao nhé!')}
+          title={tr('Star Deplao trên GitHub\nDự án mã nguồn công khai - Ủng hộ team bằng cách ghé thăm và thả sao nhé!')}
         >
           <span className="relative">
             {/* GitHub icon */}

@@ -16,7 +16,7 @@
  */
 import axios from 'axios';
 import type { FBSessionData } from '../FacebookTypes';
-import { fbHeaders } from '../FacebookSession';
+import { fbHeaders, keepFacebookCookie } from '../FacebookSession';
 import Logger from '../../../utils/Logger';
 import { tr } from '../../../shared/i18n';
 import { isFacebookVideoFileUrl } from '../../../shared/facebook/facebookVideoStream';
@@ -513,6 +513,8 @@ export class FacebookSharedVideoResolver {
       responseType: 'text',
       transformResponse: [(data: any) => data],
       validateStatus: (status: number) => status >= 200 && status < 400,
+      // www.facebook.com pages may redirect to web.facebook.com: keep the account cookie there
+      ...(headers.cookie ? { beforeRedirect: keepFacebookCookie(headers.cookie) } : {}),
       ...(agent ? { httpsAgent: agent } : {}),
     });
   }

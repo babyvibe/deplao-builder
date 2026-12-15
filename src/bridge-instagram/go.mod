@@ -52,9 +52,11 @@ require (
 // The bridge-core module lives next to this one and is never fetched.
 replace github.com/babyvibe/deplao-builder/bridge-core => ../bridge-core
 
-// mautrix-meta is the copy vendored for the E2EE bridge (pinned efc4c92), so
-// both bridges carry the same instameow code.
-replace go.mau.fi/mautrix-meta => ../bridge-e2ee/meta
+// mautrix-meta stays at efc4c92 (from the module proxy), the revision this
+// bridge was ported from. Newer instameow loads the inbox and realtime events
+// of Android logins through the native API (igconnector nativedelta.go),
+// which internal/recv does not handle yet, so this module does not follow
+// the E2EE bridge meta/ pin until that port is done.
 
 // mautrix-meta replaces imroc/req with Beeper's fork. Replace directives are
 // not inherited from dependencies, so it is repeated here.

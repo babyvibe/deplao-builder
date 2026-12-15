@@ -456,6 +456,13 @@ declare global {
         getOfflineGaps: () => Promise<{ success: boolean; gaps: Array<{ zaloId: string; since: number; until: number }> }>;
         dismissOfflineGap: (zaloId: string) => Promise<{ success: boolean }>;
       };
+      zaloCall: {
+        /** A 1-1 voice (or `video`) call from this account to peerId: opens the call window. error 'busy' = a call is already on. */
+        start: (params: { zaloId: string; peerId: string; peerName?: string; peerAvatar?: string; video?: boolean }) => Promise<{ success: boolean; callId?: number; error?: string }>;
+        /** Step 0 of the Zalo calls plan: requestcall + relays, then cancel (dev tool, see lib/calls/devZaloCallProbe). */
+        probe: (params: { zaloId: string; peerId: string; video?: boolean; ring?: boolean; holdMs?: number }) => Promise<{ success: boolean; report?: Record<string, unknown>; error?: string }>;
+        recentEvents: (zaloId?: string) => Promise<{ success: boolean; events?: Array<Record<string, unknown>>; error?: string }>;
+      };
       zalo: {
         sendMessage: (params: any) => Promise<any>;
         sendImage: (params: any) => Promise<any>;
@@ -1603,6 +1610,7 @@ const erp = wrapErpApi(window.electronAPI?.erp);
 export const ipc = {
   login: window.electronAPI?.login,
   mobileSync: window.electronAPI?.mobileSync,
+  zaloCall: window.electronAPI?.zaloCall,
   zalo: window.electronAPI?.zalo,
   db: window.electronAPI?.db,
   file: window.electronAPI?.file,

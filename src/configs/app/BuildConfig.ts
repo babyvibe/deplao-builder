@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// Build configuration - committed to repository (open-source safe).
+// Build configuration - committed to the public repository (safe to publish).
 // Works in both Electron (Node.js) and Vite renderer (browser) contexts.
 // In renderer, Vite replaces process.env.* at build time via define in vite.config.ts.
 // ─────────────────────────────────────────────────────────────────────────────

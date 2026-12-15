@@ -4,7 +4,9 @@
  * - Over the right side of the chat like the other right panels, so the chat keeps its width. The chat stays usable
  *   (copy a message, right-click "Thêm vào ghi chú hội thoại", drag a picture over): clicking it does not close the panel;
  *   ✕, Esc or the note button do.
- * - Notes read like a chat: oldest at the top, newest next to the composer, one label per day, search by words.
+ * - Newest first: the latest note at the top, one label per day, search by words.
+ * - "Thêm vào ghi chú hội thoại" and the multi-select bar open the new-note dialog at once (store/chat/notesPanelStore
+ *   composerRequest), also when the panel was closed.
  * - A note has text, images (Ctrl+V, the image button, a drop, photos of a message) and quoted messages that jump back to the chat.
  * - The draft of each conversation stays in memory (store/chat/notesPanelStore) until it is saved.
  */
@@ -73,6 +75,7 @@ export default function ConversationNotesPanel({ accountId, threadId, onClose }:
   const draft = useNotesPanelStore(s => s.drafts[draftKey] || EMPTY_NOTE_DRAFT);
   const pendingImages = useNotesPanelStore(s => s.pendingImages[draftKey] || 0);
   const focusTick = useNotesPanelStore(s => s.focusTick);
+  const composerRequest = useNotesPanelStore(s => s.composerRequest);
   const updateDraft = React.useCallback(
     (update: (current: NoteDraft) => NoteDraft) => useNotesPanelStore.getState().updateDraft(draftKey, update),
     [draftKey],
@@ -93,23 +96,25 @@ export default function ConversationNotesPanel({ accountId, threadId, onClose }:
   const listRef = React.useRef<HTMLDivElement>(null);
   const searchRef = React.useRef<HTMLInputElement>(null);
 
-  // The new-note dialog opens when another part of the app asks for the composer (requestFocus)
-  const focusSeen = React.useRef(focusTick);
+  // Another conversation: its own notes, nothing left open from the previous one. Not on mounting: a dialog asked for before the
+  // panel opened must stay open (StrictMode runs the effects twice).
+  const shownKey = React.useRef(draftKey);
   React.useEffect(() => {
-    if (focusTick === focusSeen.current) return;
-    focusSeen.current = focusTick;
-    setComposerOpen(true);
-  }, [focusTick]);
-
-  // Another conversation: its own notes, nothing left open from the previous one
-  React.useEffect(() => {
+    if (shownKey.current === draftKey) return;
+    shownKey.current = draftKey;
     setComposerOpen(false);
     setQuery('');
     setSearchOpen(false);
     setEditing(null);
     setViewer(null);
     setFreshId(null);
-  }, [accountId, threadId]);
+  }, [draftKey]);
+
+  // Messages added to the notes (menu, multi-select bar): the new-note dialog opens at once, also when the panel opens with it
+  React.useEffect(() => {
+    if (composerRequest?.key !== draftKey) return;
+    if (useNotesPanelStore.getState().takeComposerRequest(draftKey)) setComposerOpen(true);
+  }, [composerRequest, draftKey]);
 
   React.useEffect(() => {
     if (freshId === null) return;
@@ -120,14 +125,14 @@ export default function ConversationNotesPanel({ accountId, threadId, onClose }:
   const visible = React.useMemo(() => filterNotes(notes, query), [notes, query]);
   const groups = React.useMemo(() => groupNotesByDay(visible), [visible]);
 
-  // Newest note next to the composer: on opening, when the search changes, when a note is added (not after an edit or a delete)
+  // Newest note at the top: back to it on opening, when the search changes, when a note is added (not after an edit or a delete)
   const scrollStateRef = React.useRef({ key: '', count: 0 });
   React.useLayoutEffect(() => {
     const el = listRef.current;
     if (!el || !loaded) return;
     const key = `${accountId}\u0000${threadId}\u0000${query}`;
     const previous = scrollStateRef.current;
-    if (previous.key !== key || visible.length > previous.count) el.scrollTop = el.scrollHeight;
+    if (previous.key !== key || visible.length > previous.count) el.scrollTop = 0;
     scrollStateRef.current = { key, count: visible.length };
   }, [visible.length, loaded, accountId, threadId, query]);
 

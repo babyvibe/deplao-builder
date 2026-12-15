@@ -4,6 +4,6 @@
   "description": "Tạo, kiểm tra, đóng gói plugin Deplao",
   "bin": { "deplao-plugin": "bin/deplao-plugin.js" },
   "files": ["bin", "lib"],
-  "license": "UNLICENSED",
+  "license": "MIT",
   "private": true
 }

@@ -343,7 +343,7 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
             style={telegramPostMeta ? { maxWidth: TELEGRAM_POST_MAX_WIDTH } : undefined}>
             {/* Sender name in a group for messages without a frame (stickers…); messages with a frame: inside the bubble (nameInBubble) */}
             {showGroupName && !nameInBubble && (
-              <p className="flex items-center gap-2 mb-0.5 px-1 min-w-0 max-w-full">
+              <p className="flex items-center gap-2 mb-0.5 px-1 min-w-0 max-w-full select-none">
                 <span className={`chat-peer-${senderPeer ?? 5} chat-peer-name pv-name truncate text-xs font-semibold`}>{displayName}</span>
                 {senderRank && <span className="chat-rank shrink-0 rounded-full px-1.5 py-px text-10 leading-4">{senderRank}</span>}
               </p>
@@ -370,7 +370,8 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
             {/* Sender name (colored by sender, click to open the profile) + role at the right corner, top of the bubble. Frame around a photo /
                 file (nameShell): the name does not stretch the frame (w-0 min-w-full), it is as wide as the photo, like Telegram */}
             {nameInBubble && (
-              <div className={`flex items-center gap-2 min-w-0 ${bubbleShell ? `px-2.5 pt-1.5${quoteShell ? '' : ' pb-1.5'}` : 'mb-0.5'}${nameShell ? ' w-0 min-w-full' : ''}`}>
+              // select-none: names are not part of the text copied from the messages (like the avatar, the time, the reactions)
+              <div className={`flex items-center gap-2 min-w-0 select-none ${bubbleShell ? `px-2.5 pt-1.5${quoteShell ? '' : ' pb-1.5'}` : 'mb-0.5'}${nameShell ? ' w-0 min-w-full' : ''}`}>
                 <button
                   type="button"
                   className={`chat-peer-${senderPeer ?? 5} chat-peer-name pv-name min-w-0 truncate text-left text-13 font-semibold leading-5 hover:underline`}

@@ -37,7 +37,7 @@ import TelegramAvatarSlot from './TelegramAvatarSlot';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
 import { requestGroupAvatar } from '@/lib/chat/conversations/groupAvatarLoader';
 import { requestTelegramUserAvatar } from '@/lib/chat/telegram/telegramAvatarLoader';
-import { BellIcon, BellOffIcon, BookmarkIcon, BoxIcon, EyeIcon, EyeOffIcon, CalendarIcon, ChatIcon, CheckCircleIcon, CheckIcon, CircleIcon, ClipboardListIcon, CloseIcon, CloudIcon, FolderIcon, GlobeIcon, ImageIcon, InboxIcon, LinkIcon, MapPinIcon, MessageCircleIcon, PaperclipIcon, PinIcon, PluginIcon, StarIcon, TargetIcon, TrashIcon, UsersIcon } from '@/components/common/icons';
+import { BellIcon, BellOffIcon, BoxIcon, EyeIcon, EyeOffIcon, CalendarIcon, ChatIcon, CheckCircleIcon, CheckIcon, CircleIcon, ClipboardListIcon, CloseIcon, CloudIcon, FolderIcon, GlobeIcon, ImageIcon, InboxIcon, LinkIcon, MessageCircleIcon, PluginIcon, StarIcon, TargetIcon, TrashIcon, UsersIcon } from '@/components/common/icons';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import GlobalSearchPanel from './GlobalSearchPanel';
 import StarredMessagesPanel from './StarredMessagesPanel';
@@ -50,6 +50,7 @@ import { useStarredStore } from '@/store/chat/starredStore';
 import type { StarredItem } from '@/lib/chat/messages/starredMessages';
 import { MY_DOCUMENTS_NAME, isMyDocumentsContact, isMyDocumentsThread, myDocumentsGroupSummary, myDocumentsThreadId, myDocumentsTitle, showsMyDocumentsIcon } from '@/lib/chat/zalo/myDocuments';
 import MyDocumentsPanel, { type MyDocumentsPanelEntry } from './MyDocumentsPanel';
+import { ConversationPinMarks, InAppPinIcon, MyDocumentsStar, PlatformPinIcon } from './ConversationPinMarks';
 import { isSameMessagePage, mergeNewestPage } from '@/lib/chat/messages/messagePage';
 import { NEWEST_WINDOW, prepareCachedForOpen, startOpenThreadRead } from '@/lib/chat/messages/openThreadPage';
 import { openingUnreadCount, requestReadCheck } from '@/lib/chat/read/readProgress';
@@ -2556,10 +2557,10 @@ export default function ConversationList() {
         </div>
 
         {ctxChannelCap.supportsPinConversation && !ctxIsMyDocs && (
-          <CtxItem icon={((isWhatsApp(contact.channel) || isInstagram(contact.channel)) ? isLocalPinned : isPinned) ? <MapPinIcon className="w-4 h-4" /> : <PinIcon className="w-4 h-4" />} label={((isWhatsApp(contact.channel) || isInstagram(contact.channel)) ? isLocalPinned : isPinned) ? tr('Bỏ ghim ({{v1}})', { v1: isWhatsApp(contact.channel) ? 'WhatsApp' : isInstagram(contact.channel) ? 'Instagram' : isTelegramUser(contact.channel) ? 'Telegram' : 'Zalo' }) : tr('Ghim (đồng bộ {{v1}})', { v1: isWhatsApp(contact.channel) ? 'WhatsApp' : isInstagram(contact.channel) ? 'Instagram' : isTelegramUser(contact.channel) ? 'Telegram' : 'Zalo' })} onClick={() => handleTogglePin(contact.contact_id, threadType)} />
+          <CtxItem icon={<PlatformPinIcon />} label={((isWhatsApp(contact.channel) || isInstagram(contact.channel)) ? isLocalPinned : isPinned) ? tr('Bỏ ghim ({{v1}})', { v1: isWhatsApp(contact.channel) ? 'WhatsApp' : isInstagram(contact.channel) ? 'Instagram' : isTelegramUser(contact.channel) ? 'Telegram' : 'Zalo' }) : tr('Ghim (đồng bộ {{v1}})', { v1: isWhatsApp(contact.channel) ? 'WhatsApp' : isInstagram(contact.channel) ? 'Instagram' : isTelegramUser(contact.channel) ? 'Telegram' : 'Zalo' })} onClick={() => handleTogglePin(contact.contact_id, threadType)} />
         )}
         {!ctxIsMyDocs && !isWhatsApp(contact.channel) && !isInstagram(contact.channel) && (
-          <CtxItem icon={isLocalPinned ? <BookmarkIcon className="w-4 h-4" /> : <PaperclipIcon className="w-4 h-4" />} label={isLocalPinned ? tr('Bỏ ghim trong app') : tr('Ghim trong app')} onClick={() => handleToggleLocalPin(contact.contact_id)} />
+          <CtxItem icon={<InAppPinIcon />} label={isLocalPinned ? tr('Bỏ ghim trong app') : tr('Ghim trong app')} onClick={() => handleToggleLocalPin(contact.contact_id)} />
         )}
         {!ctxIsMyDocs && isZalo(contact.channel) && (ctxHidden ? (
           <CtxItem icon={<EyeIcon className="w-4 h-4" />} label={tr('Bỏ ẩn hội thoại')} onClick={() => void handleSetHidden(contact.contact_id, ctxZaloId, contact.contact_type === 'group', false)} />
@@ -3233,7 +3234,7 @@ export default function ConversationList() {
               <div className="flex-1 min-w-0">
                 <div className="flex items-center justify-between gap-1">
                   <span className={`text-sm text-foreground truncate flex items-center gap-1 ${myDocsSummary.unread > 0 ? 'font-semibold' : 'font-medium'}`}>
-                    <span title={tr('My Documents luôn ở đầu (như Zalo)')}><PinIcon className="w-4 h-4" /></span>
+                    <MyDocumentsStar />
                     <span className="truncate">{MY_DOCUMENTS_NAME}</span>
                   </span>
                   {latestTime > 0 && <span className="flex-shrink-0 text-xs text-muted-foreground whitespace-nowrap">{formatTime(latestTime)}</span>}
@@ -3378,9 +3379,9 @@ export default function ConversationList() {
               <div className="flex-1 min-w-0">
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-sm font-medium text-foreground truncate flex items-center gap-1">
-                    {isMyDocs && <span title={tr('My Documents luôn ở đầu (như Zalo)')}><PinIcon className="w-4 h-4" /></span>}
-                    {!isMyDocs && isLocalPinned && <span title={tr('Ghim trong app')}>📍</span>}
-                    {!isMyDocs && isPinned && <span title={tr('Ghim Zalo')}><PinIcon className="w-4 h-4" /></span>}
+                    {isMyDocs
+                      ? <MyDocumentsStar />
+                      : <ConversationPinMarks channel={contact.channel || contactAccount?.channel} platformPinned={isPinned} localPinned={isLocalPinned} />}
                     <span className="pv-name truncate">{isMyDocs ? myDocumentsTitle(contact, contactAccount) : (contact.alias || contact.display_name || contact.contact_id)}</span>
                     {membershipNotice && (
                       <span

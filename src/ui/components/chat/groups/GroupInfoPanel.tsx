@@ -30,7 +30,7 @@ import TelegramChatSettings from '../telegram/quick/TelegramChatSettings';
 import ZaloAutoDeleteSection from '../zalo/ZaloAutoDeleteSection';
 import { useGroupMemberSync } from '@/hooks/chat/useGroupMemberSync';
 import { useHiddenScanConsent } from '@/lib/crm/hiddenScanConsent';
-import { ArrowDownIcon, ArrowUpIcon, BellIcon, BellOffIcon, CloseIcon, MapPinIcon, PinIcon, SettingsIcon, TrashIcon, UserIcon, UsersIcon } from '@/components/common/icons';
+import { ArrowDownIcon, ArrowUpIcon, BellIcon, BellOffIcon, CloseIcon, PushPinIcon, SettingsIcon, TrashIcon, UserIcon, UsersIcon } from '@/components/common/icons';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import {
   GROUP_MEMBERS_PAGE_SIZE, MEMBERS_SYNC_SPINNER_MAX_MS, appendMemberPage, groupMembersApiSyncedAt, joinGroupMembersApiSync,
@@ -905,10 +905,10 @@ export default function GroupInfoPanel() {
           )}
         </div>
         {channelCap.supportsPinConversation && channelCap.id === CHANNEL.ZALO && (
-          <GrpActionBtn icon={<PinIcon className="w-4 h-4" />} label={isPinned ? tr('Bỏ ghim') : tr('Ghim hội thoại')} onClick={handleTogglePin} active={isPinned} />
+          <GrpActionBtn icon={<PushPinIcon className="size-4" />} label={isPinned ? tr('Bỏ ghim') : tr('Ghim hội thoại')} onClick={handleTogglePin} active={isPinned} />
         )}
         {(!channelCap.supportsPinConversation || channelCap.id !== CHANNEL.ZALO) && (
-          <GrpActionBtn icon={<MapPinIcon className="w-4 h-4" />} label={isLocalPinned ? tr('Bỏ ghim app') : tr('Ghim trong app')} onClick={handleToggleLocalPin} active={isLocalPinned} />
+          <GrpActionBtn icon={<PushPinIcon className="size-4" />} label={isLocalPinned ? tr('Bỏ ghim app') : tr('Ghim trong app')} onClick={handleToggleLocalPin} active={isLocalPinned} />
         )}
         {(channelCap.supportsInviteToGroup || isFacebookCh(channelCap.id)) && (
           <GrpActionBtn icon={<UsersIcon className="w-4 h-4" />} label={isTelegramChannel ? tr('Mời người theo dõi') : tr('Thêm thành viên')} onClick={() => setAddMemberOpen(true)} />

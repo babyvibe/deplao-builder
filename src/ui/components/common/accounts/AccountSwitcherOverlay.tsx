@@ -2,10 +2,12 @@ import React from 'react';
 import { useAppStore } from '@/store/app/appStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useAccountStore } from '@/store/accounts/accountStore';
-import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import { PhoneIcon } from '../icons';
-import { Channel, getChannelLabel, getChannelColor } from '../../../../configs/channels/channelConfig';
+import ChannelBadge from '../avatars/ChannelBadge';
+import { AccountAvatarImage } from './AccountAvatarImage';
+import { AccountFallbackAvatar } from './AccountFallbackAvatar';
 import { CHANNEL } from '@/lib/channels/channelHelper';
+import { switcherAccountAt, switcherAccounts, switcherItemCount } from '@/lib/accounts/accountSwitcher';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 
@@ -13,23 +15,27 @@ import { trx } from '@/lib/i18n/trx';
  * AccountSwitcherOverlay - Ctrl+Tab quick account switcher
  *
  * Shows the account list as horizontal cards in the middle of the screen.
- * Like Windows Alt+Tab: hold Ctrl + Tab to navigate, release Ctrl to select.
- * Index 0 = "Tất cả tài khoản" (All accounts) (virtual), indices 1..N = accounts[0..N-1].
+ * Like Windows Alt+Tab: hold Ctrl + Tab to navigate, release Ctrl to select. The channel is the logo on the avatar corner, as in
+ * the rail and the account list.
+ * Merged mode: index 0 = "Tất cả tài khoản" (All accounts) (virtual), indices 1..N = the merged accounts only (the same list as
+ * the store actions, lib/accounts/accountSwitcher).
  * More cards than fit: the row slides so the selected card stays in the middle, faded edges show there are more.
  */
 export default function AccountSwitcherOverlay() {
-  const { accountSwitcherOpen, accountSwitcherIndex, mergedInboxMode } = useAppStore(useShallow(s => ({
+  const { accountSwitcherOpen, accountSwitcherIndex, mergedInboxMode, mergedInboxAccounts } = useAppStore(useShallow(s => ({
     accountSwitcherOpen: s.accountSwitcherOpen, accountSwitcherIndex: s.accountSwitcherIndex,
-    mergedInboxMode: s.mergedInboxMode,
+    mergedInboxMode: s.mergedInboxMode, mergedInboxAccounts: s.mergedInboxAccounts,
   })));
-  const { accounts } = useAccountStore(useShallow(s => ({
-    accounts: s.accounts,
-  })));
+  const allAccounts = useAccountStore(s => s.accounts);
   const theme = useAppStore(s => s.theme);
   const isLight = theme === 'light';
 
-  // Normal mode: accounts[] directly. Merged mode: ["Tất cả" (All), ...accounts]
-  const totalItems = mergedInboxMode ? accounts.length + 1 : accounts.length;
+  // Normal mode: every account. Merged mode: ["Tất cả" (All), ...the merged accounts]
+  const accounts = React.useMemo(
+    () => switcherAccounts(allAccounts, { mergedInboxMode, mergedInboxAccounts }),
+    [allAccounts, mergedInboxMode, mergedInboxAccounts],
+  );
+  const totalItems = switcherItemCount(accounts.length, mergedInboxMode);
 
   // Many accounts: keep the selected card in view (centered). Opening jumps straight to it, each Tab slides to the next one.
   const scrollerRef = React.useRef<HTMLDivElement>(null);
@@ -63,7 +69,7 @@ export default function AccountSwitcherOverlay() {
     : undefined;
 
   /** Get the real account for a virtual index (null if it is "Tất cả" (All) in merged mode) */
-  const getAcc = (vi: number) => mergedInboxMode ? accounts[vi - 1] ?? null : accounts[vi] ?? null;
+  const getAcc = (vi: number) => switcherAccountAt(accounts, mergedInboxMode, vi);
 
   const renderCard = (virtualIdx: number) => {
     const sel = virtualIdx === accountSwitcherIndex;
@@ -117,17 +123,14 @@ export default function AccountSwitcherOverlay() {
     const acc = getAcc(virtualIdx);
     if (!acc) return null;
 
-    const channel = (acc.channel || CHANNEL.ZALO) as string;
-    const channelLabel = getChannelLabel(channel as Channel);
-    const channelColor = getChannelColor(channel as Channel);
-
+    // --badge-ring = the card colour under the channel logo (the ring of the Telegram Bot robot)
     const cardBg = sel
       ? isLight
-        ? 'bg-white/90 border-2 border-blue-500 shadow-xl shadow-blue-500/20 scale-105'
-        : 'bg-muted/90 border-2 border-blue-500 shadow-xl shadow-blue-500/20 scale-105'
+        ? 'bg-white/90 border-2 border-blue-500 shadow-xl shadow-blue-500/20 scale-105 [--badge-ring:var(--card)]'
+        : 'bg-muted/90 border-2 border-blue-500 shadow-xl shadow-blue-500/20 scale-105 [--badge-ring:var(--muted)]'
       : isLight
-        ? 'bg-white/60 border border-gray-300/50 opacity-60 hover:opacity-80'
-        : 'bg-card/60 border border-input/50 opacity-60 hover:opacity-80';
+        ? 'bg-white/60 border border-gray-300/50 opacity-60 hover:opacity-80 [--badge-ring:var(--card)]'
+        : 'bg-card/60 border border-input/50 opacity-60 hover:opacity-80 [--badge-ring:var(--card)]';
 
     return (
       <div
@@ -135,26 +138,15 @@ export default function AccountSwitcherOverlay() {
         data-switcher-index={virtualIdx}
         className={`flex flex-col items-center gap-2 p-4 rounded-2xl transition-[background-color,border-color,box-shadow,opacity,transform] duration-150 min-w-40 ${cardBg}`}
       >
-        {/* Avatar */}
+        {/* Avatar: the same picture and letter fallback as the rail, the channel logo on its top-left corner */}
         <div className="relative">
-          {acc.avatar_url ? (
-            <img
-              src={toLocalMediaUrl(acc.avatar_url)}
-              alt={acc.full_name}
-              className="w-14 h-14 rounded-full object-cover"
-            />
-          ) : (
-            <div className="w-14 h-14 rounded-full flex items-center justify-center text-white text-xl font-bold bg-blue-600">
-              {(acc.full_name || 'A').charAt(0).toUpperCase()}
-            </div>
-          )}
-          {/* Channel badge */}
-          <span
-            className="absolute -bottom-1 -right-1 text-9 px-1.5 py-0.5 rounded-full font-semibold border leading-none"
-            style={{ backgroundColor: channelColor, color: '#fff', borderColor: isLight ? '#e5e7eb' : '#1f2937' }}
-          >
-            {channelLabel}
-          </span>
+          <div className="size-14 overflow-hidden rounded-full ring-1 ring-foreground/10">
+            <AccountAvatarImage account={acc} alt={acc.full_name} className="h-full w-full object-cover"
+              fallback={<AccountFallbackAvatar account={acc} variant="letter" className="text-xl" />} />
+          </div>
+          <div className="pointer-events-none absolute -left-1 -top-1 z-10">
+            <ChannelBadge channel={(acc.channel as any) || CHANNEL.ZALO} size="md" />
+          </div>
         </div>
 
         {/* Name */}

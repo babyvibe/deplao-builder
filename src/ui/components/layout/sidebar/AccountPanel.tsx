@@ -1,6 +1,12 @@
-import React, { useState } from 'react';
-import { useAccountStore } from '@/store/accounts/accountStore';
+/**
+ * Account list of the full view, beside the conversation list. Two forms, saved on this machine: cards with name, phone
+ * and status, or a column of avatars (the collapse button in the header). In merged mode it lists the merged accounts under
+ * an "all accounts" entry and highlights the page the conversations are filtered to.
+ */
+import React, { useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
+import { useAccountStore } from '@/store/accounts/accountStore';
+import type { AccountInfo } from '@/store/accounts/accountStore';
 import { useAppStore } from '@/store/app/appStore';
 import { useChatStore } from '@/store/chat/chatStore';
 import { useEmployeeStore } from '@/store/employee/employeeStore';
@@ -10,36 +16,87 @@ import ChannelBadge, { BADGE_RING_COLOR } from '../../common/avatars/ChannelBadg
 import { AccountAvatarImage } from '@/components/common/accounts/AccountAvatarImage';
 import { AccountFallbackAvatar } from '@/components/common/accounts/AccountFallbackAvatar';
 import { formatPhone } from '@/lib/contacts/phoneUtils';
-import { FolderIcon } from '@/components/common/icons';
+import { CloseIcon, FolderIcon, SearchIcon, UsersIcon } from '@/components/common/icons';
 import { CHANNEL } from '@/lib/channels/channelHelper';
 import { beginAccountDrag, endAccountDrag } from '@/lib/accounts/accountBump';
 import { unreadLabel } from '@/lib/accounts/accountUnread';
+import {
+  isPanelAccountActive, mergedUnreadTotal, nextMergedFilter, panelAccounts, quickMergeIds, reorderIndexes,
+} from '@/lib/accounts/accountPanelModel';
 import { cn } from '@/lib/cn';
 import { useFeatureSeen } from '@/lib/app/settingsSeenTabs';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
-import { Input } from '@/components/ui';
+import { Input, Tooltip } from '@/components/ui';
 
 interface AccountPanelProps {
   onAddAccount: () => void;
 }
+
+// Cards of the full list. --badge-ring = the card colour under the avatar badges (the robot ring, the status dot).
+const CARD = 'press-lg relative flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left shadow-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+const CARD_ACTIVE = 'border-primary/40 bg-selected [--badge-ring:var(--selected)]';
+const CARD_IDLE = 'border-border bg-card [--badge-ring:var(--card)] hover:border-border-strong hover:bg-muted hover:[--badge-ring:var(--muted)]';
+const FOCUS_RING = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+const HEADER_BUTTON = cn('press-sm flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground', FOCUS_RING);
+const FIELD_BUTTON = cn('press-sm flex size-7 shrink-0 items-center justify-center rounded-md', FOCUS_RING);
+
+/** « collapse, » expand. */
+function ChevronsIcon({ direction }: { direction: 'left' | 'right' }) {
+  return (
+    <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      {direction === 'left'
+        ? <><path d="m11 17-5-5 5-5" /><path d="m18 17-5-5 5-5" /></>
+        : <><path d="m6 17 5-5-5-5" /><path d="m13 17 5-5-5-5" /></>}
+    </svg>
+  );
+}
+
+function PlusIcon({ className }: { className: string }) {
+  return (
+    <svg className={className} viewBox="0 0 16 16" fill="currentColor" aria-hidden>
+      <path d="M8 2a.75.75 0 0 1 .75.75v4.5h4.5a.75.75 0 0 1 0 1.5h-4.5v4.5a.75.75 0 0 1-1.5 0v-4.5h-4.5a.75.75 0 0 1 0-1.5h4.5v-4.5A.75.75 0 0 1 8 2Z" />
+    </svg>
+  );
+}
+
+/** Conversations with unread messages, at the right of a card's name row (same count as the rail). */
+function UnreadPill({ count }: { count: number }) {
+  const label = tr('{{count}} hội thoại chưa đọc', { count });
+  return (
+    <span
+      className="ml-auto flex h-[1.125rem] min-w-[1.125rem] shrink-0 items-center justify-center rounded-full bg-red-500 px-1.5 text-11 font-bold leading-none text-white tabular-nums"
+      title={label}
+      aria-label={label}
+    >
+      {unreadLabel(count)}
+    </span>
+  );
+}
+
+const secondaryLine = (account: AccountInfo): string =>
+  account.phone ? formatPhone(account.phone) : account.username ? `@${account.username}` : '';
 
 export default function AccountPanel({ onAddAccount }: AccountPanelProps) {
   const { activeAccountId, setActiveAccount, reorderAccounts } = useAccountStore(useShallow(s => ({
     activeAccountId: s.activeAccountId, setActiveAccount: s.setActiveAccount,
     reorderAccounts: s.reorderAccounts,
   })));
-  const visibleAccounts = useVisibleAccounts();
+  const accounts = useVisibleAccounts();
   const previewEmployeeId = useEmployeeStore(s => s.previewEmployeeId);
   const empMode = useEmployeeStore(s => s.mode);
   const isSimulating = empMode !== 'employee' && !!previewEmployeeId;
+  const canAddAccount = empMode !== 'employee' && !isSimulating;
   // Red dot on "Thêm tài khoản" until the channel picker is opened (WhatsApp and Instagram are new)
   const newChannelsSeen = useFeatureSeen('newChannels');
-  const accounts = visibleAccounts;
-  const { view, setView, toggleSidebarExpanded, mergedInboxMode, mergedInboxFilterAccount, setMergedInboxFilter } = useAppStore(useShallow(s => ({
-    view: s.view, setView: s.setView, toggleSidebarExpanded: s.toggleSidebarExpanded,
-    mergedInboxMode: s.mergedInboxMode, mergedInboxFilterAccount: s.mergedInboxFilterAccount,
-    setMergedInboxFilter: s.setMergedInboxFilter,
+  const {
+    setView, compact, setCompact, mergedInboxMode, mergedInboxAccounts, mergedInboxFilterAccount,
+    setMergedInboxFilter, enterMergedInbox, exitMergedInbox,
+  } = useAppStore(useShallow(s => ({
+    setView: s.setView, compact: s.accountPanelCompact, setCompact: s.setAccountPanelCompact,
+    mergedInboxMode: s.mergedInboxMode, mergedInboxAccounts: s.mergedInboxAccounts,
+    mergedInboxFilterAccount: s.mergedInboxFilterAccount, setMergedInboxFilter: s.setMergedInboxFilter,
+    enterMergedInbox: s.enterMergedInbox, exitMergedInbox: s.exitMergedInbox,
   })));
   const { activeThreadId, activeThreadType, saveAccountThread, setActiveThread } = useChatStore(useShallow(s => ({
     activeThreadId: s.activeThreadId, activeThreadType: s.activeThreadType,
@@ -48,120 +105,325 @@ export default function AccountPanel({ onAddAccount }: AccountPanelProps) {
   // Conversations with unread messages per account (same count as the rail)
   const unreadCounts = useAccountUnreadCounts();
 
-  const [accountSearch, setAccountSearch] = useState('');
-  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
-  const dragIndexRef = React.useRef<number | null>(null);
+  const [query, setQuery] = useState('');
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const dragIdRef = useRef<string | null>(null);
 
-  const filteredAccounts = accountSearch
-    ? accounts.filter(a =>
-        (a.full_name || '').toLowerCase().includes(accountSearch.toLowerCase()) ||
-        (a.phone || '').includes(accountSearch)
-      )
-    : accounts;
+  const panelState = { mergedInboxMode, mergedInboxAccounts, mergedInboxFilterAccount, activeAccountId };
+  // The avatar column has no search box: a search typed in the card list does not hide accounts there
+  const listed = panelAccounts(accounts, panelState, compact ? '' : query);
+  const merged = mergedInboxMode ? panelAccounts(accounts, panelState, '') : [];
+  const mergedUnread = mergedUnreadTotal(merged.map(a => a.zalo_id), unreadCounts);
+  const allPagesActive = mergedInboxMode && mergedInboxFilterAccount === null;
 
-  const handleDragStart = (e: React.DragEvent, index: number) => {
-    dragIndexRef.current = index;
-    e.dataTransfer.effectAllowed = 'move';
-    // The list must not jump under the pointer when a new message moves an account up
-    beginAccountDrag();
+  // Quick merge: the accounts listed now (all of them, or the search results). The same button leaves merged mode.
+  const showMergeButton = mergedInboxMode || accounts.length >= 2;
+  const mergeIds = quickMergeIds(listed);
+  const mergeBlocked = !mergedInboxMode && mergeIds.length === 0;
+  const mergeLabel = mergedInboxMode
+    ? tr('Bỏ gộp tài khoản')
+    : mergeBlocked
+      ? tr('Cần ít nhất 2 tài khoản để gộp')
+      : mergeIds.length === accounts.length
+        ? tr('Gộp nhanh tất cả tài khoản')
+        : tr('Gộp nhanh {{count}} tài khoản đang hiện', { count: mergeIds.length });
+  const toggleMerge = () => {
+    if (mergedInboxMode) exitMergedInbox();
+    else if (!mergeBlocked) enterMergedInbox(mergeIds);
   };
-  const handleDragOver = (e: React.DragEvent, index: number) => {
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    setDragOverIndex(index);
+
+  const selectAccount = (accountId: string) => {
+    if (mergedInboxMode) {
+      setMergedInboxFilter(nextMergedFilter(mergedInboxFilterAccount, accountId));
+      return;
+    }
+    setView('chat');
+    // The account already open keeps its conversation
+    if (accountId === activeAccountId) return;
+    if (activeAccountId && activeThreadId) {
+      saveAccountThread(activeAccountId, activeThreadId, activeThreadType);
+    }
+    // Reset the thread first so ChatWindow clears the old view
+    setActiveThread(null);
+    setActiveAccount(accountId);
   };
-  const handleDrop = (e: React.DragEvent, toIndex: number) => {
-    e.preventDefault();
-    const from = dragIndexRef.current;
-    if (from !== null && from !== toIndex) reorderAccounts(from, toIndex);
-    dragIndexRef.current = null;
-    setDragOverIndex(null);
+
+  const finishDrag = () => {
+    dragIdRef.current = null;
+    setDragOverId(null);
     endAccountDrag();
   };
-  const handleDragEnd = () => {
-    dragIndexRef.current = null;
-    setDragOverIndex(null);
-    endAccountDrag();
-  };
+  const dragProps = (accountId: string) => ({
+    draggable: true,
+    onDragStart: (e: React.DragEvent) => {
+      dragIdRef.current = accountId;
+      e.dataTransfer.effectAllowed = 'move';
+      // The list must not jump under the pointer when a new message moves an account up
+      beginAccountDrag();
+    },
+    onDragOver: (e: React.DragEvent) => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      setDragOverId(accountId);
+    },
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault();
+      const fromId = dragIdRef.current;
+      // The store orders its full list, this one may hide accounts (search, merged mode, employee view)
+      const move = fromId ? reorderIndexes(useAccountStore.getState().accounts, fromId, accountId) : null;
+      if (move) reorderAccounts(move.from, move.to);
+      finishDrag();
+    },
+    onDragEnd: finishDrag,
+    style: { cursor: 'grab' },
+  });
 
-  return (
-    <div className="w-64 bg-background border-r border-border flex flex-col h-full overflow-hidden">
-      {/* Header */}
-      <div className="flex items-center justify-between px-3 h-11 border-b border-border/60 flex-shrink-0">
-        <span className="text-xs font-semibold text-foreground/80 uppercase tracking-wider">
-          {trx('Tài khoản <0>({{count}})</0>', { 0: <span className="font-bold" />, count: accounts.length })}
-        </span>
-      </div>
-
-      {/* Search */}
-      <div className="px-3 pt-2.5 pb-2 flex-shrink-0">
-        <div className="relative">
-          <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
-          </svg>
-          <Input controlSize="sm"
-            value={accountSearch}
-            onChange={(e) => setAccountSearch(e.target.value)}
-            placeholder={tr('Tìm tài khoản...')}
-            className="w-full pl-8 pr-7"
-          />
-          {accountSearch && (
-            <button
-              onClick={() => setAccountSearch('')}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground/80"
-            >
-              <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-              </svg>
+  if (compact) {
+    return (
+      <div className="flex h-full w-16 shrink-0 flex-col overflow-hidden border-r border-border bg-background [--badge-ring:var(--background)]">
+        <div className="flex h-11 shrink-0 items-center justify-center border-b border-border/60">
+          <Tooltip content={tr('Mở rộng danh sách tài khoản')} side="right">
+            <button type="button" onClick={() => setCompact(false)} aria-label={tr('Mở rộng danh sách tài khoản')} className={HEADER_BUTTON}>
+              <ChevronsIcon direction="right" />
             </button>
+          </Tooltip>
+        </div>
+
+        <div className="flex min-h-0 flex-1 flex-col items-center gap-3 overflow-y-auto py-3">
+          {mergedInboxMode ? (
+            // "Tất cả tài khoản" clears the page filter; the corner button leaves merged mode
+            <div className="relative flex shrink-0">
+              <Tooltip content={tr('Tất cả tài khoản')} side="right">
+                <button
+                  type="button"
+                  onClick={() => setMergedInboxFilter(null)}
+                  aria-label={tr('Tất cả tài khoản')}
+                  aria-current={allPagesActive ? 'true' : undefined}
+                  className={cn(
+                    'press-sm flex size-10 items-center justify-center rounded-full', FOCUS_RING,
+                    allPagesActive ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  <UsersIcon className="size-5" />
+                </button>
+              </Tooltip>
+              <Tooltip content={tr('Bỏ gộp tài khoản')} side="right" wrapperClassName="absolute -right-2 -top-1.5 z-10">
+                <button
+                  type="button"
+                  onClick={exitMergedInbox}
+                  aria-label={tr('Bỏ gộp tài khoản')}
+                  className={cn('press-sm flex size-5 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-sm hover:text-foreground', FOCUS_RING)}
+                >
+                  <CloseIcon className="size-3" />
+                </button>
+              </Tooltip>
+            </div>
+          ) : showMergeButton ? (
+            <Tooltip content={mergeLabel} side="right">
+              <button
+                type="button"
+                onClick={toggleMerge}
+                aria-pressed={false}
+                aria-label={mergeLabel}
+                className={cn('press-sm flex size-10 items-center justify-center rounded-full bg-muted text-muted-foreground hover:text-foreground', FOCUS_RING)}
+              >
+                <UsersIcon className="size-5" />
+              </button>
+            </Tooltip>
+          ) : null}
+          {showMergeButton && <span aria-hidden className="h-px w-8 shrink-0 bg-border" />}
+
+          {listed.map((account) => {
+            const id = account.zalo_id;
+            const active = isPanelAccountActive(id, panelState);
+            const unread = unreadCounts[id] || 0;
+            const listenerDead = account.isConnected && account.listenerActive === false;
+            const name = account.full_name || id;
+            const status = listenerDead ? tr('⚠ Listener chết') : account.isConnected ? '' : tr('Chưa kết nối');
+            const secondary = secondaryLine(account);
+            const label = [name, status, unread > 0 ? tr('{{count}} hội thoại chưa đọc', { count: unread }) : '']
+              .filter(Boolean).join(', ');
+            return (
+              <div
+                key={id}
+                {...dragProps(id)}
+                // flex: the tooltip wrapper is inline-flex, as a line box it would add space under the avatar
+                className={cn('relative flex shrink-0 rounded-full transition-[opacity,transform]', dragOverId === id && 'scale-110 opacity-70')}
+              >
+                {active && <span aria-hidden className="pointer-events-none absolute -left-3 bottom-0.5 top-0.5 w-[0.1875rem] rounded-r-full bg-primary" />}
+                <Tooltip
+                  side="right"
+                  content={(
+                    <span className="flex flex-col">
+                      <span className="font-medium">{name}</span>
+                      {secondary && <span>{secondary}</span>}
+                      {status && <span>{status}</span>}
+                    </span>
+                  )}
+                >
+                  <button
+                    type="button"
+                    onClick={() => selectAccount(id)}
+                    aria-label={label}
+                    aria-current={active ? 'true' : undefined}
+                    className={cn(
+                      'press-sm relative size-10 rounded-full', FOCUS_RING,
+                      active ? 'ring-2 ring-primary ring-offset-2 ring-offset-background' : 'hover:ring-2 hover:ring-border-strong',
+                    )}
+                  >
+                    <span className={cn('block size-10 overflow-hidden rounded-full ring-1 ring-foreground/10', !account.isConnected && 'opacity-60 grayscale')}>
+                      <AccountAvatarImage account={account} alt={name} className="h-full w-full object-cover"
+                        fallback={<AccountFallbackAvatar account={account} variant="letter" className="text-base" />} />
+                    </span>
+                    <span className="pointer-events-none absolute -left-1 -top-1 z-10">
+                      <ChannelBadge channel={(account.channel as any) || CHANNEL.ZALO} size="sm" />
+                    </span>
+                    {unread > 0 && (
+                      <span aria-hidden className="pointer-events-none absolute -right-1.5 -top-1 z-10 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-9 font-bold leading-none text-white tabular-nums ring-2 ring-background">
+                        {unreadLabel(unread)}
+                      </span>
+                    )}
+                    <span
+                      aria-hidden
+                      className={cn('absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2', listenerDead ? 'bg-red-500' : account.isConnected ? 'bg-green-500' : 'bg-accent')}
+                      style={{ borderColor: BADGE_RING_COLOR }}
+                    />
+                  </button>
+                </Tooltip>
+              </div>
+            );
+          })}
+
+          {canAddAccount && (
+            <Tooltip content={tr('Thêm tài khoản')} side="right">
+              <button
+                type="button"
+                onClick={onAddAccount}
+                aria-label={tr('Thêm tài khoản')}
+                className={cn('press-sm relative flex size-10 shrink-0 items-center justify-center rounded-full border-2 border-dashed border-border-strong text-muted-foreground hover:border-primary/50 hover:bg-muted hover:text-foreground', FOCUS_RING)}
+              >
+                <PlusIcon className="size-4" />
+                {!newChannelsSeen && <span aria-hidden className="pointer-events-none absolute -right-0.5 -top-0.5 size-2.5 rounded-full bg-destructive ring-2 ring-background" />}
+              </button>
+            </Tooltip>
           )}
         </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-full w-64 shrink-0 flex-col overflow-hidden border-r border-border bg-background">
+      {/* Header */}
+      <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border/60 pl-3 pr-2">
+        <span className="min-w-0 truncate text-xs font-semibold uppercase tracking-wider text-foreground/80">
+          {trx('Tài khoản <0>({{count}})</0>', { 0: <span className="font-bold" />, count: accounts.length })}
+        </span>
+        <Tooltip content={tr('Thu gọn danh sách tài khoản')} side="bottom">
+          <button type="button" onClick={() => setCompact(true)} aria-label={tr('Thu gọn danh sách tài khoản')} className={HEADER_BUTTON}>
+            <ChevronsIcon direction="left" />
+          </button>
+        </Tooltip>
+      </div>
+
+      {/* Search, with the quick merge button */}
+      <div className="shrink-0 px-3 pb-2 pt-2.5">
+        <Input
+          controlSize="sm"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && query) {
+              e.preventDefault();
+              e.stopPropagation();
+              setQuery('');
+            }
+          }}
+          placeholder={tr('Tìm tài khoản...')}
+          aria-label={tr('Tìm tài khoản')}
+          spellCheck={false}
+          leftIcon={<SearchIcon className="size-3.5" />}
+          rightSlot={query || showMergeButton ? (
+            <span className="flex items-center gap-0.5">
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  aria-label={tr('Xoá tìm kiếm')}
+                  className={cn(FIELD_BUTTON, 'text-muted-foreground hover:bg-muted hover:text-foreground')}
+                >
+                  <CloseIcon className="size-3.5" />
+                </button>
+              )}
+              {showMergeButton && (
+                <Tooltip content={mergeLabel} side="bottom">
+                  <button
+                    type="button"
+                    onClick={toggleMerge}
+                    aria-pressed={mergedInboxMode}
+                    aria-label={mergeLabel}
+                    aria-disabled={mergeBlocked || undefined}
+                    className={cn(
+                      FIELD_BUTTON,
+                      mergedInboxMode
+                        ? 'bg-primary/15 text-primary hover:bg-primary/25'
+                        : mergeBlocked
+                          ? 'cursor-not-allowed text-muted-foreground opacity-50'
+                          : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                    )}
+                  >
+                    <UsersIcon className="size-4" />
+                  </button>
+                </Tooltip>
+              )}
+            </span>
+          ) : undefined}
+          className={cn(query && showMergeButton && 'pr-[4.5rem]')}
+        />
       </div>
 
       {/* Account list: one raised card per account */}
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 pb-3 pt-1">
-        {filteredAccounts.map((account, index) => {
+        {mergedInboxMode && (
+          <button
+            type="button"
+            onClick={() => setMergedInboxFilter(null)}
+            aria-current={allPagesActive ? 'true' : undefined}
+            className={cn(CARD, 'shrink-0', allPagesActive ? CARD_ACTIVE : CARD_IDLE)}
+          >
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
+              <UsersIcon className="size-5" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-1.5">
+                <span className="min-w-0 truncate text-13 font-medium text-foreground">{tr('Tất cả tài khoản')}</span>
+                {mergedUnread > 0 && <UnreadPill count={mergedUnread} />}
+              </span>
+              <span className="mt-0.5 block truncate text-11 text-muted-foreground">
+                {tr('Gộp {{count}} tài khoản', { count: merged.length })}
+              </span>
+            </span>
+          </button>
+        )}
+
+        {listed.map((account) => {
+          const id = account.zalo_id;
           const listenerDead = account.isConnected && account.listenerActive === false;
-          const isDragOver = dragOverIndex === index;
-          const isActive = activeAccountId === account.zalo_id;
-          const unread = unreadCounts[account.zalo_id] || 0;
+          const isActive = isPanelAccountActive(id, panelState);
+          const unread = unreadCounts[id] || 0;
+          const secondary = secondaryLine(account);
 
           return (
             <div
-              key={account.zalo_id}
-              draggable
-              onDragStart={(e) => handleDragStart(e, index)}
-              onDragOver={(e) => handleDragOver(e, index)}
-              onDrop={(e) => handleDrop(e, index)}
-              onDragEnd={handleDragEnd}
-              className={cn('relative shrink-0 rounded-xl transition-[opacity,transform]', isDragOver && 'scale-[1.02] opacity-70')}
-              style={{ cursor: 'grab' }}
+              key={id}
+              {...dragProps(id)}
+              className={cn('relative shrink-0 rounded-xl transition-[opacity,transform]', dragOverId === id && 'scale-[1.02] opacity-70')}
             >
               <button
-                onClick={() => {
-                  if (mergedInboxMode) {
-                    setMergedInboxFilter(
-                      mergedInboxFilterAccount === account.zalo_id ? null : account.zalo_id
-                    );
-                  } else {
-                    if (activeAccountId && activeThreadId) {
-                      saveAccountThread(activeAccountId, activeThreadId, activeThreadType);
-                    }
-                    // Reset the thread first so ChatWindow clears the old view
-                    setActiveThread(null);
-                    setActiveAccount(account.zalo_id);
-                    setView('chat');
-                  }
-                }}
+                type="button"
+                onClick={() => selectAccount(id)}
                 aria-current={isActive ? 'true' : undefined}
-                // --badge-ring = the card colour under the avatar badges (the robot ring, the status dot)
-                className={cn(
-                  'press-lg relative flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left shadow-card',
-                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                  isActive
-                    ? 'border-primary/40 bg-selected [--badge-ring:var(--selected)]'
-                    : 'border-border bg-card [--badge-ring:var(--card)] hover:border-border-strong hover:bg-muted hover:[--badge-ring:var(--muted)]',
-                )}
+                className={cn(CARD, isActive ? CARD_ACTIVE : CARD_IDLE)}
               >
                 {/* Avatar */}
                 <div className="relative flex-shrink-0">
@@ -186,29 +448,17 @@ export default function AccountPanel({ onAddAccount }: AccountPanelProps) {
                 {/* Name + phone */}
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <span className="min-w-0 truncate text-13 font-medium text-foreground" title={account.full_name || account.zalo_id}>
-                      {account.full_name || account.zalo_id}
+                    <span className="min-w-0 truncate text-13 font-medium text-foreground" title={account.full_name || id}>
+                      {account.full_name || id}
                     </span>
                     {account.is_business ? (
                       <span className="shrink-0 text-9 leading-none" title="Zalo Business"><FolderIcon className="w-4 h-4" /></span>
                     ) : null}
                     {/* Conversations with unread messages, like the rail */}
-                    {unread > 0 && (
-                      <span
-                        className="ml-auto flex h-[1.125rem] min-w-[1.125rem] shrink-0 items-center justify-center rounded-full bg-red-500 px-1.5 text-11 font-bold leading-none text-white tabular-nums"
-                        title={tr('{{count}} hội thoại chưa đọc', { count: unread })}
-                        aria-label={tr('{{count}} hội thoại chưa đọc', { count: unread })}
-                      >
-                        {unreadLabel(unread)}
-                      </span>
-                    )}
+                    {unread > 0 && <UnreadPill count={unread} />}
                   </div>
                   <div className="flex items-center gap-1.5 mt-0.5">
-                    {account.phone ? (
-                      <span className="min-w-0 truncate text-11 text-muted-foreground">{formatPhone(account.phone)}</span>
-                    ) : account.username ? (
-                      <span className="min-w-0 truncate text-11 text-muted-foreground">@{account.username}</span>
-                    ) : null}
+                    {secondary && <span className="min-w-0 truncate text-11 text-muted-foreground">{secondary}</span>}
                     {!account.isConnected && !listenerDead && (
                       <span className="shrink-0 text-10 font-medium text-destructive">{tr('Chưa kết nối')}</span>
                     )}
@@ -222,16 +472,19 @@ export default function AccountPanel({ onAddAccount }: AccountPanelProps) {
           );
         })}
 
+        {query && listed.length === 0 && (
+          <p className="px-1 py-2 text-13 text-muted-foreground">{tr('Không tìm thấy tài khoản')}</p>
+        )}
+
         {/* Add account */}
-        {empMode !== 'employee' && !isSimulating && (
+        {canAddAccount && (
           <button
+            type="button"
             onClick={onAddAccount}
-            className="press-lg flex w-full shrink-0 items-center gap-3 rounded-xl border border-dashed border-border-strong px-3 py-2.5 text-left text-muted-foreground hover:border-primary/50 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className={cn('press-lg flex w-full shrink-0 items-center gap-3 rounded-xl border border-dashed border-border-strong px-3 py-2.5 text-left text-muted-foreground hover:border-primary/50 hover:bg-muted hover:text-foreground', FOCUS_RING)}
           >
             <div className="flex size-10 shrink-0 items-center justify-center rounded-full border-2 border-dashed border-input">
-              <svg width="0.75rem" height="0.75rem" viewBox="0 0 16 16" fill="currentColor">
-                <path d="M8 2a.75.75 0 0 1 .75.75v4.5h4.5a.75.75 0 0 1 0 1.5h-4.5v4.5a.75.75 0 0 1-1.5 0v-4.5h-4.5a.75.75 0 0 1 0-1.5h4.5v-4.5A.75.75 0 0 1 8 2Z" />
-              </svg>
+              <PlusIcon className="size-3" />
             </div>
             <span className="text-13 font-medium">{tr('Thêm tài khoản')}</span>
             {!newChannelsSeen && <span aria-hidden className="ml-auto size-2 shrink-0 rounded-full bg-destructive" />}

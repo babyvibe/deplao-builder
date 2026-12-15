@@ -56,7 +56,7 @@ import ipc, { buildZaloAuth } from './lib/ipc';
 import { onUiSettled, reportUiSettledWhenReady } from '@/lib/app/startupSettled';
 import { applyRootFontPx, rem, rootFontPxFor, uiScale } from '@/lib/app/uiScale';
 import { scheduleEmojiGlyphWarmup } from '@/lib/chat/composer/emojiWarmup';
-import { openConversation } from './lib/chat/conversations/openConversation';
+import { openConversation, rememberOpenConversation } from './lib/chat/conversations/openConversation';
 import { getFilteredUnreadCount } from './lib/notifications/badgeUtils';
 import DataAccessor, { isReadFailure } from './lib/data/DataAccessor';
 import { reloadAccountContacts } from './lib/chat/conversations/accountContacts';
@@ -563,6 +563,8 @@ export default function App() {
         const store = useAppStore.getState();
         if (store.accountSwitcherOpen) {
           e.preventDefault();
+          // The account being left keeps its open conversation for when it is opened again
+          rememberOpenConversation();
           store.closeAccountSwitcher(true);
         }
       }
@@ -1804,8 +1806,14 @@ export default function App() {
   }, [reconnectAfterNetworkRestore]);
 
   const pluginPanelOpen = !!activePluginPanel && !showGroupBoard && !showConversationInfo && !showIntegrationQuickPanel && !showAIQuickPanel;
-  const rightInfoOverlayOpen =
-      showGroupBoard || showConversationInfo || showIntegrationQuickPanel || showAIQuickPanel || pluginPanelOpen;
+  // Clicking the chat closes the info panels (group board, conversation info). The panels used next to the chat (quick
+  // integration, AI assistant, app panels of plugins, notes: select a message, copy it, paste it there) stay open: only their ✕
+  // or their button closes them. A plugin panel hidden under the info panel shows again once that closes.
+  const chatClickClosesPanel = showGroupBoard || showConversationInfo;
+  const closePanelsOnChatClick = () => {
+    if (showGroupBoard) setShowGroupBoard(false);
+    if (showConversationInfo) toggleConversationInfo();
+  };
 
   const closeRightInfoOverlay = () => {
     if (showGroupBoard) setShowGroupBoard(false);
@@ -1885,7 +1893,7 @@ export default function App() {
                     {/* Chat content */}
                     <div className="flex flex-col flex-1 overflow-hidden relative"
                          onClick={() => {
-                           if (rightInfoOverlayOpen) closeRightInfoOverlay();
+                           if (chatClickClosesPanel) closePanelsOnChatClick();
                          }}>
                       <RenderErrorBoundary name="chat-window" resetKeys={chatResetKeys}>
                         <ChatWindow />

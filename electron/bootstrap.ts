@@ -23,6 +23,18 @@ try {
   console.warn('[bootstrap] i18n:', err?.message || err);
 }
 
+// Telegram: GramJS gets Deplao's AES (IGE and CTR) instead of its GPL-3.0 @cryptography/aes. Must run before anything loads a
+// telegram module, the API layer below included (it loads telegram/tl/AllTLObjects, which loads GramJS's crypto), see
+// src/services/telegram/crypto/gramjsCrypto.ts.
+try {
+  const gramjsCrypto = require('../src/services/telegram/crypto/gramjsCrypto').installGramjsCrypto();
+  if (!gramjsCrypto.installed || gramjsCrypto.late) {
+    console.warn(`[bootstrap] Telegram crypto: ${gramjsCrypto.installed ? 'switched late' : 'not switched'} (${gramjsCrypto.reason || ''})`);
+  }
+} catch (err: any) {
+  console.warn('[bootstrap] Telegram crypto:', err?.message || err);
+}
+
 // Telegram: the new API layer schema for GramJS (the npm build is still on layer 198 → new-feature messages show as "chưa hỗ trợ", i.e. unsupported),
 // must run before any require('telegram'), see src/services/telegram/api/telegramApiLayer.ts.
 try {

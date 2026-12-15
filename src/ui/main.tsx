@@ -38,6 +38,11 @@ window.addEventListener('drop', (event) => {
 // Track keyboard vs mouse input for popup motion (index.css html[data-input='kbd'])
 installInputModality();
 
+// Dev builds only: `await __zaloCallProbe()` in DevTools (step 0 of docs/plan-zalo-voice-video-calls.md)
+if (process.env.NODE_ENV !== 'production') {
+  void import('./lib/calls/devZaloCallProbe').then((m) => m.installZaloCallProbe()).catch(() => { /* dev tool only */ });
+}
+
 // A render error that no inner boundary catches would make React unmount everything (blank window): show a reload screen
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

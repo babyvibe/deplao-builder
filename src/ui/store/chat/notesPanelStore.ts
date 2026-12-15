@@ -35,6 +35,9 @@ export function isNoteDraftEmpty(draft: NoteDraft): boolean {
   return !draft.text.trim() && draft.kept.length === 0 && draft.images.length === 0;
 }
 
+/** A dialog request older than this is dropped (the panel could not open for it). */
+export const COMPOSER_REQUEST_TTL_MS = 10_000;
+
 /** Revokes the previews of images that are in `before` and no longer in `after`. */
 export function releaseDroppedImages(before: readonly PendingNoteImage[], after: readonly PendingNoteImage[]): void {
   if (typeof URL === 'undefined' || typeof URL.revokeObjectURL !== 'function') return;
@@ -46,18 +49,27 @@ interface NotesPanelState {
   drafts: Record<string, NoteDraft>;
   /** Photos still being read from messages, per draft (the composer shows that images are coming). */
   pendingImages: Record<string, number>;
-  /** Bumped to ask the panel composer for the focus ("Thêm vào ghi chú hội thoại"). */
+  /** Bumped to give the focus back to the text of an open new-note dialog. */
   focusTick: number;
+  /**
+   * New-note dialog asked for ("Thêm vào ghi chú hội thoại", the multi-select bar): its draft key and when. It stays here until the
+   * panel of that conversation takes it, so it also opens when the panel was closed and mounts after the request.
+   */
+  composerRequest: { key: string; at: number } | null;
   updateDraft: (key: string, update: (draft: NoteDraft) => NoteDraft) => void;
   clearDraft: (key: string) => void;
   addPendingImages: (key: string, delta: number) => void;
-  requestFocus: () => void;
+  /** Opens the new-note dialog of a conversation (or focuses it when already open). */
+  requestComposer: (key: string) => void;
+  /** The panel of `key` takes the request: true when its dialog should open. */
+  takeComposerRequest: (key: string, now?: number) => boolean;
 }
 
 export const useNotesPanelStore = create<NotesPanelState>((set, get) => ({
   drafts: {},
   pendingImages: {},
   focusTick: 0,
+  composerRequest: null,
   updateDraft: (key, update) => {
     const before = get().drafts[key] || EMPTY_NOTE_DRAFT;
     const after = update(before);
@@ -82,5 +94,11 @@ export const useNotesPanelStore = create<NotesPanelState>((set, get) => ({
     else delete pendingImages[key];
     return { pendingImages };
   }),
-  requestFocus: () => set(state => ({ focusTick: state.focusTick + 1 })),
+  requestComposer: key => set(state => ({ focusTick: state.focusTick + 1, composerRequest: { key, at: Date.now() } })),
+  takeComposerRequest: (key, now = Date.now()) => {
+    const request = get().composerRequest;
+    if (!request || request.key !== key) return false;
+    set({ composerRequest: null });
+    return now - request.at <= COMPOSER_REQUEST_TTL_MS;
+  },
 }));

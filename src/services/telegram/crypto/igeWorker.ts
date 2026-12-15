@@ -1,8 +1,8 @@
 /**
  * Worker thread for Telegram's AES-256-IGE (MTProto packet encryption). GramJS does it in plain JavaScript: about 20 ms per MB
  * on a fast laptop and several times that on slow ones, and on the Electron main thread that held up IPC (the UI) while files
- * downloaded. Started by TelegramCryptoWorker (./TelegramCryptoWorker.ts); this folder and @cryptography/aes must stay in
- * package.json asarUnpack.
+ * downloaded. Started by TelegramCryptoWorker (./TelegramCryptoWorker.ts); this folder must stay in package.json asarUnpack
+ * (the cipher is ./aesIge.ts, nothing is loaded from node_modules).
  */
 import { parentPort } from 'worker_threads';
 import { igeDecrypt, igeEncrypt } from './igeOps';

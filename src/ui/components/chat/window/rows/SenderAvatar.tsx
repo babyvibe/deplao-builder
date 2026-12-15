@@ -12,7 +12,8 @@ type SenderAvatarProps = { ctx: MessageRowContext } & Pick<RowLocals, 'msg' | 'i
 export function SenderAvatar({ ctx, msg, isLastInRun, displayName, avatarUrl, senderAvatarFallback }: SenderAvatarProps) {
   const { activeAccountId, avatarRefreshAttempted, failedMsgAvatars, getContact, setFailedMsgAvatars, setUserProfilePopup, updateContact } = ctx;
   return (
-    <div className="pv-avatar w-7 h-7 flex-shrink-0 self-end mb-1">
+    // select-none: the picture's alt text (the sender's name) must not end up in text copied across messages
+    <div className="pv-avatar w-7 h-7 flex-shrink-0 self-end mb-1 select-none">
       {isLastInRun ? (
         <button
           className="w-7 h-7 rounded-full overflow-hidden focus:outline-none hover:ring-2 hover:ring-blue-400 transition-shadow"

@@ -228,6 +228,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
     dismissOfflineGap: (zaloId: string) => ipcRenderer.invoke('zalo:mobileSync:dismissOfflineGap', { zaloId }),
   },
 
+  // ─── Zalo calls: start a 1-1 voice call (the call window does the rest), step-0 probe, the last call events ─────
+  zaloCall: {
+    start: (params: { zaloId: string; peerId: string; peerName?: string; peerAvatar?: string; video?: boolean }) => ipcRenderer.invoke('zaloCall:start', params),
+    probe: (params: { zaloId: string; peerId: string; video?: boolean; ring?: boolean; holdMs?: number }) => ipcRenderer.invoke('zaloCall:probe', params),
+    recentEvents: (zaloId?: string) => ipcRenderer.invoke('zaloCall:recentEvents', { zaloId }),
+  },
+
   // ─── Zalo API ────────────────────────────────────────────────────
   zalo: {
     sendMessage: (params: any) => ipcRenderer.invoke('zalo:sendMessage', params),

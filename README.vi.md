@@ -9,13 +9,13 @@ Tích hợp CRM · MARKETING · ERP · POS · Workflow · Trợ lý AI - vận h
 
 [🌐 Website](https://deplaoapp.com/) · [🇬🇧 English](./README.md)
 
-![Version](https://img.shields.io/badge/version-26.12.2-22c55e)
+![Version](https://img.shields.io/badge/version-26.12.3-22c55e)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Ubuntu-3b82f6)
 ![Electron](https://img.shields.io/badge/Electron-41-47848f?logo=electron&logoColor=white)
 ![React](https://img.shields.io/badge/React-18-61dafb?logo=react&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178c6?logo=typescript&logoColor=white)
 ![Node.js](https://img.shields.io/badge/Node.js-18+-339933?logo=node.js&logoColor=white)
-![License](https://img.shields.io/github/license/babyvibe/deplao-builder)
+![License](https://img.shields.io/badge/license-PolyForm%20Shield%201.0.0-f59e0b)
 ![Stars](https://img.shields.io/github/stars/babyvibe/deplao-builder?style=social)
 ![Forks](https://img.shields.io/github/forks/babyvibe/deplao-builder?style=social)
 
@@ -28,7 +28,7 @@ Tích hợp CRM · MARKETING · ERP · POS · Workflow · Trợ lý AI - vận h
   <a href="#cong-nghe">🛠️ Công nghệ</a> &nbsp;|&nbsp;
   <a href="#cai-dat">📦 Cài đặt</a> &nbsp;|&nbsp;
   <a href="#public-api">🌐 Public API</a> &nbsp;|&nbsp;
-  <a href="#giay-phep">📝 MIT</a> &nbsp;|&nbsp;
+  <a href="#giay-phep">📝 Giấy phép</a> &nbsp;|&nbsp;
   <a href="#lien-he">📞 Liên hệ</a>
 </p>
 
@@ -42,41 +42,41 @@ Tích hợp CRM · MARKETING · ERP · POS · Workflow · Trợ lý AI - vận h
 <tr>
 <td align="center" width="50%">
 
-<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-Setup-26.12.2.exe">
-<img src="https://img.shields.io/badge/🪟_Windows_10/11-v26.12.2-0078d4?style=for-the-badge&logo=windows&logoColor=white" alt="Download Windows" />
+<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-Setup-26.12.3.exe">
+<img src="https://img.shields.io/badge/🪟_Windows_10/11-v26.12.3-0078d4?style=for-the-badge&logo=windows&logoColor=white" alt="Download Windows" />
 </a>
 
-<big><strong>Deplao-Setup-26.12.2.exe</strong></big>
+<big><strong>Deplao-Setup-26.12.3.exe</strong></big>
 
 </td>
 <td align="center" width="50%">
 
-<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-26.12.2-arm64.dmg">
-<img src="https://img.shields.io/badge/🍎_macOS_M1+-v26.12.2-000000?style=for-the-badge&logo=apple&logoColor=white" alt="Download macOS Apple Silicon" />
+<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-26.12.3-arm64.dmg">
+<img src="https://img.shields.io/badge/🍎_macOS_M1+-v26.12.3-000000?style=for-the-badge&logo=apple&logoColor=white" alt="Download macOS Apple Silicon" />
 </a>
 
-<big><strong>Deplao-26.12.2-arm64.dmg</strong></big>
+<big><strong>Deplao-26.12.3-arm64.dmg</strong></big>
 
 </td>
 </tr>
 <tr>
 <td align="center" width="50%">
 
-<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-26.12.2.AppImage">
-<img src="https://img.shields.io/badge/🐧_Ubuntu_Linux-v26.12.2-e95420?style=for-the-badge&logo=ubuntu&logoColor=white" alt="Download Ubuntu" />
+<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-26.12.3.AppImage">
+<img src="https://img.shields.io/badge/🐧_Ubuntu_Linux-v26.12.3-e95420?style=for-the-badge&logo=ubuntu&logoColor=white" alt="Download Ubuntu" />
 </a>
 
-<big><strong>Deplao-26.12.2.AppImage</strong></big><br>
+<big><strong>Deplao-26.12.3.AppImage</strong></big><br>
 <big>chạy mọi distro - <code>chmod +x</code> là dùng được</big>
 
 </td>
 <td align="center" width="50%">
 
-<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-26.12.2.dmg">
-<img src="https://img.shields.io/badge/🍎_macOS_Intel-v26.12.2-555555?style=for-the-badge&logo=apple&logoColor=white" alt="Download macOS Intel" />
+<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-26.12.3.dmg">
+<img src="https://img.shields.io/badge/🍎_macOS_Intel-v26.12.3-555555?style=for-the-badge&logo=apple&logoColor=white" alt="Download macOS Intel" />
 </a>
 
-<big><strong>Deplao-26.12.2.dmg</strong></big>
+<big><strong>Deplao-26.12.3.dmg</strong></big>
 
 </td>
 </tr>
@@ -169,99 +169,10 @@ Nếu nhìn nhanh, có thể hiểu Deplao là:
 - 🔒 **Proxy per-account** - gán Proxy riêng cho từng tài khoản, thêm / đổi / bỏ lúc nào cũng được, không cần đăng nhập lại
 - 🔐 **Dữ liệu lưu cục bộ** - ưu tiên quyền kiểm soát dữ liệu và bảo mật trên máy người dùng
 
-
-### Xem nhanh giao diện Deplao
-
-Các màn hình dưới đây được sắp theo luồng sử dụng thực tế: từ dashboard → chat → CRM → workflow → tích hợp / báo cáo / ERP → công cụ mở rộng (ảnh dùng dữ liệu demo).
-
-<table>
-  <tr>
-    <td>
-      <img src="./assets/dashboard.png" alt="Dashboard quản lý đa tài khoản Zalo, Facebook Messenger, Telegram trong Deplao" width="360" />
-      <br />
-      <sub><strong>Dashboard đa tài khoản</strong></sub>
-    </td>
-    <td>
-      <img src="./assets/chat.png" alt="Giao diện chat tập trung trong Deplao" width="360" />
-      <br />
-      <sub><strong>Chat tập trung tích hợp AI gợi ý trả lời</strong></sub>
-    </td>
-    <td>
-      <img src="./assets/crm.png" alt="Màn hình CRM và quản lý liên hệ trong Deplao" width="360" />
-      <br />
-      <sub><strong>CRM & liên hệ</strong></sub>
-    </td>
-  </tr>
-  <tr>
-    <td>
-      <img src="./assets/campaign.png" alt="Chiến dịch cho bạn bè và khách hàng đã nhắn tin trong Deplao" width="360" />
-      <br />
-      <sub><strong>Chiến dịch cho bạn bè, khách đã nhắn tin</strong></sub>
-    </td>
-    <td>
-      <img src="./assets/workflow.png" alt="Trình thiết kế workflow kéo thả trong Deplao" width="360" />
-      <br />
-      <sub><strong>Workflow editor</strong></sub>
-    </td>
-    <td>
-      <img src="./assets/detail-workflow.png" alt="Chi tiết cấu hình workflow trong Deplao" width="360" />
-      <br />
-      <sub><strong>Chi tiết workflow</strong></sub>
-    </td>
-  </tr>
-  <tr>
-    <td>
-      <img src="./assets/workflow-ai.png" alt="Workflow kết hợp AI trong Deplao" width="360" />
-      <br />
-      <sub><strong>Ra lệnh tạo Workflow bằng AI</strong></sub>
-    </td>
-    <td>
-      <img src="./assets/pos.png" alt="Tích hợp POS và bán hàng trong Deplao" width="360" />
-      <br />
-      <sub><strong>Tích hợp POS, VC, Thanh toán</strong></sub>
-    </td>
-    <td>
-      <img src="./assets/report.png" alt="Báo cáo và phân tích hiệu suất trong Deplao" width="360" />
-      <br />
-      <sub><strong>Báo cáo & phân tích</strong></sub>
-    </td>
-  </tr>
-  <tr>
-    <td>
-      <img src="./assets/employees.png" alt="Quản lý nhân viên và phân quyền trong Deplao" width="360" />
-      <br />
-      <sub><strong>Quản lý nhân viên</strong></sub>
-    </td>
-    <td>
-      <img src="./assets/erp.png" alt="ERP nội bộ và phối hợp vận hành trong Deplao" width="360" />
-      <br />
-      <sub><strong>ERP nội bộ</strong></sub>
-    </td>
-    <td>
-      <img src="./assets/apps-api.png" alt="Ứng dụng, API và Webhook trong Deplao" width="360" />
-      <br />
-      <sub><strong>Ứng dụng, API & Webhook</strong></sub>
-    </td>
-  </tr>
-  <tr>
-    <td>
-      <img src="./assets/cloud.png" alt="Internet & Cloud với Cloudflare, Google Drive trong Deplao" width="360" />
-      <br />
-      <sub><strong>Internet & Cloud (Cloudflare · Google Drive)</strong></sub>
-    </td>
-    <td>
-      <img src="./assets/mobile-sync.png" alt="Đồng bộ tin nhắn cũ Zalo từ điện thoại trong Deplao" width="360" />
-      <br />
-      <sub><strong>Đồng bộ tin nhắn cũ từ điện thoại</strong></sub>
-    </td>
-  </tr>
-</table>
-
 ## 🎯 Phù hợp với ai?
 
 Deplao phù hợp cho:
 
-- Shop online và đội ngũ chốt đơn qua Zalo, Facebook Messenger, Telegram
 - Tự động hoá quy trình làm việc và chăm sóc khách hàng, gửi chiến dịch cho bạn bè và khách hàng đã nhắn tin
 - Doanh nghiệp SME cần nhiều nhân viên xử lý inbox cùng lúc
 - Marketing agency hoặc freelancer quản lý nhiều tài khoản khách hàng
@@ -288,6 +199,7 @@ Deplao phù hợp cho:
 - Gửi tin nhắn văn bản có định dạng, ảnh, album, video, file, tin thoại
 - Gửi emoji, sticker, reply, tag thành viên, thả cảm xúc
 - Gửi poll, ghi chú nhóm, nhắc nhở, gửi danh thiếp
+- Gọi điện và gọi video
 - Gửi quick messages để lưu mẫu tin và gọi nhanh bằng từ khóa
 - Ghim tin nhắn không giới hạn, Tin đánh dấu, My Documents của Zalo, quản lý media và file đính kèm
 - Chuyển tiếp đúng mọi loại tin Zalo, mốc ngày khi cuộn, xem bộ sưu tập ảnh
@@ -642,17 +554,17 @@ node packages/plugin-cli/bin/deplao-plugin.js pack my-app --out my-app.zip
 
 - Báo lỗi, góp ý hoặc cần hỗ trợ: 👉 [Tạo issue tại đây](https://github.com/babyvibe/deplao-builder/issues)
 
-## 🙏 Lời cảm ơn
-
-Deplao xin gửi lời cảm ơn đến các dự án: zca-js, fbchat-v2 (mautrix-meta) & GramJS.
-
 ---
 
 <a id="giay-phep"></a>
 
 ## 📝 Giấy phép
 
-Dự án được phân phối dưới giấy phép **MIT**.
-Xem file [LICENSE](LICENSE) để biết thêm chi tiết.
+Deplao là mã nguồn công khai theo giấy phép [PolyForm Shield 1.0.0](LICENSE): bạn được dùng, sửa và chia sẻ cho mọi mục
+đích, kể cả chạy cho việc kinh doanh của mình, nhưng không được làm hay cung cấp sản phẩm cạnh tranh với Deplao.
+
+- Bridge Messenger và Instagram (`src/bridge-e2ee`, `src/bridge-instagram`) theo AGPL-3.0. Các phần của bên thứ ba khác
+  ghi trong [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- Giấy phép không bao gồm tên và logo Deplao: xem [TRADEMARKS.md](TRADEMARKS.md).
 
 ---

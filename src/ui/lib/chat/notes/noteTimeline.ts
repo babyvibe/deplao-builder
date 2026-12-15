@@ -1,8 +1,8 @@
 /**
  * Conversation notes panel: order, day groups, search and short text of the notes (pure, tested).
  *
- * Notes read like a chat: oldest at the top, newest next to the composer, one day label per day ("Hôm nay", "Hôm qua",
- * "5 ngày trước, 11-10": the same labels as the message list).
+ * Newest first: the latest note at the top, one day label per day ("Hôm nay", "Hôm qua", "5 ngày trước, 11-10": the same
+ * labels as the message list).
  */
 import type { CRMNote } from '@/store/crm/crmStore';
 import { formatDaySeparator } from '@/lib/chat/messages/messageParser';
@@ -25,9 +25,9 @@ export function noteTime(note: Pick<CRMNote, 'created_at' | 'updated_at'>): numb
   return Number(note.created_at) || Number(note.updated_at) || 0;
 }
 
-/** Oldest first; same time → by id. */
-export function sortNotesByTime(notes: readonly CRMNote[]): CRMNote[] {
-  return [...notes].sort((a, b) => noteTime(a) - noteTime(b) || (Number(a.id) || 0) - (Number(b.id) || 0));
+/** Newest first; same time → the later id first. */
+export function sortNotesNewestFirst(notes: readonly CRMNote[]): CRMNote[] {
+  return [...notes].sort((a, b) => noteTime(b) - noteTime(a) || (Number(b.id) || 0) - (Number(a.id) || 0));
 }
 
 function localDayKey(ts: number): string {
@@ -35,10 +35,10 @@ function localDayKey(ts: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-/** Notes (any order) → day groups, oldest day first, notes oldest first inside a day. */
+/** Notes (any order) → day groups, newest day first, notes newest first inside a day; notes without a time come last. */
 export function groupNotesByDay(notes: readonly CRMNote[], now: Date = new Date()): NoteDayGroup[] {
   const groups: NoteDayGroup[] = [];
-  for (const note of sortNotesByTime(notes)) {
+  for (const note of sortNotesNewestFirst(notes)) {
     const ts = noteTime(note);
     const key = ts ? localDayKey(ts) : 'unknown';
     const last = groups[groups.length - 1];

@@ -96,6 +96,9 @@ type Client struct {
 	// disappearing timer of each encrypted chat (deplao_threads.go).
 	hybrid     hybridThreads
 	chatTimers sync.Map
+	// DEPLAO_ADAPTER: keeps the account cookie on www -> web.facebook.com
+	// redirects of the page client (deplao_redirect_cookies.go).
+	redirectCookies redirectCookieGuard
 }
 
 // ClientConfig for creating a new client
@@ -223,6 +226,7 @@ func NewClient(cfg *ClientConfig) (*Client, error) {
 		quietRaw:          !cfg.RawEvents && cfg.LogLevel != "debug" && cfg.LogLevel != "trace",
 		proxyURL:          proxyURL,
 	}
+	client.keepRedirectCookies()
 
 	// Electron uses either DeviceData or an empty DevicePath with safeStorage.
 	// In both cases publish every changed snapshot to the main process.
@@ -264,6 +268,7 @@ func (c *Client) Connect() (*UserInfo, *InitialData, error) {
 
 	// Load the recent inbox page. This is data recovery, not a live event: the
 	// caller persists it without replaying workflow triggers.
+	c.keepRedirectCookies()
 	currentUser, initialTable, err := c.Messagix.LoadMessagesPage(c.ctx)
 	if err != nil {
 		return nil, nil, err
@@ -300,6 +305,7 @@ func (c *Client) SyncHistory() (*InitialData, error) {
 	if err := c.lifecycleError(); err != nil {
 		return nil, err
 	}
+	c.keepRedirectCookies()
 	_, initialTable, err := c.Messagix.LoadMessagesPage(c.ctx)
 	if err != nil {
 		return nil, err

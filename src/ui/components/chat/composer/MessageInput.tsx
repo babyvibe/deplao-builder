@@ -13,6 +13,7 @@ import { isConversationTab } from '@/lib/chat/composer/conversationTab';
 import { openConversation } from '@/lib/chat/conversations/openConversation';
 import { fetchDroppedImages, isImageFile, readDropPayload, type DropPayload } from '@/lib/chat/media/dropFiles';
 import ClipboardImageStrip from './ClipboardImageStrip';
+import ReplyingFromBar from './ReplyingFromBar';
 import { useConversationNoteCount } from '@/hooks/chat/useConversationNoteCount';
 import Logger from '../../../../utils/Logger';
 import { useShallow } from 'zustand/react/shallow';
@@ -4393,23 +4394,10 @@ export default function MessageInput() {
         )}
       </div>
 
-      {/* Merged inbox mode: shows which account the reply is from */}
+      {/* Merged inbox mode: which account the reply goes out from (channel badge + phone / UID for same names) */}
       {mergedInboxMode && activeAccountId && (() => {
         const ownerAcc = allAccounts.find(a => a.zalo_id === activeAccountId);
-        if (!ownerAcc) return null;
-        return (
-          <div className="flex items-center gap-2 px-3 py-1.5 bg-blue-950/50 border-t border-blue-900/40">
-            <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-blue-400 flex-shrink-0">
-              <path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/>
-            </svg>
-            <span className="text-11 text-muted-foreground flex-shrink-0">{tr('Đang trả lời từ:')}</span>
-            {ownerAcc.avatar_url
-              ? <img src={ownerAcc.avatar_url} alt="" className="w-4 h-4 rounded-full object-cover flex-shrink-0" />
-              : <div className="w-4 h-4 rounded-full bg-blue-600 flex items-center justify-center text-white text-7 font-bold flex-shrink-0">{(ownerAcc.full_name || ownerAcc.zalo_id).charAt(0).toUpperCase()}</div>
-            }
-            <span className="text-11 text-blue-300 font-medium truncate">{ownerAcc.full_name || ownerAcc.zalo_id}</span>
-          </div>
-        );
+        return ownerAcc ? <ReplyingFromBar account={ownerAcc} /> : null;
       })()}
 
       {/* Library picker modal: opens when the image / file / video button is clicked */}

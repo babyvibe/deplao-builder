@@ -21,7 +21,7 @@ import { getCapability, channelSupports, type Channel } from '../../../../config
 import { CHANNEL, isZalo as isZaloCh, isNonZalo, isFacebook, isTelegram as isTelegramCh, resolveChannel } from '@/lib/channels/channelHelper';
 import { syncFacebookMute } from '@/lib/chat/facebook/facebookThreadSync';
 import { fetchContactInfo } from '@/hooks/chat/useZaloEvents';
-import { BellIcon, BellOffIcon, CloudIcon, GiftIcon, MapPinIcon, PhoneIcon, PinIcon, UserIcon, UsersIcon } from '@/components/common/icons';
+import { BellIcon, BellOffIcon, CloudIcon, GiftIcon, PhoneIcon, PushPinIcon, UserIcon, UsersIcon } from '@/components/common/icons';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
 import ZaloPresenceLine from '../zalo/presence/ZaloPresenceLine';
 import ZaloAutoDeleteSection from '../zalo/ZaloAutoDeleteSection';
@@ -811,10 +811,10 @@ function UserConversationInfo() {
           )}
         </div>
         {effectiveChannelCap.supportsPinConversation && isZaloCh(effectiveChannel) && (
-          <UserActionBtn icon={<PinIcon className="w-4 h-4" />} label={isPinned ? tr('Bỏ ghim') : tr('Ghim hội thoại')} onClick={handleTogglePin} active={isPinned} />
+          <UserActionBtn icon={<PushPinIcon className="size-4" />} label={isPinned ? tr('Bỏ ghim') : tr('Ghim hội thoại')} onClick={handleTogglePin} active={isPinned} />
         )}
         {(!effectiveChannelCap.supportsPinConversation || isNonZalo(effectiveChannel)) && (
-          <UserActionBtn icon={<MapPinIcon className="w-4 h-4" />} label={isLocalPinned ? tr('Bỏ ghim app') : tr('Ghim trong app')} onClick={handleTogglePin} active={isLocalPinned} />
+          <UserActionBtn icon={<PushPinIcon className="size-4" />} label={isLocalPinned ? tr('Bỏ ghim app') : tr('Ghim trong app')} onClick={handleTogglePin} active={isLocalPinned} />
         )}
         {channelCap.supportsCreateGroup && (
           <UserActionBtn icon={<UsersIcon className="w-4 h-4" />} label={tr('Tạo nhóm')} onClick={() => setCreateGroupOpen(true)} />

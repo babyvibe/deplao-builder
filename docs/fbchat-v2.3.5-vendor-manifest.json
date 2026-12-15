@@ -5,10 +5,10 @@
   "submodules": {
     "bridge-e2ee/meta": {
       "upstream": "https://github.com/mautrix/meta.git",
-      "commit": "efc4c92226116f80cb110b5364f08cc39d219a7c"
+      "commit": "0319cb1e00afc42f21c0cdc9d311156a183472f3"
     }
   },
-  "retrievedAt": "2026-11-20T00:00:00Z",
+  "retrievedAt": "2026-12-15T00:00:00Z",
   "bridgeAdapterPatches": [
     "Electron JSON-RPC media localPath adapter",
     "Electron secure-storage device state transport",
@@ -40,5 +40,5 @@
       "github.com/imroc/req/v3": "github.com/beeper/req/v3 v3.0.0-20260925135712-b49593750e56"
     }
   },
-  "note": "fbchat-v2 v2.3.5 (2026-11-20) still pins bridge-e2ee/meta cea2e38 (2026-08-25), libsignal v0.2.2 and whatsmeow 2026-09-19, so bumping the fbchat-v2 line alone changes nothing. Deplao vendors mautrix/meta forward to efc4c92 (v26.11, 185 commits) for the Messenger realtime fixes it needs: forced resync handling on the live socket (d779029, efc4c92), initial GraphQL mailbox sync fallback + 90s lightspeed sync timeout (472a7f0), libsignal v0.2.3 (Kyber/PQXDH message decoding, upstream 180b9ce), and current Chrome/Messenger user agents with the HelloChrome_Auto websocket TLS fingerprint. v26.11 requires whatsmeow 2026-11-16, libsignal v0.2.3, util v0.11.1 and mautrix v0.33.1-20261119; the four move together. See docs/plan-mautrix-meta-v26.11-upgrade.md."
+  "note": "fbchat-v2 v2.3.5 (2026-11-20) still pins bridge-e2ee/meta cea2e38 (2026-08-25), libsignal v0.2.2 and whatsmeow 2026-09-19, so bumping the fbchat-v2 line alone changes nothing. Deplao vendors mautrix/meta forward: efc4c92 (v26.11) brought the Messenger realtime fixes (forced resync on the live socket, GraphQL mailbox sync fallback + 90s lightspeed sync timeout, libsignal v0.2.3, current Chrome/Messenger user agents with the HelloChrome_Auto TLS fingerprint); 0319cb1 (2026-12-15, 164 commits later) adds E2EE device registration without fb_icdc_fetch (0896a57, deplao-builder issue 108, replaces the earlier meta overlay), Bloks / Messenger Lite login fixes and messagix media, sticker and mailbox fixes. 0319cb1 requires Go 1.27 (mautrix uses encoding/json/v2), whatsmeow 2026-12-08, util v0.11.2-20261208 and mautrix v0.33.1-20261202; they move together. The native mailbox of messagix stays off (messagix.Config.NativeMailbox). The Instagram bridge keeps meta efc4c92 from the module proxy until its login and native inbox events are ported. See docs/plan-mautrix-meta-v26.11-upgrade.md."
 }

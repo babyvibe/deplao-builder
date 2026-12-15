@@ -12,6 +12,7 @@ import {
     ensureMessageImage, repairMessageImage, type ImageEnsureDeps, type ImageEnsureResult, type ImageRepairDeps,
 } from '../../../src/services/file/imageRepair';
 import Logger from '../../../src/utils/Logger';
+import { ffmpegBinary } from '../../../src/services/media/ffmpegPath';
 import * as fs from 'fs';
 import * as path from 'path';
 import { tr } from '../../../src/shared/i18n';
@@ -19,21 +20,9 @@ import { tr } from '../../../src/shared/i18n';
 /** Faststart repair queue: dedup concurrent ensureFaststart calls for the same file */
 const pendingFaststart = new Map<string, Promise<{ success: boolean; fixed?: boolean; reason?: string; error?: string }>>();
 
-/** Get the ffmpeg path: prefer ffmpeg-static, fall back to PATH */
+/** The ffmpeg bundled with the app, else the one on PATH (src/services/media/ffmpegPath.ts). */
 function getFfmpegBin(): string {
-    try {
-        // ffmpeg-static returns the path to the binary
-        // eslint-disable-next-line @typescript-eslint/no-var-requires
-        let ffmpegStatic = require('ffmpeg-static') as string;
-        // Fix path when running inside Electron asar archive
-        if (ffmpegStatic && ffmpegStatic.includes('app.asar') && !ffmpegStatic.includes('app.asar.unpacked')) {
-            ffmpegStatic = ffmpegStatic.replace('app.asar', 'app.asar.unpacked');
-        }
-        if (ffmpegStatic && fs.existsSync(ffmpegStatic)) {
-            return ffmpegStatic;
-        }
-    } catch { /* not installed */ }
-    return 'ffmpeg'; // fallback PATH
+    return ffmpegBinary();
 }
 
 /** Boss file URL for the Boss file path stored in the message (same as toLocalMediaUrl in the UI). */

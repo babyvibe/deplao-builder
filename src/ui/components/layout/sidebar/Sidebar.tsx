@@ -60,8 +60,8 @@ export default function Sidebar({ onAddAccount }: SidebarProps) {
   const newChannelsSeen = useFeatureSeen('newChannels');
   // Use visible (filtered) accounts for rendering
   const accounts = visibleAccounts;
-  const { view, setView, mergedInboxMode, mergedInboxAccounts, mergedInboxFilterAccount, setMergedInboxFilter, exitMergedInbox, sidebarExpanded, toggleSidebarExpanded } = useAppStore(useShallow(s => ({
-    view: s.view, setView: s.setView, mergedInboxMode: s.mergedInboxMode,
+  const { setView, mergedInboxMode, mergedInboxAccounts, mergedInboxFilterAccount, setMergedInboxFilter, exitMergedInbox, sidebarExpanded, toggleSidebarExpanded } = useAppStore(useShallow(s => ({
+    setView: s.setView, mergedInboxMode: s.mergedInboxMode,
     mergedInboxAccounts: s.mergedInboxAccounts, mergedInboxFilterAccount: s.mergedInboxFilterAccount,
     setMergedInboxFilter: s.setMergedInboxFilter, exitMergedInbox: s.exitMergedInbox,
     sidebarExpanded: s.sidebarExpanded, toggleSidebarExpanded: s.toggleSidebarExpanded,
@@ -103,43 +103,30 @@ export default function Sidebar({ onAddAccount }: SidebarProps) {
     endAccountDrag();
   };
 
-  const showExpanded = sidebarExpanded && view === 'chat';
-
   return (
     // --badge-ring = the rail colour: the ring around the Telegram Bot robot blends with the rail, not with the avatar
     <div className="flex flex-col w-16 bg-sidebar border-r border-sidebar-foreground/15 h-full [--badge-ring:var(--sidebar)]">
-      {/* ─── Toggle expand/collapse - only shown on the Chat screen ─── */}
-      {view === 'chat' && (
+      {/* ─── Open the full view (horizontal menu; in Chat the account list), on every page. In the full view the rail stays
+           on the other pages without this button: the exit button starts the horizontal menu (MainNavBar). ─── */}
+      {!sidebarExpanded && (
         <div className="pt-2 pb-1 flex justify-center">
           <button
+            type="button"
             onClick={toggleSidebarExpanded}
-            title={showExpanded ? tr('Ẩn danh sách tài khoản đầy đủ') : tr('Hiện danh sách tài khoản đầy đủ')}
-            className={`font-semibold w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${
-              showExpanded
-                ? 'bg-sidebar-foreground/15 text-sidebar-foreground hover:bg-sidebar-hover'
-                : 'bg-sidebar-foreground/15 text-sidebar-foreground/70 hover:bg-sidebar-hover hover:text-sidebar-foreground'
-            } press-sm`}
+            title={tr('Mở chế độ xem đầy đủ')}
+            aria-label={tr('Mở chế độ xem đầy đủ')}
+            className="w-8 h-8 rounded-lg flex items-center justify-center transition-colors bg-sidebar-foreground/15 text-sidebar-foreground/70 hover:bg-sidebar-hover hover:text-sidebar-foreground press-sm"
           >
-            {showExpanded ? (
-              /* X - close */
-              <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-              </svg>
-            ) : (
-              /* Hamburger - expand */
-              <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <line x1="4" y1="6" x2="20" y2="6" /><line x1="4" y1="12" x2="20" y2="12" /><line x1="4" y1="18" x2="20" y2="18" />
-              </svg>
-            )}
+            {/* Mirror of the exit icon in MainNavBar: the panel with its arrow pointing out */}
+            <svg className="size-[1.125rem]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <rect x="3" y="3" width="18" height="18" rx="2" /><path d="M9 3v18" /><path d="m14 9 3 3-3 3" />
+            </svg>
           </button>
         </div>
       )}
 
       {/* ─── Account list ─── */}
-      {showExpanded ? (
-        /* ── Expanded: hide the collapsed avatars, nav moves up ── */
-        <div className="" />
-      ) : mergedInboxMode ? (
+      {mergedInboxMode ? (
         <div className="flex-1 overflow-y-auto py-2 flex flex-col items-center gap-2">
           {/* "Tất cả" (All) - clears the filter, with an exit button at the top right */}
           <div className="relative flex-shrink-0">

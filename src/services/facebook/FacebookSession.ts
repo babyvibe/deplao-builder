@@ -6,19 +6,23 @@
 
 import axios from 'axios';
 import { FBSessionData } from './FacebookTypes';
-import { dataSplit } from './FacebookUtils';
+import { dataSplit, parseFBResponse } from './FacebookUtils';
 import Logger from '../../utils/Logger';
 
 const FB_HOME_URL = 'https://www.facebook.com/';
+/** The endpoint the web app itself calls to renew fb_dtsg. */
+const FB_DTSG_URL = 'https://www.facebook.com/ajax/dtsg/?__a=true';
 
-/** Fields that must be parseable for the session to be valid */
+/**
+ * Fields that must be parseable for the session to be valid. sessionID is still read but not required: nothing uses it
+ * (the MQTT listener makes its own) and newer pages no longer carry it.
+ */
 const REQUIRED_SESSION_FIELDS: (keyof FBSessionData)[] = [
-  'fb_dtsg', 'jazoest', 'sessionID', 'FacebookID', 'clientRevision',
+  'fb_dtsg', 'jazoest', 'FacebookID', 'clientRevision',
 ];
 
-// Parse order: [name, startDelimiter, endDelimiter]
+// Parse order: [name, startDelimiter, endDelimiter]. fb_dtsg has its own parser (parseFbDtsg).
 const SESSION_FIELDS: [keyof FBSessionData, string, string][] = [
-  ['fb_dtsg',         'DTSGInitialData",[],{"token":"', '"'],
   ['fb_dtsg_ag',      'async_get_token":"',              '"'],
   ['jazoest',         'jazoest=',                        '"'],
   ['hash',            'hash":"',                         '"'],
@@ -26,6 +30,58 @@ const SESSION_FIELDS: [keyof FBSessionData, string, string][] = [
   ['FacebookID',      '"actorID":"',                     '"'],
   ['clientRevision',  'client_revision":',               ','],
 ];
+
+/**
+ * Where a page may carry fb_dtsg, in order. Older pages put it in DTSGInitialData; newer ones leave that define empty
+ * ({}) and send the token only in DTSGInitData, next to async_get_token. Key order inside the object is not fixed.
+ */
+const FB_DTSG_SOURCES: [string, RegExp][] = [
+  ['DTSGInitialData', /"DTSGInitialData",\[\],\{[^{}]*?"token":"([^"]+)"/],
+  ['DTSGInitData', /"DTSGInitData",\[\],\{[^{}]*?"token":"([^"]+)"/],
+  ['dtsg', /"dtsg":\{[^{}]*?"token":"([^"]+)"/],
+  ['fb_dtsg input', /name="fb_dtsg" value="([^"]+)"/],
+  ['fb_dtsg field', /"name":"fb_dtsg","value":"([^"]+)"/],
+];
+
+/** fb_dtsg from the homepage HTML and where it was found; null when the page carries none (logged out). */
+export function parseFbDtsg(html: string): { token: string; source: string } | null {
+  for (const [source, re] of FB_DTSG_SOURCES) {
+    const match = re.exec(html);
+    if (match?.[1]) return { token: match[1], source };
+  }
+  return null;
+}
+
+/** jazoest as the web app computes it from fb_dtsg: "2" followed by the sum of the character codes. */
+export function computeJazoest(fbDtsg: string): string {
+  let sum = 0;
+  for (let i = 0; i < fbDtsg.length; i++) sum += fbDtsg.charCodeAt(i);
+  return `2${sum}`;
+}
+
+/** Short page description for the error log: host + path and what each DTSG define holds, never a token value. */
+export function describeHomepage(html: string, url?: string): string {
+  let where = '?';
+  try {
+    const u = new URL(url || '');
+    where = `${u.host}${u.pathname}`;
+  } catch { /* unknown address */ }
+  const define = (name: string): string => {
+    const at = html.indexOf(`"${name}",[],{`);
+    if (at === -1) return 'none';
+    return /^"[A-Za-z]+",\[\],\{[^{}]*?"token":"[^"]+"/.test(html.slice(at, at + 400)) ? 'token' : 'empty';
+  };
+  return `page ${where}, DTSGInitialData ${define('DTSGInitialData')}, DTSGInitData ${define('DTSGInitData')}`;
+}
+
+/** A real account id: logged-out pages say actorID "0". */
+function isLoggedInActor(id: unknown): boolean {
+  const value = String(id ?? '').trim();
+  return /^\d+$/.test(value) && value !== '0';
+}
+
+/** fb_dtsg places already reported in the log (once per run, not on every health check). */
+const reportedDtsgSources = new Set<string>();
 
 function hasValue(value: any): boolean {
   return value != null && String(value).trim() !== '';
@@ -52,23 +108,90 @@ export function fbHeaders(cookie: string): Record<string, string> {
   };
 }
 
+/** Hosts that get the account cookie, as a browser sends .facebook.com cookies (www, web, m, mbasic, ...). */
+const FACEBOOK_COOKIE_HOST = /(^|\.)facebook\.com$/i;
+
+function cookieJar(cookie: string): Map<string, string> {
+  const jar = new Map<string, string>();
+  for (const part of String(cookie || '').split(';')) {
+    const eq = part.indexOf('=');
+    if (eq <= 0) continue;
+    const name = part.slice(0, eq).trim();
+    if (name) jar.set(name, part.slice(eq + 1).trim());
+  }
+  return jar;
+}
+
+/**
+ * axios `beforeRedirect` that keeps the account cookie on redirects between facebook.com hosts. In some regions Facebook
+ * sends page loads from www.facebook.com to web.facebook.com, and follow-redirects drops the Cookie header on every
+ * redirect to another host, so those pages came back logged out (no fb_dtsg, actorID "0"). Cookies the redirect sets
+ * are added, the account's own are never replaced; a redirect off facebook.com (CDN) or to http never gets the cookie.
+ */
+export function keepFacebookCookie(
+  cookie: string,
+): (options: Record<string, any>, response?: { headers?: Record<string, unknown> }) => void {
+  const jar = cookieJar(cookie);
+  return (options, response) => {
+    const setCookie = response?.headers?.['set-cookie'];
+    for (const raw of Array.isArray(setCookie) ? setCookie : setCookie ? [setCookie] : []) {
+      const first = String(raw).split(';')[0];
+      const eq = first.indexOf('=');
+      const name = eq > 0 ? first.slice(0, eq).trim() : '';
+      const value = eq > 0 ? first.slice(eq + 1).trim() : '';
+      if (name && value && value !== 'deleted' && !jar.has(name)) jar.set(name, value);
+    }
+    const headers: Record<string, any> = options.headers || (options.headers = {});
+    for (const key of Object.keys(headers)) {
+      if (key.toLowerCase() === 'cookie') delete headers[key];
+    }
+    if (options.protocol === 'https:' && FACEBOOK_COOKIE_HOST.test(String(options.hostname || '')) && jar.size > 0) {
+      headers.cookie = [...jar].map(([name, value]) => `${name}=${value}`).join('; ');
+    }
+  };
+}
+
 /**
  * Fetch the Facebook homepage HTML with all required headers
  * @throws Error if the HTTP request fails
  */
 export async function fetchFBHomepage(cookie: string, httpsAgent?: any): Promise<string> {
+  return (await fetchHomepage(cookie, httpsAgent)).html;
+}
+
+/** Homepage HTML and the address it ended on after redirects (www → web.facebook.com, checkpoint, login …). */
+async function fetchHomepage(cookie: string, httpsAgent?: any): Promise<{ html: string; url: string }> {
   try {
     const response = await axios.get(FB_HOME_URL, {
       headers: fbHeaders(cookie),
       withCredentials: false,
       timeout: 60000,
+      beforeRedirect: keepFacebookCookie(cookie),
       ...(httpsAgent ? { httpsAgent } : {}),
     });
-    return response.data as string;
+    return { html: response.data as string, url: String(response.request?.res?.responseUrl || FB_HOME_URL) };
   } catch (err: any) {
     const status = err.response?.status ?? '?';
     const msg = err.message || 'Unknown error';
     throw new Error(`[FacebookSession] Cannot fetch Facebook homepage (HTTP ${status}): ${msg}`);
+  }
+}
+
+/** Last resort when the page shows a logged-in account but carries no fb_dtsg. */
+async function fetchDtsgFromAjax(cookie: string, httpsAgent?: any): Promise<string | null> {
+  try {
+    const response = await axios.get(FB_DTSG_URL, {
+      headers: { ...fbHeaders(cookie), accept: '*/*', 'sec-fetch-dest': 'empty', 'sec-fetch-mode': 'cors' },
+      timeout: 30000,
+      responseType: 'text',
+      beforeRedirect: keepFacebookCookie(cookie),
+      ...(httpsAgent ? { httpsAgent } : {}),
+    });
+    const token = parseFBResponse(String(response.data ?? ''))?.payload?.token;
+    return typeof token === 'string' && token ? token : null;
+  } catch (err: any) {
+    Logger.warn(`[FacebookSession] fb_dtsg from /ajax/dtsg failed: ${err.message}`);
+    return null;
   }
 }
 
@@ -84,13 +207,14 @@ export async function fetchFBHomepage(cookie: string, httpsAgent?: any): Promise
  * @throws Error if the homepage cannot be fetched or required session fields are missing
  */
 export async function initSession(cookie: string, httpsAgent?: any): Promise<FBSessionData> {
-  let html: string;
+  let page: { html: string; url: string };
   try {
-    html = await fetchFBHomepage(cookie, httpsAgent);
+    page = await fetchHomepage(cookie, httpsAgent);
   } catch (err: any) {
     Logger.error(err.message);
     throw err;
   }
+  const html = typeof page.html === 'string' ? page.html : String(page.html ?? '');
 
   const result: Partial<FBSessionData> = {};
   const parseErrors: string[] = [];
@@ -104,15 +228,39 @@ export async function initSession(cookie: string, httpsAgent?: any): Promise<FBS
     }
   }
 
+  const loggedIn = isLoggedInActor(result.FacebookID);
+  const fromPage = parseFbDtsg(html);
+  let dtsgSource = fromPage?.source ?? '';
+  result.fb_dtsg = fromPage?.token ?? (null as any);
+  if (!fromPage && loggedIn) {
+    const token = await fetchDtsgFromAjax(cookie, httpsAgent);
+    if (token) {
+      result.fb_dtsg = token;
+      dtsgSource = '/ajax/dtsg';
+    }
+  }
+  if (!hasValue(result.fb_dtsg)) {
+    parseErrors.unshift('fb_dtsg');
+  } else if (dtsgSource !== 'DTSGInitialData' && !reportedDtsgSources.has(dtsgSource)) {
+    reportedDtsgSources.add(dtsgSource);
+    Logger.info(`[FacebookSession] fb_dtsg read from ${dtsgSource}`);
+  }
+  // jazoest is derived from fb_dtsg: compute it when the page does not carry it
+  if (!hasValue(result.jazoest) && hasValue(result.fb_dtsg)) result.jazoest = computeJazoest(String(result.fb_dtsg));
+
   result.cookieFacebook = cookie;
 
   // Validate required fields (ported from Python REQUIRED_SESSION_FIELDS)
   const missing = REQUIRED_SESSION_FIELDS.filter((f) => !hasValue(result[f]));
   if (missing.length > 0) {
     const errMsg = `[FacebookSession] Missing required session fields: ${missing.join(', ')}`
-      + (parseErrors.length > 0 ? ` (parse errors: ${parseErrors.join(', ')})` : '');
+      + (parseErrors.length > 0 ? ` (parse errors: ${parseErrors.join(', ')})` : '')
+      + ` [${describeHomepage(html, page.url)}, ${loggedIn ? 'logged in' : 'logged out'}]`;
     Logger.error(errMsg);
-    throw new Error(errMsg);
+    const error = new Error(errMsg) as Error & { loggedInPage?: boolean };
+    // The page still shows a logged-in account: the cookie is alive, only the page is not understood
+    error.loggedInPage = loggedIn;
+    throw error;
   }
 
   // Validate that FacebookID is numeric (ported from Python)
@@ -163,6 +311,7 @@ export async function augmentWebCookies(cookie: string, httpsAgent?: any): Promi
       headers: fbHeaders(cookie),
       maxRedirects: 5,
       timeout: 60000,
+      beforeRedirect: keepFacebookCookie(cookie),
       ...(httpsAgent ? { httpsAgent } : {}),
     });
 
@@ -290,6 +439,7 @@ export async function getUserInfoFacebookHtml(cookie: string, userId: string, ht
       headers: { ...fbHeaders(cookie), 'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' },
       timeout: 30000,
       maxRedirects: 5,
+      beforeRedirect: keepFacebookCookie(cookie),
       ...(httpsAgent ? { httpsAgent } : {}),
     });
     const html = response.data as string;
@@ -402,6 +552,7 @@ async function tryFetchCdnRedirect(cookie: string, userId: string, httpsAgent?: 
       },
       timeout: 15000,
       maxRedirects: 5,
+      beforeRedirect: keepFacebookCookie(cookie),
       ...(httpsAgent ? { httpsAgent } : {}),
     });
     const finalUrl = response.request?.res?.responseUrl || (response.request as any)?.responseUrl || '';
@@ -418,6 +569,7 @@ async function tryFetchWww(cookie: string, userId: string, httpsAgent?: any): Pr
       headers: { ...fbHeaders(cookie), 'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' },
       timeout: 30000,
       maxRedirects: 5,
+      beforeRedirect: keepFacebookCookie(cookie),
       ...(httpsAgent ? { httpsAgent } : {}),
     });
     const html = response.data as string;
@@ -463,6 +615,7 @@ async function tryFetchMbasic(cookie: string, userId: string, httpsAgent?: any):
         'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
       },
       timeout: 30000,
+      beforeRedirect: keepFacebookCookie(cookie),
       ...(httpsAgent ? { httpsAgent } : {}),
     });
     const html = response.data as string;

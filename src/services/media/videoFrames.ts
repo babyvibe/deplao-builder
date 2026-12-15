@@ -11,7 +11,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { ApiError } from '../api/types';
 import { isPathInside } from '../http/bossFileAccess';
-import { ffmpegBinary } from './voiceNotes';
+import { ffmpegBinary } from './ffmpegPath';
 import { tr } from '../../shared/i18n';
 
 export const FRAME_LIMITS = {

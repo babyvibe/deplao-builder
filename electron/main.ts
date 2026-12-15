@@ -32,6 +32,7 @@ import { registerErpHrmIpc } from './ipc/erp/erpHrmIpc';
 import { registerLockScreenIpc } from './ipc/security/lockScreenIpc';
 import { registerLibraryIpc } from './ipc/library/libraryIpc';
 import { registerMobileSyncIpc } from './ipc/zalo/mobileSyncIpc';
+import { registerZaloCallIpc } from './ipc/zalo/zaloCallIpc';
 import { registerApiIpc } from './ipc/api/apiIpc';
 import { registerPluginIpc } from './ipc/plugins/pluginIpc';
 import { registerI18nIpc } from './ipc/i18n/i18nIpc';
@@ -1665,6 +1666,7 @@ app.whenReady().then(async () => {
   registerLockScreenIpc();
   registerLibraryIpc();
   registerMobileSyncIpc();
+  registerZaloCallIpc();
   registerCloudflareIpc();
   registerApiIpc();
   ApiPlatform.getInstance().configure({

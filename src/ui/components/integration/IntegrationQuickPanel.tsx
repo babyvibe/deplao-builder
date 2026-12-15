@@ -1118,12 +1118,8 @@ export default function IntegrationQuickPanel({ onClose, contextPhone, contextNa
     storageKey: INTEGRATION_PANEL_WIDTH_KEY,
   });
 
-  // Escape to close
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    document.addEventListener('keydown', k);
-    return () => document.removeEventListener('keydown', k);
-  }, [onClose]);
+  // No Escape or outside-click close: the panel is used next to the chat (copy from a message, paste here), so only ✕ or the
+  // header / toolbar button closes it (App.tsx).
 
   // Load integrations
   useEffect(() => {

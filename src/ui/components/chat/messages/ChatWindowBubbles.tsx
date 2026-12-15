@@ -52,6 +52,7 @@ import {isTransferring, useMessageMediaProgress} from '@/lib/media/mediaProgress
 import {MAX_ZALO_AUTO_REPAIR, resetZaloRepairAttempts, takeZaloRepairAttempt, zaloRepairAttemptsUsed} from '@/lib/media/zaloImageRepairBudget';
 import {ensureMessageImage, useEnsureMessageImage} from '@/lib/media/ensureMessageImage';
 import {attachVideoSource} from '@/lib/media/videoSource';
+import {useStartZaloCall, useZaloCallAvailable} from '@/hooks/zalo/useZaloCall';
 import {getGroupLayoutId} from '@/lib/chat/messages/messageGrouping';
 import {useInView} from '@/lib/media/inView';
 import {repairFacebookMessageMedia} from '@/lib/media/facebookMediaRepair';
@@ -324,7 +325,7 @@ export function EmployeeAvatar({name, avatarUrl}: { name: string; avatarUrl?: st
     if (!avatarUrl || imgError) {
         return (
             <div
-                className="w-6 h-6 rounded-full bg-purple-600/30 flex items-center justify-center text-purple-300 text-10 font-bold ring-1 ring-purple-500/40 flex-shrink-0 self-end mb-0.5"
+                className="w-6 h-6 rounded-full bg-purple-600/30 flex items-center justify-center text-purple-300 text-10 font-bold ring-1 ring-purple-500/40 flex-shrink-0 self-end mb-0.5 select-none"
                 title={tr('Gửi bởi: {{name}}', { name })}>
                 {(name || 'N').charAt(0).toUpperCase()}
             </div>
@@ -332,7 +333,7 @@ export function EmployeeAvatar({name, avatarUrl}: { name: string; avatarUrl?: st
     }
     return (
         <img src={avatarUrl} alt={name}
-             className="w-6 h-6 rounded-full object-cover ring-1 ring-purple-500/40 flex-shrink-0 self-end mb-0.5"
+             className="w-6 h-6 rounded-full object-cover ring-1 ring-purple-500/40 flex-shrink-0 self-end mb-0.5 select-none"
              title={tr('Gửi bởi: {{name}}', { name })}
              onError={() => setImgError(true)}
         />
@@ -2770,9 +2771,14 @@ export function CardBubble({msg, isSent, onOpenProfile, allContacts, groupMember
         />;
     }
     // recommened.calltime = a call with a duration, recommened.misscall = a missed call
-    if (action === 'recommened.calltime' || action === 'recommened.misscall') return <CallBubble parsed={parsed}
-                                                                                                 isSent={isSent}
-                                                                                                 timestamp={cardTime}/>;
+    if (action === 'recommened.calltime' || action === 'recommened.misscall') {
+        // "Gọi lại" under a call of a Zalo 1-1 conversation
+        const callBack = isZalo(msg.channel) && Number(msg.thread_type) === 0 && /^\d{5,25}$/.test(String(msg.thread_id || ''))
+            && String(msg.thread_id) !== String(msg.owner_zalo_id)
+            ? { zaloId: String(msg.owner_zalo_id || ''), peerId: String(msg.thread_id) }
+            : undefined;
+        return <CallBubble parsed={parsed} isSent={isSent} timestamp={cardTime} callBack={callBack}/>;
+    }
     return <ContactCardBubble parsed={parsed} isSent={isSent} onOpenProfile={onOpenProfile} timestamp={cardTime}/>;
 }
 
@@ -2908,11 +2914,29 @@ export function LinkBubble({
 }
 
 // ─── CallBubble - shows a call message ─────────────────────────────────
-export function CallBubble({parsed, isSent, timestamp}: {
+/** "Gọi lại": a Zalo 1-1 call back to the peer of this conversation (video after a video call). */
+function CallBackButton({zaloId, peerId, video}: { zaloId: string; peerId: string; video: boolean }) {
+    const available = useZaloCallAvailable();
+    const startCall = useStartZaloCall();
+    if (!available || !zaloId) return null;
+    return (
+        <button
+            type="button"
+            onClick={() => void startCall({zaloId, peerId, video})}
+            className="mt-2 self-start rounded-md px-1.5 py-1 -mx-1.5 text-13 font-medium text-info hover:bg-foreground/5 press"
+        >
+            {tr('Gọi lại')}
+        </button>
+    );
+}
+
+export function CallBubble({parsed, isSent, timestamp, callBack}: {
     parsed: any;
     isSent: boolean;
     /** Sent time printed at the bottom of the card (leave empty = not printed) */
     timestamp?: number | string | null;
+    /** Account + peer of a Zalo 1-1 conversation: shows "Gọi lại" */
+    callBack?: { zaloId: string; peerId: string };
 }) {
     const surface = useBubbleSurface(isSent);
     const params = (() => {
@@ -2973,6 +2997,7 @@ export function CallBubble({parsed, isSent, timestamp}: {
                     <p className={`text-xs mt-0.5`}>{callTypeLabel}</p>
                 </div>
             </div>
+            {callBack && <CallBackButton zaloId={callBack.zaloId} peerId={callBack.peerId} video={isVideo}/>}
             <BubbleTime timestamp={timestamp}/>
         </div>
     );

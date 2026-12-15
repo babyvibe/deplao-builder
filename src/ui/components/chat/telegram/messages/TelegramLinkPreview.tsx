@@ -66,7 +66,8 @@ export function TelegramLinkPreviewCard({ meta, hideTitle = false, children, cla
   const showTitle = !!meta.title && !hideTitle;
   const hasText = !!(meta.siteName || showTitle || meta.description);
   return (
-    <div className={`flex min-w-0 overflow-hidden rounded-lg bg-primary/10 ${className}`}>
+    // data-copy-skip: the card is not part of the text copied over several messages (lib/chat/messages/messageSelectionCopy)
+    <div data-copy-skip="" className={`flex min-w-0 overflow-hidden rounded-lg bg-primary/10 ${className}`}>
       <div className="w-[0.1875rem] flex-shrink-0 bg-primary" aria-hidden />
       <div className="min-w-0 flex-1 py-1.5 pl-2 pr-2">
         {hasText && (

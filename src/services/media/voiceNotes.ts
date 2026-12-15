@@ -5,16 +5,7 @@
  */
 import fs from 'fs';
 import Logger from '../../utils/Logger';
-
-/** ffmpeg bundled with the app (ffmpeg-static; the packaged copy lives outside the asar); else ffmpeg on the machine. */
-export function ffmpegBinary(): string {
-  try {
-    let bin = require('ffmpeg-static') as string;
-    if (bin && bin.includes('app.asar') && !bin.includes('app.asar.unpacked')) bin = bin.replace('app.asar', 'app.asar.unpacked');
-    if (bin && fs.existsSync(bin)) return bin;
-  } catch {}
-  return 'ffmpeg';
-}
+import { ffmpegBinary } from './ffmpegPath';
 
 /** Duration (s) from an ffmpeg log: "Duration: hh:mm:ss.xx", else the last "time=" mark (Chromium recordings have none). */
 export function ffmpegDurationSeconds(log: string): number {

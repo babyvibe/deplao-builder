@@ -47,6 +47,7 @@ import { ScrollToLatestButton } from './parts/ScrollToLatestButton';
 import { LoadOlderButton } from './parts/LoadOlderButton';
 import { EmptyMessages } from './parts/EmptyMessages';
 import { SelectionBar } from './parts/SelectionBar';
+import { copyMessagesSelection } from '@/lib/chat/messages/messageSelectionCopy';
 import { TypingIndicatorSlot } from './parts/TypingIndicator';
 import { SeenIndicator } from './parts/SeenIndicator';
 import { ChatWindowModals } from './parts/ChatWindowModals';
@@ -272,8 +273,10 @@ export default function ChatWindow() {
       {/* Messages container: always rendered when a thread is active, the skeleton shows inside while loading */}
       {/* Avoids a "double flash" caused by the container mounting / unmounting when switching threads */}
       {activeAccountId && activeThreadId && (
-      // chat-scroll-area: the wallpaper of Cài đặt → Hội thoại (index.css [data-chat-wallpaper]) paints here
-      <div ref={messagesContainerRef} className="chat-scroll-area flex-1 overflow-y-auto [overflow-anchor:auto] relative" style={{ willChange: 'scroll-position' }}>
+      // chat-scroll-area: the wallpaper of Cài đặt → Hội thoại (index.css [data-chat-wallpaper]) paints here.
+      // Copying text selected over several messages: only what they say, one message per line (lib/chat/messages/messageSelectionCopy)
+      <div ref={messagesContainerRef} className="chat-scroll-area flex-1 overflow-y-auto [overflow-anchor:auto] relative" style={{ willChange: 'scroll-position' }}
+        onCopy={copyMessagesSelection}>
         <StickyDayPill containerRef={messagesContainerRef} />
         {/* "Đang tải..." (Loading...) layer when opening a conversation: z-30, above the reaction chip / 👍 button (z-20), the sticky date label (z-20) and the scroll-down button
             (z-30, earlier in the DOM); below the composer popup (z-30, later in the DOM), the file drop layer (z-40), dialogs (z-50).

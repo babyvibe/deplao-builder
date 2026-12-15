@@ -71,8 +71,8 @@ export function noteQuotesFromMessages(msgs: readonly any[], sourceOf: (msg: any
 }
 
 /**
- * Adds messages to the note draft of a conversation and opens the notes panel: the quotes right away, the photos once they are
- * read (in message order, up to the image limit of a note). Returns how many photos could not be read.
+ * Adds messages to the note draft of a conversation and opens the notes panel with its new-note dialog: the quotes right away, the
+ * photos once they are read (in message order, up to the image limit of a note). Returns how many photos could not be read.
  */
 export async function addMessagesToConversationNote(params: {
   accountId: string;
@@ -91,7 +91,7 @@ export async function addMessagesToConversationNote(params: {
   }
   store.updateDraft(key, draft => ({ ...draft, kept: [...draft.kept, ...quotes] }));
   app.setShowNotesPanel(true);
-  store.requestFocus();
+  store.requestComposer(key);
 
   const draft = useNotesPanelStore.getState().drafts[key];
   const room = Math.max(0, NOTE_MAX_IMAGES - (draft?.images.length || 0) - noteImages(draft?.kept || []).length);

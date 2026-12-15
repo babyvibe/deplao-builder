@@ -26,6 +26,17 @@ const PENDING_TTL_MS = 5_000;
 let opener: ConversationOpener | null = null;
 let pending: { request: OpenConversationRequest; at: number } | null = null;
 
+/**
+ * Before another account opens without the rail or the account list (Ctrl+Tab): the account being left remembers its open
+ * conversation, and the conversation list restores it when that account is opened again. The rail and the account list
+ * do the same before they switch.
+ */
+export function rememberOpenConversation(): void {
+  const accountId = useAccountStore.getState().activeAccountId;
+  const chat = useChatStore.getState();
+  if (accountId && chat.activeThreadId) chat.saveAccountThread(accountId, chat.activeThreadId, chat.activeThreadType);
+}
+
 /** ConversationList: the full way to open (handleSelect). A pending request opens right away. */
 export function registerConversationOpener(fn: ConversationOpener): () => void {
   opener = fn;

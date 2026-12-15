@@ -728,6 +728,12 @@ export class FacebookService {
       return true;
     } catch (err: any) {
       const message = String(err?.message || err || '');
+      // The page still shows the logged-in account, only its format is not understood (Facebook changed it):
+      // the cookie is alive, so keep the account connected instead of logging it out
+      if (err?.loggedInPage === true) {
+        Logger.warn(`[FacebookService:${this.accountId}] Cookie health check kept the session (page not understood): ${message}`);
+        return true;
+      }
       // FB-04: only an authentication rejection may be read as "cookie
       // expired". DNS/socket/timeout and server-side 429/5xx (including a
       // captive portal or a proxy error page) are transient — reporting them

@@ -3,6 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as fs from 'fs';
 import Logger from '../../utils/Logger';
+import { ffmpegBinary } from '../media/ffmpegPath';
 import EmployeeService from '../employee/EmployeeService';
 import { checkEmployeeAccess, isEmployeeSettingKey } from './employeeAccess';
 import { RestReadCache, parseRestQueryParams, restCacheKey } from './employeeRestRead';
@@ -979,15 +980,7 @@ class HttpRelayService {
                         const thumbDir = path.dirname(videoPath);
                         thumbPath = path.join(thumbDir, `_thumb_${path.basename(videoPath)}.jpg`);
                         if (!fs.existsSync(thumbPath)) {
-                            const ffmpegBin = (() => {
-                                try {
-                                    let fp = require('ffmpeg-static') as string;
-                                    if (fp.includes('app.asar') && !fp.includes('app.asar.unpacked')) {
-                                        fp = fp.replace('app.asar', 'app.asar.unpacked');
-                                    }
-                                    return fp;
-                                } catch { return 'ffmpeg'; }
-                            })();
+                            const ffmpegBin = ffmpegBinary();
                             const seekSec = duration > 2 ? 1 : 0;
                             execSync(
                                 `"${ffmpegBin}" -ss ${seekSec} -i "${videoPath}" -vframes 1 -q:v 2 "${thumbPath}" -y`,

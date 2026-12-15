@@ -23,7 +23,8 @@ export function TelegramForwardHeader({ name, sourceId, avatarUrl, postAuthor, c
   const [avatarFailed, setAvatarFailed] = useState(false);
   const peer = peerColorIndex(sourceId, name) ?? 5;
   return (
-    <div className={`chat-forward min-w-0 max-w-full text-12 leading-5 ${className}`}
+    // data-copy-skip: not part of the text copied over several messages (lib/chat/messages/messageSelectionCopy)
+    <div data-copy-skip="" className={`chat-forward min-w-0 max-w-full text-12 leading-5 ${className}`}
       title={tr('Chuyển tiếp từ {{name}}{{v1}}', { name, v1: postAuthor ? ` (${postAuthor})` : '' })}>
       <span className="chat-forward-label whitespace-nowrap">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"

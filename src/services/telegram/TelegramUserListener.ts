@@ -59,6 +59,7 @@ import {
   type InlineButtonInfo,
 } from './api/telegramLayerCompat';
 import { GRAMJS_BUNDLED_LAYER, telegramApiLayerState } from './api/telegramApiLayer';
+import { ffmpegBinary } from '../media/ffmpegPath';
 import {
   discussionAccess, discussionOpenWindow, discussionPageFlags, discussionRoot, mergeTelegramPostStats, withCommentsRead,
   type DiscussionAnchor,
@@ -6138,17 +6139,8 @@ async function saveMediaToDisk(buffer: Buffer, filename: string, msgType: string
 async function ensureFaststart(filePath: string): Promise<void> {
   const { spawnSync } = require('child_process') as typeof import('child_process');
 
-  // Get ffmpeg binary path
-  let ffmpegBin = 'ffmpeg';
-  try {
-    let ffmpegStatic = require('ffmpeg-static') as string;
-    if (ffmpegStatic && ffmpegStatic.includes('app.asar') && !ffmpegStatic.includes('app.asar.unpacked')) {
-      ffmpegStatic = ffmpegStatic.replace('app.asar', 'app.asar.unpacked');
-    }
-    if (ffmpegStatic && fs.existsSync(ffmpegStatic)) {
-      ffmpegBin = ffmpegStatic;
-    }
-  } catch {}
+  // ffmpeg bundled with the app, else the one on PATH
+  const ffmpegBin = ffmpegBinary();
 
   // Check if already faststart by scanning first 64KB for moov atom
   try {
@@ -9916,16 +9908,6 @@ export async function forwardMessages(accountId: string, fromChatId: string, toC
 /**
  * Send file/media (User API)
  */
-/** ffmpeg bundled with the app (ffmpeg-static; the packaged copy lives outside the asar); if missing, try ffmpeg on the machine. */
-function ffmpegBinary(): string {
-  try {
-    let bin = require('ffmpeg-static') as string;
-    if (bin && bin.includes('app.asar') && !bin.includes('app.asar.unpacked')) bin = bin.replace('app.asar', 'app.asar.unpacked');
-    if (bin && fs.existsSync(bin)) return bin;
-  } catch {}
-  return 'ffmpeg';
-}
-
 /** Duration (seconds) from the ffmpeg log: "Duration: hh:mm:ss.xx"; Chromium's recording has none, so use the last "time=" mark. */
 export function ffmpegLogDurationSeconds(log: string): number {
   const toSeconds = (h: string, m: string, sec: string) => Number(h) * 3600 + Number(m) * 60 + Number(sec);

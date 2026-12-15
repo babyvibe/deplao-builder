@@ -17,6 +17,9 @@ import {
 import { isRetiredIntegrationType } from '../../../shared/integrations/retiredIntegrations';
 import { normalizeFontName } from '@/lib/app/appFont';
 import {
+  switcherAccountAt, switcherAccounts, switcherItemCount, switcherStartIndex, switcherStep,
+} from '@/lib/accounts/accountSwitcher';
+import {
   applyRootFontPx, rootFontPxFor, snapFontScale, FONT_SCALE_MIN, FONT_SCALE_MAX, FONT_SCALE_STEP,
 } from '@/lib/app/uiScale';
 
@@ -314,11 +317,16 @@ interface AppStore {
 
   // ── Account switcher (Ctrl+Tab) ──────────────────────────────────────────
   // ── Sidebar expanded ────────────────────────────────────────────
+  /** Full view: the main menu as a horizontal tab bar above the page, and in Chat the account list instead of the narrow rail.
+   *  On by default; the user's choice is saved on this machine (kept across restarts and updates). */
   sidebarExpanded: boolean;
   toggleSidebarExpanded: () => void;
   /** With more than 5 accounts, the account that just received a new message moves to the top of the list (Cài đặt → Hội thoại → Danh sách tài khoản). On by default. */
   accountAutoBump: boolean;
   setAccountAutoBump: (enabled: boolean) => void;
+  /** Full view: the account list shows avatars only (collapse button in its header). Collapsed by default, saved on this machine. */
+  accountPanelCompact: boolean;
+  setAccountPanelCompact: (compact: boolean) => void;
 
   accountSwitcherOpen: boolean;
   accountSwitcherIndex: number;
@@ -570,6 +578,26 @@ function loadAccountAutoBump(): boolean {
   return true;
 }
 
+// ─── Full view (horizontal main menu): on by default, saved on this machine ───
+const SIDEBAR_EXPANDED_KEY = 'app_sidebarExpanded';
+function loadSidebarExpanded(): boolean {
+  try {
+    const stored = localStorage.getItem(SIDEBAR_EXPANDED_KEY);
+    return stored === null ? true : stored === 'true';
+  } catch {}
+  return true;
+}
+
+// ─── Full view account list collapsed to avatars: on by default, saved on this machine ───
+const ACCOUNT_PANEL_COMPACT_KEY = 'app_accountPanelCompact';
+function loadAccountPanelCompact(): boolean {
+  try {
+    const stored = localStorage.getItem(ACCOUNT_PANEL_COMPACT_KEY);
+    return stored === null ? true : stored === 'true';
+  } catch {}
+  return true;
+}
+
 // ─── Helper: write flag to DB via IPC (fire-and-forget) ─────────────────────
 /**
  * Save the mute / "Khác" flags. The UI changes first (optimistic); if the write fails (employee lost connection to the owner's machine, no permission…)
@@ -651,16 +679,26 @@ export const useAppStore = create<AppStore>((set, get) => ({
   integrationPanelTarget: null,
   analyticsInitialTab: null as string | null,
   crmRequestUnseenByAccount: loadCRMRequestUnseen(),
-  sidebarExpanded: false,
+  sidebarExpanded: loadSidebarExpanded(),
   accountAutoBump: loadAccountAutoBump(),
+  accountPanelCompact: loadAccountPanelCompact(),
   accountSwitcherOpen: false,
   accountSwitcherIndex: 0,
 
-  toggleSidebarExpanded: () => set((s) => ({ sidebarExpanded: !s.sidebarExpanded })),
+  toggleSidebarExpanded: () => {
+    const next = !get().sidebarExpanded;
+    try { localStorage.setItem(SIDEBAR_EXPANDED_KEY, String(next)); } catch {}
+    set({ sidebarExpanded: next });
+  },
 
   setAccountAutoBump: (enabled) => {
     try { localStorage.setItem(ACCOUNT_AUTO_BUMP_KEY, String(enabled)); } catch {}
     set({ accountAutoBump: enabled });
+  },
+
+  setAccountPanelCompact: (compact) => {
+    try { localStorage.setItem(ACCOUNT_PANEL_COMPACT_KEY, String(compact)); } catch {}
+    set({ accountPanelCompact: compact });
   },
 
   openQuickChat: (opts) => set({
@@ -1231,38 +1269,35 @@ export const useAppStore = create<AppStore>((set, get) => ({
   hasAnyCRMRequestUnseen: () => Object.values(get().crmRequestUnseenByAccount).some(Boolean),
 
   // ── Account switcher (Ctrl+Tab) ──────────────────────────────────────────
-  /** Number of items: merged mode → "Tất cả" (All) (index 0) + accounts; normal → accounts only */
+  // Cards: merged mode → "Tất cả tài khoản" (index 0) + the merged accounts; normal → every account (lib/accounts/accountSwitcher)
   openAccountSwitcher: () => set((s) => {
-    const accs = useAccountStore.getState().accounts;
-    const total = s.mergedInboxMode ? accs.length + 1 : accs.length;
+    const accounts = useAccountStore.getState();
+    const list = switcherAccounts(accounts.accounts, s);
     if (s.accountSwitcherOpen) {
       // Ctrl still held + Tab again → advance
-      return { accountSwitcherIndex: (s.accountSwitcherIndex + 1) % total };
+      return { accountSwitcherIndex: switcherStep(s.accountSwitcherIndex, switcherItemCount(list.length, s.mergedInboxMode), 1) };
     }
-    // Find current active account to highlight it
-    const activeId = useAccountStore.getState().activeAccountId;
-    let startIdx = accs.findIndex(a => a.zalo_id === activeId);
-    if (startIdx < 0) startIdx = 0;
-    if (s.mergedInboxMode) startIdx += 1; // "Tất cả" (All) at index 0
+    // Start on what is shown now: the filtered page in merged mode, else the active account
+    const startIdx = switcherStartIndex(list, {
+      mergedInboxMode: s.mergedInboxMode, mergedInboxAccounts: s.mergedInboxAccounts,
+      mergedInboxFilterAccount: s.mergedInboxFilterAccount, activeAccountId: accounts.activeAccountId,
+    });
     return { accountSwitcherOpen: true, accountSwitcherIndex: startIdx };
   }),
   closeAccountSwitcher: (select) => set((s) => {
     if (!s.accountSwitcherOpen) return {};
     if (select) {
-      const accs = useAccountStore.getState().accounts;
       const idx = s.accountSwitcherIndex;
-      // Merged mode: index 0 = "Tất cả" (All), 1..N = accounts[0..N-1]
-      // Normal mode: 0..N-1 = accounts[0..N-1] directly
+      const acc = switcherAccountAt(switcherAccounts(useAccountStore.getState().accounts, s), s.mergedInboxMode, idx);
+      // Merged mode: "Tất cả tài khoản" shows every merged page, a page filters the conversations to it
       if (s.mergedInboxMode) {
         if (idx === 0) {
           return { accountSwitcherOpen: false, accountSwitcherIndex: 0, mergedInboxFilterAccount: null };
         }
-        const acc = accs[idx - 1];
         if (acc) {
           return { accountSwitcherOpen: false, accountSwitcherIndex: 0, mergedInboxFilterAccount: acc.zalo_id };
         }
       } else {
-        const acc = accs[idx];
         const activeId = useAccountStore.getState().activeAccountId;
         if (acc && acc.zalo_id !== activeId) {
           useAccountStore.getState().setActiveAccount(acc.zalo_id);
@@ -1272,13 +1307,11 @@ export const useAppStore = create<AppStore>((set, get) => ({
     return { accountSwitcherOpen: false, accountSwitcherIndex: 0 };
   }),
   nextAccountSwitcher: () => set((s) => {
-    const accs = useAccountStore.getState().accounts;
-    const total = s.mergedInboxMode ? accs.length + 1 : accs.length;
-    return { accountSwitcherIndex: (s.accountSwitcherIndex + 1) % total };
+    const count = switcherItemCount(switcherAccounts(useAccountStore.getState().accounts, s).length, s.mergedInboxMode);
+    return { accountSwitcherIndex: switcherStep(s.accountSwitcherIndex, count, 1) };
   }),
   prevAccountSwitcher: () => set((s) => {
-    const accs = useAccountStore.getState().accounts;
-    const total = s.mergedInboxMode ? accs.length + 1 : accs.length;
-    return { accountSwitcherIndex: (s.accountSwitcherIndex - 1 + total) % total };
+    const count = switcherItemCount(switcherAccounts(useAccountStore.getState().accounts, s).length, s.mergedInboxMode);
+    return { accountSwitcherIndex: switcherStep(s.accountSwitcherIndex, count, -1) };
   }),
 }));

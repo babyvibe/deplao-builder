@@ -47,6 +47,8 @@ const config: UserConfig = {
     rollupOptions: {
       input: {
         main: resolve(__dirname, 'index.html'),
+        // Zalo call window (electron/app/calls/callWindow.ts)
+        call: resolve(__dirname, 'call.html'),
       },
       output: {
         // Tách vendor chunk để obfuscator không xử lý node_modules
@@ -54,7 +56,8 @@ const config: UserConfig = {
           if (id.includes('node_modules')) return 'vendor';
         },
         chunkFileNames: 'assets/[name]-[hash].js',
-        entryFileNames: 'assets/index-[hash].js',
+        // The main window keeps its index-[hash].js name; other pages are named after their input (call-[hash].js)
+        entryFileNames: (chunk) => (chunk.name === 'main' ? 'assets/index-[hash].js' : 'assets/[name]-[hash].js'),
       },
     },
   },

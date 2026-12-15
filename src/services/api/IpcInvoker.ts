@@ -193,8 +193,9 @@ function fakeEvent(principal: Principal, pluginGrant?: PluginGrant): any {
 /**
  * Admin channels (keys, app webhooks, plugins, Cloudflare): principals other than 'system' must not call them.
  * cloudflare:* also blocks every call from the API/plugins (e.fromApi) inside the handler itself.
+ * zaloCall:* (Zalo calls) is in-app only: a call placed by an API key or a plugin would put the Zalo account at risk.
  */
-export const ADMIN_CHANNEL_PREFIXES = ['api:', 'plugins:', 'cloudflare:'];
+export const ADMIN_CHANNEL_PREFIXES = ['api:', 'plugins:', 'cloudflare:', 'zaloCall:'];
 
 /**
  * The ONLY exception to the rule above: an admin channel that the 'plugin' principal may call when, and only when, the call carries the grant

@@ -148,7 +148,8 @@ export function QuotePreview({ ctx, msg, isSent, quoteShell, isNoBubbleMsg, post
     }
 
     return (
-      <div
+      // data-copy-skip: a selection copied over several messages takes what they say, not the messages they quote
+      <div data-copy-skip=""
         className={`${quotePeer !== null ? `border-l-[3px] chat-peer-${quotePeer} chat-peer-quote` : `border-l-2 ${(quoteShell || !isNoBubbleMsg) ? (isSent ? 'border-primary bg-primary/20' : 'border-border-strong bg-background') : (isSent ? 'border-primary bg-bubble-out' : 'border-border-strong bg-bubble-in')}`} rounded pl-2 pr-1 py-1 text-xs cursor-pointer hover:opacity-100 overflow-hidden min-w-0 ${quoteShell ? 'w-0 min-w-[calc(100%-1rem)] mx-2 mt-2 mb-1.5' : postEdgeMedia ? 'mx-3 mt-2 mb-1.5' : 'mb-1 max-w-full'}`}
         onClick={() => handleScrollToMsg(String(q.msgId || ''), String(q.cliMsgId || ''))}
       >

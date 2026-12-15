@@ -18,6 +18,49 @@ interface VersionEntry {
 // ─── Changelog data - add the new entry at the TOP of the array when there is an update ────────
 const CHANGELOG: VersionEntry[] = [
   {
+    version: '26.12.3',
+    date: '12/2026',
+    type: 'minor',
+    highlights: [
+      tr('📞 Gọi Zalo ngay trong Deplao: gọi thoại và gọi video 1-1 từ đầu hội thoại, cuộc gọi đến đổ chuông trong cửa sổ riêng.'),
+      tr('📝 Ghi chú nhanh hơn: ghi chú mới nhất nằm trên cùng, Thêm vào ghi chú hội thoại mở ngay hộp soạn có sẵn chữ và ảnh của tin.'),
+      tr('📋 Sao chép nhiều tin gọn gàng: chỉ còn nội dung, mỗi tin một dòng, không dính tên người gửi.'),
+      tr('🧩 Khung bên phải không tự đóng: Tích hợp nhanh, Trợ lý AI và khung ứng dụng vẫn mở khi bạn bấm vào khung chat.'),
+    ],
+    changes: [
+      {
+        category: 'new',
+        items: [
+          tr('Gọi thoại Zalo 1-1: bấm nút điện thoại ở đầu hội thoại Zalo cá nhân. Cuộc gọi mở trong cửa sổ riêng, có chuông chờ, tắt hoặc bật micro, đếm giờ khi đang nói; kết thúc thì hiện thời lượng cuộc gọi.'),
+          tr('Gọi video Zalo 1-1: bấm nút máy quay ở đầu hội thoại. Hình bên kia đầy cửa sổ, camera của bạn ở góc nhỏ, bật tắt camera ngay khi đang gọi; có báo khi bên kia tắt camera hoặc micro.'),
+          tr('Cuộc gọi Zalo đến (thoại hoặc video) đổ chuông trong cửa sổ nổi trên cùng, ghi rõ gọi tới tài khoản nào, có Nghe máy và Từ chối; cuộc gọi video nghe được bằng Chỉ thoại. Đã nghe trên điện thoại thì Deplao thôi đổ chuông.'),
+          tr('Tin cuộc gọi Zalo trong hội thoại 1-1 (cuộc gọi nhỡ, cuộc gọi đã kết thúc) có nút Gọi lại, gọi đúng kiểu thoại hoặc video như cuộc gọi đó.'),
+        ],
+      },
+      {
+        category: 'improved',
+        items: [
+          tr('Ghi chú hội thoại xếp mới nhất lên trên cùng, ngày gần nhất trước: mở khung là thấy ngay ghi chú vừa viết.'),
+          tr('Thêm vào ghi chú hội thoại (chuột phải vào tin hoặc chọn nhiều tin) mở ngay hộp Ghi chú mới có sẵn chữ và ảnh của tin: viết thêm rồi Lưu là xong.'),
+          tr('Tích hợp nhanh, Trợ lý AI và khung ứng dụng không còn tự đóng khi bấm vào khung chat: chọn tin, sao chép rồi dán sang khung vẫn mở. Đóng bằng nút ✕ hoặc bấm lại nút đã mở khung.'),
+        ],
+      },
+      {
+        category: 'fixed',
+        items: [
+          tr('Sửa chọn nhiều tin rồi sao chép bị dính tên người gửi: nay chỉ còn nội dung, mỗi tin một dòng, không kèm giờ gửi hay phần trích dẫn.'),
+        ],
+      },
+      {
+        category: 'security',
+        items: [
+          tr('Cuộc gọi Zalo chỉ gọi và nghe trên máy đang giữ kết nối Zalo, không mở cho chế độ nhân viên, API, plugin hay workflow. Âm thanh và hình được mã hoá, đi thẳng tới máy chủ cuộc gọi của Zalo, không qua máy chủ Deplao.'),
+          tr('Deplao chỉ mở micro và camera trong lúc gọi, tắt ngay khi cuộc gọi kết thúc.'),
+        ],
+      },
+    ],
+  },
+  {
     version: '26.12.2',
     date: '12/2026',
     type: 'major',

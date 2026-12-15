@@ -5,6 +5,6 @@
   "main": "web.js",
   "types": "index.d.ts",
   "files": ["web.js", "index.d.ts", "README.md"],
-  "license": "UNLICENSED",
+  "license": "MIT",
   "private": true
 }

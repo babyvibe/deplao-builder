@@ -113,7 +113,7 @@ func (c *Client) RestoreHistoryWithPIN(pin string) (*HistoryRestoreResult, error
 	if err != nil {
 		return nil, fmt.Errorf("could not read the Messenger backup: %w", err)
 	}
-	recovery, err := history.RecoverPIN(c.ctx, backup, []byte(pin))
+	recovery, err := history.RecoverPIN(c.ctx, backup, pin)
 	if err != nil {
 		var refused *securehistory.RecoveryError
 		if errors.As(err, &refused) {

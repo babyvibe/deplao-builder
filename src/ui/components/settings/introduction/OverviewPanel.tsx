@@ -64,7 +64,7 @@ export function OverviewPanel() {
             <Badge text={tr('Desktop App')} color="bg-primary/15 text-primary" />
             <Badge text="Windows · macOS · Linux" color="bg-muted text-muted-foreground" />
             <Badge text={tr('Dữ liệu lưu trên máy bạn')} color="bg-success/15 text-success" />
-            <Badge text={tr('Mã nguồn mở (MIT)')} color="bg-muted text-muted-foreground" />
+            <Badge text={tr('Mã nguồn công khai')} color="bg-muted text-muted-foreground" />
           </div>
         </div>
       </div>
