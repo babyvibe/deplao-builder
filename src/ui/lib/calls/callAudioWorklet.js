@@ -2,9 +2,12 @@
  * Audio worklets of the Zalo call window (lib/calls/callAudio.ts). Plain JS: added with audioWorklet.addModule from a
  * same-origin asset URL (the production CSP allows scripts from 'self' only).
  *
- * zwc-capture: microphone → 20 ms frames (Float32Array, mono) posted to the page, which encodes them to Opus.
+ * zwc-capture: microphone → 20 ms frames (Float32Array, mono) posted to the page, which encodes them to Opus; the
+ *   processed microphone is also on the node's output so the call recorder can take it.
  * zwc-playback: decoded frames from the page → a 2 s ring → the speaker. Starts after 60 ms are buffered (again after an
  * underrun) and skips ahead when more than 300 ms pile up, so the delay never grows.
+ * zwc-mix: two inputs (microphone, peer as played) → one stereo output (channel 0 = microphone, channel 1 = peer) for
+ *   MediaRecorder (a call recording keeps both sides apart for transcription).
  */
 
 class ZwcCapture extends AudioWorkletProcessor {
@@ -15,9 +18,12 @@ class ZwcCapture extends AudioWorkletProcessor {
         this.fill = 0;
     }
 
-    process(inputs) {
+    process(inputs, outputs) {
         const ch = inputs[0] && inputs[0][0];
         if (ch) {
+            // The output feeds the call recorder (the page routes it through a zero-gain node otherwise).
+            const out = outputs[0];
+            if (out && out[0]) out[0].set(ch);
             let i = 0;
             while (i < ch.length) {
                 const n = Math.min(ch.length - i, this.size - this.fill);
@@ -92,5 +98,24 @@ class ZwcPlayback extends AudioWorkletProcessor {
     }
 }
 
+/** Stereo recorder mix: channel 0 = microphone (capture output), channel 1 = peer (playback output). */
+class ZwcMix extends AudioWorkletProcessor {
+    process(inputs, outputs) {
+        const mic = inputs[0] && inputs[0][0];
+        const peer = inputs[1] && inputs[1][0];
+        const out = outputs[0];
+        if (!out) return true;
+        const l = out[0];
+        const r = out[1] || out[0];
+        const n = l.length;
+        for (let i = 0; i < n; i++) {
+            l[i] = mic && i < mic.length ? mic[i] : 0;
+            r[i] = peer && i < peer.length ? peer[i] : 0;
+        }
+        return true;
+    }
+}
+
 registerProcessor('zwc-capture', ZwcCapture);
 registerProcessor('zwc-playback', ZwcPlayback);
+registerProcessor('zwc-mix', ZwcMix);

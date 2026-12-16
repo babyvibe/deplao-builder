@@ -8,13 +8,26 @@
  *
  * Nothing is sent before `setSending(true)` (the call is connecting / connected); muted sends silence, so the stream keeps going.
  */
-import workletUrl from './callAudioWorklet.js?url';
+// A file of its own (no-inline): Vite would inline this small worklet as a data: URL, which the installed build's CSP
+// (electron/app/rendererCsp.ts, script-src 'self') blocks, and addModule then fails with AbortError.
+import workletUrl from './callAudioWorklet.js?url&no-inline';
 import type { CallPortLink } from './callPortLink';
 
 const SAMPLE_RATE = 48_000;
 const OPUS_BITRATE = 24_000;
 /** Encoder input waiting longer than this (frames) is dropped: a stalled encoder must not build up delay. */
 const MAX_ENCODE_QUEUE = 10;
+const MIC: MediaStreamConstraints = {
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+    video: false,
+};
+/** getUserMedia failures worth another try: a microphone busy for a moment (a headset just plugged in, another app). */
+const MIC_RETRY_ERRORS = new Set(['NotReadableError', 'AbortError', 'TrackStartError']);
+const MIC_RETRIES = 2;
+/** Error name of a failure after the microphone opened (worklet, Opus encoder): not the microphone's fault. */
+export const AUDIO_SETUP_ERROR = 'AudioSetupError';
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export interface CallAudioHooks {
     log(line: string): void;
@@ -26,12 +39,35 @@ export function micErrorName(err: unknown): string {
     return typeof name === 'string' && name ? name : 'Error';
 }
 
+/** Name and message of a call audio failure, for the log. */
+export function micErrorDetail(err: unknown): string {
+    const message = (err as { message?: unknown })?.message;
+    return typeof message === 'string' && message ? `${micErrorName(err)}: ${message}` : micErrorName(err);
+}
+
+function audioSetupError(err: unknown): Error {
+    const e = new Error(micErrorDetail(err));
+    e.name = AUDIO_SETUP_ERROR;
+    return e;
+}
+
 export class CallAudio {
     private ctx: AudioContext | null = null;
     private stream: MediaStream | null = null;
     private source: MediaStreamAudioSourceNode | null = null;
     private capture: AudioWorkletNode | null = null;
     private playback: AudioWorkletNode | null = null;
+    /** Zero-gain sink: pulls the capture worklet without playing the microphone back into the speaker. */
+    private captureSink: GainNode | null = null;
+    /** Microphone path to the recorder (gain 0 while muted → channel 0 is silence when muted). */
+    private micGain: GainNode | null = null;
+    private recordMix: AudioWorkletNode | null = null;
+    private recordDest: MediaStreamAudioDestinationNode | null = null;
+    private recorder: MediaRecorder | null = null;
+    private recordChunkHandler: ((chunk: Uint8Array) => void) | null = null;
+    private recordChain: Promise<void> = Promise.resolve();
+    private recordStartedAt = 0;
+    private recording = false;
     private encoder: AudioEncoder | null = null;
     private decoder: AudioDecoder | null = null;
     private sending = false;
@@ -63,27 +99,57 @@ export class CallAudio {
     }
 
     private async open(): Promise<void> {
-        const stream = await navigator.mediaDevices.getUserMedia({
-            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
-            video: false,
-        });
+        const stream = await this.getMic();
+        if (!stream) return;
         if (this.closed) {
             stream.getTracks().forEach((t) => t.stop());
             return;
         }
         this.stream = stream;
         this.applyMute();
+        try {
+            await this.setupGraph(stream);
+        } catch (err) {
+            throw audioSetupError(err);
+        }
+    }
+
+    /** The microphone, tried again while it is busy for a moment; null when the call window closed meanwhile. */
+    private async getMic(): Promise<MediaStream | null> {
+        for (let i = 0; ; i++) {
+            try {
+                return await navigator.mediaDevices.getUserMedia(MIC);
+            } catch (err) {
+                const name = micErrorName(err);
+                if (this.closed || i >= MIC_RETRIES || !MIC_RETRY_ERRORS.has(name)) throw err;
+                this.hooks.log(`audio: micro bận (${name}), thử lại`);
+                await sleep(500 * (i + 1));
+                if (this.closed) return null;
+            }
+        }
+    }
+
+    private async setupGraph(stream: MediaStream): Promise<void> {
         const ctx = this.ensureContext();
         await ctx.audioWorklet.addModule(workletUrl);
         if (ctx.state !== 'running') await ctx.resume().catch(() => undefined);
         if (this.closed) return;
 
         this.source = ctx.createMediaStreamSource(stream);
-        // One silent output pulled by the destination keeps the capture worklet running
+        // Pull the capture worklet with a silent sink (the microphone itself must not be played back to the speaker).
         this.capture = new AudioWorkletNode(ctx, 'zwc-capture', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
         this.capture.port.onmessage = (e) => this.onCaptured(e.data);
         this.source.connect(this.capture);
-        this.capture.connect(ctx.destination);
+        const sink = ctx.createGain();
+        sink.gain.value = 0;
+        this.capture.connect(sink);
+        sink.connect(ctx.destination);
+        this.captureSink = sink;
+        // Separate microphone branch for the call recorder (connected to the recorder mix only while recording).
+        const micGain = ctx.createGain();
+        micGain.gain.value = this.muted ? 0 : 1;
+        this.capture.connect(micGain);
+        this.micGain = micGain;
 
         this.playback = new AudioWorkletNode(ctx, 'zwc-playback', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1] });
         this.playback.connect(ctx.destination);
@@ -191,6 +257,114 @@ export class CallAudio {
         }
     }
 
+    /**
+     * Starts a stereo recording (channel 0 = microphone, channel 1 = the peer as played) as WebM/Opus, delivered as
+     * chunks every ~2 s. Returns false when the audio graph or MediaRecorder is not available. Call only while the
+     * microphone is open.
+     */
+    async startRecording(onChunk: (chunk: Uint8Array) => void): Promise<boolean> {
+        if (this.closed || this.recording) return false;
+        const ctx = this.ctx;
+        if (!ctx || !this.capture || !this.playback || !this.micGain) return false;
+        if (typeof MediaRecorder === 'undefined') return false;
+        const mime = ['audio/webm;codecs=opus', 'audio/webm'].find((t) => MediaRecorder.isTypeSupported?.(t)) || '';
+        if (!mime) return false;
+        try {
+            const mix = new AudioWorkletNode(ctx, 'zwc-mix', {
+                numberOfInputs: 2, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit',
+            });
+            const dest = ctx.createMediaStreamDestination();
+            this.micGain.connect(mix, 0, 0);
+            this.playback.connect(mix, 0, 1);
+            mix.connect(dest);
+            const recorder = new MediaRecorder(dest.stream, { mimeType: mime, audioBitsPerSecond: 32_000 });
+            this.recording = true;
+            this.recordStartedAt = Date.now();
+            this.recordMix = mix;
+            this.recordDest = dest;
+            this.recorder = recorder;
+            this.recordChunkHandler = onChunk;
+            this.recordChain = Promise.resolve();
+            recorder.ondataavailable = (ev) => {
+                const blob = ev.data;
+                if (!blob || !blob.size) return;
+                this.recordChain = this.recordChain.then(async () => {
+                    try {
+                        const buf = new Uint8Array(await blob.arrayBuffer());
+                        if (buf.length) this.recordChunkHandler?.(buf);
+                    } catch (err: any) {
+                        this.hooks.log(`record: chunk ${err?.message || err}`);
+                    }
+                });
+            };
+            recorder.onerror = (ev: any) => {
+                this.hooks.log(`record: recorder ${ev?.error?.message || ev?.error || 'error'}`);
+            };
+            recorder.start(2000);
+            this.hooks.log('record: started');
+            return true;
+        } catch (err: any) {
+            this.hooks.log(`record: start ${err?.message || err}`);
+            this.detachRecorder();
+            return false;
+        }
+    }
+
+    /** Stops the recorder, waits for its last chunk and returns the recording's start and duration. */
+    async stopRecording(): Promise<{ startedAt: number; durationMs: number } | null> {
+        const recorder = this.recorder;
+        if (!recorder || !this.recording) return null;
+        if (recorder.state !== 'inactive') {
+            await new Promise<void>((resolve) => {
+                let done = false;
+                const finish = () => {
+                    if (done) return;
+                    done = true;
+                    resolve();
+                };
+                recorder.addEventListener('stop', finish, { once: true });
+                try {
+                    recorder.stop();
+                } catch {
+                    finish();
+                }
+                // A stalled MediaRecorder must not keep the end of the call waiting forever.
+                setTimeout(finish, 2000);
+            });
+        }
+        await this.recordChain.catch(() => undefined);
+        const startedAt = this.recordStartedAt;
+        const durationMs = Math.max(0, Date.now() - startedAt);
+        this.recording = false;
+        this.recordChunkHandler = null;
+        this.detachRecorder();
+        this.hooks.log('record: stopped');
+        return { startedAt, durationMs };
+    }
+
+    get isRecording(): boolean {
+        return this.recording;
+    }
+
+    /** Unhooks the recorder mix and releases the MediaStreamDestination (safe to call more than once). */
+    private detachRecorder(): void {
+        const rec = this.recorder;
+        this.recorder = null;
+        if (rec) {
+            try {
+                if (rec.state !== 'inactive') rec.stop();
+            } catch { /* inactive */ }
+        }
+        try { this.micGain?.disconnect(this.recordMix!); } catch { /* not connected */ }
+        try { this.playback?.disconnect(this.recordMix!); } catch { /* not connected */ }
+        try { this.recordMix?.disconnect(); } catch { /* not connected */ }
+        try { this.recordMix?.port.close(); } catch { /* gone */ }
+        try { this.recordDest?.stream.getTracks().forEach((t) => t.stop()); } catch { /* gone */ }
+        this.recordMix = null;
+        this.recordDest = null;
+        this.recording = false;
+    }
+
     setSending(on: boolean): void {
         this.sending = on;
     }
@@ -204,6 +378,7 @@ export class CallAudio {
         this.stream?.getAudioTracks().forEach((t) => {
             t.enabled = !this.muted;
         });
+        if (this.micGain) this.micGain.gain.value = this.muted ? 0 : 1;
     }
 
     /** Counters for the log at the end of a call. */
@@ -216,11 +391,14 @@ export class CallAudio {
         if (this.closed) return;
         this.closed = true;
         this.sending = false;
+        this.stopRecording().catch(() => undefined);
         this.stream?.getTracks().forEach((t) => t.stop());
         this.stream = null;
         try {
             this.source?.disconnect();
             this.capture?.disconnect();
+            this.captureSink?.disconnect();
+            this.micGain?.disconnect();
             this.playback?.disconnect();
         } catch { /* already disconnected */ }
         for (const codec of [this.encoder, this.decoder]) {

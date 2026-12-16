@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { BookIcon, BotIcon, BugIcon, ChartIcon, ChatIcon, CloudIcon, CoffeeIcon, CreditCardIcon, FileTextIcon, FolderIcon, HomeIcon, LightningIcon, LockIcon, PackageIcon, PluginIcon, ShoppingCartIcon, SmartphoneIcon, TrendingUpIcon, UserIcon, UsersIcon } from '@/components/common/icons';
+import { BookIcon, BotIcon, BugIcon, ChartIcon, ChatIcon, CloudIcon, CoffeeIcon, CreditCardIcon, FileTextIcon, FolderIcon, HomeIcon, LightningIcon, LockIcon, PackageIcon, PhoneIcon, PluginIcon, ShoppingCartIcon, SmartphoneIcon, TrendingUpIcon, UserIcon, UsersIcon } from '@/components/common/icons';
 import { OverviewPanel } from './OverviewPanel';
 import { MultiAccountPanel } from './MultiAccountPanel';
 import { MessagingPanel } from './MessagingPanel';
@@ -18,6 +18,7 @@ import { SecurityPanel } from './SecurityPanel';
 import { EmployeesPanel } from './EmployeesPanel';
 import { CloudPanel } from './CloudPanel';
 import { PolicyPanel } from './PolicyPanel';
+import { CallRecordingPolicyPanel } from './CallRecordingPolicyPanel';
 import { BugReportPanel } from './BugReportPanel';
 import { DonateCoffeePanel } from './DonateCoffeePanel';
 import { SettingsPage } from '../settingsUi';
@@ -42,6 +43,7 @@ type FeatureId =
   | 'cloud'
   | 'security'
   | 'policy'
+  | 'call-policy'
   | 'bugreport'
   | 'donate';
 
@@ -70,6 +72,7 @@ const FEATURES: Feature[] = [
   { id: 'cloud',        icon: <CloudIcon className="w-4 h-4" />, label: tr('Internet & Cloud') },
   { id: 'security',     icon: <LockIcon className="w-4 h-4" />, label: tr('Bảo mật & Dữ liệu') },
   { id: 'policy',       icon: <FileTextIcon className="w-4 h-4" />, label: tr('Chính sách pháp lý') },
+  { id: 'call-policy',  icon: <PhoneIcon className="w-4 h-4" />, label: tr('Chính sách ghi âm cuộc gọi') },
   { id: 'bugreport',    icon: <BugIcon className="w-4 h-4" />, label: tr('Hướng dẫn báo lỗi') },
   { id: 'donate',       icon: <CoffeeIcon className="w-4 h-4" />, label: tr('Donate & Ủng hộ') },
 ];
@@ -93,6 +96,7 @@ const PANEL_MAP = {
   cloud:        CloudPanel,
   security:     SecurityPanel,
   policy:       PolicyPanel,
+  'call-policy': CallRecordingPolicyPanel,
   bugreport:    BugReportPanel,
   donate:       DonateCoffeePanel,
 } satisfies Record<FeatureId, React.FC>;
@@ -174,4 +178,3 @@ export default function IntroductionSettings({ initialSubtab, anchor, anchorNonc
     </SettingsPage>
   );
 }
-

@@ -197,6 +197,11 @@ export function classifyRelayEvent(channel: string, data: any): RelayAudience {
 
   if (GLOBAL_RELAY_CHANNELS.has(name)) return GLOBAL;
 
+  // Zalo call events addressed to specific employees (Boss call routing: only the chosen employees ring).
+  if (name === 'event:zaloCall' && Array.isArray(data?.targetEmployeeIds)) {
+    return employeesAudience(data.targetEmployeeIds);
+  }
+
   const accountId = relayEventAccountId(data);
   if (accountId) return { kind: 'accounts', accountIds: [accountId] };
 

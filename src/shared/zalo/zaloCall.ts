@@ -63,6 +63,10 @@ export interface ZaloCallView {
     errorCode: string | null;
     /** The call window should hold the microphone open (outgoing from the start, incoming once accepted). */
     micWanted: boolean;
+    /** Settings → Cuộc gọi: what the call window does about recording (main fills this in, optional for old rows). */
+    recording?: import('./zaloCallRecording').ZaloCallRecordingViewSettings;
+    /** Incoming ringtone chosen in Settings → Cuộc gọi (built-in pattern or a custom file on this machine). */
+    ringtone?: import('./zaloCallSettings').ZaloCallRingtoneView;
 }
 
 /** The reasons that mean the other side (or Zalo) ended the call, not us: the window stays open a little longer. */

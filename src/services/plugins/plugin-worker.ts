@@ -7,7 +7,7 @@
  * Protocol (every message is an object with t):
  *   host → worker  { t:'req', id, method, params }   activate | deactivate | node.execute | route.handle
  *                                                   | schedule.run | composer.command | ping
- *                                                   | ai.complete | ai.status | ai.models
+ *                                                   | ai.complete | ai.transcribe | ai.status | ai.models
  *   worker → host  { t:'res', id, result } | { t:'res', id, error:{ code, message, status, retryAfterMs } }
  *   worker → host  { t:'call', id, method, params }  deplao.* (API, storage, log, events...)
  *   host → worker  { t:'ret', id, result } | { t:'ret', id, error }
@@ -239,19 +239,20 @@ function ctxFor(extra: Record<string, any> = {}) {
 // ── AI providers (contributes.aiProviders) ─────────────────────────────────
 // Errors keep the code the plugin threw (AI_LIMIT, AI_AUTH...); the host maps any other code to AI_UNAVAILABLE.
 
-async function aiProvider(id: any): Promise<any> {
+async function aiProvider(id: any, method: 'complete' | 'transcribe' = 'complete'): Promise<any> {
     const b = await loadBackend();
     const p = b?.aiProviders?.[id];
-    if (!p || typeof p !== 'object' || typeof p.complete !== 'function') {
-        throw Object.assign(new Error(`Backend không có aiProviders["${id}"].complete`), { code: 'AI_UNAVAILABLE' });
+    if (!p || typeof p !== 'object' || typeof p[method] !== 'function') {
+        const code = method === 'complete' ? 'AI_UNAVAILABLE' : 'AI_UNSUPPORTED';
+        throw Object.assign(new Error(`Backend không có aiProviders["${id}"].${method}`), { code });
     }
     return p;
 }
 
 /** Only the documented fields go back to the host, so a provider cannot ship large or odd objects over RPC. */
-function aiResult(out: any): { text: string; model?: string; usage?: { input?: number; output?: number } } {
+function aiResult(out: any, method: 'complete' | 'transcribe' = 'complete'): { text: string; model?: string; usage?: { input?: number; output?: number } } {
     if (!out || typeof out !== 'object' || typeof out.text !== 'string') {
-        throw Object.assign(new Error('aiProviders.complete phải trả về { text: string }'), { code: 'AI_UNAVAILABLE' });
+        throw Object.assign(new Error(`aiProviders.${method} phải trả về { text: string }`), { code: 'AI_UNAVAILABLE' });
     }
     const count = (v: any) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.round(v) : undefined);
     const usage = out.usage && typeof out.usage === 'object' ? { input: count(out.usage.input), output: count(out.usage.output) } : undefined;
@@ -306,7 +307,11 @@ async function handle(method: string, params: any): Promise<any> {
         }
         case 'ai.complete': {
             const p = await aiProvider(params?.providerId);
-            return aiResult(await p.complete(params?.req || {}, ctxFor({ providerId: params?.providerId })));
+            return aiResult(await p.complete(params?.req || {}, ctxFor({ providerId: params?.providerId })), 'complete');
+        }
+        case 'ai.transcribe': {
+            const p = await aiProvider(params?.providerId, 'transcribe');
+            return aiResult(await p.transcribe(params?.req || {}, ctxFor({ providerId: params?.providerId })), 'transcribe');
         }
         case 'ai.status': {
             // status() and models() are optional: a provider without sign-in is ready, and an empty list means "provider default".

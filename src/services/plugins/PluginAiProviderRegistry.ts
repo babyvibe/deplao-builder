@@ -13,6 +13,7 @@ import type { PluginAiBridge } from '../ai/pluginAiBridge';
 import { isPluginAiErrorCode, pluginAiRef } from '../../shared/ai/pluginAiProvider';
 import type {
     PluginAiCompleteRequest, PluginAiCompleteResult, PluginAiModelOption, PluginAiProviderInfo, PluginAiStatus,
+    PluginAiTranscribeRequest, PluginAiTranscribeResult,
 } from '../../shared/ai/pluginAiProvider';
 import { tr } from '../../shared/i18n';
 
@@ -115,6 +116,18 @@ export class PluginAiProviderRegistry implements PluginAiBridge {
         if (!out || typeof out !== 'object' || typeof out.text !== 'string') {
             const err = new PluginAiError('AI_UNAVAILABLE', tr('Ứng dụng {{name}} trả kết quả AI không hợp lệ', { name: rec.name }));
             this.deps.log?.(rec.id, 'warn', `AI "${providerId}" ai.complete: ${err.code} ${err.message}`);
+            throw err;
+        }
+        const usage = out.usage && typeof out.usage === 'object' ? { input: count(out.usage.input), output: count(out.usage.output) } : undefined;
+        return { text: out.text, model: text(out.model, 200), usage };
+    }
+
+    async transcribe(pluginId: string, providerId: string, req: PluginAiTranscribeRequest): Promise<PluginAiTranscribeResult> {
+        const { rec, runtime } = this.target(pluginId, providerId);
+        const out = await this.call(rec, runtime, providerId, 'ai.transcribe', { providerId, req }, aiCompleteTimeout(req?.deadlineMs));
+        if (!out || typeof out !== 'object' || typeof out.text !== 'string') {
+            const err = new PluginAiError('AI_UNAVAILABLE', tr('Ứng dụng {{name}} trả kết quả AI không hợp lệ', { name: rec.name }));
+            this.deps.log?.(rec.id, 'warn', `AI "${providerId}" ai.transcribe: ${err.code} ${err.message}`);
             throw err;
         }
         const usage = out.usage && typeof out.usage === 'object' ? { input: count(out.usage.input), output: count(out.usage.output) } : undefined;

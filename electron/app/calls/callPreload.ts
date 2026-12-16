@@ -40,5 +40,9 @@ contextBridge.exposeInMainWorld('deplaoCall', {
     mediaError: (reason: string) => ipcRenderer.send('zaloCall:win:mediaError', { reason: String(reason || '').slice(0, 200) }),
     /** One line for the main log (audio start, decoder errors…): no call data. */
     log: (line: string) => ipcRenderer.send('zaloCall:win:log', { line: String(line || '').slice(0, 300) }),
+    /** Call recording: start (a file on the Boss), stream MediaRecorder chunks, stop and save the message. */
+    recordingStart: (info: { startedAt: number }) => ipcRenderer.send('zaloCall:win:recording', { op: 'start', startedAt: Number(info?.startedAt) || 0 }),
+    recordingChunk: (data: Uint8Array) => ipcRenderer.send('zaloCall:win:recording', { op: 'chunk', data }),
+    recordingStop: (info: { durationMs: number }) => ipcRenderer.send('zaloCall:win:recording', { op: 'stop', durationMs: Math.max(0, Number(info?.durationMs) || 0) }),
     close: () => ipcRenderer.send('zaloCall:win:close'),
 });

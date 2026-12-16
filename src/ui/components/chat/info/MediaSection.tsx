@@ -166,6 +166,59 @@ export function getFileIcon(ext: string): string {
   return 'File:';
 }
 
+/** Extension of a path, URL or title (query/hash stripped); empty when it has none. */
+function fileExtension(value: string): string {
+  const clean = String(value || '').split(/[?#]/)[0];
+  const name = clean.replace(/\\/g, '/').split('/').pop() || '';
+  const dot = name.lastIndexOf('.');
+  return dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
+}
+
+/** A compact, always-readable file badge used when a tile has no image preview (and for file rows). */
+function getFileBadge(ext: string, fallbackLabel = 'FILE'): { label: string; className: string } {
+  const e = String(ext || '').toLowerCase();
+  const label = (e || fallbackLabel).toUpperCase().slice(0, 4);
+  if (e === 'pdf') return { label, className: 'bg-red-600 text-white' };
+  if (['doc', 'docx'].includes(e)) return { label, className: 'bg-blue-500 text-white' };
+  if (['xls', 'xlsx', 'csv'].includes(e)) return { label, className: 'bg-green-600 text-white' };
+  if (['ppt', 'pptx'].includes(e)) return { label, className: 'bg-orange-500 text-white' };
+  if (['zip', 'rar', '7z', 'tar', 'gz'].includes(e)) return { label, className: 'bg-yellow-600 text-white' };
+  if (['mp4', 'avi', 'mov', 'mkv', 'webm', 'm4v', '3gp'].includes(e)) return { label, className: 'bg-purple-600 text-white' };
+  if (['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', 'opus'].includes(e)) return { label, className: 'bg-pink-600 text-white' };
+  if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'avif', 'svg'].includes(e)) return { label, className: 'bg-teal-600 text-white' };
+  return { label, className: 'bg-foreground/10 text-foreground' };
+}
+
+/** File extension for a media message without a usable preview, from its local path, URL or metadata. */
+function getMediaFileExtension(msg: any, isVideo: boolean): string {
+  const candidates: string[] = [
+    extractLocalFilePath(msg),
+    extractVideoFilePath(msg),
+    extractImgUrl(msg),
+    extractVideoRemoteUrl(msg),
+    extractFBAttachment(msg)?.url || '',
+  ];
+  try {
+    const content = JSON.parse(msg.content || '{}');
+    const params = typeof content.params === 'string' ? JSON.parse(content.params || '{}') : (content.params || {});
+    candidates.push(params.fileExt || '', content.title || '');
+  } catch { /* no content metadata */ }
+  for (const candidate of candidates) {
+    const ext = fileExtension(candidate);
+    if (ext) return ext;
+  }
+  try {
+    const attachments = typeof msg.attachments === 'string' ? JSON.parse(msg.attachments || '[]') : (msg.attachments || []);
+    if (Array.isArray(attachments)) {
+      for (const att of attachments) {
+        const ext = fileExtension(att?.file_name || att?.fileName || att?.name || '');
+        if (ext) return ext;
+      }
+    }
+  } catch { /* invalid attachments */ }
+  return isVideo ? 'mp4' : 'jpg';
+}
+
 export function formatFileSize(bytes: string | number): string {
   const n = typeof bytes === 'string' ? parseInt(bytes) : bytes;
   if (!n || isNaN(n)) return '';
@@ -716,6 +769,9 @@ function ImageThumb({ msg, onClickImage }: { msg: any; onClickImage?: () => void
   const url = extractImgUrl(msg);
   const localFilePath = isVideo ? extractVideoFilePath(msg) : extractLocalFilePath(msg);
   const remoteVideoUrl = isVideo ? (isFB ? (getRemoteMediaUrl(msg) || extractFBAttachment(msg)?.url || '') : extractVideoRemoteUrl(msg)) : '';
+  const [previewFailed, setPreviewFailed] = useState(false);
+  useEffect(() => { setPreviewFailed(false); }, [url]);
+  const fallbackBadge = getFileBadge(getMediaFileExtension(msg, isVideo), isVideo ? 'VID' : 'IMG');
 
   // For FB videos, CDN URL is the remote video URL
   const fbAtt = isFB ? extractFBAttachment(msg) : null;
@@ -770,12 +826,16 @@ function ImageThumb({ msg, onClickImage }: { msg: any; onClickImage?: () => void
 
   return (
     <div className="relative group/img cursor-pointer" onClick={handleClick}>
-      {url ? (
+      {url && !previewFailed ? (
         <img src={url} alt=""
           className="pv-media w-full aspect-square object-cover rounded hover:opacity-80 transition-opacity bg-card"
-          onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }} />
+          onError={() => setPreviewFailed(true)} />
       ) : (
-        <div className="w-full aspect-square rounded bg-card hover:bg-muted transition-colors" />
+        <div className={`w-full aspect-square rounded bg-card hover:bg-muted transition-colors flex ${isVideo ? 'items-end justify-start p-2' : 'items-center justify-center'}`}>
+          <span className={`size-9 flex-shrink-0 rounded-lg flex items-center justify-center text-10 font-bold ${fallbackBadge.className}`}>
+            {fallbackBadge.label}
+          </span>
+        </div>
       )}
       {isVideo && (
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
@@ -800,8 +860,8 @@ function ImageThumb({ msg, onClickImage }: { msg: any; onClickImage?: () => void
           </svg>
         </button>
       )}
-      {/* Zalo: folder button for local files */}
-      {!isFB && localFilePath && (
+      {/* Local file: open the Deplao media folder containing it */}
+      {localFilePath && (
         <button
           onClick={async e => {
             e.stopPropagation();
@@ -861,6 +921,7 @@ function FileRow({ msg }: { msg: any }) {
   }
 
   const dateStr = new Date(msg.timestamp).toLocaleDateString(appLocale(), { day: '2-digit', month: '2-digit', year: '2-digit' });
+  const fileBadge = getFileBadge(ext);
 
   return (
     <div className="flex items-center gap-2 px-3 py-2 hover:bg-muted transition-colors group/file">
@@ -880,7 +941,9 @@ function FileRow({ msg }: { msg: any }) {
         }}
         className="flex items-center gap-2.5 flex-1 min-w-0 text-left"
       >
-        <span className="text-xl flex-shrink-0">{getFileIcon(ext)}</span>
+        <span className={`size-9 flex-shrink-0 rounded-lg flex items-center justify-center text-10 font-bold ${fileBadge.className}`}>
+          {fileBadge.label}
+        </span>
         <div className="flex-1 min-w-0">
           <p className="pv-message text-sm text-foreground truncate font-medium">{title}</p>
           <p className="text-11 text-muted-foreground">{sizeStr && `${sizeStr} · `}{dateStr}</p>
@@ -900,8 +963,8 @@ function FileRow({ msg }: { msg: any }) {
           </svg>
         </button>
       )}
-      {/* Zalo: open folder button */}
-      {!isFB && localPath && (
+      {/* Local file: open the Deplao media folder containing it */}
+      {localPath && (
         <button
           onClick={async () => {
             const mode = useEmployeeStore.getState().mode;

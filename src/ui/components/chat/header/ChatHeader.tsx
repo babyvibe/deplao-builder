@@ -686,7 +686,7 @@ export default function ChatHeader() {
   const isFacebookDM = !isGroup && isFacebook(activeAccount?.channel);
   const groupInfo = isGroup ? (groupInfoCache[activeAccountId] || {})[activeThreadId] : undefined;
   const isTelegramGroup = isGroup && isTelegram(threadChannel);
-  // Zalo 1-1 voice call (the call window does the rest; hidden in employee mode)
+  // Zalo 1-1 voice call (the call window does the rest; an employee machine places the call through Boss's Zalo session)
   const canCallZalo = zaloCallAvailable && !isGroup && !isMyDocs && isZalo(activeAccount?.channel) && /^\d{5,25}$/.test(String(activeThreadId || ''));
   const telegramMemberCount = Number(groupInfo?.memberCount || contact?.telegram_members_count || 0);
   const telegramOnlineCount = Number(groupInfo?.onlineCount || contact?.telegram_online_count || 0);

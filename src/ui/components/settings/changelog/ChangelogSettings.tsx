@@ -18,6 +18,52 @@ interface VersionEntry {
 // ─── Changelog data - add the new entry at the TOP of the array when there is an update ────────
 const CHANGELOG: VersionEntry[] = [
   {
+    version: '26.12.4',
+    date: '12/2026',
+    type: 'minor',
+    highlights: [
+      tr('📞 Gọi Zalo chạy ổn trên bản cài đặt: cuộc gọi không còn tắt ngay khi bắt đầu và báo nhầm micro đang bị ứng dụng khác dùng.'),
+      tr('🎙 Ghi âm cuộc gọi Zalo: bấm Ghi âm ngay trong cuộc gọi hoặc bật tự động ghi âm, nghe lại ngay trong hội thoại.'),
+      tr('👥 Nhân viên gọi và nghe máy Zalo: dùng phiên Zalo trên máy Boss, Boss chọn ai được đổ chuông và ai được gọi đi.'),
+      tr('🔔 Nhạc chuông và thông báo như Zalo: 11 giai điệu cổ điển hoặc nhạc của bạn, cuộc gọi đến hiện ở góc màn hình với Nghe máy và Từ chối.'),
+    ],
+    changes: [
+      {
+        category: 'new',
+        items: [
+          tr('Ghi âm cuộc gọi Zalo thoại và video: bấm Ghi âm trong cửa sổ cuộc gọi, bấm Dừng ghi âm khi xong. Bản ghi có tiếng cả hai bên, hiện thành thẻ trong hội thoại để nghe lại, tải về, mở thư mục hoặc xoá; khách không nhận được thẻ này.'),
+          tr('Tự động ghi âm mọi cuộc gọi Zalo (mặc định tắt). Có thể gửi tin báo cho khách khi bắt đầu ghi, nội dung tin tự soạn được.'),
+          tr('Trang Cài đặt → Cuộc gọi: ghi âm, nhạc chuông, thông báo cuộc gọi đến và quyền gọi của nhân viên nằm cùng một chỗ.'),
+          tr('Chọn nhạc chuông cuộc gọi đến: 11 giai điệu cổ điển (mặc định Ode to Joy của Beethoven) hoặc tệp nhạc của bạn đến 20 MB, có nút Nghe thử.'),
+          tr('Cuộc gọi Zalo đến hiện ở góc màn hình như Zalo, bấm Nghe máy hoặc Từ chối ngay tại đó. Mặc định bật, tắt đi để dùng cửa sổ cuộc gọi đầy đủ.'),
+          tr('Nhân viên gọi và nghe máy Zalo qua phiên Zalo trên máy Boss, micro và loa dùng ngay trên máy nhân viên. Mặc định nhân viên được gọi đi, cuộc gọi đến chỉ đổ chuông trên máy Boss.'),
+          tr('Boss chọn nơi đổ chuông cuộc gọi đến: máy Boss, mọi nhân viên hoặc chỉ nhân viên được chọn; tắt được quyền gọi đi của nhân viên.'),
+        ],
+      },
+      {
+        category: 'improved',
+        items: [
+          tr('Micro bận trong giây lát thì cuộc gọi Zalo tự thử lại thay vì tắt ngay. Vẫn không mở được thì báo đúng lý do: chưa cho phép micro, không tìm thấy micro, micro đang bận hoặc không khởi động được âm thanh.'),
+          tr('Nút Mở thư mục trên tin gửi file và trong cửa sổ xem ảnh: mở đúng thư mục chứa file trên máy. Máy nhân viên tự tải file về trước khi mở.'),
+          tr('Tab Ảnh/Video và File trong khung thông tin hội thoại: nhãn loại file có màu (PDF đỏ, Word xanh dương, Excel xanh lá...), ảnh hoặc video không xem trước được vẫn hiện nhãn thay vì ô trống; file Messenger cũng có nút Mở thư mục.'),
+        ],
+      },
+      {
+        category: 'fixed',
+        items: [
+          tr('Sửa cuộc gọi Zalo trên bản cài đặt 26.12.3 tắt ngay khi bắt đầu và báo nhầm "Micro đang bị ứng dụng khác dùng" dù không ứng dụng nào giữ micro.'),
+        ],
+      },
+      {
+        category: 'security',
+        items: [
+          tr('Ghi âm cuộc gọi mặc định tắt. Bản ghi lưu trên máy giữ kết nối Zalo, không gửi lên Zalo; đã bật sao lưu đám mây thì bản ghi được sao lưu cùng ảnh và file. Xoá thẻ ghi âm là xoá luôn tệp trên máy.'),
+          tr('Nhân viên chỉ gọi và nghe máy với tài khoản Zalo đã được phân quyền và có quyền Chat. API, plugin và workflow vẫn không gọi được.'),
+        ],
+      },
+    ],
+  },
+  {
     version: '26.12.3',
     date: '12/2026',
     type: 'minor',

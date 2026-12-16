@@ -33,6 +33,7 @@ import { pickTelegramPostStats, TELEGRAM_POST_MAX_WIDTH, TELEGRAM_POST_WIDTH, Te
 import { getRichMessageBlocks } from '../../telegram/messages/TelegramRichMessageBody';
 import { classifyMessage } from './messageKind';
 import { renderSystemNoticeRow } from './SystemNoticeRow';
+import { CallRecordingRow, isCallRecordingMessage } from './CallRecordingRow';
 import { renderRecalledRow } from './RecalledRow';
 import { SenderAvatar } from './SenderAvatar';
 import { HandledByEmployeeAvatar } from './HandledByEmployeeAvatar';
@@ -123,6 +124,16 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
     && /tin nhắn\s+đã được ghim/i.test(String(msg.content || ''));
   if (msg.msg_type === 'system' || isTelegramPinnedNotice) {
     return renderSystemNoticeRow(ctx, { msg, idx, daySeparator, isTelegramPinnedNotice });
+  }
+
+  // Local call recording (never sent to Zalo): a system-style card with playback, download and delete.
+  if (isCallRecordingMessage(msg)) {
+    return (
+      <React.Fragment key={msg.msg_id}>
+        {daySeparator}
+        <CallRecordingRow msg={msg} />
+      </React.Fragment>
+    );
   }
 
   // ── Ship Nhanh order card: its own row (no bubble, no message menu, not part of multi-select) ──

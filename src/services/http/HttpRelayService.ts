@@ -1277,7 +1277,12 @@ class HttpRelayService {
             const { ipcMain } = require('electron');
             const internalHandlers: Map<string, Function> | undefined = (ipcMain as any)._invokeHandlers;
             if (internalHandlers && internalHandlers.has(channel)) {
-                const ipcResult = await internalHandlers.get(channel)!(null, params);
+                // The Zalo call proxy needs the authenticated employee id to route the call's voip events back only to
+                // the employee that placed it (never trust a client-supplied id).
+                const fallbackParams = channel === 'zaloCall:api' && employee?.employee_id
+                    ? { ...params, _fromRelayEmployeeId: String(employee.employee_id) }
+                    : params;
+                const ipcResult = await internalHandlers.get(channel)!(null, fallbackParams);
                 // Just wrote to Boss's DB: clear the GET cache (1.5 s) so the read right after (the UI reloads after saving) sees the new data
                 this.restApiCache.clear();
                 return ipcResult;

@@ -462,6 +462,13 @@ declare global {
         /** Step 0 of the Zalo calls plan: requestcall + relays, then cancel (dev tool, see lib/calls/devZaloCallProbe). */
         probe: (params: { zaloId: string; peerId: string; video?: boolean; ring?: boolean; holdMs?: number }) => Promise<{ success: boolean; report?: Record<string, unknown>; error?: string }>;
         recentEvents: (zaloId?: string) => Promise<{ success: boolean; events?: Array<Record<string, unknown>>; error?: string }>;
+        /** Delete a local call recording (row, file and transcript); an employee's call is proxied to the machine that holds the file. */
+        deleteRecording: (params: { zaloId: string; threadId: string; msgId: string }) => Promise<{ success: boolean; error?: string }>;
+        /** Settings → Cuộc gọi. */
+        getSettings: () => Promise<{ success: boolean; settings?: import('../../shared/zalo/zaloCallSettings').ZaloCallSettings; customRingtoneUrl?: string; error?: string }>;
+        setSettings: (patch: import('../../shared/zalo/zaloCallSettings').ZaloCallSettingsPatch) => Promise<{ success: boolean; settings?: import('../../shared/zalo/zaloCallSettings').ZaloCallSettings; customRingtoneUrl?: string; error?: string }>;
+        /** Choose a custom ringtone file (copied into the app data folder). Employee machines cannot pick one. */
+        pickRingtone: () => Promise<{ success: boolean; canceled?: boolean; path?: string; url?: string; error?: string }>;
       };
       zalo: {
         sendMessage: (params: any) => Promise<any>;
@@ -882,8 +889,8 @@ declare global {
       i18n?: { getLanguages: () => Promise<{ current: string; languages: Array<{ code: string; name: string; english: string; coverage: number }> }>; setLanguage: (lang: string) => Promise<{ success: boolean; lang?: string; error?: string }> };
       /** Chat settings kept in main (electron/ipc/chat/chatIpc.ts). */
       chat?: {
-        getPrefs: () => Promise<{ success: boolean; prefs?: { aiReplyMarksUnread: boolean }; error?: string }>;
-        setPrefs: (patch: { aiReplyMarksUnread?: boolean }) => Promise<{ success: boolean; prefs?: { aiReplyMarksUnread: boolean }; error?: string }>;
+        getPrefs: () => Promise<{ success: boolean; prefs?: { aiReplyMarksUnread: boolean; callRecording?: import('../../shared/zalo/zaloCallRecording').ZaloCallRecordingSettings }; error?: string }>;
+        setPrefs: (patch: { aiReplyMarksUnread?: boolean; callRecording?: Partial<import('../../shared/zalo/zaloCallRecording').ZaloCallRecordingSettings> }) => Promise<{ success: boolean; prefs?: { aiReplyMarksUnread: boolean; callRecording?: import('../../shared/zalo/zaloCallRecording').ZaloCallRecordingSettings }; error?: string }>;
         /** Wallpaper picture: file picker, copy into the app data folder → its local-media URL (canceled = closed the picker). */
         pickWallpaper: () => Promise<{ success: boolean; url?: string; canceled?: boolean; error?: string }>;
         clearWallpaper: () => Promise<{ success: boolean; error?: string }>;
@@ -1034,6 +1041,10 @@ declare global {
         getAccountAssistants: (zaloId: string) => Promise<{ success: boolean; suggestion?: string | null; panel?: string | null; error?: string }>;
         getUsageLogs:  (opts?: { assistantId?: string; dateFrom?: number; dateTo?: number; limit?: number }) => Promise<{ success: boolean; logs: any[]; error?: string }>;
         getUsageStats: (opts?: { assistantId?: string; days?: number }) => Promise<{ success: boolean; stats: any[]; error?: string }>;
+        /** Saved AI transcript of a voice message / call recording (null when not transcribed yet). */
+        getMessageTranscript: (params: { zaloId: string; msgId: string }) => Promise<{ success: boolean; transcript?: import('../../shared/zalo/zaloCallRecording').MessageTranscript | null; error?: string }>;
+        /** Runs the default AI assistant on the message audio and stores the transcript (force = redo). */
+        transcribeMessage: (params: { zaloId: string; threadId: string; msgId: string; force?: boolean }) => Promise<{ success: boolean; transcript?: import('../../shared/zalo/zaloCallRecording').MessageTranscript; error?: string }>;
         // AI Conversations
         getOrCreateConversation: (params: { zaloId: string; threadId: string; assistantId: string }) => Promise<{ success: boolean; conversation?: any; error?: string }>;
         getConversationMessages: (params: { conversationId: string }) => Promise<{ success: boolean; messages: any[]; error?: string }>;

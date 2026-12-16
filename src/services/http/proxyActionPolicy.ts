@@ -29,6 +29,10 @@ export const EMPLOYEE_PROXY_IPC_CHANNELS: ReadonlySet<string> = new Set([
   'ai:listAssistants', 'ai:getAssistant', 'ai:getDefault', 'ai:saveAssistant', 'ai:deleteAssistant', 'ai:testAssistant',
   'ai:getFiles', 'ai:uploadFile', 'ai:removeFile', 'ai:getAccountAssistant', 'ai:setAccountAssistant',
   'ai:getAccountAssistants', 'ai:getUsageLogs', 'ai:getUsageStats',
+  // AI transcription of voice messages / call recordings (ai_assistant module for ai:*, chat for the recording file)
+  'ai:getMessageTranscript', 'ai:transcribeMessage',
+  // Chat settings kept in main (call recording settings) + employee Zalo calls (signalling on Boss, window/media on employee)
+  'chat:getPrefs', 'chat:setPrefs', 'zaloCall:deleteRecording', 'zaloCall:api', 'zaloCall:saveRecording', 'zaloCall:sendNotice', 'zaloCall:getSettings',
   // CRM (module crm)
   'crm:saveNote', 'crm:deleteNote', 'crm:saveCampaign', 'crm:deleteCampaign', 'crm:cloneCampaign',
   'crm:updateCampaignStatus', 'crm:addCampaignContacts', 'crm:deleteCampaignContacts', 'crm:deleteAllCampaignContacts',
@@ -112,6 +116,7 @@ export function proxyChannelModules(channel: string): string[] {
   if (ACCOUNT_SETTINGS_PROXY_CHANNELS.has(name)) return ['settings_accounts'];
   if (CATALOG_WRITE_PROXY_CHANNELS.has(name)) return ['crm'];
   if (name === 'file:ensureMessageImage') return ['chat'];
+  if (name === 'chat:getPrefs' || name === 'chat:setPrefs' || name === 'zaloCall:deleteRecording' || name === 'zaloCall:api' || name === 'zaloCall:saveRecording' || name === 'zaloCall:sendNotice' || name === 'zaloCall:getSettings') return ['chat'];
   if (FRIEND_PROXY_CHANNELS.has(name)) return ['friends', 'chat'];
   if (name.startsWith('zalo:') || name.startsWith('fb:') || name.startsWith('telegramUser:')) return ['chat'];
   if (name.startsWith('crm:')) return ['crm'];

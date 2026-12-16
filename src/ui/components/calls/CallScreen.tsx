@@ -15,7 +15,7 @@ import { applyRootFontPx } from '@/lib/app/uiScale';
 import { Button } from '@/components/ui/button';
 import { MicIcon, MicOffIcon, PhoneIcon, PhoneOffIcon, VideoIcon, VideoOffIcon } from '@/components/common/icons';
 import { callBridge, onCallPort } from '@/lib/calls/callBridge';
-import { CallAudio, micErrorName } from '@/lib/calls/callAudio';
+import { AUDIO_SETUP_ERROR, CallAudio, micErrorDetail, micErrorName } from '@/lib/calls/callAudio';
 import { CallPortLink } from '@/lib/calls/callPortLink';
 import { CallTones } from '@/lib/calls/callTones';
 import { CallVideo, cameraErrorName } from '@/lib/calls/callVideo';
@@ -35,7 +35,8 @@ function formatDuration(ms: number): string {
 function micErrorText(name: string | null): string {
     if (name === 'NotAllowedError' || name === 'SecurityError') return tr('Deplao chưa được phép dùng micro');
     if (name === 'NotFoundError' || name === 'OverconstrainedError') return tr('Không tìm thấy micro');
-    if (name === 'NotReadableError' || name === 'AbortError') return tr('Micro đang bị ứng dụng khác dùng');
+    if (name === 'NotReadableError' || name === 'AbortError') return tr('Micro đang bận hoặc không phản hồi');
+    if (name === AUDIO_SETUP_ERROR) return tr('Không khởi động được âm thanh cuộc gọi');
     return tr('Không mở được micro');
 }
 
@@ -97,17 +98,19 @@ const ROUND_TONES_OVER_VIDEO: Record<RoundTone, string> = {
     on: 'bg-white text-black hover:bg-white/90',
 };
 
-function RoundButton({ label, tone, onClick, disabled, pressed, overVideo, children }: {
+function RoundButton({ label, tone, onClick, disabled, pressed, overVideo, compact, children }: {
     label: string;
     tone: RoundTone;
     onClick: () => void;
     disabled?: boolean;
     pressed?: boolean;
     overVideo?: boolean;
+    /** Four buttons in one row (video + recording): narrower label column so the row still fits the call window. */
+    compact?: boolean;
     children: React.ReactNode;
 }) {
     return (
-        <div className="flex w-20 flex-col items-center gap-2">
+        <div className={cn('flex flex-col items-center gap-2', compact ? 'w-16' : 'w-20')}>
             <button
                 type="button"
                 aria-label={label}
@@ -153,6 +156,31 @@ function PeerAvatar({ name, src, pulse }: { name: string; src: string; pulse: bo
     );
 }
 
+function MiniAvatar({ name, src, pulse }: { name: string; src: string; pulse: boolean }) {
+    const [broken, setBroken] = useState(false);
+    useEffect(() => setBroken(false), [src]);
+    const initial = (name.trim()[0] || '?').toUpperCase();
+    return (
+        <div className="relative size-10 shrink-0">
+            {pulse && <span aria-hidden className="absolute inset-0 rounded-full bg-primary/25 motion-safe:animate-ping" />}
+            {src && !broken ? (
+                <img
+                    src={src}
+                    alt=""
+                    draggable={false}
+                    referrerPolicy="no-referrer"
+                    onError={() => setBroken(true)}
+                    className="relative size-10 rounded-full object-cover"
+                />
+            ) : (
+                <div className="relative flex size-10 items-center justify-center rounded-full bg-accent text-sm font-semibold text-foreground">
+                    {initial}
+                </div>
+            )}
+        </div>
+    );
+}
+
 function Chip({ overVideo, children }: { overVideo: boolean; children: React.ReactNode }) {
     return (
         <div className={cn(
@@ -166,6 +194,8 @@ function Chip({ overVideo, children }: { overVideo: boolean; children: React.Rea
 
 export function CallScreen() {
     const bridge = useMemo(() => callBridge(), []);
+    /** Corner notification window (call.html?mini=1): a compact incoming-call card instead of the full call window. */
+    const mini = useMemo(() => new URLSearchParams(location.search).get('mini') === '1', []);
     const [view, setView] = useState<ZaloCallView | null>(null);
     const [micError, setMicError] = useState<string | null>(null);
     const [cameraError, setCameraError] = useState<string | null>(null);
@@ -173,6 +203,12 @@ export function CallScreen() {
     const [remotePicture, setRemotePicture] = useState(false);
     const [now, setNow] = useState(() => Date.now());
     const [busyAction, setBusyAction] = useState<string | null>(null);
+    const [recording, setRecording] = useState(false);
+    const [recordingStartedAt, setRecordingStartedAt] = useState(0);
+    const [recordError, setRecordError] = useState<string | null>(null);
+    const recordingRef = useRef(false);
+    const recordBusyRef = useRef(false);
+    const autoRecordedRef = useRef(false);
     const audioRef = useRef<CallAudio | null>(null);
     const videoRef = useRef<CallVideo | null>(null);
     const tonesRef = useRef<CallTones | null>(null);
@@ -238,7 +274,7 @@ export function CallScreen() {
                 if (cancelled) return;
                 const name = micErrorName(err);
                 setMicError(name);
-                bridge.log(`audio: micro lỗi ${name}`);
+                bridge.log(`audio: micro lỗi ${micErrorDetail(err)}`);
                 bridge.mediaError(name);
             },
         );
@@ -284,6 +320,50 @@ export function CallScreen() {
         peerCameraWasOff.current = peerCameraOff;
     }, [peerCameraOff]);
 
+    // Call recording: channel 0 = microphone, channel 1 = the peer. Chunks stream to main so the file survives a crash.
+    const startRecording = useCallback(async () => {
+        const audio = audioRef.current;
+        if (!audio || !bridge || recordingRef.current || recordBusyRef.current) return;
+        recordBusyRef.current = true;
+        setRecordError(null);
+        try {
+            const startedAt = Date.now();
+            const ok = await audio.startRecording((chunk) => bridge.recordingChunk(chunk));
+            if (!ok) {
+                setRecordError(tr('Không ghi âm được cuộc gọi'));
+                return;
+            }
+            recordingRef.current = true;
+            setRecording(true);
+            setRecordingStartedAt(startedAt);
+            bridge.recordingStart({ startedAt });
+        } finally {
+            recordBusyRef.current = false;
+        }
+    }, [bridge]);
+
+    const stopRecording = useCallback(async () => {
+        const audio = audioRef.current;
+        if (!audio || !bridge || !recordingRef.current) return;
+        recordingRef.current = false;
+        setRecording(false);
+        const info = await audio.stopRecording();
+        if (info) bridge.recordingStop({ durationMs: info.durationMs });
+    }, [bridge]);
+
+    // Auto recording (Cài đặt → Hội thoại → Cuộc gọi) starts once the call connects; a manual stop is not undone.
+    const autoRecord = Boolean(view?.recording?.auto);
+    useEffect(() => {
+        if (phase !== 'connected' || !autoRecord || autoRecordedRef.current) return;
+        autoRecordedRef.current = true;
+        void startRecording();
+    }, [phase, autoRecord, startRecording]);
+
+    // Ringtone selected in Settings → Cuộc gọi (built-in pattern or a custom file on this machine).
+    useEffect(() => {
+        tonesRef.current?.setRingtone(view?.ringtone ?? null);
+    }, [view?.ringtone?.id, view?.ringtone?.src]);
+
     // Tones, and the end of the call: release the microphone and the camera
     useEffect(() => {
         const tones = tonesRef.current;
@@ -295,11 +375,6 @@ export function CallScreen() {
             setNow(Date.now());
             tones.endTone();
             const audio = audioRef.current;
-            if (audio) {
-                const s = audio.stats();
-                bridge?.log(`audio: gửi ${s.sent} khung, phát ${s.played} khung, lỗi giải mã ${s.decodeErrors}`);
-                audio.close();
-            }
             const video = videoRef.current;
             if (video) {
                 if (isVideoRef.current) {
@@ -308,8 +383,17 @@ export function CallScreen() {
                 }
                 video.close();
             }
+            // A recording still open must send its last chunk before the audio graph / the window goes away.
+            void (async () => {
+                if (recordingRef.current) await stopRecording();
+                if (audio) {
+                    const s = audio.stats();
+                    bridge?.log(`audio: gửi ${s.sent} khung, phát ${s.played} khung, lỗi giải mã ${s.decodeErrors}`);
+                    audio.close();
+                }
+            })();
         } else tones.play(null);
-    }, [phase, bridge]);
+    }, [phase, bridge, stopRecording]);
 
     useEffect(() => {
         if (phase !== 'connected') return undefined;
@@ -352,7 +436,72 @@ export function CallScreen() {
     const overVideo = showRemote || showSelf;
     const status = view ? (ended ? endText(view, micError) : statusText(view, now)) : tr('Đang mở cuộc gọi…');
     const incomingVideo = phase === 'incoming' && isVideo;
-    const buttonCount = phase === 'incoming' ? (isVideo ? 3 : 2) : live ? (isVideo ? 3 : 2) : 1;
+    const showRecordButton = phase === 'connected' && live && Boolean(view);
+    const baseButtonCount = phase === 'incoming' ? (isVideo ? 3 : 2) : live ? (isVideo ? 3 : 2) : 1;
+    const buttonCount = baseButtonCount + (showRecordButton ? 1 : 0);
+    const compactButtons = buttonCount > 3;
+
+    // Corner notification: a small Zalo-like incoming card (answer / decline directly from the corner of the screen).
+    if (mini) {
+        return (
+            <div
+                className="flex h-full w-full select-none items-center justify-center bg-background p-1.5 text-foreground"
+                style={{ WebkitAppRegion: 'drag' } as unknown as React.CSSProperties}
+            >
+                <div className="flex w-full max-w-full flex-col gap-1.5 rounded-xl border border-border bg-card px-3 py-2 shadow-lg">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                        <MiniAvatar name={peerName} src={view?.peerAvatar || ''} pulse={pulse} />
+                        <div className="min-w-0 flex-1">
+                            <div className="truncate text-sm font-semibold">{peerName || tr('Cuộc gọi Zalo')}</div>
+                            <div className="truncate text-xs text-muted-foreground">
+                                {phase === 'incoming' ? (isVideo ? tr('Cuộc gọi video đến') : tr('Cuộc gọi thoại đến')) : status}
+                            </div>
+                            {view?.accountName && (
+                                <div className="truncate text-10 text-muted-foreground">{tr('Qua tài khoản {{name}}', { name: view.accountName })}</div>
+                            )}
+                        </div>
+                    </div>
+                    <div className="flex items-center justify-end gap-1.5" style={{ WebkitAppRegion: 'no-drag' } as unknown as React.CSSProperties}>
+                        {phase === 'incoming' && view ? (
+                            <>
+                                <button
+                                    type="button"
+                                    disabled={Boolean(busyAction)}
+                                    onClick={act('decline', () => bridge.decline())}
+                                    className="press inline-flex h-8 items-center gap-1 rounded-full bg-destructive px-3 text-xs font-medium text-destructive-foreground hover:bg-destructive/90 disabled:opacity-60"
+                                >
+                                    <PhoneOffIcon className="size-3.5" />
+                                    {tr('Từ chối')}
+                                </button>
+                                {isVideo && (
+                                    <button
+                                        type="button"
+                                        disabled={Boolean(busyAction)}
+                                        onClick={act('accept', () => bridge.accept({ camera: false }))}
+                                        className="press inline-flex h-8 items-center gap-1 rounded-full bg-muted px-3 text-xs font-medium text-foreground hover:bg-accent disabled:opacity-60"
+                                    >
+                                        <PhoneIcon className="size-3.5" />
+                                        {tr('Chỉ thoại')}
+                                    </button>
+                                )}
+                                <button
+                                    type="button"
+                                    disabled={Boolean(busyAction)}
+                                    onClick={act('accept', () => bridge.accept({ camera: isVideo }))}
+                                    className="press inline-flex h-8 items-center gap-1 rounded-full bg-success px-3 text-xs font-medium text-white hover:bg-success/90 disabled:opacity-60"
+                                >
+                                    {isVideo ? <VideoIcon className="size-3.5" /> : <PhoneIcon className="size-3.5" />}
+                                    {tr('Nghe máy')}
+                                </button>
+                            </>
+                        ) : ended ? (
+                            <Button variant="secondary" onClick={() => bridge.close()}>{tr('Đóng')}</Button>
+                        ) : null}
+                    </div>
+                </div>
+            </div>
+        );
+    }
 
     const chips = (
         <>
@@ -372,6 +521,17 @@ export function CallScreen() {
                 <Chip overVideo={overVideo}>
                     <VideoOffIcon className="size-3.5" />
                     {cameraErrorText(cameraError)}
+                </Chip>
+            )}
+            {phase === 'connected' && recording && (
+                <Chip overVideo={overVideo}>
+                    <span aria-hidden className="size-2 rounded-full bg-red-500 motion-safe:animate-pulse" />
+                    <span className="tabular-nums">{tr('Đang ghi')} {formatDuration(now - recordingStartedAt)}</span>
+                </Chip>
+            )}
+            {recordError && live && (
+                <Chip overVideo={overVideo}>
+                    {recordError}
                 </Chip>
             )}
         </>
@@ -440,23 +600,23 @@ export function CallScreen() {
                 </div>
             )}
 
-            <div className={cn('relative flex min-h-24 items-start justify-center', buttonCount > 2 ? 'gap-5' : 'gap-10')}>
+            <div className={cn('relative flex min-h-24 items-start justify-center', buttonCount > 3 ? 'gap-3' : buttonCount > 2 ? 'gap-5' : 'gap-10')}>
                 {phase === 'incoming' && view && (
                     <>
-                        <RoundButton label={tr('Từ chối')} tone="danger" disabled={Boolean(busyAction)} onClick={act('decline', () => bridge.decline())}>
+                        <RoundButton compact={compactButtons} label={tr('Từ chối')} tone="danger" disabled={Boolean(busyAction)} onClick={act('decline', () => bridge.decline())}>
                             <PhoneOffIcon className="size-6" />
                         </RoundButton>
                         {incomingVideo ? (
                             <>
-                                <RoundButton label={tr('Chỉ thoại')} tone="neutral" disabled={Boolean(busyAction)} onClick={act('accept', () => bridge.accept({ camera: false }))}>
+                                <RoundButton compact={compactButtons} label={tr('Chỉ thoại')} tone="neutral" disabled={Boolean(busyAction)} onClick={act('accept', () => bridge.accept({ camera: false }))}>
                                     <PhoneIcon className="size-6" />
                                 </RoundButton>
-                                <RoundButton label={tr('Nghe máy')} tone="success" disabled={Boolean(busyAction)} onClick={act('accept', () => bridge.accept({ camera: true }))}>
+                                <RoundButton compact={compactButtons} label={tr('Nghe máy')} tone="success" disabled={Boolean(busyAction)} onClick={act('accept', () => bridge.accept({ camera: true }))}>
                                     <VideoIcon className="size-6" />
                                 </RoundButton>
                             </>
                         ) : (
-                            <RoundButton label={tr('Nghe máy')} tone="success" disabled={Boolean(busyAction)} onClick={act('accept', () => bridge.accept())}>
+                            <RoundButton compact={compactButtons} label={tr('Nghe máy')} tone="success" disabled={Boolean(busyAction)} onClick={act('accept', () => bridge.accept())}>
                                 <PhoneIcon className="size-6" />
                             </RoundButton>
                         )}
@@ -465,6 +625,7 @@ export function CallScreen() {
                 {live && view && (
                     <>
                         <RoundButton
+                            compact={compactButtons}
                             label={view.muted ? tr('Bật micro') : tr('Tắt micro')}
                             tone={view.muted ? 'on' : 'neutral'}
                             pressed={view.muted}
@@ -475,6 +636,7 @@ export function CallScreen() {
                         </RoundButton>
                         {isVideo && (
                             <RoundButton
+                                compact={compactButtons}
                                 label={view.cameraOn ? tr('Tắt camera') : tr('Bật camera')}
                                 tone={view.cameraOn ? 'neutral' : 'on'}
                                 pressed={!view.cameraOn}
@@ -484,7 +646,25 @@ export function CallScreen() {
                                 {view.cameraOn ? <VideoIcon className="size-6" /> : <VideoOffIcon className="size-6" />}
                             </RoundButton>
                         )}
-                        <RoundButton label={tr('Kết thúc')} tone="danger" overVideo={overVideo} disabled={busyAction === 'hangup'} onClick={act('hangup', () => bridge.hangup())}>
+                        {showRecordButton && (
+                            <RoundButton
+                                compact={compactButtons}
+                                label={recording ? tr('Dừng ghi âm') : tr('Ghi âm')}
+                                tone={recording ? 'danger' : 'neutral'}
+                                pressed={recording}
+                                overVideo={overVideo}
+                                onClick={() => { void (recording ? stopRecording() : startRecording()); }}
+                            >
+                                {recording ? (
+                                    <span aria-hidden className="size-5 rounded-[0.2rem] bg-current" />
+                                ) : (
+                                    <span aria-hidden className="flex size-5 items-center justify-center rounded-full border-2 border-current">
+                                        <span className="size-2.5 rounded-full bg-red-500" />
+                                    </span>
+                                )}
+                            </RoundButton>
+                        )}
+                        <RoundButton compact={compactButtons} label={tr('Kết thúc')} tone="danger" overVideo={overVideo} disabled={busyAction === 'hangup'} onClick={act('hangup', () => bridge.hangup())}>
                             <PhoneOffIcon className="size-6" />
                         </RoundButton>
                     </>

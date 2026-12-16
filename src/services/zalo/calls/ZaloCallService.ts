@@ -3,8 +3,8 @@
  *
  * - Every zca-js instance gets the voicecall API and the voip event tap (attachToApi).
  * - Steps 1-2: 1-1 voice and video calls. One call at a time: a ZaloCallSession (signalling) + a CallMediaHost (the call media
- *   process) + the call window (electron/app/calls, reached through ZaloCallWindowHost). Incoming `request` events ring on every
- *   connected Zalo account, except the echoes of our own calls (see incomingVerdict).
+ *   process) + the call window (electron/app/calls, reached through ZaloCallWindowHost). Incoming `request` events ring according
+ *   to Settings → Cuộc gọi (Boss and/or employees), except the echoes of our own calls (see incomingVerdict).
  * - Step 0 is kept: the probe (DevTools `__zaloCallProbe`) and the event log.
  *
  * Diagnostics: the last events (shape only, see describeVoipEvent), the events the filter dropped, the incoming calls that were
@@ -15,6 +15,9 @@ import * as fs from 'fs';
 import * as path from 'path';
 import Logger from '../../../utils/Logger';
 import ConnectionManager from '../../../utils/connection/ConnectionManager';
+import WorkspaceManager from '../../../utils/app/WorkspaceManager';
+import EventBroadcaster from '../../event/EventBroadcaster';
+import HttpConnectionManager from '../../http/HttpConnectionManager';
 import DatabaseService from '../../database/DatabaseService';
 import { tr } from '../../../shared/i18n';
 import { ZALO_CALL_ENDED_BY_US, type ZaloCallView } from '../../../shared/zalo/zaloCall';
@@ -28,7 +31,12 @@ import { incomingVerdict, shouldRing, type IncomingVerdict } from './incomingCal
 import { ZaloCallSession, type ZaloCallApiResult, type ZaloCallSessionDeps } from './ZaloCallSession';
 import { CallMediaHost } from './media/CallMediaHost';
 import type { CallMediaStats } from './media/callMediaSession';
-
+import { zaloCallRecordingViewSettings } from './callRecordingSettings';
+import { appendCallRecording, finishCallRecording, finishCallRecordingSync, startCallRecording, type CallRecordingSession } from './callRecording';
+import { getZaloCallSettings, zaloCallRingtoneView } from './callSettings';
+import EmployeeService from '../../employee/EmployeeService';
+import { DEFAULT_ZALO_CALL_SETTINGS, type ZaloCallSettings } from '../../../shared/zalo/zaloCallSettings';
+import type { ZaloCallRecordingSettings } from '../../../shared/zalo/zaloCallRecording';
 const RECENT_EVENTS = 30;
 const MAX_FRAME_NOTES = 400;
 const RECENT_CALLS = 20;
@@ -37,6 +45,8 @@ const OWN_CALL_KEEP_MS = 10 * 60_000;
 /** The window stays on the end screen this long: we ended it / the other side or Zalo did. */
 const CLOSE_AFTER_OWN_END_MS = 1000;
 const CLOSE_AFTER_OTHER_END_MS = 3000;
+/** Voip acts that end a call; its employee routing entry can be forgotten after forwarding them. */
+const CALL_TERMINAL_ACTS = new Set(['end_call', 'cancel', 'reject', 'busy', 'timeout', 'answered_elsewhere']);
 
 interface RecordedEvent {
     zaloId: string;
@@ -51,7 +61,7 @@ export type ZaloCallProbeResult = ZaloCallProbeReport & { frameCounts?: Record<s
 /** What ZaloCallService needs of the call window (electron/app/calls/callWindow.ts, wired in zaloCallIpc.ts). */
 export interface ZaloCallWindowHost {
     /** Open a fresh window for a call (an older one goes away). `onClosed`: the window was closed. */
-    open(opts: { title: string; incoming: boolean; video: boolean }, onClosed: () => void): void;
+    open(opts: { title: string; incoming: boolean; video: boolean; mini?: boolean }, onClosed: () => void): void;
     /** The current window's page said it is ready (and has not reloaded since). */
     isPageReady(): boolean;
     send(view: ZaloCallView): void;
@@ -70,6 +80,20 @@ interface ActiveCall {
     view: ZaloCallView | null;
     /** The page got this call's port. */
     portSent: boolean;
+    /** Recording settings read when the call started (Cài đặt → Cuộc gọi). */
+    recordingSettings?: ZaloCallRecordingSettings;
+    /** Full call settings of this call (local, or the Boss snapshot for an employee call). */
+    callSettings?: ZaloCallSettings;
+    /** Incoming call showing the small corner card (instead of the full call window). */
+    miniWindow?: boolean;
+    /** Window title to reopen the full window after accepting a corner notification. */
+    windowTitle?: string;
+    /** Recording in progress (call window streams the chunks here). */
+    recording?: CallRecordingSession;
+    /** Recording actions are serialised (chunk → stop order matters). */
+    recordingChain?: Promise<void>;
+    /** The call window / media run here (employee machine) while Zalo's session and voip events live on the Boss. */
+    remote?: boolean;
 }
 
 interface CallRecord {
@@ -130,6 +154,10 @@ class ZaloCallService {
     private ownCallIds = new Map<string, Map<string, number>>();
     /** Our media uid per account (`fromId` of our requestcall), to recognise the echo of our own `request`. */
     private ownMediaUids = new Map<string, string>();
+    /** Calls whose voip events are forwarded to employees: key `${zaloId}:${callId}` → eligible employee ids. */
+    private callRoutes = new Map<string, string[]>();
+    /** Call settings snapshot of the last forwarded voip event (employee machine uses it for an incoming call). */
+    private remoteCallSettings: ZaloCallSettings | null = null;
 
     public static getInstance(): ZaloCallService {
         if (!ZaloCallService.instance) ZaloCallService.instance = new ZaloCallService();
@@ -165,6 +193,42 @@ class ZaloCallService {
     }
 
     private onEvent(zaloId: string, event: ZaloVoipEvent): void {
+        this.processEvent(zaloId, event, true);
+    }
+
+    /** Employee machine: the call window / window state of an incoming call relayed from the Boss. */
+    public onRemoteVoipEvent(zaloId: string, event: ZaloVoipEvent, callSettings?: ZaloCallSettings | null): void {
+        if (callSettings && typeof callSettings === 'object') this.remoteCallSettings = callSettings;
+        this.processEvent(zaloId, event, false);
+    }
+
+    private callRouteKey(zaloId: string, callId: string): string {
+        return `${zaloId}:${callId}`;
+    }
+
+    /** Employees that may receive a call of this account: active, chat permission, account assigned. */
+    private eligibleEmployeeIds(zaloId: string): string[] {
+        try {
+            const employees = EmployeeService.getInstance().getEmployees();
+            return employees
+                .filter((e) => e.is_active === 1 && e.role !== 'boss')
+                .filter((e) => (e.permissions || []).some((p) => p.module === 'chat' && p.can_access))
+                .filter((e) => (e.assigned_accounts || []).map(String).includes(zaloId))
+                .map((e) => String(e.employee_id));
+        } catch {
+            return [];
+        }
+    }
+
+    private emitCallToEmployees(zaloId: string, event: ZaloVoipEvent, settings: ZaloCallSettings, targetEmployeeIds?: string[]): void {
+        const payload: Record<string, unknown> = { zaloId, event, callSettings: settings };
+        if (targetEmployeeIds) payload.targetEmployeeIds = targetEmployeeIds;
+        try {
+            EventBroadcaster.emit('event:zaloCall', payload);
+        } catch { /* relay not ready */ }
+    }
+
+    private processEvent(zaloId: string, event: ZaloVoipEvent, forward: boolean): void {
         const at = Date.now();
         const verdict = this.filters.get(zaloId)?.check(event) ?? 'ok';
         if (verdict !== 'ok') {
@@ -174,11 +238,19 @@ class ZaloCallService {
             this.writeDiagnostics();
             return;
         }
+        const callId = voipCallIdOf(event);
+        // Forward to employees only for calls routed to them (an employee's outgoing call or an incoming call the Boss
+        // policy sent to employees). Incoming `request` events are forwarded by onIncomingRequest after the policy.
+        const routeKey = this.callRouteKey(zaloId, callId);
+        const route = this.callRoutes.get(routeKey);
+        if (forward && event.act !== 'request' && route && route.length > 0) {
+            this.emitCallToEmployees(zaloId, event, getZaloCallSettings(), route);
+            if (CALL_TERMINAL_ACTS.has(event.act)) this.callRoutes.delete(routeKey);
+        }
         this.recent.push({ zaloId, at, event });
         if (this.recent.length > RECENT_EVENTS) this.recent.shift();
         const fromSelf = String(event.data.uidN ?? '') === zaloId;
         Logger.info(`[ZaloCall] ${zaloId} sự kiện ${JSON.stringify({ ...describeVoipEvent(event, at), fromSelf })}`);
-        const callId = voipCallIdOf(event);
         for (const w of [...this.waiters]) {
             if (w.callId === callId && w.acts.includes(event.act)) {
                 clearTimeout(w.timer);
@@ -252,18 +324,87 @@ class ZaloCallService {
         this.ownCallIds.set(zaloId, ids);
     }
 
+    /** Employee machine: the active workspace is remote and this account has no Zalo session here (it lives on the Boss). */
+    private isEmployeeCall(zaloId: string): boolean {
+        try {
+            if (WorkspaceManager.getInstance().getActiveWorkspace()?.type !== 'remote') return false;
+            return !ConnectionManager.getConnection(zaloId)?.api;
+        } catch {
+            return false;
+        }
+    }
+
+    /** Boss: an employee just placed a call through the proxy — remember it so its own `request` echo does not ring here. */
+    public noteRemoteCall(zaloId: string, callId: number, mediaUid?: string, employeeId?: string): void {
+        if (Number.isFinite(callId) && callId > 0) {
+            this.rememberOwnCall(zaloId, callId);
+            // A proxy call carries the authenticated employee id from the relay: route its events only to that employee.
+            // Boss's own calls never reach this function, so an id is the employee machine that started the call.
+            const ids = employeeId ? [String(employeeId)] : this.eligibleEmployeeIds(zaloId);
+            if (ids.length) this.callRoutes.set(this.callRouteKey(zaloId, String(callId)), ids);
+        }
+        if (mediaUid) this.ownMediaUids.set(zaloId, String(mediaUid));
+    }
+
+    /**
+     * One device accepted an incoming call that was routed to employees: stop the other rings (Boss window and other
+     * employees), and route the rest of the call's events only to the employee that answered (or nobody when Boss
+     * answered). Zalo only knows one device per account, so the other virtual employee sessions need this local event.
+     */
+    public announceCallAnswered(zaloId: string, callId: string | number, answeringEmployeeId = ''): void {
+        const id = String(callId || '');
+        if (!id || this.isEmployeeCall(zaloId)) return;
+        const routeKey = this.callRouteKey(zaloId, id);
+        const route = this.callRoutes.get(routeKey);
+        const settings = getZaloCallSettings();
+        const cur = this.current;
+        const snap = cur?.session?.snapshot();
+        if (cur && cur.zaloId === zaloId && snap && String(snap.callId) === id && snap.phase === 'incoming') {
+            cur.session?.onVoipEvent('answer', {});
+        }
+        if (route && route.length > 0) {
+            this.emitCallToEmployees(zaloId, { act: 'answer', data: { callId: id } }, settings, route);
+            const by = String(answeringEmployeeId || '');
+            if (by && route.includes(by)) this.callRoutes.set(routeKey, [by]);
+            else if (!by) this.callRoutes.delete(routeKey);
+        }
+    }
+
     /** The voicecall API of the account's current zca-js instance (a reconnect replaces it during the call). */
     private async callApi(zaloId: string, apiPath: string, params: Record<string, unknown>): Promise<ZaloCallApiResult> {
+        if (this.isEmployeeCall(zaloId)) {
+            try {
+                const r: any = await HttpConnectionManager.getInstance().proxyActiveWorkspace('zaloCall:api', {
+                    zaloId, path: apiPath, params,
+                });
+                const result: ZaloCallApiResult = r && typeof r === 'object'
+                    ? { ok: Boolean(r.ok), data: r.data ?? null, errorCode: r.errorCode, errorMessage: r.errorMessage }
+                    : { ok: false, data: null, errorMessage: 'bad_response' };
+                if (apiPath === ZALO_CALL_PATHS.requestCall && result.ok && result.data?.fromId) {
+                    this.ownMediaUids.set(zaloId, String(result.data.fromId));
+                }
+                return result;
+            } catch (err: any) {
+                return { ok: false, data: null, errorMessage: String(err?.message || err) };
+            }
+        }
         const conn = ConnectionManager.getConnection(zaloId);
         if (!conn?.api) return { ok: false, data: null, errorMessage: 'account offline' };
         const r = await zaloVoiceCall(conn.api, apiPath, params);
         if (apiPath === ZALO_CALL_PATHS.requestCall && r.ok && r.data?.fromId) this.ownMediaUids.set(zaloId, String(r.data.fromId));
+        if (apiPath === ZALO_CALL_PATHS.answer && r.ok && Number((params as any)?.status) === 0 && (params as any)?.callId !== undefined) {
+            this.announceCallAnswered(zaloId, String((params as any).callId));
+        }
         return r;
     }
 
     /** A call record with its media process; `create` builds the session with the deps wired to it. */
     private newCall(zaloId: string, create: (deps: ZaloCallSessionDeps) => ZaloCallSession | null): ActiveCall | null {
-        const active: ActiveCall = { zaloId, session: null, host: null as unknown as CallMediaHost, view: null, portSent: false };
+        const initialSettings = getZaloCallSettings();
+        const active: ActiveCall = {
+            zaloId, session: null, host: null as unknown as CallMediaHost, view: null, portSent: false,
+            callSettings: initialSettings, recordingSettings: initialSettings.recording,
+        };
         const tag = () => `[ZaloCall] ${zaloId} #${active.view?.callId ?? '?'}`;
         active.host = new CallMediaHost({
             onPeerMedia: (server) => active.session?.onPeerMedia(server),
@@ -289,11 +430,21 @@ class ZaloCallService {
     }
 
     private onView(active: ActiveCall, view: ZaloCallView): void {
-        active.view = view;
+        // Recording / ringtone preferences travel with the call view (the call window starts / stops the recorder and
+        // plays the incoming ringtone itself).
+        const cs = active.callSettings ?? getZaloCallSettings();
+        active.callSettings = cs;
+        active.recordingSettings = cs.recording;
+        const out: ZaloCallView = {
+            ...view,
+            recording: zaloCallRecordingViewSettings(cs.recording),
+            ringtone: zaloCallRingtoneView(cs),
+        };
+        active.view = out;
         if (this.shown !== active || !this.window) return;
-        if (view.phase !== 'incoming') this.window.setRinging(false);
+        if (out.phase !== 'incoming') this.window.setRinging(false);
         if (this.window.isPageReady()) {
-            this.window.send(view);
+            this.window.send(out);
             this.sendPort(active);
         }
     }
@@ -317,21 +468,40 @@ class ZaloCallService {
         if (this.shown === active && this.window) {
             this.window.setRinging(false);
             const byUs = view.endReason !== null && ZALO_CALL_ENDED_BY_US.has(view.endReason);
-            this.window.close(byUs ? CLOSE_AFTER_OWN_END_MS : CLOSE_AFTER_OTHER_END_MS);
+            // A recording needs a moment to stop and send its last chunk through the call window IPC.
+            const delay = byUs ? CLOSE_AFTER_OWN_END_MS : CLOSE_AFTER_OTHER_END_MS;
+            this.window.close(active.recording ? Math.max(delay, 2500) : delay);
         }
         this.writeDiagnostics();
     }
 
-    /** Shows a call in a fresh window; closing the window hangs it up. */
-    private showWindow(active: ActiveCall, title: string, incoming: boolean): void {
+    /** Opens a fresh window for the call (full call window, or the small incoming corner card when `mini`). */
+    private openWindow(active: ActiveCall, title: string, incoming: boolean, mini: boolean): void {
         if (!this.window) return;
         this.shown = active;
+        active.windowTitle = title;
+        active.miniWindow = mini;
+        active.portSent = false;
         const video = Boolean(active.session?.snapshot().video);
-        this.window.open({ title, incoming, video }, () => {
+        this.window.open({ title, incoming, video, mini }, () => {
             if (this.shown === active) this.shown = null;
+            // The window went away while recording (app quit / forced close): keep what was already written.
+            if (active.recording) {
+                const rec = active.recording;
+                active.recording = undefined;
+                const durationMs = active.view?.connectedAt ? Math.max(0, Date.now() - active.view.connectedAt) : 0;
+                void finishCallRecording(rec, { durationMs, endReason: active.view?.endReason || null }).catch((err: any) =>
+                    Logger.warn(`[ZaloCall] ${active.zaloId} lưu bản ghi khi đóng cửa sổ lỗi: ${err?.message || err}`));
+            }
             const s = active.session;
             if (s && !s.isEnded) s.hangup();
         });
+    }
+
+    /** Shows a call in a fresh window; closing the window hangs it up. Incoming calls may use the corner card. */
+    private showWindow(active: ActiveCall, title: string, incoming: boolean): void {
+        const mini = incoming && Boolean(active.callSettings?.cornerNotify);
+        this.openWindow(active, title, incoming, mini);
     }
 
     /** Our call (voice, or video with `video`) from a 1-1 conversation of `zaloId` to `peerId`. */
@@ -346,8 +516,22 @@ class ZaloCallService {
         if (!this.window) return { success: false, error: 'no_window' };
         if (this.probing) return { success: false, error: 'probe_running' };
         if (!/^\d{5,25}$/.test(peerId) || peerId === zaloId) return { success: false, error: 'bad_peer_id' };
-        const conn = ConnectionManager.getConnection(zaloId);
-        if (!conn?.api || !conn.connected) return { success: false, error: 'account_offline' };
+        const remote = this.isEmployeeCall(zaloId);
+        if (!remote) {
+            const conn = ConnectionManager.getConnection(zaloId);
+            if (!conn?.api || !conn.connected) return { success: false, error: 'account_offline' };
+        }
+        // Employee machine: call settings (recording, employee-permission, ringtone) are the Boss's.
+        let remoteSettings: ZaloCallSettings | undefined;
+        if (remote) {
+            try {
+                const res: any = await HttpConnectionManager.getInstance().proxyActiveWorkspace('zaloCall:getSettings', {});
+                if (res?.success && res.settings) remoteSettings = res.settings as ZaloCallSettings;
+            } catch { /* default settings */ }
+            if (remoteSettings && remoteSettings.employeeCanCall === false) {
+                return { success: false, error: 'calls_disabled' };
+            }
+        }
 
         const known = this.peerInfo(zaloId, peerId);
         const peerName = known.name || String(req.peerName || '');
@@ -355,6 +539,19 @@ class ZaloCallService {
         const accountName = this.accountName(zaloId);
         const active = this.newCall(zaloId, (deps) => ZaloCallSession.outgoing(deps, { zaloId, accountName, peerId, peerName, peerAvatar }, { video }));
         if (!active?.session) return { success: false, error: 'failed' };
+        active.remote = remote;
+        if (remote) {
+            // Never use the employee machine's local settings for a call whose recording/ringtone live on Boss.
+            active.callSettings = remoteSettings ?? DEFAULT_ZALO_CALL_SETTINGS;
+            active.recordingSettings = active.callSettings.recording;
+            if (active.view) {
+                active.view = {
+                    ...active.view,
+                    recording: zaloCallRecordingViewSettings(active.recordingSettings),
+                    ringtone: zaloCallRingtoneView(active.callSettings),
+                };
+            }
+        }
         this.current = active;
         this.rememberOwnCall(zaloId, active.session.callId);
         Logger.info(`[ZaloCall] ${zaloId} #${active.session.callId} gọi đi (${video ? 'video' : 'thoại'})`);
@@ -366,21 +563,72 @@ class ZaloCallService {
 
     private onIncomingRequest(zaloId: string, event: ZaloVoipEvent, at: number): void {
         const ts = voipEventTsMs(event);
-        const verdict = incomingVerdict({
+        const base = {
             zaloId,
             data: event.data,
             ageMs: ts ? at - ts : 0,
             ownCallIds: new Set(this.ownCallIds.get(zaloId)?.keys() ?? []),
             ownMediaUid: this.ownMediaUids.get(zaloId),
-            busy: Boolean(this.current),
             probing: this.probing,
-        });
+        };
+        const verdict = incomingVerdict({ ...base, busy: Boolean(this.current) });
+        const remote = this.isEmployeeCall(zaloId);
+        const settings = remote ? (this.remoteCallSettings ?? getZaloCallSettings()) : getZaloCallSettings();
+        const callId = voipCallIdOf(event);
+        if (remote) {
+            if (!shouldRing(verdict)) {
+                Logger.info(`[ZaloCall] ${zaloId} không đổ chuông cho request ${JSON.stringify(verdict)}`);
+                this.ignoredIncoming.push({ at: new Date(at).toISOString(), ...verdict });
+                if (this.ignoredIncoming.length > RECENT_EVENTS) this.ignoredIncoming.shift();
+                return;
+            }
+            // The Boss already decided to send this call to this employee machine; ring / show the corner card here.
+            this.ringIncomingLocally(zaloId, event, settings, true);
+            return;
+        }
+
+        // Boss: forwarding to employees is not blocked by a call already running on this machine; only our own
+        // echoes, stale events and probing are. The Boss window ring still respects busy.
+        const forwardVerdict = incomingVerdict({ ...base, busy: false });
+        if (!shouldRing(forwardVerdict)) {
+            Logger.info(`[ZaloCall] ${zaloId} không đổ chuông cho request ${JSON.stringify(forwardVerdict)}`);
+            this.ignoredIncoming.push({ at: new Date(at).toISOString(), ...forwardVerdict });
+            if (this.ignoredIncoming.length > RECENT_EVENTS) this.ignoredIncoming.shift();
+            return;
+        }
+
+        // Boss policy: which employees receive this call (all eligible, selected, or none).
+        let targets: string[] = [];
+        if (settings.employeeRingMode === 'all') {
+            targets = this.eligibleEmployeeIds(zaloId);
+        } else if (settings.employeeRingMode === 'selected') {
+            const eligible = new Set(this.eligibleEmployeeIds(zaloId));
+            targets = settings.employeeRingIds.filter((id) => eligible.has(id));
+        }
+        if (targets.length > 0) {
+            const routeKey = this.callRouteKey(zaloId, callId);
+            this.callRoutes.set(routeKey, targets);
+            this.emitCallToEmployees(zaloId, event, settings, targets);
+            Logger.info(`[ZaloCall] ${zaloId} #${callId} chuyển cuộc gọi đến cho ${targets.length} nhân viên`);
+        } else if (settings.employeeRingMode !== 'none') {
+            Logger.warn(`[ZaloCall] ${zaloId} #${callId} không có nhân viên hợp lệ nhận cuộc gọi (${settings.employeeRingMode})`);
+        }
+
+        if (!settings.ringOnBoss) {
+            Logger.info(`[ZaloCall] ${zaloId} #${callId} máy Boss tắt đổ chuông cuộc gọi đến`);
+            return;
+        }
         if (!shouldRing(verdict)) {
-            Logger.info(`[ZaloCall] ${zaloId} không đổ chuông cho request ${JSON.stringify(verdict)}`);
+            Logger.info(`[ZaloCall] ${zaloId} không đổ chuông trên máy Boss: ${JSON.stringify(verdict)}`);
             this.ignoredIncoming.push({ at: new Date(at).toISOString(), ...verdict });
             if (this.ignoredIncoming.length > RECENT_EVENTS) this.ignoredIncoming.shift();
             return;
         }
+        this.ringIncomingLocally(zaloId, event, settings, false);
+    }
+
+    /** Shows the incoming call on this machine (full call window, or the small corner card). */
+    private ringIncomingLocally(zaloId: string, event: ZaloVoipEvent, settings: ZaloCallSettings, remote: boolean): void {
         if (!this.window) {
             Logger.warn(`[ZaloCall] ${zaloId} có cuộc gọi đến nhưng chưa có cửa sổ cuộc gọi`);
             return;
@@ -391,6 +639,16 @@ class ZaloCallService {
         if (!active || !session) {
             Logger.warn(`[ZaloCall] ${zaloId} request thiếu dữ liệu cuộc gọi, bỏ qua`);
             return;
+        }
+        active.remote = remote;
+        active.callSettings = settings;
+        active.recordingSettings = settings.recording;
+        if (active.view) {
+            active.view = {
+                ...active.view,
+                recording: zaloCallRecordingViewSettings(settings.recording),
+                ringtone: zaloCallRingtoneView(settings),
+            };
         }
         // Prefer the name and avatar saved in Deplao (alias first) over the ones in the event
         const known = this.peerInfo(zaloId, session.snapshot().peerId);
@@ -425,6 +683,10 @@ class ZaloCallService {
                 const camera = payload.camera === true;
                 await askMediaAccess(camera);
                 s.accept({ camera });
+                // The corner card is replaced by the full call window once the call is accepted.
+                if (a.miniWindow) {
+                    this.openWindow(a, a.windowTitle || tr('Cuộc gọi Zalo'), false, false);
+                }
                 break;
             }
             case 'decline':
@@ -454,10 +716,89 @@ class ZaloCallService {
         }
     }
 
+    /** Messages of the call window's recorder (start / chunk / stop), serialised because their order matters. */
+    public recordingAction(payload: { op?: string; data?: unknown; startedAt?: number; durationMs?: number }): Promise<void> {
+        const a = this.shown ?? this.current;
+        if (!a || !this.window) return Promise.resolve();
+        a.recordingChain = (a.recordingChain ?? Promise.resolve())
+            .then(() => this.handleRecordingAction(a, payload))
+            .catch((err: any) => {
+                Logger.warn(`[ZaloCall] ${a.zaloId} ghi âm lỗi: ${err?.message || err}`);
+            });
+        return a.recordingChain;
+    }
+
+    private async handleRecordingAction(a: ActiveCall, payload: { op?: string; data?: unknown; startedAt?: number; durationMs?: number }): Promise<void> {
+        const op = String(payload?.op || '');
+        const session = a.session;
+        if (op === 'start') {
+            if (!session || session.isEnded) return;
+            if (a.recording) return;
+            const snap = session.snapshot();
+            const rec = startCallRecording({
+                zaloId: a.zaloId, threadId: snap.peerId, callId: snap.callId,
+                role: snap.role, video: snap.video, peerId: snap.peerId,
+                startedAt: Number(payload?.startedAt) || Date.now(),
+                remote: Boolean(a.remote),
+            });
+            a.recording = rec;
+            const settings = a.recordingSettings ?? DEFAULT_ZALO_CALL_SETTINGS.recording;
+            const notice = settings.noticeText.trim();
+            if (settings.noticeEnabled && notice) {
+                const text = notice.slice(0, 500);
+                if (a.remote) {
+                    void HttpConnectionManager.getInstance()
+                        .proxyActiveWorkspace('zaloCall:sendNotice', { zaloId: a.zaloId, peerId: snap.peerId, text })
+                        .catch((err: any) => Logger.warn(`[ZaloCall] ${a.zaloId} gửi thông báo ghi âm lỗi: ${err?.message || err}`));
+                } else {
+                    try {
+                        const api = ConnectionManager.getConnection(a.zaloId)?.api;
+                        if (api?.sendMessage) {
+                            void Promise.resolve(api.sendMessage({ msg: text }, snap.peerId, 0)).catch((err: any) =>
+                                Logger.warn(`[ZaloCall] ${a.zaloId} gửi thông báo ghi âm lỗi: ${err?.message || err}`));
+                        }
+                    } catch (err: any) {
+                        Logger.warn(`[ZaloCall] ${a.zaloId} gửi thông báo ghi âm lỗi: ${err?.message || err}`);
+                    }
+                }
+            }
+            Logger.info(`[ZaloCall] ${a.zaloId} #${snap.callId} bắt đầu ghi âm (${snap.video ? 'video' : 'thoại'})`);
+            return;
+        }
+        if (op === 'chunk') {
+            if (!a.recording) return;
+            const raw = payload?.data;
+            let buf: Buffer | null = null;
+            if (Buffer.isBuffer(raw)) buf = raw;
+            else if (raw instanceof Uint8Array) buf = Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength);
+            else if (raw instanceof ArrayBuffer) buf = Buffer.from(raw);
+            if (buf && buf.length) appendCallRecording(a.recording, buf);
+            return;
+        }
+        if (op === 'stop') {
+            const rec = a.recording;
+            if (!rec) return;
+            a.recording = undefined;
+            const durationMs = Number(payload?.durationMs) ||
+                (a.view?.connectedAt ? Math.max(0, Date.now() - a.view.connectedAt) : 0);
+            const saved = await finishCallRecording(rec, { durationMs, endReason: a.view?.endReason || null });
+            if (saved) {
+                Logger.info(`[ZaloCall] ${a.zaloId} #${rec.callId} đã lưu bản ghi ${saved.msgId}`);
+            }
+        }
+    }
+
     /** App quits: end the call (best effort) and stop the media process. */
     public shutdown(): void {
         const a = this.current;
         if (!a?.session) return;
+        // App quits with a recording open: keep the already written WebM and insert its message row (seen next launch).
+        if (a.recording) {
+            const rec = a.recording;
+            a.recording = undefined;
+            const durationMs = a.view?.connectedAt ? Math.max(0, Date.now() - a.view.connectedAt) : 0;
+            try { finishCallRecordingSync(rec, { durationMs, endReason: a.view?.endReason || null }); } catch { /* quitting */ }
+        }
         try {
             a.session.hangup();
         } catch { /* quitting */ }

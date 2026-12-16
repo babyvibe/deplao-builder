@@ -43,6 +43,7 @@ const UNSUPPORTED_MSG_TYPES: Record<string, string> = {
   'chat.undo': tr('Tin đã thu hồi'),
   recalled: tr('Tin đã thu hồi'),
   system: 'Tin hệ thống',
+  'call.recording': tr('Ghi âm cuộc gọi'),
 };
 
 const ANIMATION_MSG_TYPES = ['animation', 'gif', 'animated_image'];

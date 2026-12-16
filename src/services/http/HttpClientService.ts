@@ -482,6 +482,17 @@ class HttpClientService {
             return;
         }
 
+        // Zalo voip events relayed from the Boss: the employee main process runs its own call service/window (outgoing calls),
+        // then the event is still forwarded to the renderer (the relay contract requires a listener there; it is a no-op).
+        if (channel === 'event:zaloCall' && data?.zaloId && data?.event) {
+            try {
+                const CallService = require('../zalo/calls/ZaloCallService').default;
+                CallService.getInstance().onRemoteVoipEvent(String(data.zaloId), data.event, data.callSettings ?? null);
+            } catch (err: any) {
+                Logger.warn(`[HttpClientService] event:zaloCall error: ${err?.message || err}`);
+            }
+        }
+
         // Boss reports that the address (tunnel) changed: switch automatically if the saved address is exactly the old one; always notify the renderer
         if (channel === BOSS_URL_CHANGED_EVENT) {
             applyBossUrlAnnouncement(this.workspaceId, data);

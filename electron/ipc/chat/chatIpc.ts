@@ -13,30 +13,56 @@ import * as path from 'path';
 import { aiReplyMarksUnread, setAiReplyMarksUnread } from '../../../src/services/chat/unread/markedUnread';
 import { clearChatWallpapers, saveChatWallpaper, WALLPAPER_EXTS } from '../../../src/services/chat/wallpaper/chatWallpaper';
 import { translateMessageText } from '../../../src/services/chat/translate/messageTranslate';
+import { getZaloCallRecordingSettings, setZaloCallRecordingSettings } from '../../../src/services/zalo/calls/callRecordingSettings';
+import WorkspaceManager from '../../../src/utils/app/WorkspaceManager';
+import { proxyToBossWithResult } from '../network/proxyHelper';
 import { tr } from '../../../src/shared/i18n';
+import type { ZaloCallRecordingSettings } from '../../../src/shared/zalo/zaloCallRecording';
 
 const wallpaperDir = () => path.join(app.getPath('userData'), 'chat-wallpapers');
 
+function isEmployeeMode(): boolean {
+    try {
+        return WorkspaceManager.getInstance().getActiveWorkspace()?.type === 'remote';
+    } catch {
+        return false;
+    }
+}
+
 export interface ChatMainPrefs {
     aiReplyMarksUnread: boolean;
+    /** Settings → Hội thoại → Cuộc gọi (zalo/calls/callRecordingSettings), read by the call window and the recorder. */
+    callRecording: ZaloCallRecordingSettings;
 }
 
 function readPrefs(): ChatMainPrefs {
-    return { aiReplyMarksUnread: aiReplyMarksUnread() };
+    return { aiReplyMarksUnread: aiReplyMarksUnread(), callRecording: getZaloCallRecordingSettings() };
 }
 
 export function registerChatIpc(): void {
-    ipcMain.handle('chat:getPrefs', async () => {
+    ipcMain.handle('chat:getPrefs', async (event) => {
         try {
+            // Only a real local renderer call may be proxied; Boss serving an employee's proxy has event = null and reads its own DB.
+            if (event && isEmployeeMode()) return await proxyToBossWithResult('chat:getPrefs', {});
             return { success: true, prefs: readPrefs() };
         } catch (error: any) {
             return { success: false, error: error.message };
         }
     });
 
-    ipcMain.handle('chat:setPrefs', async (_event, patch: Partial<ChatMainPrefs>) => {
+    ipcMain.handle('chat:setPrefs', async (event, patch: Partial<ChatMainPrefs>) => {
         try {
+            if (event && isEmployeeMode()) return await proxyToBossWithResult('chat:setPrefs', patch);
             if (typeof patch?.aiReplyMarksUnread === 'boolean') setAiReplyMarksUnread(patch.aiReplyMarksUnread);
+            if (patch?.callRecording && typeof patch.callRecording === 'object') {
+                const p = patch.callRecording;
+                setZaloCallRecordingSettings({
+                    ...(typeof p.autoRecord === 'boolean' ? { autoRecord: p.autoRecord } : {}),
+                    ...(typeof p.noticeEnabled === 'boolean' ? { noticeEnabled: p.noticeEnabled } : {}),
+                    ...(typeof p.noticeText === 'string' ? { noticeText: p.noticeText } : {}),
+                    ...(typeof p.autoTranscribe === 'boolean' ? { autoTranscribe: p.autoTranscribe } : {}),
+                });
+            }
             return { success: true, prefs: readPrefs() };
         } catch (error: any) {
             return { success: false, error: error.message };

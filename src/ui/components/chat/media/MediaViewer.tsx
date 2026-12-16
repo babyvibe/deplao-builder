@@ -459,6 +459,13 @@ export default function MediaViewer({
               }
             </button>
             )}
+            {/* Open the Deplao media folder containing this image */}
+            {!inMemory && localPath && (
+            <button onClick={() => { void handleShowInFolder(); }} title={tr('Mở thư mục')}
+              className="w-8 h-8 rounded-lg bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-foreground/80 hover:text-foreground transition-colors press-sm">
+              <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
+            </button>
+            )}
             {/* Close */}
             <button onClick={onClose} title={tr('Đóng (Esc)')}
               className="w-8 h-8 rounded-lg bg-white/10 hover:bg-red-600/70 flex items-center justify-center text-white/80 hover:text-white transition-colors press-sm">

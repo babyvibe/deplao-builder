@@ -12,6 +12,8 @@ import type {
     PluginAiModelOption,
     PluginAiProviderInfo,
     PluginAiStatus,
+    PluginAiTranscribeRequest,
+    PluginAiTranscribeResult,
 } from '../../shared/ai/pluginAiProvider';
 import { parsePluginAiRef } from '../../shared/ai/pluginAiProvider';
 import { tr } from '../../shared/i18n';
@@ -32,6 +34,8 @@ export interface PluginAiBridge {
     /** Providers declared by installed plugins (running or not). */
     providers(): PluginAiProviderInfo[];
     complete(pluginId: string, providerId: string, req: PluginAiCompleteRequest): Promise<PluginAiCompleteResult>;
+    /** Optional per provider: voice message / call recording → text. Throws AI_UNSUPPORTED when unavailable. */
+    transcribe(pluginId: string, providerId: string, req: PluginAiTranscribeRequest): Promise<PluginAiTranscribeResult>;
     status(pluginId: string, providerId: string): Promise<PluginAiStatus>;
     models(pluginId: string, providerId: string): Promise<PluginAiModelOption[]>;
 }

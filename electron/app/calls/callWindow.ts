@@ -15,6 +15,8 @@ const DEV_URL = 'http://localhost:27799/call.html';
 /** Size at the default 16 px root (DIP); scaled with the user's font size. */
 const BASE_SIZE = { width: 360, height: 580 };
 const VIDEO_SIZE = { width: 400, height: 680 };
+/** Incoming-call corner card (Settings → Cuộc gọi → Thông báo ở góc màn hình). */
+const MINI_SIZE = { width: 360, height: 132 };
 const SHOW_FALLBACK_MS = 2500;
 
 interface CallWin {
@@ -23,6 +25,7 @@ interface CallWin {
     pageReady: boolean;
     ringing: boolean;
     video: boolean;
+    mini: boolean;
     showTimer: NodeJS.Timeout | null;
     closeTimer: NodeJS.Timeout | null;
 }
@@ -58,7 +61,7 @@ function showNow(rec: CallWin): void {
  * Open the window of a new call (an older call window goes away without calling its onClosed). `incoming`: it rings, so it
  * stays on top and asks for attention. `onClosed` runs when the window is closed (by the user or by closeCallWindow).
  */
-export function openCallWindow(opts: { title: string; incoming: boolean; video?: boolean }, onClosed: () => void): void {
+export function openCallWindow(opts: { title: string; incoming: boolean; video?: boolean; mini?: boolean }, onClosed: () => void): void {
     const old = cur;
     cur = null;
     if (old) {
@@ -67,19 +70,25 @@ export function openCallWindow(opts: { title: string; incoming: boolean; video?:
         if (!old.w.isDestroyed()) old.w.destroy();
     }
     const video = opts.video === true;
-    const base = video ? VIDEO_SIZE : BASE_SIZE;
+    const mini = opts.mini === true;
+    const base = mini ? MINI_SIZE : (video ? VIDEO_SIZE : BASE_SIZE);
     const w = new BrowserWindow({
         width: base.width,
         height: base.height,
-        minWidth: 300,
-        minHeight: 440,
+        minWidth: mini ? base.width : 300,
+        minHeight: mini ? base.height : 440,
         title: opts.title,
         show: false,
+        frame: !mini,
+        resizable: !mini,
+        minimizable: !mini,
+        maximizable: mini ? false : video,
+        fullscreenable: mini ? false : video,
+        skipTaskbar: mini,
+        movable: true,
         backgroundColor: '#131518',
         autoHideMenuBar: true,
-        maximizable: video,
-        fullscreenable: video,
-        alwaysOnTop: opts.incoming,
+        alwaysOnTop: mini || opts.incoming,
         webPreferences: {
             preload: path.join(__dirname, 'callPreload.js'),
             contextIsolation: true,
@@ -91,7 +100,7 @@ export function openCallWindow(opts: { title: string; incoming: boolean; video?:
             devTools: SHOW_DEV_TOOLS,
         },
     });
-    const rec: CallWin = { w, onClosed, pageReady: false, ringing: opts.incoming, video, showTimer: null, closeTimer: null };
+    const rec: CallWin = { w, onClosed, pageReady: false, ringing: opts.incoming, video, mini, showTimer: null, closeTimer: null };
     cur = rec;
     w.setMenu(null);
     w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -117,8 +126,8 @@ export function openCallWindow(opts: { title: string; incoming: boolean; video?:
         rec.onClosed = null;
         done?.();
     });
-    if (IS_DEV_BUILD) void w.loadURL(DEV_URL).catch(() => { /* the fallback below still shows the window */ });
-    else void w.loadFile(path.join(__dirname, '../../../../dist/call.html')).catch(() => { /* same */ });
+    if (IS_DEV_BUILD) void w.loadURL(`${DEV_URL}${mini ? '?mini=1' : ''}`).catch(() => { /* the fallback below still shows the window */ });
+    else void w.loadFile(path.join(__dirname, '../../../../dist/call.html'), mini ? { query: { mini: '1' } } : undefined).catch(() => { /* same */ });
     rec.showTimer = setTimeout(() => showNow(rec), SHOW_FALLBACK_MS);
 }
 
@@ -132,18 +141,29 @@ export function callWindowReady(sender: WebContents, rootPx: number): boolean {
     rec.pageReady = true;
     if (!rec.w.isVisible()) {
         const k = Number.isFinite(rootPx) && rootPx > 0 ? Math.min(2, Math.max(0.75, rootPx / 16)) : 1;
-        const base = rec.video ? VIDEO_SIZE : BASE_SIZE;
+        const base = rec.mini ? MINI_SIZE : (rec.video ? VIDEO_SIZE : BASE_SIZE);
         let width = base.width * k;
         let height = base.height * k;
+        let workArea: { x: number; y: number; width: number; height: number } | null = null;
         try {
             // a large font size on a small screen: keep the whole window on the screen
-            const area = screen.getDisplayMatching(rec.w.getBounds()).workAreaSize;
-            const fit = Math.min(1, (area.width * 0.95) / width, (area.height * 0.9) / height);
+            const display = rec.mini ? screen.getDisplayNearestPoint(screen.getCursorScreenPoint()) : screen.getDisplayMatching(rec.w.getBounds());
+            workArea = display.workArea;
+            const fit = Math.min(1, (workArea.width * 0.95) / width, (workArea.height * 0.9) / height);
             width *= fit;
             height *= fit;
         } catch { /* no screen info: the computed size */ }
         rec.w.setContentSize(Math.round(width), Math.round(height));
-        rec.w.center();
+        if (rec.mini && workArea) {
+            // Zalo-like corner card: bottom-right of the screen where the call is answered.
+            const margin = Math.round(16 * k);
+            rec.w.setPosition(
+                Math.round(workArea.x + workArea.width - width - margin),
+                Math.round(workArea.y + workArea.height - height - margin),
+            );
+        } else if (!rec.mini) {
+            rec.w.center();
+        }
     }
     showNow(rec);
     return true;
@@ -157,7 +177,8 @@ export function setCallWindowRinging(on: boolean): void {
     const rec = live();
     if (!rec || rec.ringing === on) return;
     rec.ringing = on;
-    rec.w.setAlwaysOnTop(on);
+    // The corner notification stays on top while it shows the incoming call.
+    rec.w.setAlwaysOnTop(on || rec.mini);
     if (!on) rec.w.flashFrame(false);
     else if (rec.w.isVisible() && !rec.w.isFocused()) rec.w.flashFrame(true);
 }

@@ -1060,6 +1060,24 @@ class DatabaseService {
             );
         `);
 
+        // Local transcripts of voice messages / call recordings (AI transcription). Keyed by message id inside an
+        // account; the renderer reads them through the AI IPC and updates live on event:messageTranscript.
+        this.exec(`
+            CREATE TABLE IF NOT EXISTS message_transcripts (
+                owner_zalo_id TEXT NOT NULL,
+                msg_id TEXT NOT NULL,
+                thread_id TEXT,
+                text TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'done',
+                error TEXT,
+                language TEXT,
+                model TEXT,
+                updated_at INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (owner_zalo_id, msg_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_message_transcripts_thread ON message_transcripts(owner_zalo_id, thread_id);
+        `);
+
 
         this.exec(`
             CREATE TABLE IF NOT EXISTS friends (
@@ -4733,6 +4751,95 @@ class DatabaseService {
         }
     }
 
+    /**
+     * Saves a local call recording message (a "system" row that is never sent to Zalo): the audio file stays on this
+     * machine, `local_paths.main` points at it (absolute, so employee media URLs resolve through /media/...).
+     */
+    public saveCallRecordingMessage(ownerZaloId: string, threadId: string, msgId: string, content: string, localPath: string, timestamp: number): void {
+        if (!this.initialized) return;
+        try {
+            this.run(
+                `INSERT OR IGNORE INTO messages
+                 (msg_id, cli_msg_id, owner_zalo_id, thread_id, thread_type, sender_id, content, msg_type, timestamp, is_sent, attachments, local_paths, status, quote_data)
+                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+                [msgId, null, ownerZaloId, threadId, 0, 'system', content, 'call.recording', timestamp, 0, '[]',
+                    JSON.stringify({ main: localPath }), 'received', null]
+            );
+            // The conversation preview shows the recording right away (only this machine's DB; the row is local).
+            this.updateContactLastMessage(ownerZaloId, threadId, 0, content, 'call.recording', timestamp, false);
+        } catch (err: any) {
+            Logger.error(`[DatabaseService] saveCallRecordingMessage error: ${err.message}`);
+        }
+    }
+
+    /** Removes a local call recording row (used by the "XOÁ" action of the recording bubble). */
+    public deleteCallRecordingMessage(ownerZaloId: string, msgId: string, threadId?: string): boolean {
+        if (!this.initialized) return false;
+        try {
+            const changes = threadId
+                ? this.runChanges('DELETE FROM messages WHERE owner_zalo_id = ? AND msg_id = ? AND thread_id = ?', [ownerZaloId, msgId, threadId])
+                : this.runChanges('DELETE FROM messages WHERE owner_zalo_id = ? AND msg_id = ?', [ownerZaloId, msgId]);
+            this.run('DELETE FROM message_transcripts WHERE owner_zalo_id = ? AND msg_id = ?', [ownerZaloId, msgId]);
+            return changes > 0;
+        } catch (err: any) {
+            Logger.error(`[DatabaseService] deleteCallRecordingMessage error: ${err.message}`);
+            return false;
+        }
+    }
+
+    /** Stored AI transcript of one message (voice message or call recording), or null. */
+    public getMessageTranscript(ownerZaloId: string, msgId: string): { text: string; status: string; error?: string; language?: string; model?: string; updated_at?: number } | null {
+        if (!this.initialized) return null;
+        try {
+            const row = this.queryOne<any>(
+                'SELECT text, status, error, language, model, updated_at FROM message_transcripts WHERE owner_zalo_id = ? AND msg_id = ?',
+                [ownerZaloId, msgId]
+            );
+            if (!row) return null;
+            return {
+                text: String(row.text || ''),
+                status: String(row.status || 'done'),
+                ...(row.error ? { error: String(row.error) } : {}),
+                ...(row.language ? { language: String(row.language) } : {}),
+                ...(row.model ? { model: String(row.model) } : {}),
+                updated_at: Number(row.updated_at) || 0,
+            };
+        } catch (err: any) {
+            Logger.warn(`[DatabaseService] getMessageTranscript error: ${err.message}`);
+            return null;
+        }
+    }
+
+    /** Stores a transcript (or its pending / error state) for one message. */
+    public setMessageTranscript(ownerZaloId: string, threadId: string, msgId: string, transcript: { text?: string; status?: string; error?: string; language?: string; model?: string }): void {
+        if (!this.initialized) return;
+        try {
+            this.run(
+                `INSERT INTO message_transcripts (owner_zalo_id, msg_id, thread_id, text, status, error, language, model, updated_at)
+                 VALUES (?,?,?,?,?,?,?,?,?)
+                 ON CONFLICT(owner_zalo_id, msg_id) DO UPDATE SET
+                   thread_id = excluded.thread_id,
+                   text = CASE WHEN excluded.text <> '' THEN excluded.text ELSE message_transcripts.text END,
+                   status = excluded.status,
+                   error = excluded.error,
+                   language = COALESCE(excluded.language, message_transcripts.language),
+                   model = COALESCE(excluded.model, message_transcripts.model),
+                   updated_at = excluded.updated_at`,
+                [
+                    ownerZaloId, msgId, threadId || null,
+                    String(transcript.text || ''),
+                    String(transcript.status || 'done'),
+                    transcript.error ?? null,
+                    transcript.language ?? null,
+                    transcript.model ?? null,
+                    Date.now(),
+                ]
+            );
+        } catch (err: any) {
+            Logger.error(`[DatabaseService] setMessageTranscript error: ${err.message}`);
+        }
+    }
+
     public getMessages(ownerZaloId: string, threadId: string, limit = 50, offset = 0, before?: number, topicId?: string): Message[] {
         return this.runReadPlan(this.getMessagesPlan(ownerZaloId, threadId, limit, offset, before, topicId));
     }
@@ -5764,6 +5871,7 @@ class DatabaseService {
         const mt = (msgType || '').toLowerCase();
 
         // ── Explicit type checks (fast path, no JSON parse needed) ──────────
+        if (mt === 'call.recording') return tr('🎙 Ghi âm cuộc gọi');
         if (mt.includes('call')) return tr('📞 Cuộc gọi');
         if (mt === 'chat.voice' || mt.includes('voice') || mt.includes('audio')) return tr('🎙 Tin nhắn thoại');
         if (mt === 'chat.sticker' || mt.includes('sticker')) return tr('🎭 Nhãn dán');

@@ -17,6 +17,12 @@ export interface DeplaoCallBridge {
     mediaReady(): void;
     mediaError(reason: string): void;
     log(line: string): void;
+    /** Call recording: create the file on the Boss (before the first chunk). */
+    recordingStart(info: { startedAt: number }): void;
+    /** One MediaRecorder chunk (WebM/Opus, ~2 s). */
+    recordingChunk(data: Uint8Array): void;
+    /** No more chunks: main remuxes, saves the file and inserts the local message. */
+    recordingStop(info: { durationMs: number }): void;
     close(): void;
 }
 

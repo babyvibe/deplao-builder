@@ -85,6 +85,14 @@ class FileStorageService {
     }
 
     /**
+     * Reports a media file written by another service (a call recording) to the Cloudflare media backup: it is kept like
+     * every other picture / file of the account (same folder, same backup).
+     */
+    public static noteMediaWritten(absPath: string): void {
+        if (absPath) this.noteCloudMediaWrite(absPath);
+    }
+
+    /**
      * Convert an absolute path to a path relative to the config folder (parent of media/).
      * Returns "media/zaloId/date/img.jpg" - folder-agnostic: only the part after the
      * configured storage root is kept, so moving the folder never breaks local_paths.

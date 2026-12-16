@@ -1124,6 +1124,22 @@ function FileBubble({ msg, isSelf }: { msg: any; isSelf: boolean }) {
     } catch {} finally { setOpening(false); }
   };
 
+  const handleOpenFolder = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!localFilePath) return;
+    try {
+      const mode = useEmployeeStore.getState().mode;
+      if (mode === 'employee') {
+        const bossUrl = toLocalMediaUrl(localFilePath);
+        if (bossUrl) {
+          const { localPath } = await ensureMediaLocal(bossUrl, 'file');
+          if (localPath) { await ipc.file?.showItemInFolder(localPath); return; }
+        }
+      }
+      await ipc.file?.showItemInFolder(localFilePath);
+    } catch { /* ignore */ }
+  };
+
   const fmtSize = (bytes: string | number): string => {
     const n = typeof bytes === 'string' ? parseInt(bytes) : bytes;
     if (!n || isNaN(n)) return '';
@@ -1166,6 +1182,14 @@ function FileBubble({ msg, isSelf }: { msg: any; isSelf: boolean }) {
             : getStatusDisplay(msg, isSelf).text || tr('Đang tải về...')}
         </p>
       </button>
+      {localFilePath && (
+        <button onClick={handleOpenFolder} title={tr('Mở thư mục')}
+          className="w-7 h-7 rounded-lg flex items-center justify-center transition-colors flex-shrink-0 text-muted-foreground hover:text-foreground hover:bg-foreground/5">
+          <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/>
+          </svg>
+        </button>
+      )}
       <button onClick={handleOpen} disabled={opening || !canOpen}
         className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors disabled:opacity-40 flex-shrink-0 text-muted-foreground hover:text-foreground hover:bg-foreground/5`}>
         <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">

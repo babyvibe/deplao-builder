@@ -9,6 +9,7 @@ import { proxyToBossWithResult, uploadEmployeeMedia } from '../network/proxyHelp
 import Logger from '../../../src/utils/Logger';
 import { tr } from '../../../src/shared/i18n';
 import { isPluginAiErrorCode, type AiOriginFeature, type AiRequestOrigin } from '../../../src/shared/ai/pluginAiProvider';
+import { getMessageTranscript, transcribeMessage } from '../../../src/services/ai/messageTranscription';
 
 
 function isEmployeeMode(): boolean {
@@ -378,6 +379,25 @@ export function registerAIAssistantIpc(): void {
       return { success: true, stats };
     } catch (e: any) {
       return { success: false, error: e.message, stats: [] };
+    }
+  });
+
+  // ─── Message transcription (voice messages and call recordings) ──────────
+  ipcMain.handle('ai:getMessageTranscript', async (event, { zaloId, msgId }: { zaloId: string; msgId: string }) => {
+    try {
+      if (event && isEmployeeMode()) return await proxyToBossWithResult('ai:getMessageTranscript', { zaloId, msgId });
+      return { success: true, transcript: getMessageTranscript(String(zaloId || ''), String(msgId || '')) };
+    } catch (e: any) {
+      return { success: false, transcript: null, error: e?.message || String(e) };
+    }
+  });
+
+  ipcMain.handle('ai:transcribeMessage', async (event, { zaloId, threadId, msgId, force }: { zaloId: string; threadId: string; msgId: string; force?: boolean }) => {
+    try {
+      if (event && isEmployeeMode()) return await proxyToBossWithResult('ai:transcribeMessage', { zaloId, threadId, msgId, force });
+      return await transcribeMessage(String(zaloId || ''), String(threadId || ''), String(msgId || ''), force === true);
+    } catch (e: any) {
+      return { success: false, error: e?.message || String(e) };
     }
   });
 

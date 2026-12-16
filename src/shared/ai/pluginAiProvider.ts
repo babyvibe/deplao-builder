@@ -62,6 +62,26 @@ export interface PluginAiCompleteResult {
     usage?: { input?: number; output?: number };
 }
 
+/** A transcription request for a plugin AI provider (voice message / call recording). */
+export interface PluginAiTranscribeRequest {
+    requestId: string;
+    /** Empty/omitted = the provider's default transcription model. */
+    model?: string;
+    /** Absolute path of the local audio file. The provider reads it only for this transcription. */
+    filePath: string;
+    /** MIME type of the file (audio/webm, audio/ogg, audio/wav, audio/mpeg...). */
+    mimeType: string;
+    origin: AiRequestOrigin;
+    /** Epoch milliseconds after which Deplao stops waiting. */
+    deadlineMs: number;
+}
+
+export interface PluginAiTranscribeResult {
+    text: string;
+    model?: string;
+    usage?: { input?: number; output?: number };
+}
+
 export const PLUGIN_AI_ERROR_CODES = [
     'AI_LIMIT',
     'AI_AUTH',
@@ -69,6 +89,7 @@ export const PLUGIN_AI_ERROR_CODES = [
     'AI_UNAVAILABLE',
     'AI_TIMEOUT',
     'AI_BAD_REQUEST',
+    'AI_UNSUPPORTED',
 ] as const;
 
 export type PluginAiErrorCode = typeof PLUGIN_AI_ERROR_CODES[number];

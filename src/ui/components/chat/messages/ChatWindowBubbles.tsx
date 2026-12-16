@@ -1670,7 +1670,8 @@ export function VoiceBubble({msg, isSent}: { msg: any; isSent: boolean }) {
     // ChatWindow already wraps voice messages in a bubble (background + time) → do not draw another background frame inside;
     // the play button / waveform use the primary color so they stand out on both the white (received) and light blue (sent) bubbles.
     return (
-        <div className="flex items-center gap-2.5 px-3 py-2 rounded-2xl min-w-[12.5rem] max-w-[17.5rem]">
+        <div className="flex flex-col gap-1 px-3 py-2 min-w-[12.5rem] max-w-[17.5rem]">
+            <div className="flex items-center gap-2.5">
             <audio
                 ref={audioRef}
                 src={audioSrc}
@@ -1729,6 +1730,7 @@ export function VoiceBubble({msg, isSent}: { msg: any; isSent: boolean }) {
                 <path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/>
                 <path d="M19 10v2a7 7 0 01-14 0v-2"/>
             </svg>
+            </div>
         </div>
     );
 }

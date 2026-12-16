@@ -233,6 +233,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     start: (params: { zaloId: string; peerId: string; peerName?: string; peerAvatar?: string; video?: boolean }) => ipcRenderer.invoke('zaloCall:start', params),
     probe: (params: { zaloId: string; peerId: string; video?: boolean; ring?: boolean; holdMs?: number }) => ipcRenderer.invoke('zaloCall:probe', params),
     recentEvents: (zaloId?: string) => ipcRenderer.invoke('zaloCall:recentEvents', { zaloId }),
+    deleteRecording: (params: { zaloId: string; threadId: string; msgId: string }) => ipcRenderer.invoke('zaloCall:deleteRecording', params),
+    /** Cài đặt → Cuộc gọi: all call settings (employee machines read the Boss's settings through the proxy). */
+    getSettings: () => ipcRenderer.invoke('zaloCall:getSettings'),
+    setSettings: (patch: any) => ipcRenderer.invoke('zaloCall:setSettings', patch),
+    /** Pick a custom ringtone audio file; main copies it into the app data folder. */
+    pickRingtone: () => ipcRenderer.invoke('zaloCall:pickRingtone'),
   },
 
   // ─── Zalo API ────────────────────────────────────────────────────
@@ -664,6 +670,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getAccountAssistants: (zaloId: string) => ipcRenderer.invoke('ai:getAccountAssistants', { zaloId }),
     getUsageLogs:  (opts?: any) => ipcRenderer.invoke('ai:getUsageLogs', opts || {}),
     getUsageStats: (opts?: any) => ipcRenderer.invoke('ai:getUsageStats', opts || {}),
+    getMessageTranscript: (params: { zaloId: string; msgId: string }) => ipcRenderer.invoke('ai:getMessageTranscript', params),
+    transcribeMessage: (params: { zaloId: string; threadId: string; msgId: string; force?: boolean }) => ipcRenderer.invoke('ai:transcribeMessage', params),
     // AI Conversations
     getOrCreateConversation: (params: any) => ipcRenderer.invoke('ai:getOrCreateConversation', params),
     getConversationMessages: (params: any) => ipcRenderer.invoke('ai:getConversationMessages', params),
@@ -1167,6 +1175,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   on: (channel: string, callback: (...args: any[]) => void) => {
     const validChannels = [
       'event:message',
+      'event:callRecording',
+      'event:messageTranscript',
+      'event:zaloCall',
       'event:connected',
       'event:disconnected',
       'event:accountProfile',

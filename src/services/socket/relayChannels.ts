@@ -17,6 +17,9 @@ import { BOSS_URL_CHANGED_EVENT } from '../../shared/cloud/tunnelAddress';
 export const RELAY_CHANNELS: readonly string[] = Object.freeze([
   // ─── Messages / conversations (Zalo, Telegram: account id = zaloId) ───────────
   'event:message',
+  'event:callRecording', // local call recording message saved by the Boss (never sent to Zalo)
+  'event:messageTranscript', // AI transcript of a voice message / call recording (Boss → windows / employees)
+  'event:zaloCall', // Zalo voip events forwarded to employees (their own call window handles an outgoing call)
   'event:reaction',
   'event:telegramReaction',
   'event:messageEdited',

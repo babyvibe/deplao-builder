@@ -315,6 +315,26 @@ export interface AiCompleteResult {
   usage?: { input?: number; output?: number };
 }
 
+/** Yêu cầu Deplao gửi tới aiProviders[id].transcribe (chép lời tin nhắn thoại / bản ghi cuộc gọi). */
+export interface AiTranscribeRequest {
+  requestId: string;
+  /** Mô hình chọn trong trợ lý; rỗng = mô hình chép lời mặc định của nguồn. */
+  model?: string;
+  /** Đường dẫn tuyệt đối tới tệp âm thanh trên máy này; nguồn chỉ đọc để chép lời. */
+  filePath: string;
+  /** audio/webm, audio/ogg, audio/wav, audio/mpeg... */
+  mimeType: string;
+  origin: AiRequestOrigin;
+  /** Mốc (epoch ms) Deplao thôi chờ, tối đa 180 giây sau khi gửi. */
+  deadlineMs: number;
+}
+
+export interface AiTranscribeResult {
+  text: string;
+  model?: string;
+  usage?: { input?: number; output?: number };
+}
+
 /** Kết quả "Kiểm tra kết nối" của trợ lý. */
 export interface AiProviderStatus {
   ready: boolean;
@@ -332,13 +352,18 @@ export interface AiModelOption {
  * Lỗi của nguồn AI: ném Error có `code` là một mã dưới đây (mã khác được coi là AI_UNAVAILABLE), tuỳ chọn thêm
  * `retryAfterMs` khi biết bao lâu nữa hết giới hạn. Mọi mã trừ AI_BAD_REQUEST cho phép Deplao chuyển sang trợ lý dự phòng.
  */
-export type AiErrorCode = 'AI_LIMIT' | 'AI_AUTH' | 'AI_NOT_ELIGIBLE' | 'AI_UNAVAILABLE' | 'AI_TIMEOUT' | 'AI_BAD_REQUEST';
+export type AiErrorCode = 'AI_LIMIT' | 'AI_AUTH' | 'AI_NOT_ELIGIBLE' | 'AI_UNAVAILABLE' | 'AI_TIMEOUT' | 'AI_BAD_REQUEST' | 'AI_UNSUPPORTED';
 
 export type AiProviderContext = BackendContext & { providerId: string };
 
 /** Nguồn AI khai báo trong contributes.aiProviders (quyền ai:provide, runtime local). */
 export interface AiProvider {
   complete(req: AiCompleteRequest, ctx: AiProviderContext): Promise<AiCompleteResult> | AiCompleteResult;
+  /**
+   * Không bắt buộc: chép lời tin nhắn thoại / bản ghi cuộc gọi. Thiếu hàm này thì Deplao báo
+   * "chưa hỗ trợ chép lời" (AI_UNSUPPORTED). Tệp âm thanh là tệp cục bộ trên cùng máy với ứng dụng.
+   */
+  transcribe?(req: AiTranscribeRequest, ctx: AiProviderContext): Promise<AiTranscribeResult> | AiTranscribeResult;
   /** Không khai báo = luôn sẵn sàng. Tối đa 15 giây. */
   status?(ctx: AiProviderContext): Promise<AiProviderStatus> | AiProviderStatus;
   /** Không khai báo hoặc mảng rỗng = trợ lý dùng mô hình mặc định của nguồn. Tối đa 15 giây. */

@@ -35,6 +35,7 @@ import { groupAdminRole, groupOwnerRole } from '../../../shared/chat/groupMember
 import { zaloReactionIconToEmoji } from '../../../shared/zalo/zaloReactions';
 import { replyStateForIncoming } from '../../../shared/chat/replyState';
 import { zinstantPreviewText } from '../../../shared/zalo/zaloZinstant';
+import { useMessageTranscriptStore } from '@/store/chat/messageTranscriptStore';
 import { botDisconnectMessage } from '../../../shared/telegram/telegramBotStatus';
 import { tr } from '../../../shared/i18n';
 import { accountProfileChanges } from '@/lib/accounts/accountProfileEvent';
@@ -1829,6 +1830,38 @@ export function useZaloEvents() {
         store.patchMessage(String(zaloId), String(threadId), String(item.msgId), patch as any);
       }
     });
+    // ─── Local call recording message saved on the machine holding the call (Boss) ─────
+    const unsubCallRecording = afterCatchUp.on('event:callRecording', (data: any) => {
+      const { zaloId, threadId, message } = data || {};
+      if (!zaloId || !threadId || !message) return;
+      useChatStore.getState().addMessage(String(zaloId), String(threadId), {
+        ...message,
+        msg_id: String(message.msg_id),
+        owner_zalo_id: String(zaloId),
+        thread_id: String(threadId),
+        thread_type: Number(message.thread_type) || 0,
+        channel: 'zalo',
+        timestamp: Number(message.timestamp) || Date.now(),
+        is_sent: 0,
+        status: 'received',
+      } as any);
+      useChatStore.getState().updateContact(String(zaloId), {
+        contact_id: String(threadId),
+        last_message: tr('🎙 Ghi âm cuộc gọi'),
+        last_message_time: Number(message.timestamp) || Date.now(),
+      });
+    });
+
+    // ─── Zalo call events relayed from the Boss (the employee main process handles them; renderer listener only) ───
+    const unsubZaloCallRelay = afterCatchUp.on('event:zaloCall', () => { /* handled by the employee main ZaloCallService */ });
+
+    // ─── AI transcript saved / failed (voice messages and call recordings) ─────
+    const unsubTranscript = afterCatchUp.on('event:messageTranscript', (data: any) => {
+      const { zaloId, msgId, transcript } = data || {};
+      if (!zaloId || !msgId || !transcript) return;
+      useMessageTranscriptStore.getState().apply(String(zaloId), String(msgId), transcript);
+    });
+
     // Conversation preview changes after editing an old message (previously it kept "chưa được hỗ trợ" (not supported) until a new message arrived)
     const unsubContactPreview = afterCatchUp.on('event:contactPreview', (data: any) => {
       const { zaloId, contactId, lastMessage } = data || {};
@@ -2503,6 +2536,9 @@ export function useZaloEvents() {
       unsubUndo();
       unsubMessageEdited();
       unsubMessagesRepaired();
+      unsubCallRecording();
+      unsubTranscript();
+      unsubZaloCallRelay();
       unsubContactPreview();
       unsubMessagesDeleted();
       unsubUserPresence();

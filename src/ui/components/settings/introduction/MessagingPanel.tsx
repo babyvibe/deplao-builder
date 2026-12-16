@@ -219,8 +219,8 @@ export function MessagingPanel() {
 
       <Card>
         <SectionTitle>{trx('<0/> Hạn chế cần lưu ý', { 0: <AlertIcon className="w-4 h-4 inline" /> })}</SectionTitle>
-        <Callout tone="warning" icon={<AlertIcon className="w-4 h-4" />} title={tr('Chưa nghe / gọi thoại, video trong Deplao')}>
-          {tr('Cuộc gọi Zalo, Messenger, WhatsApp và Instagram chưa được hỗ trợ. Với Telegram, Deplao chỉ hiện nhật ký cuộc gọi và báo khi có cuộc gọi đến (để từ chối hoặc mở hội thoại) — hãy nghe máy trên điện thoại hoặc Telegram Desktop.')}
+        <Callout tone="warning" icon={<AlertIcon className="w-4 h-4" />} title={tr('Nghe / gọi thoại, video trong Deplao')}>
+          {tr('Zalo đã hỗ trợ gọi và nghe thoại/video 1-1 ngay trong Deplao: bấm nút điện thoại hoặc máy quay ở đầu hội thoại; cuộc gọi đến hiện cửa sổ riêng hoặc ở góc màn hình. Có thể ghi âm cuộc gọi Zalo để nghe lại trong hội thoại (xem Chính sách ghi âm cuộc gọi). Messenger, WhatsApp và Instagram chưa hỗ trợ gọi trong Deplao. Với Telegram, Deplao chỉ hiện nhật ký cuộc gọi và báo khi có cuộc gọi đến (để từ chối hoặc mở hội thoại) — hãy nghe máy trên điện thoại hoặc Telegram Desktop.')}
         </Callout>
         <BulletList items={[
           tr('Ghim tin Zalo: mỗi hội thoại chỉ đồng bộ tối đa 3 tin ghim lên Zalo.'),

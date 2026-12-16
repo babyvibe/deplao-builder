@@ -260,6 +260,8 @@ export class ZaloCallSession {
     mediaFailed(reason: string): void {
         if (this.ended || !this.view.micWanted) return;
         this.deps.log(`micro: ${reason}`);
+        // The error name (NotReadableError, AudioSetupError…) goes into diagnostics/zalo-calls.json
+        this.view.errorCode = reason.slice(0, 60) || null;
         if (this.view.role === 'callee') void this.answerWith(3);
         void this.finish('mic_error');
     }
