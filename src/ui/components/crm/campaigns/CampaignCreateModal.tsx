@@ -2,7 +2,7 @@ import React, { useState, useEffect, useId, useRef } from 'react';
 import DataAccessor from '@/lib/data/DataAccessor';
 import ipc from '@/lib/ipc';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
-import { AlertIcon, ChartIcon, ChatIcon, ClipboardListIcon, EditIcon, PauseIcon, RocketIcon, SendIcon, ShuffleIcon, TagIcon, UserCheckIcon, UsersIcon } from '@/components/common/icons';
+import { AlertIcon, ChartIcon, ChatIcon, ClipboardListIcon, EditIcon, FileIcon, PauseIcon, PlayIcon, RocketIcon, SendIcon, ShuffleIcon, TagIcon, TimerIcon, UserCheckIcon, UsersIcon } from '@/components/common/icons';
 import { parseMarkup } from '../../../../services/crm/message-markup';
 import { type Channel } from '../../../../configs/channels/channelConfig';
 import { COMBINE_FALLBACK_LABEL, planBlockSend, type CampaignSendOptions } from '../../../../shared/crm/campaignSendPlan';
@@ -255,7 +255,7 @@ function LivePreview({
         <div key={`${kind}-${i}`} className="flex items-center gap-1.5 bg-muted border border-input rounded-xl px-2 py-1.5">
           <span className={`w-6 h-6 rounded-md flex items-center justify-center text-10 flex-shrink-0 ${
             kind === 'video' ? 'bg-fuchsia-500/20 text-fuchsia-300' : 'bg-slate-500/20 text-slate-300'
-          }`}>{kind === 'video' ? '▶' : '📄'}</span>
+          }`}>{kind === 'video' ? <PlayIcon className="size-3.5" /> : <FileIcon className="size-3.5" />}</span>
           <span className="text-10 text-foreground/80 truncate">{basename(p)}</span>
         </div>
       ))}
@@ -268,8 +268,9 @@ function LivePreview({
       <div className="flex items-center justify-between mb-3 flex-shrink-0">
         <span className="text-11 font-semibold text-muted-foreground uppercase tracking-wider">{tr('Xem trước')}</span>
         {!isFR && blocks.length > 1 && (
-          <span className="text-10 text-muted-foreground">
-            {mode === 'random' ? tr('🎲 Random') : tr('📨 Tất cả')}
+          <span className="flex items-center gap-1 text-10 text-muted-foreground">
+            {mode === 'random' ? <ShuffleIcon className="size-3" /> : <SendIcon className="size-3" />}
+            {mode === 'random' ? tr('Random') : tr('Tất cả')}
           </span>
         )}
       </div>
@@ -355,8 +356,8 @@ function LivePreview({
       {!isFR && blocks.length > 1 && (
         <div className="mt-2 px-2 text-10 text-muted-foreground flex-shrink-0">
           {mode === 'random'
-            ? tr('🎲 Mỗi người nhận ngẫu nhiên 1 trong {{count}} nội dung', { count: blocks.length })
-            : tr('📨 Mỗi người nhận cả {{count}} nội dung lần lượt', { count: blocks.length })}
+            ? tr('Mỗi người nhận ngẫu nhiên 1 trong {{count}} nội dung', { count: blocks.length })
+            : tr('Mỗi người nhận cả {{count}} nội dung lần lượt', { count: blocks.length })}
         </div>
       )}
     </div>
@@ -572,7 +573,7 @@ function BlockEditor({
     <div key={`${kind}-${index}`} className="flex items-center gap-1.5 bg-card border border-input rounded-lg px-2 py-1 max-w-full">
       <span className={`w-5 h-5 rounded flex items-center justify-center text-9 flex-shrink-0 ${
         kind === 'video' ? 'bg-fuchsia-500/20 text-fuchsia-300' : 'bg-slate-500/20 text-slate-300'
-      }`}>{kind === 'video' ? '▶' : '📄'}</span>
+      }`}>{kind === 'video' ? <PlayIcon className="size-3" /> : <FileIcon className="size-3" />}</span>
       <span className="text-10 text-foreground/80 truncate max-w-[7.5rem]" title={filePath}>{basename(filePath)}</span>
       <button type="button"
         onClick={() => onUpdate(kind === 'video'
@@ -1036,7 +1037,7 @@ export default function CampaignCreateModal({
 
             {/* ⏱ Delay between contacts */}
             <div>
-              <label className="text-10 font-semibold text-muted-foreground uppercase tracking-wider block mb-1.5">{tr('⏱ Delay giữa các liên hệ')}</label>
+              <label className="text-10 font-semibold text-muted-foreground uppercase tracking-wider block mb-1.5"><TimerIcon className="size-3 inline-block align-[-0.125em] mr-1" />{tr('Delay giữa các liên hệ')}</label>
               <div className="grid grid-cols-2 gap-1">
                 {DELAY_PRESETS.map(p => {
                   const active = !customDelayMode && delayMin === p.min && delayMax === p.max;
@@ -1079,7 +1080,7 @@ export default function CampaignCreateModal({
                 </div>
               )}
               <p className="text-10 text-muted-foreground mt-1">
-                {trx('⏱ Ngẫu nhiên <0>{{v1}}</0> giữa các liên hệ', { 0: <span className="text-muted-foreground font-medium" />, v1: fmtDelayRange(...effectiveContactDelayRange(delayMin, delayMax)) })}
+                <TimerIcon className="size-3 inline-block align-[-0.125em] mr-1" />{trx('Ngẫu nhiên <0>{{v1}}</0> giữa các liên hệ', { 0: <span className="text-muted-foreground font-medium" />, v1: fmtDelayRange(...effectiveContactDelayRange(delayMin, delayMax)) })}
                 {customDelayMode && <> {trx('· tối thiểu {{CAMPAIGN_MIN_CONTACT_DELAY_SECONDS}} giây', { CAMPAIGN_MIN_CONTACT_DELAY_SECONDS })}</>}
               </p>
             </div>
@@ -1087,7 +1088,7 @@ export default function CampaignCreateModal({
             {/* ⏱ Delay between messages (only when sending several messages / contact) */}
             {hasMultiSend && (
               <div>
-                <label className="text-10 font-semibold text-muted-foreground uppercase tracking-wider block mb-1.5">{tr('⏱ Delay giữa các tin nhắn')}</label>
+                <label className="text-10 font-semibold text-muted-foreground uppercase tracking-wider block mb-1.5"><TimerIcon className="size-3 inline-block align-[-0.125em] mr-1" />{tr('Delay giữa các tin nhắn')}</label>
                 <div className="grid grid-cols-2 gap-1">
                   {PC_DELAY_PRESETS.map(p => {
                     const active = !customPcDelayMode && pcDelayMin === p.min && pcDelayMax === p.max;
@@ -1124,9 +1125,10 @@ export default function CampaignCreateModal({
                   </div>
                 )}
                 <p className="text-10 text-muted-foreground mt-1">
+                  <TimerIcon className="size-3 inline-block align-[-0.125em] mr-1" />
                   {pcDelayMin > 0 || pcDelayMax > 0
-                    ? tr('⏱ Ngẫu nhiên {{v1}} giữa các tin nhắn', { v1: fmtDelayRange(pcDelayMin, pcDelayMax) })
-                    : tr('⏱ Gửi liên tiếp (mặc định ~1s)')}
+                    ? tr('Ngẫu nhiên {{v1}} giữa các tin nhắn', { v1: fmtDelayRange(pcDelayMin, pcDelayMax) })
+                    : tr('Gửi liên tiếp (mặc định ~1s)')}
                 </p>
               </div>
             )}
@@ -1394,7 +1396,7 @@ export default function CampaignCreateModal({
       <DialogFooter className="gap-3 px-5 py-3">
           <div className="flex-1 text-11 text-muted-foreground">
             {hasMsg && contentConfig.blocks.length > 1 && (
-              <span>{trx('{{count}} biến thể · {{v1}}', { count: contentConfig.blocks.length, v1: contentConfig.mode === 'random' ? '🎲 random' : tr('📨 gửi tất cả') })}</span>
+              <span>{trx('{{count}} biến thể · {{v1}}', { count: contentConfig.blocks.length, v1: contentConfig.mode === 'random' ? 'random' : tr('gửi tất cả') })}</span>
             )}
           </div>
           <Button variant="secondary" onClick={onClose}>

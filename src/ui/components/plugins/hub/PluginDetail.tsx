@@ -7,7 +7,7 @@ import React, { useMemo, useState } from 'react';
 import ipc, { PluginInfo, PluginUiContribution } from '@/lib/ipc';
 import { useAppStore } from '@/store/app/appStore';
 import { useAccountStore } from '@/store/accounts/accountStore';
-import { AlertIcon, CloseIcon } from '@/components/common/icons';
+import { AlertIcon, CheckIcon, CloseIcon } from '@/components/common/icons';
 import { Badge, btn, fmtTime, Toggle } from '@/components/settings/api/apiUi';
 import { useOverlayMotion } from '@/components/ui/dialog';
 import PluginAvatar from './PluginAvatar';
@@ -191,7 +191,7 @@ export default function PluginDetail({ plugin: p, pages, onClose, onChanged }: {
                         <p className="text-11 font-semibold text-subtle-foreground mb-0.5">{group}</p>
                         {perms.map(perm => (
                           <p key={perm.id} className={`text-xs ${perm.risky ? 'text-warning' : 'text-foreground/80'}`} title={perm.id}>
-                            {perm.risky ? '⚠ ' : '✓ '}{perm.label}
+                            {perm.risky ? <AlertIcon className="size-3 inline-block align-[-0.125em] mr-1" /> : <CheckIcon className="size-3 inline-block align-[-0.125em] mr-1 text-success" />}{perm.label}
                           </p>
                         ))}
                       </div>

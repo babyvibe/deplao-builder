@@ -11,6 +11,7 @@ import { IntegrationPOSPanel } from './IntegrationPOSPanel';
 import { IntegrationPaymentPanel } from './IntegrationPaymentPanel';
 import { IntegrationShippingPanel } from './IntegrationShippingPanel';
 import { AppsApiPanel } from './AppsApiPanel';
+import { McpPanel } from './McpPanel';
 import { AIAssistantPanel } from './AIAssistantPanel';
 import { AnalyticsPanel } from './AnalyticsPanel';
 import { DashboardPanel } from './DashboardPanel';
@@ -22,6 +23,7 @@ import { CallRecordingPolicyPanel } from './CallRecordingPolicyPanel';
 import { BugReportPanel } from './BugReportPanel';
 import { DonateCoffeePanel } from './DonateCoffeePanel';
 import { SettingsPage } from '../settingsUi';
+import { McpIcon } from '@/components/mcp/McpIcon';
 import { tr } from '../../../../shared/i18n';
 
 type FeatureId =
@@ -36,6 +38,7 @@ type FeatureId =
   | 'integration-payment'
   | 'integration-shipping'
   | 'apps-api'
+  | 'mcp'
   | 'ai-assistant'
   | 'analytics'
   | 'erp'
@@ -65,6 +68,7 @@ const FEATURES: Feature[] = [
   { id: 'integration-payment', icon: <CreditCardIcon className="w-4 h-4" />, label: tr('Tích hợp thanh toán') },
   { id: 'integration-shipping', icon: <PackageIcon className="w-4 h-4" />, label: tr('Tích hợp vận chuyển') },
   { id: 'apps-api',     icon: <PluginIcon className="w-4 h-4" />, label: tr('Ứng dụng, API & Webhook') },
+  { id: 'mcp',          icon: <McpIcon className="w-4 h-4" />, label: tr('Kết nối AI Agent (MCP)') },
   { id: 'ai-assistant', icon: <BotIcon className="w-4 h-4" />, label: tr('Trợ lý AI') },
   { id: 'analytics',    icon: <TrendingUpIcon className="w-4 h-4" />, label: tr('Báo cáo & Phân tích') },
   { id: 'erp',          icon: <FolderIcon className="w-4 h-4" />, label: tr('ERP quản trị nội bộ') },
@@ -89,6 +93,7 @@ const PANEL_MAP = {
   'integration-payment': IntegrationPaymentPanel,
   'integration-shipping': IntegrationShippingPanel,
   'apps-api':   AppsApiPanel,
+  mcp:          McpPanel,
   'ai-assistant': AIAssistantPanel,
   analytics:    AnalyticsPanel,
   erp:          ErpPanel,
@@ -144,7 +149,7 @@ export default function IntroductionSettings({ initialSubtab, anchor, anchorNonc
   }, [initialSubtab]);
 
   return (
-    <SettingsPage title={tr('Giới thiệu & Hướng dẫn sử dụng')} description={tr('Deplao làm được gì và cách dùng từng tính năng.')} width="full" fill>
+    <SettingsPage title={tr('Giới thiệu & Hướng dẫn sử dụng')} description={tr('Deplao làm được gì và cách dùng từng tính năng.')} fill>
       <div className="flex min-h-0 flex-1 overflow-hidden rounded-xl border border-border/60 bg-card">
         {/* Left: list of items */}
         <nav aria-label={tr('Mục hướng dẫn')} className="flex w-52 flex-shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border/60 py-2">
@@ -170,9 +175,7 @@ export default function IntroductionSettings({ initialSubtab, anchor, anchorNonc
 
         {/* Right: content (scrolls by itself, the item list stays still) */}
         <div className="min-w-0 flex-1 overflow-y-auto px-6 py-5">
-          <div className="max-w-4xl">
-            <Panel />
-          </div>
+          <Panel />
         </div>
       </div>
     </SettingsPage>

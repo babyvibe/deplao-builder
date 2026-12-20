@@ -1,9 +1,11 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import ipc from '@/lib/ipc';
 import type { ChannelCapability } from '@/../configs/channels/channelConfig';
-import { CalendarIcon, CheckSquareIcon, ClipboardListIcon, CloudIcon, FileTextIcon, GlobeIcon, ReplyIcon, StarIcon } from '@/components/common/icons';
+import { CalendarIcon, CheckSquareIcon, ClipboardListIcon, CloudIcon, FileTextIcon, GlobeIcon, HeartIcon, ReplyIcon, StarIcon } from '@/components/common/icons';
 import { getForwardBlockReason } from '@/lib/chat/forward/forwardSupport';
 import { copyImageToClipboard } from '@/lib/chat/media/copyImage';
+import { writeClipboardText } from '@/lib/app/clipboard';
+import Logger from '../../../../utils/Logger';
 import { fileOnThisMachine } from '@/lib/media/employeeMediaSync';
 import { ensureMessageImage } from '@/lib/media/ensureMessageImage';
 import { isZalo } from '@/lib/channels/channelHelper';
@@ -19,6 +21,9 @@ import { scalePx } from '@/lib/app/uiScale';
 import { tr } from '../../../../shared/i18n';
 import { canEditWaMessage, canRevokeWaMessage } from '../whatsapp/waMessageView';
 import { canEditIgMessage } from '../instagram/igMessageView';
+import {
+  canCopyImage, isLinkMsg, menuCopyText, menuDefaultFilename, menuLocalPath, menuMediaKind, menuRemoteUrl,
+} from './messageMenuMedia';
 
 
 interface MessageContextMenuProps {
@@ -29,6 +34,10 @@ interface MessageContextMenuProps {
   mediaMsg?: any;
   /** Album: every message of it ("Dịch" translates its caption, which sits on one of the photos). */
   albumMsgs?: readonly any[] | null;
+  /** Text selected in the chat when the message was right-clicked: Sao chép copies it instead of the whole message. */
+  selectionText?: string;
+  /** The picture the chat shows under the pointer: Copy hình ảnh falls back to it when the file and the link cannot be read. */
+  imageSrc?: string;
   isSent: boolean;
   isGroupAdmin?: boolean; // group owner / deputy can recall a member's message
   channelCap?: ChannelCapability;
@@ -80,73 +89,10 @@ interface MessageContextMenuProps {
 /** Default when the caller does not pass reactionChoices (Zalo: exactly the reaction types Zalo supports; 😆 / 😯 are sent as ❤️). */
 const QUICK_REACTIONS = ZALO_QUICK_REACTIONS;
 
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-
-function isFileMsg(msg: any): boolean {
-  return ['share.file', 'file'].includes(msg?.msg_type || '');
-}
-
-function isVideoMsg(msg: any): boolean {
-  return msg?.msg_type === 'chat.video.msg';
-}
-
-function isLinkMsg(msg: any): boolean {
-  const t = msg?.msg_type || '';
-  if (t === 'chat.recommended' || t === 'chat.link' || t === 'share.link') return true;
-  try {
-    const p = JSON.parse(msg.content || '{}');
-    return p?.action === 'recommened.link' || p?.action === 'recommended.link';
-  } catch { return false; }
-}
-
-function isMediaMsg(msg: any): boolean {
-  const t = msg?.msg_type || '';
-  if (isFileMsg(msg) || isVideoMsg(msg) || isLinkMsg(msg)) return false;
-  if (t === 'photo' || t === 'image') return true;
-  try {
-    const p = JSON.parse(msg.content || '{}');
-    return !!(p?.href || p?.thumb || p?.params?.rawUrl || p?.params?.hd);
-  } catch { return false; }
-}
-
-function getLocalPath(msg: any): string {
-  try {
-    const lp = typeof msg.local_paths === 'string' ? JSON.parse(msg.local_paths || '{}') : (msg.local_paths || {});
-    // For video: prefer file path, then thumb, then main
-    if (isVideoMsg(msg)) return lp.file || lp.video || lp.main || '';
-    return lp.file || lp.main || lp.hd || (Object.values(lp)[0] as string) || '';
-  } catch { return ''; }
-}
-
-function getRemoteUrl(msg: any): string {
-  try {
-    const p = JSON.parse(msg.content || '{}');
-    if (isVideoMsg(msg)) return p?.href || '';
-    const params = typeof p?.params === 'string' ? JSON.parse(p.params || '{}') : (p?.params || {});
-    const url = params?.hd || params?.rawUrl || p?.href || p?.thumb || '';
-    if (url) return url;
-  } catch { /* Facebook / Telegram: plain-text content */ }
-  try {
-    const attachments = typeof msg.attachments === 'string' ? JSON.parse(msg.attachments || '[]') : (msg.attachments || []);
-    const first = Array.isArray(attachments) ? attachments[0] : null;
-    return first?.url || first?.href || '';
-  } catch { return ''; }
-}
-
-function getDefaultFilename(msg: any): string {
-  try {
-    const p = JSON.parse(msg.content || '{}');
-    if (p?.title) return p.title;
-  } catch {}
-  const lp = getLocalPath(msg);
-  if (lp) return lp.replace(/.*[/\\]/, '');
-  return `file_${msg.msg_id || Date.now()}`;
-}
-
 // ─── Component ───────────────────────────────────────────────────────────────
 
 export default function MessageContextMenu({
-  x, y, msg, mediaMsg, albumMsgs, isSent, isGroupAdmin, channelCap, onClose, onReply, onForward, onSelectMessages, onUndo, onDelete, onDeleteFromDb, onReact, onPin, onEdit,
+  x, y, msg, mediaMsg, albumMsgs, selectionText, imageSrc, isSent, isGroupAdmin, channelCap, onClose, onReply, onForward, onSelectMessages, onUndo, onDelete, onDeleteFromDb, onReact, onPin, onEdit,
   isStarred, onToggleStar, onSaveToMyDocuments, onAddToCalendar, onSaveToNote, onAddToConversationNote, onCreateTask, showNotification, recalled = false, readOnlyNote, readReceipts,
   onCancelReact, reactionChoices, myReaction = null, reactionMode = 'toggle', reactionTotal = 0, onShowReactions,
 }: MessageContextMenuProps) {
@@ -201,73 +147,57 @@ export default function MessageContextMenu({
     zIndex: 9999,
   };
 
-  const isFile = isFileMsg(target);
-  const isVideo = isVideoMsg(target);
+  // Picture / video / file / voice message, by the rules the chat draws it with (messageMenuMedia)
+  const kind = menuMediaKind(target);
   const isLink = isLinkMsg(msg);
-  const isMedia = !isFile && !isVideo && isMediaMsg(target);
-  const localPath = (isFile || isMedia || isVideo) ? getLocalPath(target) : '';
-  const remoteUrl = (isFile || isMedia || isVideo) ? getRemoteUrl(target) : '';
-  const defaultName = (() => {
-    if (isVideo) {
-      const lp = localPath;
-      if (lp) return lp.replace(/.*[/\\]/, '');
-      return `video_${target.msg_id || Date.now()}.mp4`;
-    }
-    return (isFile || isMedia) ? getDefaultFilename(target) : '';
-  })();
+  const isMedia = kind === 'image';
+  const localPath = kind ? menuLocalPath(target, kind) : '';
+  const remoteUrl = kind ? menuRemoteUrl(target, kind) : '';
+  const defaultName = kind ? menuDefaultFilename(target, kind, localPath) : '';
+  // Copy hình ảnh: pictures, and files that are pictures (a screenshot sent as a file); the picture shown under the pointer is the
+  // last resort (employee machine, WhatsApp photo kept only in the chat's cache)
+  const copyImage = canCopyImage(target, kind);
+  const shownImage = isMedia ? imageSrc : undefined;
 
-  // Copy text content (only for non-file, non-media)
+  // Copy: the selection, the text sent with a picture / video / file, or the text of a text / link message
+  const copyText = menuCopyText(msg, { target, albumMsgs, selectionText });
   const handleCopy = () => {
-    try {
-      let text = '';
-      const c = msg.content;
-      if (!c || c === 'null') { text = ''; }
-      else {
-        try {
-          const parsed = JSON.parse(c);
-          // Location message: include Google Maps link
-          if (msg.msg_type === 'chat.location.new') {
-            const params = typeof parsed?.params === 'string' ? JSON.parse(parsed.params) : (parsed?.params || {});
-            const lat = params?.latitude;
-            const lng = params?.longitude;
-            const desc = parsed?.description || tr('Vị trí');
-            text = `📍 ${desc}`;
-            if (lat && lng) text += `\nhttps://www.google.com/maps?q=${lat},${lng}`;
-          } else if (typeof parsed === 'string') text = parsed;
-          else if (parsed?.msg) text = String(parsed.msg);
-          else if (parsed?.message) text = String(parsed.message);
-          else if (parsed?.content && typeof parsed.content === 'string') text = parsed.content;
-          else if (parsed?.title) text = parsed.title;
-          else text = c;
-        } catch { text = c; }
-      }
-      navigator.clipboard.writeText(text).catch(() => {});
-      if (msg.msg_type === 'chat.location.new') {
-        showNotification?.(tr('Đã sao chép vị trí + link Maps'), 'success');
-        onClose();
-        return;
-      }
-    } catch {}
     onClose();
+    if (!copyText) return;
+    const location = !selectionText && msg?.msg_type === 'chat.location.new';
+    writeClipboardText(copyText).then(
+      () => showNotification?.(location ? tr('Đã sao chép vị trí + link Maps') : tr('Đã sao chép'), 'success'),
+      (err: any) => {
+        Logger.warn(`[chat] copy failed: ${err?.message || err}`);
+        showNotification?.(tr('Không sao chép được'), 'error');
+      },
+    );
   };
 
   // Copy the link URL to the clipboard (link messages only)
   const handleCopyLink = () => {
+    onClose();
+    let url = '';
     try {
       const p = JSON.parse(msg.content || '{}');
-      const url = String(p?.href || p?.title || '').trim();
-      if (url) navigator.clipboard.writeText(url).catch(() => {});
-      showNotification?.(tr('Đã sao chép link'), 'success');
-    } catch {}
-    onClose();
+      url = String(p?.href || p?.title || '').trim();
+    } catch { /* not a link card */ }
+    if (!url) return;
+    writeClipboardText(url).then(
+      () => showNotification?.(tr('Đã sao chép link'), 'success'),
+      (err: any) => {
+        Logger.warn(`[chat] copy link failed: ${err?.message || err}`);
+        showNotification?.(tr('Không sao chép được link'), 'error');
+      },
+    );
   };
 
-  // Copy the image straight to the clipboard (media only): does not open the viewer / browser
+  // Copy the image straight to the clipboard: does not open the viewer / browser
   const handleCopyImage = async () => {
     onClose();
-    if (!localPath && !remoteUrl) { showNotification?.(tr('Không có ảnh để sao chép'), 'error'); return; }
+    if (!localPath && !remoteUrl && !shownImage) { showNotification?.(tr('Không có ảnh để sao chép'), 'error'); return; }
     try {
-      await copyImageToClipboard({ localPath: localPath || undefined, remoteUrl: remoteUrl || undefined });
+      await copyImageToClipboard({ localPath: localPath || undefined, remoteUrl: remoteUrl || undefined, fallbackSrc: shownImage || undefined });
       showNotification?.(tr('Đã sao chép ảnh vào clipboard'), 'success');
     } catch (e: any) {
       showNotification?.(tr('Không thể sao chép ảnh: {{v1}}', { v1: (e?.message || tr('Lỗi không xác định')) }), 'error');
@@ -283,10 +213,10 @@ export default function MessageContextMenu({
       const saved = await ensureMessageImage(target);
       if (saved.success && saved.newLocalPath) path = saved.newLocalPath;
     }
-    const onThisMachine = await fileOnThisMachine(path, isVideo ? 'video' : isFile ? 'file' : 'image');
+    const onThisMachine = await fileOnThisMachine(path, kind === 'video' ? 'video' : isMedia ? 'image' : 'file');
     if (onThisMachine) {
       await ipc.file?.showItemInFolder(onThisMachine);
-    } else if (localPath || remoteUrl) {
+    } else {
       showNotification?.(tr('File chưa được tải về máy'), 'info');
     }
   };
@@ -294,6 +224,8 @@ export default function MessageContextMenu({
   // Save to this machine via dialog
   const handleSaveAs = async () => {
     onClose();
+    // Nothing saved here and no link that opens (a Telegram file not downloaded yet, WhatsApp's encrypted link)
+    if (!localPath && !remoteUrl) { showNotification?.(tr('File chưa được tải về máy'), 'info'); return; }
     try {
       const res = await ipc.file?.saveAs({ localPath: localPath || undefined, remoteUrl: remoteUrl || undefined, defaultName });
       if (res?.canceled) return;
@@ -365,7 +297,7 @@ export default function MessageContextMenu({
 
       {/* Telegram: who reacted ("N cảm xúc"), like Telegram's right-click menu */}
       {platform && onShowReactions && reactionTotal > 0 && (
-        <MenuItem icon={<span className="text-sm leading-none">❤️</span>} label={tr('{{count}} cảm xúc', { count: reactionTotal })}
+        <MenuItem icon={<HeartIcon className="w-4 h-4" />} label={tr('{{count}} cảm xúc', { count: reactionTotal })}
           onClick={() => { onShowReactions(msg); onClose(); }} />
       )}
 
@@ -381,12 +313,13 @@ export default function MessageContextMenu({
         <MenuItem icon={<CloudIcon className="w-4 h-4" />} label={tr('Lưu vào My Documents')} onClick={() => { onSaveToMyDocuments(target); onClose(); }} />
       )}
       {platform && onSelectMessages && (
-        <MenuItem icon="☑" label={tr('Chọn tin nhắn')} onClick={() => { onSelectMessages(msg); onClose(); }} />
+        <MenuItem icon={<CheckSquareIcon className="size-4" />} label={tr('Chọn tin nhắn')} onClick={() => { onSelectMessages(msg); onClose(); }} />
       )}
 
-      {/* Copy text: for text and link messages */}
-      {!isFile && !isMedia && !isVideo && (
-        <MenuItem icon={<ClipboardListIcon className="w-4 h-4" />} label={tr('Sao chép')} onClick={handleCopy} />
+      {/* Copy text: the selection the menu was opened on, the text sent with a picture / video / file ("Sao chép chữ", next to
+          Copy hình ảnh), or the text of a text / link message */}
+      {!!copyText && (
+        <MenuItem icon={<ClipboardListIcon className="w-4 h-4" />} label={kind ? tr('Sao chép chữ') : tr('Sao chép')} onClick={handleCopy} />
       )}
 
       {/* Translate the text or the caption (Google Translate, through main) */}
@@ -413,8 +346,8 @@ export default function MessageContextMenu({
         />
       )}
 
-      {/* Copy image to the clipboard: images only, not videos */}
-      {isMedia && (
+      {/* Copy image to the clipboard: pictures and picture files, not videos */}
+      {copyImage && (
         <MenuItem
           icon={
             <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -426,8 +359,8 @@ export default function MessageContextMenu({
         />
       )}
 
-      {/* Open in folder: files, images, videos */}
-      {(isFile || isMedia || isVideo) && (
+      {/* Open in folder: files, images, videos, voice messages */}
+      {!!kind && (
         <MenuItem
           icon={
             <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -439,8 +372,8 @@ export default function MessageContextMenu({
         />
       )}
 
-      {/* Save to this machine: files, images, videos */}
-      {(isFile || isMedia || isVideo) && (
+      {/* Save to this machine: files, images, videos, voice messages */}
+      {!!kind && (
         <MenuItem
           icon={
             <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -493,11 +426,11 @@ export default function MessageContextMenu({
         <MenuItem icon={<FileTextIcon className="w-4 h-4" />} label={tr('Thêm vào ghi chú hội thoại')} onClick={() => { onAddToConversationNote(msg); onClose(); }} />
       )}
       {onSaveToNote && (
-        <MenuItem icon={<FileTextIcon className="w-4 h-4" />} label={tr('Lưu vào ghi chú')} onClick={() => { onSaveToNote(msg); onClose(); }} />
+        <MenuItem icon={<FileTextIcon className="w-4 h-4" />} label={tr('Lưu vào ghi chú công việc')} onClick={() => { onSaveToNote(msg); onClose(); }} />
       )}
 
       {/* Edit message: only for sent text messages on channels that support it */}
-      {platform && isSent && onEdit && (channelCap?.supportsEdit ?? false) && (msg.msg_type === 'text' || msg.msg_type === 'chat.text') && !isFile && !isMedia && !isVideo
+      {platform && isSent && onEdit && (channelCap?.supportsEdit ?? false) && (msg.msg_type === 'text' || msg.msg_type === 'chat.text') && !kind
         && (msg.channel !== 'whatsapp' || canEditWaMessage(msg)) && (msg.channel !== 'instagram' || canEditIgMessage(msg)) && (
         <MenuItem
           icon={

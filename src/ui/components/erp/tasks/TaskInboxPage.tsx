@@ -11,8 +11,9 @@ import { EmployeeAvatar, PriorityBadge, StatusBadge } from '../shared/ErpBadges'
 import { ConfirmDialog } from '../shared/ErpDialogs';
 import { ERP_DATE_FILTER_OPTIONS, getDefaultCustomRange, resolveErpDateRange, type ErpDateFilterPreset } from '../shared/erpDateFilters';
 import type { CreateCalendarEventInput, ErpCalendarEvent, ErpTask } from '../../../../models/erp';
-import { CalendarIcon, CheckIcon, TargetIcon } from '@/components/common/icons';
-import { tr, appLocale } from '../../../../shared/i18n';
+import { CalendarIcon, CheckIcon, MapPinIcon, TargetIcon } from '@/components/common/icons';
+import { erpEventTitle } from '@/lib/erp/erpReminder';
+import { tr, trc, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import {
   Button, Checkbox, DateInput, Dialog, DialogBody, DialogClose, DialogFooter, DialogHeader, DialogTitle, EmptyState, FormField, Input, SegmentedControl, Select, Textarea,
@@ -41,12 +42,12 @@ function taskFallsWithinWindow(task: ErpTask, windowStart: number, futureEnd: nu
 }
 
 function roleLabel(role: string) {
-  return role === 'owner' ? tr('Chủ hệ thống (Boss)') : role === 'admin' ? tr('Quản trị ERP') : role === 'manager' ? tr('Quản lý') : tr('Nhân viên');
+  return role === 'owner' ? tr('Chủ hệ thống (Boss)') : role === 'admin' ? tr('Quản trị ERP') : role === 'manager' ? trc('vai trò ERP', 'Quản lý') : tr('Nhân viên');
 }
 
 function eventToFormSeed(event: ErpCalendarEvent): Partial<CreateCalendarEventInput> {
   return {
-    title: event.title,
+    title: erpEventTitle(event.title),
     description: event.description,
     type: event.type,
     start_at: event.start_at,
@@ -421,7 +422,7 @@ export default function TaskInboxPage() {
                 >
                   <span className="mt-1.5 size-2 rounded-full shrink-0" style={{ background: event.color || '#3b82f6' }} />
                   <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium text-foreground truncate">{event.title}</span>
+                    <span className="block text-sm font-medium text-foreground truncate">{erpEventTitle(event.title)}</span>
                     <span className="block text-13 text-muted-foreground mt-0.5">{new Date(event.start_at).toLocaleString(appLocale())}</span>
                     {event.location && <span className="block text-13 text-muted-foreground truncate">{event.location}</span>}
                   </span>
@@ -507,7 +508,7 @@ export default function TaskInboxPage() {
         {selectedEvent && (
           <>
             <DialogHeader>
-              <DialogTitle>{selectedEvent.title}</DialogTitle>
+              <DialogTitle>{erpEventTitle(selectedEvent.title)}</DialogTitle>
               <DialogClose />
             </DialogHeader>
             <DialogBody className="space-y-1">
@@ -517,7 +518,7 @@ export default function TaskInboxPage() {
                   ? ` → ${new Date(selectedEvent.end_at).toLocaleString(appLocale())}`
                   : ''}
               </p>
-              {selectedEvent.location && <p className="text-xs text-muted-foreground">📍 {selectedEvent.location}</p>}
+              {selectedEvent.location && <p className="flex items-center gap-1 text-xs text-muted-foreground"><MapPinIcon className="size-3.5 shrink-0" />{selectedEvent.location}</p>}
               {selectedEvent.description && <p className="pt-2 text-xs text-foreground/80 whitespace-pre-wrap">{selectedEvent.description}</p>}
             </DialogBody>
             <DialogFooter>
@@ -538,7 +539,7 @@ export default function TaskInboxPage() {
 
       {deleteTarget && (
         <ConfirmDialog
-          message={tr('Xoá sự kiện "{{title}}"?', { title: deleteTarget.title })}
+          message={tr('Xoá sự kiện "{{title}}"?', { title: erpEventTitle(deleteTarget.title) })}
           onConfirm={handleDeleteEvent}
           onCancel={() => setDeleteTarget(null)}
         />

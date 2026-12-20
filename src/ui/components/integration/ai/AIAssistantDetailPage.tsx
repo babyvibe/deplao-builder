@@ -20,7 +20,7 @@ import { useEmployeeStore } from '@/store/employee/employeeStore';
 import { parseStructuredResponse } from '../../../../shared/ai/aiUtils';
 import { AI_MODEL_OPTIONS, DEFAULT_AI_MODELS, normalizeAIModel } from '../../../../shared/ai/aiModelCatalog';
 import { PLUGIN_AI_PLATFORM, parsePluginAiRef, type PluginAiProviderInfo } from '../../../../shared/ai/pluginAiProvider';
-import { AlertIcon, BookIcon, BotIcon, ChartIcon, ChatIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, ClipboardListIcon, EditIcon, FileTextIcon, GlobeIcon, HardDriveIcon, KeyIcon, LightningIcon, LinkIcon, PackageIcon, PaperclipIcon, PinIcon, PluginIcon, RefreshIcon, SearchIcon, SettingsIcon, ShoppingCartIcon, ShuffleIcon, SparklesIcon, SunIcon, TargetIcon, TrashIcon } from '@/components/common/icons';
+import { AlertIcon, BookIcon, BotIcon, ChartIcon, ChatIcon, CheckIcon, CheckSquareIcon, ChevronDownIcon, ChevronUpIcon, ClipboardListIcon, EditIcon, FileTextIcon, GlobeIcon, HardDriveIcon, KeyIcon, LightningIcon, LinkIcon, PackageIcon, PaperclipIcon, PinIcon, PluginIcon, RefreshIcon, SearchIcon, SettingsIcon, ShoppingCartIcon, ShuffleIcon, SparklesIcon, SquareIcon, SunIcon, TargetIcon, TrashIcon, EyeIcon, EyeOffIcon } from '@/components/common/icons';
 import { tr, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { Select, Input, Switch, Textarea } from '@/components/ui';
@@ -443,12 +443,12 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
       if (res?.success && res.id) {
         setSavedId(res.id);
         setSavedPlatform(platform);
-        showNotification(tr('✅ Đã lưu trợ lý AI!'), 'success');
+        showNotification(tr('Đã lưu trợ lý AI!'), 'success');
       } else {
-        showNotification(tr('❌ Lưu thất bại: {{v1}}', { v1: ((res as any)?.error || '') }), 'error');
+        showNotification(tr('Lưu thất bại: {{v1}}', { v1: ((res as any)?.error || '') }), 'error');
       }
     } catch (e: any) {
-      showNotification(tr('❌ Lỗi: {{message}}', { message: e.message }), 'error');
+      showNotification(tr('Lỗi: {{message}}', { message: e.message }), 'error');
     }
     setSaving(false);
   };
@@ -530,13 +530,13 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
       const filesRes = await DataAccessor.getAssistantFiles(savedId);
       if (filesRes?.success) setFiles(filesRes.files || []);
       if (failed.length === 0) {
-        showNotification(tr('✅ Đã tải file lên'), 'success');
+        showNotification(tr('Đã tải file lên'), 'success');
       } else {
         const okCount = res.filePaths.length - failed.length;
-        showNotification(tr('❌ {{v1}}Lỗi: {{v2}}', { v1: okCount > 0 ? tr('Tải lên {{okCount}}/{{count}} file. ', { okCount, count: res.filePaths.length }) : '', v2: failed.join('; ') }), 'error');
+        showNotification(tr('{{v1}}Lỗi: {{v2}}', { v1: okCount > 0 ? tr('Tải lên {{okCount}}/{{count}} file. ', { okCount, count: res.filePaths.length }) : '', v2: failed.join('; ') }), 'error');
       }
     } catch (e: any) {
-      showNotification(tr('❌ Lỗi upload: {{message}}', { message: e.message }), 'error');
+      showNotification(tr('Lỗi upload: {{message}}', { message: e.message }), 'error');
     }
     setUploadingFile(false);
   };
@@ -545,7 +545,7 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
     try {
       const res: any = await ipc.ai?.removeFile(fileId);
       if (res?.success === false) {
-        showNotification(tr('❌ Không xoá được file: {{v1}}', { v1: (res.error || '') }), 'error');
+        showNotification(tr('Không xoá được file: {{v1}}', { v1: (res.error || '') }), 'error');
         return;
       }
       setFiles(prev => prev.filter(f => f.id !== fileId));
@@ -579,11 +579,11 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
         const tot = rawData?.total;
         setPosTotal(tot != null && tot !== '' ? Number(tot) : undefined);
       } else {
-        showNotification('❌ ' + (res?.error || tr('Không tải được sản phẩm')), 'error');
+        showNotification(res?.error || tr('Không tải được sản phẩm'), 'error');
         setPosProducts([]);
       }
     } catch (e: any) {
-      showNotification(tr('❌ Lỗi: {{message}}', { message: e.message }), 'error');
+      showNotification(tr('Lỗi: {{message}}', { message: e.message }), 'error');
       setPosProducts([]);
     }
     setPosProductsLoading(false);
@@ -611,7 +611,7 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
       addedCount = toAdd.length;
       return [...prev, ...toAdd];
     });
-    showNotification(tr('✅ Đã ghim {{addedCount}} sản phẩm cho AI', { addedCount }), 'success');
+    showNotification(tr('Đã ghim {{addedCount}} sản phẩm cho AI', { addedCount }), 'success');
   };
 
   const handleUnpinProduct = (productId: string) => {
@@ -846,8 +846,10 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
                   className="pr-10" />
                 <button type="button"
                   className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground text-sm"
+                  title={showApiKey ? tr('Ẩn key') : tr('Hiện key')}
+                  aria-label={showApiKey ? tr('Ẩn key') : tr('Hiện key')}
                   onClick={() => setShowApiKey(!showApiKey)}>
-                  {showApiKey ? '🙈' : '👁'}
+                  {showApiKey ? <EyeOffIcon className="size-4" /> : <EyeIcon className="size-4" />}
                 </button>
               </div>
               <p className="text-10 text-muted-foreground mt-1.5">
@@ -961,7 +963,7 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
                             }
                           }}
                           className="text-10 text-blue-400 hover:text-blue-300 transition-colors">
-                          {selectedPosIds.size === posProducts.length ? tr('☑ Bỏ chọn tất cả') : tr('☐ Chọn tất cả trang này')}
+                          {selectedPosIds.size === posProducts.length ? <><CheckSquareIcon className="size-3 inline-block align-[-0.125em] mr-1" />{tr('Bỏ chọn tất cả')}</> : <><SquareIcon className="size-3 inline-block align-[-0.125em] mr-1" />{tr('Chọn tất cả trang này')}</>}
                         </button>
                         <span className="text-10 text-muted-foreground">
                           {selectedPosIds.size > 0 ? tr('{{count}} đã chọn · ', { count: selectedPosIds.size }) : ''}
@@ -996,7 +998,7 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
                                 {p._image
                                   ? <img src={p._image} alt="" className="w-full h-full object-cover"
                                       onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }}/>
-                                  : '📦'}
+                                  : <PackageIcon className="size-4 text-muted-foreground" />}
                               </div>
                               {/* Info */}
                               <div className="flex-1 min-w-0">
@@ -1056,7 +1058,7 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
                             <div className="w-7 h-7 rounded bg-muted flex-shrink-0 overflow-hidden border border-input/30 flex items-center justify-center text-10">
                               {p.image
                                 ? <img src={p.image} alt="" className="w-full h-full object-cover" onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }} />
-                                : '📦'}
+                                : <PackageIcon className="size-3.5 text-muted-foreground" />}
                             </div>
                             <div className="flex-1 min-w-0">
                               <p className="text-11 text-foreground truncate">{p.name || '-'}</p>
@@ -1082,10 +1084,10 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
 
           {/* Knowledge base files */}
           <div>
-            <h2 className="text-sm font-semibold text-foreground/80 mb-2">{tr('📚 File kiến thức')}</h2>
+            <h2 className="text-sm font-semibold text-foreground/80 mb-2 flex items-center gap-1.5"><BookIcon className="size-4" />{tr('File kiến thức')}</h2>
             <div className="bg-card rounded-xl p-4 space-y-2">
               <p className="text-10 text-muted-foreground leading-relaxed">
-                {trx('ℹ️ File được <0>trích xuất nội dung text</0> và lưu tại máy. Khi AI trả lời, nội dung text sẽ được nạp vào system prompt - <1>không gửi file gốc lên AI</1>. Hỗ trợ: TXT, MD, CSV, JSON, HTML, XML, YAML, LOG (tối đa ~100KB text/file).', { 0: <strong className="text-muted-foreground" />, 1: <strong className="text-muted-foreground" /> })}
+                {trx('File được <0>trích xuất nội dung text</0> và lưu tại máy. Khi AI trả lời, nội dung text sẽ được nạp vào system prompt - <1>không gửi file gốc lên AI</1>. Hỗ trợ: TXT, MD, CSV, JSON, HTML, XML, YAML, LOG (tối đa ~100KB text/file).', { 0: <strong className="text-muted-foreground" />, 1: <strong className="text-muted-foreground" /> })}
               </p>
               {files.length > 0 && (
                 <div className="space-y-1.5">

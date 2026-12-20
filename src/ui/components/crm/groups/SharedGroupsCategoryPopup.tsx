@@ -8,6 +8,8 @@ import {
 import { tr, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { Dialog, Input } from '@/components/ui';
+import { ClipboardListIcon, InboxIcon, SearchIcon as SearchLineIcon } from '@/components/common/icons';
+import SharedGroupCategoryIcon from './SharedGroupCategoryIcon';
 
 // ─── Icons ──────────────────────────────────────────────────────────────────
 
@@ -181,7 +183,7 @@ export default function SharedGroupsCategoryPopup({ pageId, onClose, onShareGrou
                 ${selectedCategoryId === null
                   ? 'bg-green-500/10 border-r-2 border-green-500 text-foreground'
                   : 'text-foreground hover:bg-muted hover:text-foreground'}`}>
-              <span className="text-lg flex-shrink-0">📋</span>
+              <ClipboardListIcon className="size-[1.125rem] shrink-0" />
               <div className="flex-1 min-w-0">
                 <p className="text-xs font-medium">{tr('Tất cả')}</p>
               </div>
@@ -207,7 +209,7 @@ export default function SharedGroupsCategoryPopup({ pageId, onClose, onShareGrou
                     ${isActive
                       ? 'bg-green-500/10 border-r-2 border-green-500 text-foreground'
                       : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'}`}>
-                  <span className="text-lg flex-shrink-0">{cat.icon}</span>
+                  <SharedGroupCategoryIcon id={cat.id} className="size-[1.125rem] shrink-0" />
                   <div className="flex-1 min-w-0">
                     <p className="text-xs font-medium truncate">{cat.name}</p>
                   </div>
@@ -244,8 +246,18 @@ export default function SharedGroupsCategoryPopup({ pageId, onClose, onShareGrou
           {/* Header + Search */}
           <div className="px-4 py-3 border-b border-border space-y-2.5">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-foreground">
-                {selectedCategory ? `${selectedCategory.icon} ${selectedCategory.name}` : tr('📋 Tất cả nhóm')}
+              <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                {selectedCategory ? (
+                  <>
+                    <SharedGroupCategoryIcon id={selectedCategory.id} className="size-4 shrink-0" />
+                    {selectedCategory.name}
+                  </>
+                ) : (
+                  <>
+                    <ClipboardListIcon className="size-4 shrink-0" />
+                    {tr('Tất cả nhóm')}
+                  </>
+                )}
               </h3>
               <span className="text-11 text-muted-foreground">{trx('{{count}} kết quả', { count: filteredGroups.length })}</span>
             </div>
@@ -267,7 +279,7 @@ export default function SharedGroupsCategoryPopup({ pageId, onClose, onShareGrou
 
             {!loading && pagedGroups.length === 0 && (
               <div className="flex flex-col items-center justify-center h-full px-6 text-center">
-                <div className="text-3xl mb-2">{searchText ? '🔍' : '📭'}</div>
+                <div className="mb-2 text-subtle-foreground">{searchText ? <SearchLineIcon className="size-8" /> : <InboxIcon className="size-8" />}</div>
                 <p className="text-sm text-muted-foreground">
                   {searchText ? tr('Không tìm thấy nhóm') : tr('Chưa có nhóm nào')}
                 </p>

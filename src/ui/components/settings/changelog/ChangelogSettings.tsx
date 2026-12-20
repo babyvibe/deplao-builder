@@ -18,6 +18,65 @@ interface VersionEntry {
 // ─── Changelog data - add the new entry at the TOP of the array when there is an update ────────
 const CHANGELOG: VersionEntry[] = [
   {
+    version: '26.12.5',
+    date: '12/2026',
+    type: 'minor',
+    highlights: [
+      tr('🤖 Kết nối AI Agent (MCP): nhờ Claude, ChatGPT, Cursor, Gemini CLI và các AI agent khác đọc tin, tra khách, trả lời khách, dựng workflow và làm báo cáo ngay trên máy bạn.'),
+      tr('🛡 AI chỉ làm trong phạm vi bạn cho phép: mỗi agent một token riêng, bạn chọn tài khoản, quyền và cách gửi tin, thu hồi bằng một nút.'),
+      tr('🗂 Kho mẫu workflow mới: chọn mẫu theo danh mục, thêm 16 mẫu sẵn cho WhatsApp và Instagram.'),
+      tr('📝 Lọc hội thoại có ghi chú: tìm lại khách đã ghi chú, theo ngày viết ghi chú.'),
+      tr('📞 Nhân viên gọi Zalo thấy đúng tên người nhận, cuộc gọi không thành báo rõ lý do.'),
+      tr('🌤 Theme sáng dịu mắt: không còn nền trắng tinh, chữ vẫn rõ trên mọi nền.'),
+    ],
+    changes: [
+      {
+        category: 'new',
+        items: [
+          tr('Kết nối AI Agent (MCP) trong menu Công cụ: AI agent làm việc với Deplao qua 29 công cụ. Đọc và tìm tin, tra khách, nhãn, mẫu tin, tệp, việc, lịch và 12 báo cáo; soạn nháp, gửi tin, thả cảm xúc, gắn nhãn, thêm ghi chú.'),
+          tr('Kết nối được Claude Desktop, Claude Code, ChatGPT, Cursor, VS Code Copilot, Gemini CLI, Windsurf, Cline, Zed, LM Studio, JetBrains, n8n và agent khác hỗ trợ MCP. Cài một chạm: Deplao tự thêm vào tệp cấu hình của agent có trên máy (giữ bản sao tệp cũ); Claude Desktop có gói cài, Cursor, VS Code và LM Studio có link cài, agent dòng lệnh có lệnh chép sẵn.'),
+          tr('Mỗi kết nối chọn tài khoản, nhóm công cụ và cách gửi tin: Chỉ đọc; Soạn nháp (AI soạn sẵn vào ô soạn tin, bạn tự bấm Gửi); Hỏi trước khi gửi (thẻ duyệt hiện ở góc màn hình, bấm Gửi hoặc Từ chối); Gửi ngay (chọn sẵn).'),
+          tr('AI dựng được workflow mới (tạo ra ở trạng thái tắt để bạn xem lại) và chiến dịch nháp. Chạy workflow có sẵn khi bạn bật Cho phép chạy workflow; trừ chế độ Gửi ngay, mỗi lần chạy chờ bạn bấm Chạy, Từ chối hoặc Mở workflow trên thẻ duyệt.'),
+          tr('Trang Kết nối AI Agent (MCP) có 4 tab: Kết nối; Nhật ký (lọc theo ngày và theo kết nối, ghi agent nào đã gọi công cụ nào); Cài đặt (cổng, mạng nội bộ, thời gian chờ duyệt, số ngày giữ nhật ký, Ngắt tất cả); Giới thiệu với 9 việc mẫu kèm câu lệnh chép được.'),
+          tr('Lọc hội thoại có ghi chú (nút ⋮ → Có ghi chú…): mọi lúc, hôm nay, 3, 7, 30 ngày hoặc từ ngày đến ngày, tính theo ngày viết ghi chú. Dùng chung được với bộ lọc khác, chạy cả trên máy nhân viên, tự cập nhật khi thêm hoặc xoá ghi chú.'),
+          tr('16 mẫu workflow mới. WhatsApp: tự trả lời, trả lời theo từ khoá kèm vị trí, ngoài giờ, AI trả lời, AI phân loại tin, báo tin gấp qua Telegram, ghi đơn vào Google Sheets, khảo sát bằng bình chọn, gửi catalog. Instagram: tự trả lời, trả lời theo từ khoá kèm ảnh bảng size, thả tim và cảm ơn, AI trả lời, báo tin mới qua Telegram, lưu số điện thoại vào Google Sheets, ngoài giờ.'),
+        ],
+      },
+      {
+        category: 'improved',
+        items: [
+          tr('Kho mẫu workflow thiết kế lại: danh mục ở cột trái có số mẫu, thẻ mẫu ở bên phải; tìm không dấu, nhiều từ; khi xem Tất cả kênh, mỗi thẻ có logo kênh.'),
+          tr('5 mẫu Google Sheets ghi mỗi thông tin vào một cột, cột giờ dễ đọc thay cho một con số dài; mẫu ghi đơn Zalo có thêm cột số điện thoại. Dòng "Lúc" trong mẫu xin nghỉ và 3 mẫu báo tin cũng hiện giờ dễ đọc. Workflow đã cài từ mẫu cũ không tự đổi, cài lại mẫu để dùng bản mới.'),
+          tr('Cài đặt → Tài khoản: danh sách tài khoản ở bên trái (theo kênh, có ô tìm khi trên 7 tài khoản, lướt bằng phím ↑ ↓), bên phải mở sẵn mọi cài đặt của tài khoản đang chọn: thông báo, proxy, tự xoá media, quyền riêng tư Zalo, hội thoại ẩn.'),
+          tr('Các trang Cài đặt, Cài đặt ERP và trang Ứng dụng trải hết chiều rộng trên màn hình lớn.'),
+          tr('Theme sáng dịu mắt hơn: nền trang, thẻ, menu và ô nhập đậm dần theo lớp như Windows 11, không còn vùng lớn trắng tinh; chữ phụ đậm hơn, vẫn đạt chuẩn dễ đọc WCAG AA. Màu xanh của nút giữ nguyên.'),
+          tr('Cuộc gọi Zalo không thành báo rõ lý do: Zalo không phản hồi, Zalo chưa mở được cuộc gọi tới người này, tài khoản mất kết nối trên máy Boss, không kết nối tới máy Boss hoặc máy Boss không nhận lệnh. Không còn báo "(mã 0)".'),
+          tr('Hướng dẫn sử dụng trong menu Công cụ và menu ⋯ mở trang deplaoapp.com/docs trên trình duyệt, thay cho cửa sổ hướng dẫn trong app.'),
+        ],
+      },
+      {
+        category: 'fixed',
+        items: [
+          tr('Sửa nhân viên gọi Zalo (thoại và video) thấy mã số thay cho tên người nhận. Cuộc gọi đến chuyển sang máy nhân viên cũng hiện đúng tên gợi nhớ và ảnh.'),
+          tr('Sửa chuột phải lúc đang bôi đen chữ không hiện menu, và Sao chép hỏng mà không báo. Giờ Sao chép chép đúng đoạn đang chọn (trong một hay nhiều tin), không chọn gì thì chép cả tin, xong báo "Đã sao chép" hoặc "Không sao chép được".'),
+          tr('Sửa cảm xúc thả qua API hoặc AI agent bị đếm 2 lần trên Zalo, WhatsApp và Instagram. Messenger và Telegram Bot: cảm xúc mới thay cảm xúc cũ, không cộng dồn. Bấm lại cảm xúc đang có trên WhatsApp không còn làm lệch số đếm.'),
+          tr('Sửa node Google Sheets "Ghi thêm dòng mới" làm hỏng cả dòng khi tin của khách có dấu ngoặc kép hoặc xuống dòng (ví dụ địa chỉ nhiều dòng).'),
+          tr('Sửa cài và cập nhật ứng dụng trong Kho ứng dụng luôn báo "Không tải được từ GitHub: Redirect was cancelled".'),
+          tr('Sửa hộp thoại Đồng bộ tin nhắn từ điện thoại (Zalo) dài quá màn hình, che mất nút Đóng và Đồng bộ lại: phần giữa giờ cuộn được.'),
+          tr('Sửa bản tiếng Anh của Kho mẫu workflow dịch sai vài chữ (nút cài mẫu hiện thành "Settings").'),
+        ],
+      },
+      {
+        category: 'security',
+        items: [
+          tr('Kết nối AI Agent (MCP) tắt sẵn. Khi bật, Deplao chỉ nhận kết nối từ chính máy bạn (máy khác trong mạng nội bộ phải bật riêng) và chặn yêu cầu từ trang web lạ hay qua tunnel. Mỗi agent một token riêng, chỉ thấy tài khoản và công cụ bạn chọn.'),
+          tr('Tin nhắn của khách được đánh dấu là dữ liệu không tin cậy, để AI không làm theo lệnh giấu trong tin. AI chỉ gửi vào hội thoại đã có, không xoá hay thu hồi tin, không gọi Zalo; chiến dịch AI tạo luôn ở dạng nháp. Nhật ký chỉ ghi AI đã gọi công cụ nào, không lưu nội dung tin nhắn.'),
+          tr('Điều khoản và Chính sách bảo mật trong app có thêm phần Kết nối AI Agent (MCP): agent đọc gì, dữ liệu đi tới nhà cung cấp AI bạn chọn, Deplao không gửi gì về máy chủ của mình.'),
+        ],
+      },
+    ],
+  },
+  {
     version: '26.12.4',
     date: '12/2026',
     type: 'minor',
@@ -2367,7 +2426,6 @@ export default function ChangelogSettings() {
     <SettingsPage
       title={tr('Log phiên bản')}
       description={tr('Phiên bản hiện tại: v{{version}} · {{date}}', { version: CHANGELOG[0]?.version, date: CHANGELOG[0]?.date })}
-      width="wide"
       actions={(
         <>
           <Button variant="ghost" size="sm" onClick={expandAll}>{tr('Mở rộng tất cả')}</Button>

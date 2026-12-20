@@ -16,7 +16,7 @@ import ChannelBadge, { BADGE_RING_COLOR } from '../../common/avatars/ChannelBadg
 import { AccountAvatarImage } from '@/components/common/accounts/AccountAvatarImage';
 import { AccountFallbackAvatar } from '@/components/common/accounts/AccountFallbackAvatar';
 import { formatPhone } from '@/lib/contacts/phoneUtils';
-import { CloseIcon, FolderIcon, SearchIcon, UsersIcon } from '@/components/common/icons';
+import { AlertIcon, CloseIcon, FolderIcon, SearchIcon, UsersIcon } from '@/components/common/icons';
 import { CHANNEL } from '@/lib/channels/channelHelper';
 import { beginAccountDrag, endAccountDrag } from '@/lib/accounts/accountBump';
 import { unreadLabel } from '@/lib/accounts/accountUnread';
@@ -239,7 +239,7 @@ export default function AccountPanel({ onAddAccount }: AccountPanelProps) {
             const unread = unreadCounts[id] || 0;
             const listenerDead = account.isConnected && account.listenerActive === false;
             const name = account.full_name || id;
-            const status = listenerDead ? tr('⚠ Listener chết') : account.isConnected ? '' : tr('Chưa kết nối');
+            const status = listenerDead ? tr('Listener chết') : account.isConnected ? '' : tr('Chưa kết nối');
             const secondary = secondaryLine(account);
             const label = [name, status, unread > 0 ? tr('{{count}} hội thoại chưa đọc', { count: unread }) : '']
               .filter(Boolean).join(', ');
@@ -463,7 +463,7 @@ export default function AccountPanel({ onAddAccount }: AccountPanelProps) {
                       <span className="shrink-0 text-10 font-medium text-destructive">{tr('Chưa kết nối')}</span>
                     )}
                     {listenerDead && (
-                      <span className="shrink-0 text-10 font-medium text-destructive">{tr('⚠ Listener')}</span>
+                      <span className="shrink-0 flex items-center gap-0.5 text-10 font-medium text-destructive"><AlertIcon className="size-3 shrink-0" />{tr('Listener')}</span>
                     )}
                   </div>
                 </div>

@@ -5,6 +5,7 @@
  */
 import React from 'react';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
+import { PushPinIcon } from '@/components/common/icons';
 import FacebookPollBubble from '../../facebook/FacebookPollBubble';
 import { pollPersonResolver } from './pollPeople';
 import { fbPollUpdateFromAttachments } from '../../../../../shared/facebook/facebookSpecialMessages';
@@ -73,7 +74,7 @@ export function renderSystemNoticeRow(
       <div className="flex justify-center my-2 px-4">
         {/* Text flows as one paragraph (a name keeps its place in a long line); a single line still reads as a pill */}
         <span className="text-11 text-foreground bg-card border border-border px-3 py-1.5 rounded-2xl text-center max-w-sm leading-relaxed inline-block shadow-sm">
-          {isTelegramPinnedNotice && <span aria-hidden="true" className="mr-0.5">📌</span>}
+          {isTelegramPinnedNotice && <span aria-hidden="true" className="mr-1 inline-flex align-[-0.125em]"><PushPinIcon className="size-[1em]" /></span>}
           {renderSysContent()}
           {noticeLink && (
             <button

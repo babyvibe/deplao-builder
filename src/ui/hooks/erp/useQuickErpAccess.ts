@@ -1,6 +1,6 @@
 /**
  * Can the user create a quick appointment / note / task from Task management: same condition as the "Quản lý công việc" (Task management) item in the
- * Sidebar + the matching permission. Used for the "+" button next to the search box (QuickActionsButton), "Tạo task" (Create task) / "Thêm vào lịch" (Add to calendar) / "Lưu vào ghi chú" (Save to note) from messages (ChatWindow), and the "Lịch sắp tới" (Upcoming) tab in the bell (`calendar` = can view the calendar).
+ * Sidebar + the matching permission. Used for the "+" button next to the search box (QuickActionsButton), "Tạo task" (Create task) / "Thêm vào lịch" (Add to calendar) / "Lưu vào ghi chú công việc" (Save to a work note) from messages (ChatWindow), and the "Lịch sắp tới" (Upcoming) tab in the bell (`calendar` = can view the calendar).
  */
 import { useEmployeeStore } from '@/store/employee/employeeStore';
 import { useFeatureVisibilityStore } from '@/store/app/featureVisibilityStore';

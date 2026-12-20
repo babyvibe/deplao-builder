@@ -104,8 +104,6 @@ export default function LabelPicker({
                   className="w-3 h-3 rounded-full flex-shrink-0"
                   style={{ backgroundColor: label.color || '#3b82f6' }}
                 />
-                {/* Emoji */}
-                {label.emoji && <span className="flex-shrink-0">{label.emoji}</span>}
                 {/* Label text */}
                 <span className="flex-1 truncate">{label.text}</span>
                 {/* Checkmark if active */}
@@ -169,7 +167,6 @@ export function ActiveLabels({
           className="inline-flex items-center gap-0.5 text-foreground text-11 px-1.5 py-1 rounded-full leading-none hover:opacity-80 transition-opacity cursor-pointer"
           style={{ backgroundColor: l.color || '#3b82f6', color: '#fff' }}
         >
-          {l.emoji && <span>{l.emoji}</span>}
           <span>{l.text}</span>
         </button>
       ))}
@@ -186,7 +183,7 @@ export function ActiveLabels({
 }
 
 /**
- * Modal to edit the label list (name, color, emoji)
+ * Modal to edit the label list (name and colour; a label has no emoji)
  * Shared by ConversationList and ChatHeader
  */
 export function EditLabelsModal({ labels, labelsVersion, onClose, onSave, overrideZaloId }: {
@@ -250,7 +247,7 @@ export function EditLabelsModal({ labels, labelsVersion, onClose, onSave, overri
       text: tr('Nhãn mới'),
       conversations: [],
       color: '#3b82f6',
-      emoji: '🏷️',
+      emoji: '',
     };
     setEditedLabels([...editedLabels, newLabel]);
   };
@@ -272,8 +269,6 @@ export function EditLabelsModal({ labels, labelsVersion, onClose, onSave, overri
               {editedLabels.map((label, index) => (
                 <div key={label.id} className="flex items-center gap-3 p-3 bg-muted/50 rounded-lg">
                   <input type="color" value={label.color || '#3b82f6'} onChange={e => handleUpdateLabel(index, 'color', e.target.value)} className="w-10 h-10 rounded cursor-pointer" title={tr('Chọn màu')} />
-                  {/* Fixed-size slot: one emoji is at most 2 UTF-16 units, so maxLength stays */}
-                  <Input controlSize="lg" type="text" value={label.emoji || ''} onChange={e => handleUpdateLabel(index, 'emoji', e.target.value)} placeholder="🏷️" maxLength={2} className="w-12 text-center" title={tr('Emoji')} />
                   <Input type="text" value={label.text} onChange={e => handleUpdateLabel(index, 'text', e.target.value)} placeholder={tr('Tên nhãn')} className="flex-1" />
                   <span className="text-xs text-muted-foreground whitespace-nowrap">{trx('{{count}} hội thoại', { count: label.conversations.length })}</span>
                   <button onClick={() => handleDeleteLabel(index)} className="w-10 h-10 flex items-center justify-center text-red-400 hover:text-red-300 hover:bg-red-900/30 rounded transition-colors press-sm" title={tr('Xóa nhãn')}>

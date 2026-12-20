@@ -4,6 +4,7 @@ import { useEmployeeStore } from '@/store/employee/employeeStore';
 import { ChartIcon, CheckCircleIcon, ClipboardListIcon, InboxIcon, RefreshIcon } from '@/components/common/icons';
 import { Spinner } from '@/components/common/PageLoading';
 import { tr, appLocale } from '../../../../shared/i18n';
+import { csvLine } from '@/lib/app/csvExport';
 import { trx } from '@/lib/i18n/trx';
 
 
@@ -131,7 +132,7 @@ export default function EmployeeKPIPanel() {
         ]);
         rows.push([tr('TỔNG'), totals.messages_sent, '-', totals.conversations_handled, totals.total_online_hours]);
 
-        const csv = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+        const csv = [csvLine(headers), ...rows.map(r => csvLine(r))].join('\n');
         const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');

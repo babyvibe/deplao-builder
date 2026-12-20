@@ -8,6 +8,7 @@ import {useChatStore} from '@/store/chat/chatStore';
 import {useAccountStore} from '@/store/accounts/accountStore';
 import {useAppStore} from '@/store/app/appStore';
 import { rem } from '@/lib/app/uiScale';
+import { PlayIcon, StickerIcon } from '@/components/common/icons';
 import {useEmployeeStore} from '@/store/employee/employeeStore';
 import ipc, { buildZaloAuth } from '@/lib/ipc';
 import { getFileMetadata, getLocalMediaPath, getStatusDisplay, extractAttachments, getTelegramStickerMedia, getTelegramPostMeta, usesBridgeAttachments } from '@/lib/media/mediaResolver';
@@ -1816,7 +1817,7 @@ export function QuotedStickerPreview({content}: { content: string }) {
         return (
             <div
                 className="w-12 h-12 rounded-lg bg-muted/50 flex items-center justify-center animate-pulse flex-shrink-0">
-                <span className="text-lg">🎭</span>
+                <StickerIcon className="size-5 text-muted-foreground" />
             </div>
         );
     }
@@ -2154,7 +2155,7 @@ export function SingleImageInGroup({msg, onView, isSent, isSelecting: isSelectin
                     onError={handleImgError}
                 />
                 <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                    <span className="w-9 h-9 rounded-full bg-black/60 border border-white/30 flex items-center justify-center text-white text-base pl-0.5">▶</span>
+                    <span className="w-9 h-9 rounded-full bg-black/60 border border-white/30 flex items-center justify-center text-white pl-0.5"><PlayIcon className="size-4 fill-current" /></span>
                 </div>
                 <div className="absolute inset-0 pointer-events-none ring-1 ring-inset ring-black/[0.18]"/>
                 {isSelectingProp && isSelected && (
@@ -2562,7 +2563,7 @@ export function StickerBubble({msg, onOpenSet}: { msg: any; onOpenSet?: () => vo
                  className="w-28 h-28 object-contain rounded-xl" onError={facebookSticker.onError}/>
         ) : (
             <div className="w-28 h-28 rounded-xl bg-muted/50 flex items-center justify-center animate-pulse">
-                <span className="text-2xl">🎭</span>
+                <StickerIcon className="size-6 text-muted-foreground" />
             </div>
         ));
     }
@@ -2580,7 +2581,7 @@ export function StickerBubble({msg, onOpenSet}: { msg: any; onOpenSet?: () => vo
                  className="w-28 h-28 object-contain rounded-xl" onError={metaSticker.onError}/>
         ) : (
             <div className="w-28 h-28 rounded-xl bg-muted/50 flex items-center justify-center animate-pulse">
-                <span className="text-2xl">🎭</span>
+                <StickerIcon className="size-6 text-muted-foreground" />
             </div>
         ));
     }
@@ -2589,7 +2590,7 @@ export function StickerBubble({msg, onOpenSet}: { msg: any; onOpenSet?: () => vo
         return withTime(
             <div
                 className="w-28 h-28 rounded-xl bg-muted/30 border border-input/30 flex flex-col items-center justify-center gap-1">
-                <span className="text-2xl opacity-40">🎭</span>
+                <StickerIcon className="size-6 opacity-40" />
                 <span className="text-10 text-muted-foreground text-center px-1 leading-tight">{tr('Sticker chưa hỗ trợ')}</span>
             </div>
         );
@@ -2615,7 +2616,7 @@ export function StickerBubble({msg, onOpenSet}: { msg: any; onOpenSet?: () => vo
     if (!stickerUrl) {
         return withTime(
             <div className="w-28 h-28 rounded-xl bg-muted/50 flex items-center justify-center animate-pulse">
-                <span className="text-2xl">🎭</span>
+                <StickerIcon className="size-6 text-muted-foreground" />
             </div>
         );
     }
@@ -2921,10 +2922,15 @@ function CallBackButton({zaloId, peerId, video}: { zaloId: string; peerId: strin
     const available = useZaloCallAvailable();
     const startCall = useStartZaloCall();
     if (!available || !zaloId) return null;
+    // Name and avatar the person sees in the chat (an employee machine's own database may not know them)
+    const callBack = () => {
+        const contact = useChatStore.getState().contacts[zaloId]?.find((c) => c.contact_id === peerId);
+        void startCall({zaloId, peerId, video, peerName: contact?.alias || contact?.display_name || '', peerAvatar: contact?.avatar_url || ''});
+    };
     return (
         <button
             type="button"
-            onClick={() => void startCall({zaloId, peerId, video})}
+            onClick={callBack}
             className="mt-2 self-start rounded-md px-1.5 py-1 -mx-1.5 text-13 font-medium text-info hover:bg-foreground/5 press"
         >
             {tr('Gọi lại')}

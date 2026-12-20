@@ -10,6 +10,7 @@ import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import { addLocalDays } from '../../../shared/analytics/localTimeBuckets';
 import { ActivityIcon, ChartIcon, ChatIcon, ClipboardListIcon, ClockIcon, FolderIcon, InboxIcon, InfoIcon, PieChartIcon, RefreshIcon, TrendingUpIcon, UsersIcon } from '@/components/common/icons';
 import { tr, appLocale } from '../../../shared/i18n';
+import { csvLine } from '@/lib/app/csvExport';
 import { rem, scalePx, useUiScale } from '@/lib/app/uiScale';
 
 // Radar metric ids stay Vietnamese (compared in radarData); the axis shows the name in the UI language
@@ -318,7 +319,7 @@ export default function EmployeeAnalyticsTab({ sinceTs, untilTs, periodDays, zal
       formatResponseTime(s.avg_response_time_ms), s.conversations_handled, s.total_online_hours,
     ]);
     rows.push([tr('TỔNG'), '', totals.messages_sent, '-', totals.conversations, totals.online_hours]);
-    const csv = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+    const csv = [csvLine(headers), ...rows.map(r => csvLine(r))].join('\n');
     const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -596,7 +597,7 @@ export default function EmployeeAnalyticsTab({ sinceTs, untilTs, periodDays, zal
                       <div className="bg-card border border-input rounded-xl px-3 py-2 text-xs shadow-xl">
                         <p className="text-foreground font-medium">{d.name}</p>
                         <p className={`font-bold ${d.avg_ms < 300000 ? 'text-green-400' : d.avg_ms < 900000 ? 'text-amber-400' : 'text-red-400'}`}>
-                          {trx('⏱️ TB: {{display}}', { display: d.display })}
+                          {trx('TB: {{display}}', { display: d.display })}
                         </p>
                       </div>
                     );

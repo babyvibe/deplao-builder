@@ -1,7 +1,7 @@
 /**
  * Shared frame for every Settings page, so they look and read the same:
- * - SettingsPage: title + 1 description line + a button on the right; width `form` (editing pages, easy to read), `wide` (lists, tables)
- *   or `full`; `fill` for pages that split the scroll area themselves (Conversations, Logs…).
+ * - SettingsPage: title + 1 description line + a button on the right; always as wide as the frame (no cap on big screens),
+ *   long help text keeps a readable line length; `fill` for pages that split the scroll area themselves (Conversations, Logs…).
  * - SettingsSection: a block with a small heading above, content inside a card; the rows inside are separated by dividers.
  * - SettingsRow: name + short description on the left, control on the right; `children` = the expansion right under the row.
  * - SettingLine: a settings line under an item (account, employee…) showing the current status, click to open the inline editor.
@@ -14,19 +14,10 @@ import { ChevronDownIcon } from '@/components/common/icons';
 
 export { Notice, type NoticeTone } from './cloud/cloudUi';
 
-type PageWidth = 'form' | 'wide' | 'full';
-
-const PAGE_WIDTH: Record<PageWidth, string> = {
-  form: 'max-w-3xl',
-  wide: 'max-w-5xl',
-  full: '',
-};
-
-export function SettingsPage({ title, description, actions, width = 'form', fill, className, children }: {
+export function SettingsPage({ title, description, actions, fill, className, children }: {
   title: React.ReactNode;
   description?: React.ReactNode;
   actions?: React.ReactNode;
-  width?: PageWidth;
   /** Page that fills the frame height (the scroll area sits inside the page). */
   fill?: boolean;
   className?: string;
@@ -34,11 +25,11 @@ export function SettingsPage({ title, description, actions, width = 'form', fill
 }) {
   return (
     <div className={cn('px-6 py-5', fill && 'flex h-full min-h-0 flex-col', className)}>
-      <div className={cn('w-full', PAGE_WIDTH[width], fill && 'flex min-h-0 flex-1 flex-col')}>
+      <div className={cn('w-full', fill && 'flex min-h-0 flex-1 flex-col')}>
         <header className="mb-5 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
           <div className="min-w-0">
             <h2 className="text-lg font-semibold leading-tight text-foreground">{title}</h2>
-            {description != null && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
+            {description != null && <p className="mt-1 max-w-3xl text-sm text-muted-foreground">{description}</p>}
           </div>
           {actions != null && <div className="flex flex-shrink-0 flex-wrap items-center gap-2">{actions}</div>}
         </header>
@@ -68,7 +59,7 @@ export function SettingsSection({ title, description, action, footer, flush, pla
         <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-1 px-1">
           <div className="min-w-0">
             {title != null && <h3 className="text-sm font-semibold text-foreground">{title}</h3>}
-            {description != null && <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>}
+            {description != null && <p className="mt-0.5 max-w-3xl text-xs text-muted-foreground">{description}</p>}
           </div>
           {action != null && <div className="flex flex-shrink-0 items-center gap-2">{action}</div>}
         </div>
@@ -100,7 +91,7 @@ export function SettingsRow({ title, description, control, className, children }
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="min-w-0 flex-1">
           <div className="text-sm font-medium text-foreground">{title}</div>
-          {description != null && <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{description}</p>}
+          {description != null && <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-muted-foreground">{description}</p>}
         </div>
         {control != null && <div className="flex flex-shrink-0 items-center gap-2">{control}</div>}
       </div>

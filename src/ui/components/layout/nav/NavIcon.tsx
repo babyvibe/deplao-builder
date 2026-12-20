@@ -1,6 +1,7 @@
 import React from 'react';
 import { rem } from '@/lib/app/uiScale';
 import { PluginIcon } from '@/components/common/icons';
+import { McpIcon } from '@/components/mcp/McpIcon';
 
 /**
  * Icons of the main menu pages (left rail, its Công cụ flyout and the full view's top bar).
@@ -82,6 +83,12 @@ export default function NavIcon({ name, size = 20 }: { name: string; size?: numb
       return (
         <span className="inline-flex [&_svg]:h-full [&_svg]:w-full" style={{ width: rem(size), height: rem(size) }} aria-hidden>
           <PluginIcon className="h-full w-full" />
+        </span>
+      );
+    case 'mcp':
+      return (
+        <span className="inline-flex [&_svg]:h-full [&_svg]:w-full" style={{ width: rem(size), height: rem(size) }} aria-hidden>
+          <McpIcon className="h-full w-full" />
         </span>
       );
     case 'settings':

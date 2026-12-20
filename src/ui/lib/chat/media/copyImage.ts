@@ -38,22 +38,23 @@ async function toPng(blob: Blob): Promise<Blob> {
   });
 }
 
+const asPng = (blob: Blob): Promise<Blob> => (blob.type === 'image/png' ? Promise.resolve(blob) : toPng(blob));
+
 export async function copyImageToClipboard(source: CopyImageSource): Promise<void> {
-  let blob: Blob | null = null;
+  let png: Blob | null = null;
   // JPEG XL (old Zalo downloads) cannot be decoded by Chromium → use the remote JPG instead
   const localPath = source.localPath && !/\.jxl$/i.test(source.localPath) ? source.localPath : undefined;
   const remoteUrl = source.remoteUrl && /^https?:\/\//i.test(source.remoteUrl) ? source.remoteUrl : undefined;
   if (localPath || remoteUrl) {
     try {
       const result = await ipc.file?.readImageAsBase64({ localPath, remoteUrl });
-      if (result?.success && result.base64) blob = base64ToBlob(result.base64, result.mimeType || 'image/jpeg');
-    } catch { /* fall back to the displayed URL */ }
+      if (result?.success && result.base64) png = await asPng(base64ToBlob(result.base64, result.mimeType || 'image/jpeg'));
+    } catch { /* unreadable, or bytes Chromium cannot decode (HEIC, a file of another machine): the displayed picture */ }
   }
-  if (!blob && source.fallbackSrc) {
+  if (!png && source.fallbackSrc) {
     const response = await fetch(source.fallbackSrc);
-    if (response.ok) blob = await response.blob();
+    if (response.ok) png = await asPng(await response.blob());
   }
-  if (!blob) throw new Error(tr('Không tải được ảnh'));
-  const png = blob.type === 'image/png' ? blob : await toPng(blob);
+  if (!png) throw new Error(tr('Không tải được ảnh'));
   await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
 }

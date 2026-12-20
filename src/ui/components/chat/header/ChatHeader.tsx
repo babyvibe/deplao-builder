@@ -688,6 +688,8 @@ export default function ChatHeader() {
   const isTelegramGroup = isGroup && isTelegram(threadChannel);
   // Zalo 1-1 voice call (the call window does the rest; an employee machine places the call through Boss's Zalo session)
   const canCallZalo = zaloCallAvailable && !isGroup && !isMyDocs && isZalo(activeAccount?.channel) && /^\d{5,25}$/.test(String(activeThreadId || ''));
+  // The call window's name: never the id the header falls back to (main then looks the name up itself)
+  const callPeerName = contact?.alias || contact?.display_name || '';
   const telegramMemberCount = Number(groupInfo?.memberCount || contact?.telegram_members_count || 0);
   const telegramOnlineCount = Number(groupInfo?.onlineCount || contact?.telegram_online_count || 0);
   const telegramAudienceLabel = (groupInfo?.peerType || contact?.telegram_peer_type) === 'channel'
@@ -966,7 +968,6 @@ export default function ChatHeader() {
                       style={{ backgroundColor: label.color || '#3b82f6', color: label.text_color || '#ffffff' }}
                       title={tr('{{name}} - Nhãn Local', { name: label.name })}
                     >
-                      {label.emoji && <span>{label.emoji}</span>}
                       <span>{label.name}</span>
                     </button>
                   ))}
@@ -988,7 +989,7 @@ export default function ChatHeader() {
                 type="button"
                 title={tr('Gọi thoại Zalo')}
                 aria-label={tr('Gọi thoại Zalo')}
-                onClick={() => void startZaloCall({ zaloId: activeAccountId, peerId: activeThreadId, peerName: displayName, peerAvatar: contact?.avatar_url || '' })}
+                onClick={() => void startZaloCall({ zaloId: activeAccountId, peerId: activeThreadId, peerName: callPeerName, peerAvatar: contact?.avatar_url || '' })}
                 className="w-8 h-8 rounded-lg flex items-center justify-center transition-colors hover:bg-muted text-muted-foreground hover:text-foreground press-sm"
               >
                 <PhoneIcon className="size-5" />
@@ -997,7 +998,7 @@ export default function ChatHeader() {
                 type="button"
                 title={tr('Gọi video Zalo')}
                 aria-label={tr('Gọi video Zalo')}
-                onClick={() => void startZaloCall({ zaloId: activeAccountId, peerId: activeThreadId, peerName: displayName, peerAvatar: contact?.avatar_url || '', video: true })}
+                onClick={() => void startZaloCall({ zaloId: activeAccountId, peerId: activeThreadId, peerName: callPeerName, peerAvatar: contact?.avatar_url || '', video: true })}
                 className="w-8 h-8 rounded-lg flex items-center justify-center transition-colors hover:bg-muted text-muted-foreground hover:text-foreground press-sm"
               >
                 <VideoIcon className="size-5" />

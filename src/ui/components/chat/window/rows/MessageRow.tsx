@@ -10,6 +10,7 @@ import { groupRankLabel, peerColorIndex, telegramRankLabel } from '@/lib/chat/me
 import PeerInitials from '@/components/common/avatars/PeerInitials';
 import { BubbleTime, formatBubbleTime, formatFullDateTime, inlineTimeSpacerClass, MessageStatusContext, MessageTimeElsewhereContext, MessageTtlChannelContext, MessageTtlContext, StatusTicks, TtlMark } from '../../messages/MessageTime';
 import { outgoingMessageStatus } from '@/lib/chat/messages/messageStatus';
+import { MESSAGE_ROW_SELECTOR, messageListSelectionText } from '@/lib/chat/messages/messageSelectionCopy';
 import SharedMessageContent from '../../messages/SharedMessageContent';
 import FacebookTemplateCard, { FacebookEmptyMessage } from '../../facebook/FacebookTemplateCard';
 import ZaloOaCard from '../../zalo/messages/ZaloOaCard';
@@ -19,6 +20,7 @@ import { BankCardBubble } from '../../messages/MessageBubbles';
 import { WaMediaTemplateExtras } from '../../whatsapp/WaMessageBubble';
 import { getTelegramPostMeta } from '@/lib/media/mediaResolver';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
+import { scalePx } from '@/lib/app/uiScale';
 import { useEmployeeStore } from '@/store/employee/employeeStore';
 import { formatDaySeparator } from '@/lib/chat/messages/messageParser';
 import PollBubble from '../../polls/PollBubble';
@@ -327,17 +329,23 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
             if (isSelecting) { e.preventDefault(); return; } // Suppress context menu in selection mode
             if (isEcardMsg) return;
             if (isGroupedStickerFirst) return; // Each sticker in the group handles its own context menu
-            // If the user is selecting text → let the browser handle it (natural copy)
-            const sel = window.getSelection();
-            if (sel && sel.toString().length > 0) return;
             e.preventDefault();
+            // Selected text: Sao chép of this menu copies it (the app shows no browser menu, so the selection is copied here)
+            const row = (e.currentTarget as HTMLElement).closest(MESSAGE_ROW_SELECTOR) || e.currentTarget;
+            const selectionText = messageListSelectionText(row) || undefined;
             // Album: a photo that is right-clicked (Copy image / Save to computer / star applies to that exact photo, like Zalo)
             const albumTile = (e.target as HTMLElement)?.closest?.('[data-album-msg-id]') as HTMLElement | null;
             const albumMsgId = albumTile?.dataset.albumMsgId;
             const mediaMsg = albumMsgId
               ? (groupedFirstMsgs[msg.msg_id] || []).find((m: any) => String(m.msg_id) === albumMsgId)
               : undefined;
-            setContextMenu({ x: e.clientX, y: e.clientY, msg, mediaMsg, isSent, isGroupAdmin });
+            // The picture under the pointer (not an avatar, not an emoji in the text): Copy hình ảnh falls back to what the chat
+            // shows when the file and the link cannot be read (employee machine, WhatsApp photo)
+            const shown = ((e.target as HTMLElement)?.closest?.('img') || albumTile?.querySelector('img')) as HTMLImageElement | null;
+            const imageSrc = shown && !shown.closest('.pv-avatar') && shown.getBoundingClientRect().width >= scalePx(48)
+              ? shown.currentSrc || shown.src || undefined
+              : undefined;
+            setContextMenu({ x: e.clientX, y: e.clientY, msg, mediaMsg, isSent, isGroupAdmin, selectionText, imageSrc });
           }}
         >
           {!isSent && !isEcardMsg && (

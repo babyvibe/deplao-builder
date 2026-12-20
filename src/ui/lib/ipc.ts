@@ -41,6 +41,17 @@ import type {
   CLOUD_CLEANUP_PROGRESS_EVENT,
   CLOUD_RESTORE_PROGRESS_EVENT,
 } from '../../shared/cloud/cloudContracts';
+import type {
+  McpIpcContract,
+  McpStatus,
+  McpConnectionInput,
+  McpLastClient,
+  McpSettingKey,
+  McpApprovalDecision,
+  McpApprovalView,
+  McpApprovalStatus,
+  MCP_EVENTS,
+} from '../../shared/mcp/types';
 import { tr } from '../../shared/i18n';
 
 export type { EmployeeCredentialsEvent, EmployeeResyncEvent, WorkspaceConnectionStatusEvent };
@@ -260,6 +271,40 @@ export interface ApiIpc {
   eventTypes: () => ApiResult<{ types: Array<{ type: string; description: string; ephemeral?: boolean; global?: boolean }> }>;
 }
 
+// ─── AI agents (MCP): Tools → Kết nối AI Agent (MCP), contract in src/shared/mcp/types.ts ───────────────────────────
+type McpCall<C extends keyof McpIpcContract> = Promise<McpIpcContract[C]['res']>;
+export interface McpIpc {
+  status: () => McpCall<'mcp:status'>;
+  /** Answers with the new status even when the listener failed to open (status.error tells why). */
+  setEnabled: (enabled: boolean) => McpCall<'mcp:setEnabled'>;
+  setSetting: (key: McpSettingKey, value: string) => McpCall<'mcp:settings:set'>;
+  connectionsList: (includeRevoked?: boolean) => McpCall<'mcp:connections:list'>;
+  /** The token comes back once, in this answer only. */
+  connectionsCreate: (input: McpConnectionInput) => McpCall<'mcp:connections:create'>;
+  connectionsUpdate: (id: string, patch: Partial<McpConnectionInput>) => McpCall<'mcp:connections:update'>;
+  connectionsRevoke: (id: string) => McpCall<'mcp:connections:revoke'>;
+  /** New token for the same connection (the old one stops working); returned once. */
+  connectionsRotate: (id: string) => McpCall<'mcp:connections:rotate'>;
+  connectionsRevokeAll: () => McpCall<'mcp:connections:revokeAll'>;
+  logsList: (query?: McpIpcContract['mcp:logs:list']['req']) => McpCall<'mcp:logs:list'>;
+  clientsList: () => McpCall<'mcp:clients:list'>;
+  /** Saves the Claude Desktop package (.mcpb) in Downloads and opens it. It never holds a token. */
+  clientsSaveMcpb: () => McpCall<'mcp:clients:saveMcpb'>;
+  /** Opens an install link (the link carries the token). Refused unless it is the agent's own install link. */
+  clientsOpenLink: (agentId: string, link: string) => McpCall<'mcp:clients:openLink'>;
+  /** Writes (or replaces) the "deplao" entry in the agent's own config file. The token must belong to an active connection; the main process picks the file. */
+  clientsConfigure: (agentId: string, token: string) => McpCall<'mcp:clients:configure'>;
+  /** Removes only the "deplao" entry from the agent's config file. */
+  clientsUnconfigure: (agentId: string) => McpCall<'mcp:clients:unconfigure'>;
+  approvalsList: () => McpCall<'mcp:approvals:list'>;
+  approvalsDecide: (decision: McpApprovalDecision) => McpCall<'mcp:approvals:decide'>;
+  /** Push events from main. Returns the unsubscribe function. */
+  on(channel: typeof MCP_EVENTS.statusChanged, callback: (status: McpStatus) => void): () => void;
+  on(channel: typeof MCP_EVENTS.connectionSeen, callback: (payload: { connectionId: string; lastClient: McpLastClient }) => void): () => void;
+  on(channel: typeof MCP_EVENTS.approvalRequested, callback: (approval: McpApprovalView) => void): () => void;
+  on(channel: typeof MCP_EVENTS.approvalResolved, callback: (payload: { id: string; status: McpApprovalStatus }) => void): () => void;
+}
+
 // ─── Plugin ──────────────────────────────────────────────────────────────────
 export interface PluginPermissionInfo { id: string; label: string; group: string; risky: boolean }
 export interface PluginSettingsField {
@@ -414,6 +459,7 @@ declare global {
   interface Window {
     electronAPI: {
       api: ApiIpc;
+      mcp: McpIpc;
       plugins: PluginsIpc;
       /** Internet & Cloud (Cloudflare): main process only; backup tokens / passwords never go back to the renderer. */
       cloudflare?: CloudflareIpc;
@@ -636,7 +682,7 @@ declare global {
         /** Messages after a timestamp, oldest first (scrolling down a window that does not reach the newest message) */
         getMessagesAfter: (params: { zaloId: string; threadId: string; after: number; limit?: number }) => Promise<{ success: boolean; error?: string; messages?: any[] }>;
         getContacts: (zaloId: string) => Promise<any>;
-        getContactsFiltered: (params: { zaloId: string; channel?: string; search?: string; othersOnly?: boolean; excludeOthers?: boolean; unreadOnly?: boolean; unrepliedOnly?: boolean; fromTs?: number; toTs?: number; contactIds?: string[]; limit?: number; offset?: number }) => Promise<{ success: boolean; contacts: any[] }>;
+        getContactsFiltered: (params: { zaloId: string; channel?: string; search?: string; othersOnly?: boolean; excludeOthers?: boolean; unreadOnly?: boolean; unrepliedOnly?: boolean; fromTs?: number; toTs?: number; notesOnly?: boolean; notesFromTs?: number; notesToTs?: number; contactIds?: string[]; limit?: number; offset?: number }) => Promise<{ success: boolean; contacts: any[] }>;
         /** Workflow contact picker: accent-insensitive search + type filter + paging in the main process */
         searchContactsForPicker: (params: { zaloId: string; search?: string; type?: 'user' | 'group' | 'all'; limit?: number; offset?: number; ids?: string[] }) => Promise<{
           success: boolean;
@@ -1643,6 +1689,7 @@ export const ipc = {
   workspace: window.electronAPI?.workspace,
   relay: window.electronAPI?.relay,
   api: window.electronAPI?.api,
+  mcp: window.electronAPI?.mcp,
   plugins: window.electronAPI?.plugins,
   cloudflare: window.electronAPI?.cloudflare,
   fb: window.electronAPI?.fb,

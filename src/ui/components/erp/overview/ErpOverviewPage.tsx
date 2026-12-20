@@ -7,6 +7,7 @@ import PageLoading from '@/components/common/PageLoading';
 import { useErpContext, useErpPermissions } from '@/hooks/erp/useErpContext';
 import { useErpUpcomingStore } from '@/store/erp/erpUpcomingStore';
 import { myUpcomingEvents, upcomingTimeText } from '@/lib/erp/upcomingEvents';
+import { erpEventTitle } from '@/lib/erp/erpReminder';
 import {
   computeKpis, dailySeries, filterRecentTasks, monthOf, monthRange, percentChange, previousMonth, recentMonths,
   statusDistribution, OVERVIEW_STATUSES, type OverviewKpis, type OverviewStatus, type RecentMode,
@@ -358,7 +359,7 @@ export default function ErpOverviewPage() {
                       </span>
                       <span className="size-2 shrink-0 rounded-full" style={{ background: event.color || '#3b82f6' }} />
                       <div className="min-w-0 flex-1">
-                        <div className="truncate text-sm font-medium text-foreground">{event.title}</div>
+                        <div className="truncate text-sm font-medium text-foreground">{erpEventTitle(event.title)}</div>
                         <div className="text-13 text-muted-foreground">{upcomingTimeText(event)}</div>
                       </div>
                     </li>

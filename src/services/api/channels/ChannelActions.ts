@@ -480,6 +480,28 @@ export async function react(ctx: ApiContext, acc: AccountInfo, row: any, emoji: 
     }
 }
 
+/**
+ * Saves the account's own reaction after react() (emoji null = removed), only where the chat window saves it itself after a tap
+ * (useMessageActions), so Deplao counts what the platform shows:
+ * - Zalo: nothing here. Zalo sends every reaction back to this session and that copy is saved once (useZaloEvents, or
+ *   EventBroadcaster.broadcastReaction while an employee workspace is open), as for the workflow node or the phone; a tap in the
+ *   app skips that copy instead (localReactionRegistry). Each Zalo tap adds +1, so saving here as well counted an API reaction twice.
+ * - Facebook, Telegram bot: one reaction per person, so the old one is removed before the new one is saved.
+ * - Telegram user and the channel modules (WhatsApp, Instagram): their services save it while sending.
+ */
+export async function saveOwnReaction(ctx: ApiContext, acc: AccountInfo, row: any, emoji: string | null): Promise<void> {
+    if (acc.channel !== CHANNELS.FACEBOOK && acc.channel !== CHANNELS.TELEGRAM_BOT) return;
+    const save = (value: string) => ctx.call('db:updateReaction', {
+        zaloId: acc.id, msgId: row.msg_id, threadId: row.thread_id, userId: acc.id, emoji: value,
+    });
+    try {
+        await save('');
+        if (emoji) await save(emoji);
+    } catch {
+        // The reaction has already gone out: a failed local save does not turn the request into an error
+    }
+}
+
 /** Copy of EMOJI_TO_REACTION (src/ui/lib/chat/messages/emojiUtils.ts): the Zalo reaction code per emoji. */
 export const EMOJI_TO_REACTION: Record<string, string> = {
     '❤️': 'HEART', '👍': 'LIKE', '😆': 'HAHA', '😮': 'WOW', '😭': 'CRY', '😡': 'ANGRY',

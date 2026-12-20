@@ -7,7 +7,7 @@ import { useEmployeeResync } from '@/hooks/accounts/useEmployeeResync';
 import ipc, { buildZaloAuth } from '@/lib/ipc';
 import { extractApiError } from '@/lib/app/apiError';
 import { UserProfilePopup } from '../../common/profile/UserProfilePopup';
-import {InboxIcon, SendIcon, UsersIcon} from '@/components/common/icons';
+import {ClockIcon, InboxIcon, SendIcon, UsersIcon} from '@/components/common/icons';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { Input } from '@/components/ui';
@@ -401,7 +401,7 @@ export default function CRMRequestsTab() {
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-foreground truncate">{name}</p>
                       <div className="flex items-center gap-1.5 mt-0.5">
-                        <span className="text-11 text-yellow-500">{tr('⏳ Chờ chấp nhận')}</span>
+                        <span className="flex shrink-0 items-center gap-1 text-11 text-yellow-500"><ClockIcon className="size-3" />{tr('Chờ chấp nhận')}</span>
                         {msgText && <span className="text-11 text-muted-foreground italic truncate">· "{msgText}"</span>}
                       </div>
                     </div>

@@ -4,6 +4,7 @@
  */
 import React from 'react';
 import { RecalledBubble } from '../../messages/MessageBubbles';
+import { MESSAGE_ROW_SELECTOR, messageListSelectionText } from '@/lib/chat/messages/messageSelectionCopy';
 import { SenderAvatar } from './SenderAvatar';
 import type { MessageRowContext, RowLocals } from './rowContext';
 
@@ -39,12 +40,12 @@ export function renderRecalledRow(
           onOpenProfile={(userId, e) => setUserProfilePopup({ userId, x: e.clientX, y: e.clientY })}
           onContextMenu={(e, previewMsg) => {
             if (isSelecting) { e.preventDefault(); return; }
-            // Text is being selected → let the browser handle it (natural copy)
-            const sel = window.getSelection();
-            if (sel && sel.toString().length > 0) return;
             e.preventDefault();
+            // Selected text: Sao chép of the menu copies it (the app shows no browser menu)
+            const row = (e.currentTarget as HTMLElement).closest(MESSAGE_ROW_SELECTOR) || e.currentTarget;
+            const selectionText = messageListSelectionText(row) || undefined;
             // Unsent message: local actions only (copy, save photo / file, star, delete from the app)
-            setContextMenu({ x: e.clientX, y: e.clientY, msg: previewMsg, isSent, recalled: true });
+            setContextMenu({ x: e.clientX, y: e.clientY, msg: previewMsg, isSent, recalled: true, selectionText });
           }}
         />
       </div>

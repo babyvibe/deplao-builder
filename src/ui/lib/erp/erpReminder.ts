@@ -15,6 +15,10 @@ import { tr, appLocale } from '../../../shared/i18n';
 /** An event that ended longer ago than this, when its reminder arrives, counts as missed. */
 export const ERP_REMINDER_MISSED_AFTER_MS = 10 * 60_000;
 
+/**
+ * Emoji for the reminder popup tile only (ReminderNotification draws `emoji` as given). Lists and toasts do not use it:
+ * they draw a line icon by event type (UpcomingEventsTab) or no mark at all.
+ */
 export const ERP_EVENT_EMOJI: Record<ErpEventType, string> = {
   appointment: '📅',
   meeting: '👥',
@@ -22,6 +26,14 @@ export const ERP_EVENT_EMOJI: Record<ErpEventType, string> = {
   task: '📋',
   leave: '🌴',
 };
+
+/**
+ * Task events saved by older versions carry a leading clipboard emoji ("📋 ") in their title; the event type marks a task
+ * now. Screens show the title without it (U+1F4CB, an optional variation selector, then the spaces).
+ */
+export function erpEventTitle(title: string | null | undefined): string {
+  return String(title ?? '').replace(/^\u{1F4CB}\uFE0F?\s*/u, '');
+}
 
 export function isErpReminderForMe(event: Pick<ErpCalendarEvent, 'organizer_id' | 'attendees'> | null | undefined, myId: string): boolean {
   if (!event || !myId) return false;

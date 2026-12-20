@@ -23,7 +23,7 @@ import {
   applyRootFontPx, rootFontPxFor, snapFontScale, FONT_SCALE_MIN, FONT_SCALE_MAX, FONT_SCALE_STEP,
 } from '@/lib/app/uiScale';
 
-type AppView = 'chat' | 'friends' | 'settings' | 'dashboard' | 'crm' | 'workflow' | 'integration' | 'analytics' | 'erp' | 'plugin';
+type AppView = 'chat' | 'friends' | 'settings' | 'dashboard' | 'crm' | 'workflow' | 'integration' | 'analytics' | 'erp' | 'plugin' | 'mcp';
 /** The theme in use (what the CSS sees as html[data-theme]). */
 export type AppTheme = 'dark' | 'light';
 /** The theme chosen in Cài đặt → Giao diện: 'system' follows Windows / macOS (light or dark, live). */

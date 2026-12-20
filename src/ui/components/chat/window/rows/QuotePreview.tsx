@@ -14,6 +14,7 @@ import { isMediaType, isVideoType } from '@/lib/chat/messages/messageTypeUtils';
 import { pickGalleryThumb } from '@/lib/chat/media/mediaGallery';
 import { QuotedStickerPreview } from '../../messages/ChatWindowBubbles';
 import { QuoteVideoMark } from '../../messages/QuoteVideoMark';
+import { PreviewText } from '../../messages/PreviewText';
 import type { MessageRowContext, RowLocals } from './rowContext';
 import { tr } from '../../../../../shared/i18n';
 
@@ -174,14 +175,14 @@ export function QuotePreview({ ctx, msg, isSent, quoteShell, isNoBubbleMsg, post
               </div>
               <div className="min-w-0 flex-1">
                 {quoteAuthor && <p className={`font-semibold truncate ${quotePeer !== null ? 'chat-peer-name' : 'text-foreground'}`}>{quoteAuthor}</p>}
-                <p className={`truncate ${quoteCaption ? 'text-foreground/80' : 'text-muted-foreground'}${quotePeer !== null ? ' w-0 min-w-full' : ''}`}>{quoteLabel}</p>
+                <p className={`truncate ${quoteCaption ? 'text-foreground/80' : 'text-muted-foreground'}${quotePeer !== null ? ' w-0 min-w-full' : ''}`}><PreviewText text={quoteLabel} /></p>
               </div>
             </div>
           );
         })() : (
           <>
             {quoteAuthor && <p className={`font-semibold truncate ${quotePeer !== null ? 'chat-peer-name' : 'text-foreground'}`}>{quoteAuthor}</p>}
-            <p className={`line-clamp-2 break-words whitespace-pre-wrap mt-1 mb-1${quotePeer !== null ? ' w-0 min-w-full' : ''}`}>{quoteDisplayText}</p>
+            <p className={`line-clamp-2 break-words whitespace-pre-wrap mt-1 mb-1${quotePeer !== null ? ' w-0 min-w-full' : ''}`}><PreviewText text={quoteDisplayText} /></p>
           </>
         )}
       </div>

@@ -18,6 +18,7 @@ import {
 import { DEFAULT_CAMPAIGN_SEND_OPTIONS, readCampaignSendOptions, type CampaignSendOptions } from '../../shared/crm/campaignSendPlan';
 import { CAMPAIGN_MIN_CONTACT_DELAY_SECONDS, effectiveContactDelayRange } from '../../shared/crm/campaignDelay';
 import { summarizeMixedOutcome, type MixedActionOutcome } from '../../shared/crm/campaignOutcome';
+import { recipientMessageOf, withRecipientMessage } from '../../shared/crm/campaignRecipientMessage';
 import {
   campaignAutoResumeAt, campaignAutoStopReason, campaignFatalCode, campaignFatalReason, campaignFlag, shouldAutoStopCampaign,
 } from '../../shared/crm/campaignAutoStop';
@@ -460,6 +461,12 @@ class CRMQueueService {
             } else {
                 blocksToSend = allBlocks;
             }
+
+            // A recipient's own message (a list with one message per person, from the API / MCP) replaces the template's
+            // text for this send only: the template's photos, videos and files still go and the variables are still filled
+            // in. Pacing, the daily limit and auto-stop stay the campaign's. Friend request text is not affected.
+            const ownMessage = recipientMessageOf(item as { custom_message?: unknown });
+            if (ownMessage) blocksToSend = withRecipientMessage(blocksToSend as ContentBlock[], ownMessage);
 
             // Helper: send one block (text + images): order / "gộp ảnh + chữ" (merge images + text) from the template options
             const sendBlock = (block: ContentBlock, threadId: string, threadType: number): Promise<any[]> =>

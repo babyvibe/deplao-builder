@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useAppStore } from '@/store/app/appStore';
 import { tr } from '../../../../shared/i18n';
+import { ReminderIcon } from './ReminderIcon';
 
 /**
  * "Nhắc hẹn đã đến!" (Appointment reminder!) popup (plays music for ~10 seconds): Zalo appointment reminder (chat.ecard message) and Task management calendar (ERP, lib/erp/
@@ -158,19 +159,19 @@ export default function ReminderNotification({ data, onClose, onOpenThread }: Pr
         {/* Main Card */}
         <div className={`rounded-3xl shadow-2xl overflow-hidden max-w-lg mx-4 ${
           isLight
-            ? 'bg-white border border-gray-200/80 shadow-gray-300/40'
+            ? 'bg-popover border border-gray-200/80 shadow-gray-300/40'
             : 'bg-gradient-to-br from-card to-background border border-border'
         }`}>
           {/* Content */}
           <div className="p-8">
             {/* Icon & Title */}
             <div className="flex items-start gap-4 mb-6">
-              {/* Animated Emoji */}
+              {/* Animated icon: the reminder emoji drawn as a line icon */}
               <div
                 className="flex-shrink-0 w-20 h-20 rounded-2xl flex items-center justify-center text-5xl animate-bounce"
                 style={{ backgroundColor: `${colorHex}${isLight ? '15' : '20'}` }}
               >
-                {data.emoji}
+                <ReminderIcon emoji={data.emoji} className="size-10 text-foreground" />
               </div>
 
               {/* Text Content */}

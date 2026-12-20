@@ -4,6 +4,7 @@ import { useErpUpcomingStore } from '@/store/erp/erpUpcomingStore';
 import { ConfirmDialog } from '../shared/ErpDialogs';
 import type { ErpCalendarEvent, CreateCalendarEventInput, ErpEventType } from '../../../../models/erp';
 import { hasLinkedConversation, openLinkedConversation } from '@/lib/erp/erpLinkedConversation';
+import { erpEventTitle } from '@/lib/erp/erpReminder';
 import { DEFAULT_ERP_REMINDERS, erpRemindersSummary } from '../../../../shared/erp/erpReminderText';
 import { tr, appLocale } from '../../../../shared/i18n';
 import {
@@ -24,7 +25,7 @@ interface Props {
 
 function eventToFormSeed(event: ErpCalendarEvent): Partial<CreateCalendarEventInput> {
   return {
-    title: event.title,
+    title: erpEventTitle(event.title),
     description: event.description,
     type: event.type,
     start_at: event.start_at,
@@ -226,7 +227,7 @@ export default function CalendarPage({ initialAction, onActionConsumed }: Props 
                       <span className="block text-13 capitalize text-muted-foreground">
                         {new Date(ev.start_at).toLocaleDateString(appLocale(), { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' })}
                       </span>
-                      <span className="mt-0.5 block truncate text-sm font-medium text-foreground">{ev.title}</span>
+                      <span className="mt-0.5 block truncate text-sm font-medium text-foreground">{erpEventTitle(ev.title)}</span>
                       <span className="mt-1 block text-13 text-muted-foreground">{fmtRange(ev)}</span>
                       {ev.location && (
                         <span className="mt-1 flex items-center gap-1 text-13 text-muted-foreground">
@@ -263,7 +264,7 @@ export default function CalendarPage({ initialAction, onActionConsumed }: Props 
       {selectedEvent && (
         <Dialog open onOpenChange={open => { if (!open) setSelectedEvent(null); }} size="sm">
           <DialogHeader>
-            <DialogTitle>{selectedEvent.title}</DialogTitle>
+            <DialogTitle>{erpEventTitle(selectedEvent.title)}</DialogTitle>
             <DialogClose />
           </DialogHeader>
           <DialogBody className="space-y-2">
@@ -304,7 +305,7 @@ export default function CalendarPage({ initialAction, onActionConsumed }: Props 
 
       {deleteTarget && (
         <ConfirmDialog
-          message={tr('Xoá sự kiện "{{title}}"?', { title: deleteTarget.title })}
+          message={tr('Xoá sự kiện "{{title}}"?', { title: erpEventTitle(deleteTarget.title) })}
           onConfirm={() => { deleteEvent(deleteTarget.id); setDeleteTarget(null); upcomingStore.load(); }}
           onCancel={() => setDeleteTarget(null)}
         />

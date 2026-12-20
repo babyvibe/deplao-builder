@@ -7,6 +7,7 @@
 import React from 'react';
 import { ipc } from '@/lib/ipc';
 import { useAppStore } from '@/store/app/appStore';
+import { BarChartIcon } from '@/components/common/icons';
 import { PollVoterAvatar as VoterAvatar, type PollPerson } from '../polls/PollVoterAvatar';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
@@ -50,7 +51,7 @@ export default function FacebookPollBubble({ msg, isSent, accountId, threadId, g
   return (
     <div className="min-w-[16.25rem] max-w-sm rounded-2xl p-3 text-foreground">
       <div className="mb-3 flex items-start gap-2">
-        <span className="mt-0.5 text-base" aria-hidden="true">📊</span>
+        <span className="mt-0.5 flex-none text-muted-foreground" aria-hidden="true"><BarChartIcon className="size-4" /></span>
         <div className="min-w-0">
           <p className="text-11 font-bold uppercase tracking-wider text-muted-foreground">{tr('Bình chọn')}</p>
           <p className="mt-0.5 break-words text-sm font-semibold leading-snug">{poll.question}</p>

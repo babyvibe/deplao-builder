@@ -1,6 +1,7 @@
 import React, { useState, useCallback, useMemo } from 'react';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import { reportBrokenAvatar } from '@/lib/contacts/contactRefresh';
+import { csvLine } from '@/lib/app/csvExport';
 import type { CRMContact } from '@/store/crm/crmStore';
 import type { ContactTypeFilter, GenderFilter, BirthdayFilter } from '@/store/crm/crmStore';
 import type { LabelData } from '@/store/app/appStore';
@@ -11,7 +12,7 @@ import { UserProfilePopup } from '@/components/common/profile/UserProfilePopup';
 import PhoneDisplay from '@/components/common/inputs/PhoneDisplay';
 import GroupAvatar from '@/components/common/avatars/GroupAvatar';
 import PageLoading from '@/components/common/PageLoading';
-import { EditIcon, GhostIcon, PhoneIcon, UserCheckIcon, UsersIcon } from '@/components/common/icons';
+import { EditIcon, GhostIcon, MarsIcon, PhoneIcon, UserCheckIcon, UsersIcon, VenusIcon } from '@/components/common/icons';
 import { CHANNEL } from '@/lib/channels/channelHelper';
 import type { Channel } from '../../../../configs/channels/channelConfig';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
@@ -156,11 +157,11 @@ function LabelFilterDropdown({ allLabels, filterLabelIds, filterLocalLabelIds, o
   supportsZaloLabels: boolean;
 }) {
   const deplaoLabels = useMemo(
-    () => (localLabels ?? []).map(label => ({ id: label.id, name: label.name, color: label.color, emoji: label.emoji })),
+    () => (localLabels ?? []).map(label => ({ id: label.id, name: label.name, color: label.color })),
     [localLabels],
   );
   const zaloLabels = useMemo(
-    () => (supportsZaloLabels ? allLabels : []).map(label => ({ id: label.id, name: label.text, color: label.color, emoji: label.emoji })),
+    () => (supportsZaloLabels ? allLabels : []).map(label => ({ id: label.id, name: label.text, color: label.color })),
     [allLabels, supportsZaloLabels],
   );
   const value = useMemo(() => ({ deplao: filterLocalLabelIds, zalo: filterLabelIds }), [filterLocalLabelIds, filterLabelIds]);
@@ -202,7 +203,7 @@ function GenderFilterDropdown({ value, onChange }: {
 }) {
   return (
     <Select controlSize="sm" wrapperClassName="w-36" value={value === 'all' ? '' : value}
-      onChange={e => onChange((e.target.value || 'all') as GenderFilter)} placeholder={tr('⚧ Giới tính')}>
+      onChange={e => onChange((e.target.value || 'all') as GenderFilter)} placeholder={tr('Giới tính')}>
       <option value="all">{tr('Tất cả')}</option>
       <option value="male">{tr('Nam')}</option>
       <option value="female">{tr('Nữ')}</option>
@@ -320,16 +321,6 @@ export default function CRMContactList({
     return d.toLocaleDateString(appLocale(), { day: '2-digit', month: '2-digit', year: '2-digit' });
   };
 
-  function escapeCSV(val: any): string {
-    const s = String(val ?? '');
-    // Excel turns long numbers (phone numbers, UIDs) into scientific notation → force them to stay as text
-    if (/^\d+$/.test(s) && s.length >= 5)
-      return '="' + s + '"';
-    if (s.includes(',') || s.includes('"') || s.includes('\n') || s.includes('\r'))
-      return '"' + s.replace(/"/g, '""') + '"';
-    return s;
-  }
-
   const exportToCSV = useCallback(async () => {
     if (total === 0) return;
     setExportingCSV(true);
@@ -341,21 +332,21 @@ export default function CRMContactList({
       const headers = [tr('Tên hiển thị'), tr('Biệt danh'), tr('Điện thoại'), 'UID', tr('Loại'), tr('Bạn bè'), tr('Giới tính'), tr('Sinh nhật'), tr('Tin nhắn cuối'), tr('Ghi chú')];
       const rows = allContacts.map((c: any) => {
         const typeLabel = c.contact_type === 'group' ? tr('Nhóm') : c.is_friend === 1 ? tr('Bạn bè') : tr('Chưa là bạn bè');
-        const genderLabel = c.gender === 0 ? 'Nam' : c.gender === 1 ? tr('Nữ') : '';
-        return [
-          escapeCSV(c.display_name || c.contact_id),
-          escapeCSV(c.alias || ''),
-          escapeCSV(c.phone || ''),
-          escapeCSV(c.contact_id),
-          escapeCSV(typeLabel),
-          escapeCSV(c.is_friend === 1 ? tr('Có') : tr('Không')),
-          escapeCSV(genderLabel),
-          escapeCSV(c.birthday || ''),
-          escapeCSV(c.last_message_time ? new Date(c.last_message_time).toLocaleString(appLocale()) : ''),
-          escapeCSV(c.note_count || 0),
-        ].join(',');
+        const genderLabel = c.gender === 0 ? tr('Nam') : c.gender === 1 ? tr('Nữ') : '';
+        return csvLine([
+          c.display_name || c.contact_id,
+          c.alias || '',
+          c.phone || '',
+          c.contact_id,
+          typeLabel,
+          c.is_friend === 1 ? tr('Có') : tr('Không'),
+          genderLabel,
+          c.birthday || '',
+          c.last_message_time ? new Date(c.last_message_time).toLocaleString(appLocale()) : '',
+          c.note_count || 0,
+        ]);
       });
-      const csv = [headers.join(','), ...rows].join('\r\n');
+      const csv = [csvLine(headers), ...rows].join('\r\n');
       const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -567,7 +558,6 @@ export default function CRMContactList({
                             <span key={`ll-${lid}`}
                               className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-9 font-medium max-w-20"
                               style={{ backgroundColor: ll.color || '#3b82f6', color: ll.text_color || '#fff' }}>
-                              {ll.emoji && <span className="text-8">{ll.emoji}</span>}
                               <span className="truncate">{ll.name}</span>
                             </span>
                           );
@@ -582,8 +572,8 @@ export default function CRMContactList({
                 </div>
                 {/* Gender column */}
                 <span className="w-16 flex-shrink-0 hidden lg:block text-center">
-                  {contact.gender === 0 && <span className="text-11 text-blue-400">{tr('♂ Nam')}</span>}
-                  {contact.gender === 1 && <span className="text-11 text-pink-400">{tr('♀ Nữ')}</span>}
+                  {contact.gender === 0 && <span className="inline-flex items-center gap-0.5 text-11 text-blue-400"><MarsIcon className="size-3 shrink-0" />{tr('Nam')}</span>}
+                  {contact.gender === 1 && <span className="inline-flex items-center gap-0.5 text-11 text-pink-400"><VenusIcon className="size-3 shrink-0" />{tr('Nữ')}</span>}
                 </span>
                 {/* Birthday column */}
                 <span className="w-24 flex-shrink-0 hidden lg:block text-center text-11 text-muted-foreground">

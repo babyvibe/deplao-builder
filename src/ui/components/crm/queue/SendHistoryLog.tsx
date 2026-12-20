@@ -3,7 +3,8 @@ import DataAccessor from '@/lib/data/DataAccessor';
 import ipc from '@/lib/ipc';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { formatPhone } from '@/lib/contacts/phoneUtils';
-import { CampaignIcon, ChatIcon, ClipboardListIcon, UserCheckIcon, UsersIcon } from '@/components/common/icons';
+import { csvLine } from '@/lib/app/csvExport';
+import { AlertIcon, CampaignIcon, ChatIcon, ClipboardListIcon, UserCheckIcon, UsersIcon } from '@/components/common/icons';
 import type { Channel } from '../../../../configs/channels/channelConfig';
 import { CHANNEL } from '@/lib/channels/channelHelper';
 import { tr, appLocale } from '../../../../shared/i18n';
@@ -24,16 +25,6 @@ function oneMonthAgo(): string {
   const d = new Date(); d.setMonth(d.getMonth() - 1); return d.toISOString().split('T')[0];
 }
 function today(): string { return new Date().toISOString().split('T')[0]; }
-
-function escapeCSV(val: any): string {
-  const s = String(val ?? '');
-  // Excel auto-converts long numbers (phone numbers, UIDs) to scientific notation → force them to stay as text
-  if (/^\d+$/.test(s) && s.length >= 5)
-    return '="' + s + '"';
-  if (s.includes(',') || s.includes('"') || s.includes('\n') || s.includes('\r'))
-    return '"' + s.replace(/"/g, '""') + '"';
-  return s;
-}
 
 // ── Main component ────────────────────────────────────────────────────────────
 export default function SendHistoryLog(_props: SendHistoryLogProps) {
@@ -162,21 +153,21 @@ export default function SendHistoryLog(_props: SendHistoryLogProps) {
       const campInfo = campaignMap[log.campaign_id ?? -1];
       const st = log.send_type || 'message';
       const stLabel = st === 'friend_request' ? tr('Kết bạn') : st === 'invite_to_group' ? tr('Mời vào nhóm') : tr('Tin nhắn');
-      return [
+      return csvLine([
         log.id,
-        escapeCSV(log.display_name || log.contact_id),
-        escapeCSV(log.phone ? formatPhone(log.phone) : ''),
-        escapeCSV(log.contact_id),
+        log.display_name || log.contact_id,
+        log.phone ? formatPhone(log.phone) : '',
+        log.contact_id,
         log.contact_type === 'group' ? tr('Nhóm') : tr('Người dùng'),
-        escapeCSV(campInfo?.name || (log.campaign_id ? `#${log.campaign_id}` : '')),
-        escapeCSV(log.message),
+        campInfo?.name || (log.campaign_id ? `#${log.campaign_id}` : ''),
+        log.message,
         stLabel,
         log.status === 'sent' ? tr('Đã gửi') : tr('Lỗi'),
-        escapeCSV(log.error || ''),
+        log.error || '',
         fmt(log.sent_at),
-      ].join(',');
+      ]);
     });
-    const csv = [headers.join(','), ...rows].join('\r\n');
+    const csv = [csvLine(headers), ...rows].join('\r\n');
     const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -367,7 +358,7 @@ export default function SendHistoryLog(_props: SendHistoryLogProps) {
                   {/* Message */}
                   <div className="min-w-0">
                     <p className="text-foreground truncate"><StyledLogText log={log} /></p>
-                    {log.error && <p className="text-red-400 text-11 truncate">⚠ {log.error}</p>}
+                    {log.error && <p className="text-red-400 text-11 truncate"><AlertIcon className="size-3 inline-block align-[-0.125em] mr-1" />{log.error}</p>}
                   </div>
                   {/* Campaign */}
                   <span className="text-muted-foreground truncate self-center">

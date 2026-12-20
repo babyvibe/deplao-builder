@@ -3,7 +3,8 @@ import ipc, { buildZaloAuth } from '@/lib/ipc';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { useShallow } from 'zustand/react/shallow';
 import { Spinner } from '@/components/common/PageLoading';
-import { BellIcon, CalendarIcon, CheckIcon, ClockIcon, CloseIcon, LightbulbIcon, PinIcon, StarIcon, TargetIcon } from '@/components/common/icons';
+import { CheckIcon, ClockIcon, CloseIcon } from '@/components/common/icons';
+import { ReminderIcon, REMINDER_EMOJI_CHOICES } from './ReminderIcon';
 import { tr, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { scalePx } from '@/lib/app/uiScale';
@@ -52,16 +53,7 @@ const REPEAT_LABELS: Record<ReminderRepeatMode, string> = {
   [ReminderRepeatMode.Monthly]: tr('Hàng tháng'),
 };
 
-const EMOJI_OPTIONS = [
-  { icon: '⏰', component: <ClockIcon className="w-4 h-4" /> },
-  { icon: '📅', component: <CalendarIcon className="w-4 h-4" /> },
-  { icon: '🔔', component: <BellIcon className="w-4 h-4" /> },
-  { icon: '⭐', component: <StarIcon className="w-4 h-4" /> },
-  { icon: '📌', component: <PinIcon className="w-4 h-4" /> },
-  { icon: '💡', component: <LightbulbIcon className="w-4 h-4" /> },
-  { icon: '🎯', component: <TargetIcon className="w-4 h-4" /> },
-  { icon: '🎉', component: <StarIcon className="w-4 h-4" /> },
-];
+const EMOJI_OPTIONS = REMINDER_EMOJI_CHOICES.map(icon => ({ icon, component: <ReminderIcon emoji={icon} className="w-4 h-4" /> }));
 const COLOR_OPTIONS = [
   { label: tr('Đỏ'),   value: -65536,   hex: '#ff0000' },
   { label: tr('Cam'),  value: -23296,   hex: '#ffa500' },
@@ -542,7 +534,7 @@ export default function ReminderPanel({ threadId, threadType, onClose, anchorRef
                   <div className="pl-3">
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="text-base flex-shrink-0">{r.emoji}</span>
+                        <span className="text-base flex-shrink-0 inline-flex items-center"><ReminderIcon emoji={r.emoji} className="size-4" /></span>
                         <p className="text-sm text-foreground font-medium truncate">{r.params?.title || tr('(Không có tiêu đề)')}</p>
                       </div>
                       <div className="flex gap-1 flex-shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">

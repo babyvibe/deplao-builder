@@ -7,7 +7,7 @@ import ZaloCallService, { type ZaloCallWindowAction } from '../../../src/service
 import DatabaseService from '../../../src/services/database/DatabaseService';
 import EventBroadcaster from '../../../src/services/event/EventBroadcaster';
 import ConnectionManager from '../../../src/utils/connection/ConnectionManager';
-import { zaloVoiceCall } from '../../../src/services/zalo/calls/zaloCallApi';
+import { zaloVoiceCallWithTimeout } from '../../../src/services/zalo/calls/zaloCallApi';
 import { ZALO_CALL_PATHS } from '../../../src/services/zalo/calls/callProtocol';
 import { callRecordingsDir, saveUploadedCallRecording } from '../../../src/services/zalo/calls/callRecording';
 import { proxyToBossWithResult } from '../network/proxyHelper';
@@ -158,7 +158,8 @@ export function registerZaloCallIpc() {
             if (!conn?.api || !conn.connected) return { ok: false, data: null, errorMessage: 'account offline' };
             // `_fromRelayEmployeeId` is stamped by HttpRelayService (the authenticated caller), not sent by the client.
             const employeeId = typeof _fromRelayEmployeeId === 'string' ? _fromRelayEmployeeId : '';
-            const r = await zaloVoiceCall(conn.api, String(apiPath), params && typeof params === 'object' ? params : {});
+            // Time-limited like the Boss's own calls: the employee then hears "Zalo did not answer", not "cannot reach the Boss".
+            const r = await zaloVoiceCallWithTimeout(conn.api, String(apiPath), params && typeof params === 'object' ? params : {});
             if (String(apiPath) === ZALO_CALL_PATHS.requestCall && r.ok) {
                 const callId = Number(r.data?.callId ?? (params as any)?.callId);
                 if (callId > 0) service.noteRemoteCall(String(zaloId), callId, r.data?.fromId, employeeId);

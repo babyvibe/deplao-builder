@@ -18,7 +18,8 @@ import { AccountInfo, useAccountStore } from '@/store/accounts/accountStore';
 import { useChatStore } from '@/store/chat/chatStore';
 import { Spinner } from '@/components/common/PageLoading';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
-import { ArrowLeftIcon, FileTextIcon, ImageIcon, StarIcon, WaveIcon } from '@/components/common/icons';
+import { ArrowLeftIcon, FileTextIcon, ImageIcon, PlayIcon, StarIcon, WaveIcon } from '@/components/common/icons';
+import { PreviewText } from '@/components/chat/messages/PreviewText';
 import ChannelBadge from '../../common/avatars/ChannelBadge';
 import type { Channel } from '@/../configs/channels/channelConfig';
 import {
@@ -92,7 +93,7 @@ function PreviewThumb({ src, video }: { src: string; video?: boolean }) {
         className="max-w-40 max-h-[7.5rem] rounded-lg object-cover border border-border" />
       {video && (
         <span className="absolute inset-0 flex items-center justify-center">
-          <span className="w-8 h-8 rounded-full bg-black/55 flex items-center justify-center text-white text-xs">▶</span>
+          <span className="w-8 h-8 rounded-full bg-black/55 flex items-center justify-center text-white pl-0.5"><PlayIcon className="size-3.5 fill-current" /></span>
         </span>
       )}
     </div>
@@ -256,7 +257,7 @@ export default function StarredMessagesPanel({ accountIds, showChannel, onOpen, 
                           <>
                             <PreviewThumb src={preview.thumb} video={preview.kind === 'video'} />
                             {preview.text && preview.text !== '[Hình ảnh]' && preview.text !== '[Video]' && (
-                              <p className="mt-1 text-sm text-foreground/90 line-clamp-2 whitespace-pre-wrap break-words">{preview.text}</p>
+                              <p className="mt-1 text-sm text-foreground/90 line-clamp-2 whitespace-pre-wrap break-words"><PreviewText text={preview.text} /></p>
                             )}
                           </>
                         ) : preview.kind === 'file' ? (
@@ -268,7 +269,7 @@ export default function StarredMessagesPanel({ accountIds, showChannel, onOpen, 
                           <span className="inline-flex items-center gap-1.5 text-sm text-foreground/90"><WaveIcon className="w-4 h-4" />{preview.text}</span>
                         ) : (
                           <p className={`text-sm line-clamp-3 whitespace-pre-wrap break-words ${preview.kind === 'recalled' ? 'italic text-muted-foreground' : 'text-foreground/90'}`}>
-                            {preview.text}
+                            <PreviewText text={preview.text} />
                           </p>
                         )}
                       </div>

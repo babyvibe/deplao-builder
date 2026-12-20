@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import DataAccessor, { isReadFailure } from '@/lib/data/DataAccessor';
+import { csvLine } from '@/lib/app/csvExport';
 import ipc, { buildZaloAuth } from '@/lib/ipc';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { useAppStore } from '@/store/app/appStore';
@@ -18,7 +19,7 @@ import BulkImportGroupsModal from '@/components/crm/groups/BulkImportGroupsModal
 import { ensureHiddenScanConsent, HiddenScanConsentSwitch } from '@/components/crm/groups/HiddenScanConsentDialog';
 import { syncZaloGroups, MemberPlaceholder, SyncGroupsProgress } from '@/lib/zalo/zaloGroupUtils';
 import { classifyZaloJoinResult } from '@/lib/zalo/zaloJoinGroupResult';
-import { AlertIcon, CheckIcon, SearchIcon } from '@/components/common/icons';
+import { AlertIcon, CheckCircleIcon, CheckIcon, ClockIcon, InfoIcon, SearchIcon, UserPlusIcon, UsersIcon } from '@/components/common/icons';
 import { useGroupMemberSync } from '@/hooks/chat/useGroupMemberSync';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import { groupRoleKind } from '../../../../shared/chat/groupMemberRoles';
@@ -1153,12 +1154,12 @@ function ZaloGroupMembersTab() {
               {/* Benefits grid */}
               <div className="grid grid-cols-3 gap-2">
                 {[
-                  { icon: '🎯', title: tr('Tiết kiệm thời gian'), desc: tr('Không cần tự tìm nhóm, đã có danh sách nhóm chất lượng') },
-                  { icon: '🤝', title: tr('Cùng nhau phát triển'), desc: tr('Chia sẻ nhóm tốt giúp cộng đồng cùng tiếp cận khách hàng') },
-                  { icon: '✅', title: tr('Đảm bảo chất lượng'), desc: tr('Mọi nhóm đều qua kiểm duyệt, không spam không ảo hoặc nhóm ít thành viên') },
+                  { icon: <ClockIcon className="size-[1.125rem]" />, title: tr('Tiết kiệm thời gian'), desc: tr('Không cần tự tìm nhóm, đã có danh sách nhóm chất lượng') },
+                  { icon: <UsersIcon className="size-[1.125rem]" />, title: tr('Cùng nhau phát triển'), desc: tr('Chia sẻ nhóm tốt giúp cộng đồng cùng tiếp cận khách hàng') },
+                  { icon: <CheckCircleIcon className="size-[1.125rem]" />, title: tr('Đảm bảo chất lượng'), desc: tr('Mọi nhóm đều qua kiểm duyệt, không spam không ảo hoặc nhóm ít thành viên') },
                 ].map((b, i) => (
                     <div key={i} className="bg-muted/30 rounded-lg p-2 text-center">
-                      <span className="text-base">{b.icon}</span>
+                      <span className="flex justify-center text-green-400">{b.icon}</span>
                       <p className="text-14 text-foreground font-medium mt-1 leading-tight">{b.title}</p>
                       <p className="text-12 text-muted-foreground mt-0.5 leading-tight">{b.desc}</p>
                     </div>
@@ -1329,23 +1330,15 @@ function ZaloGroupMembersTab() {
               {/* Export member list */}
               {filteredMembers.length > 0 && (
                 <button onClick={() => {
-                  const escapeCSV = (v: any): string => {
-                    const s = String(v ?? '');
-                    // Excel turns long numbers (phone numbers, UIDs) into scientific notation → force them to stay as text
-                    if (/^\d+$/.test(s) && s.length >= 5) return '="' + s + '"';
-                    if (s.includes(',') || s.includes('"') || s.includes('\n') || s.includes('\r'))
-                      return '"' + s.replace(/"/g, '""') + '"';
-                    return s;
-                  };
                   const headers = ['STT', tr('Tên'), 'UID', tr('Số điện thoại'), tr('Vai trò')];
-                  const rows = filteredMembers.map((m, i) => [
+                  const rows = filteredMembers.map((m, i) => csvLine([
                     i + 1,
-                    escapeCSV(m.display_name || ''),
-                    escapeCSV(m.member_id),
-                    escapeCSV(m.phone || ''),
-                    escapeCSV(roleLabel(m.role).text),
-                  ].join(','));
-                  const csv = [headers.join(','), ...rows].join('\r\n');
+                    m.display_name || '',
+                    m.member_id,
+                    m.phone || '',
+                    roleLabel(m.role).text,
+                  ]));
+                  const csv = [csvLine(headers), ...rows].join('\r\n');
                   const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' });
                   const url = URL.createObjectURL(blob);
                   const a = document.createElement('a');
@@ -1696,8 +1689,8 @@ function ZaloGroupMembersTab() {
                 'bg-red-500/10 border-red-500/30 text-red-400'
               }`}>
                 {linkJoinStatus === 'success' && <CheckIcon className="w-3.5 h-3.5 inline" />}
-                {linkJoinStatus === 'pending' && '⏳ '}
-                {linkJoinStatus === 'already' && 'ℹ️ '}
+                {linkJoinStatus === 'pending' && <ClockIcon className="w-3.5 h-3.5 inline" />}
+                {linkJoinStatus === 'already' && <InfoIcon className="w-3.5 h-3.5 inline" />}
                 {linkJoinStatus === 'error' && <AlertIcon className="w-3.5 h-3.5 inline" />}
                 {linkJoinMsg}
               </div>
@@ -1725,7 +1718,7 @@ function ZaloGroupMembersTab() {
                 disabled={linkJoinLoading || !linkScanInput.trim()}
                 title={tr('Yêu cầu tài khoản đang hoạt động tham gia nhóm này')}
                 className="flex-1 py-2 rounded-xl bg-teal-600 text-white text-sm hover:bg-teal-700 disabled:opacity-40 transition-colors flex items-center justify-center gap-1.5 press">
-                {linkJoinLoading ? <>{trx('{{SpinIcon}} Đang join...', { SpinIcon })}</> : tr('🚪 Join nhóm')}
+                {linkJoinLoading ? <>{trx('{{SpinIcon}} Đang join...', { SpinIcon })}</> : <><UserPlusIcon className="size-4" />{tr('Join nhóm')}</>}
               </button>
               {linkScanResult && !linkScanLoading && (
                 <button

@@ -457,7 +457,7 @@ export default function Settings() {
 /** Preview colors of each theme (fixed, so the "Tối" (Dark) card stays dark when the app is light, and vice versa). */
 const THEME_PREVIEW = {
   dark: { bg: '#131518', panel: '#1c1f25', line: '#373f49', primary: '#2f7bff' },
-  light: { bg: '#eceef3', panel: '#ffffff', line: '#dde1e7', primary: '#1f6bf2' },
+  light: { bg: '#e6e9ee', panel: '#f0f2f5', line: '#d6dbe2', primary: '#1f6bf2' },
 } as const;
 
 type ThemePreview = (typeof THEME_PREVIEW)[keyof typeof THEME_PREVIEW];
@@ -722,7 +722,7 @@ function NotificationsPage() {
                 onClick={() => {
                   requestNotificationPermission().then(granted => {
                     if (!granted) { showNotification(tr('Cần cấp quyền thông báo'), 'warning'); return; }
-                    showDesktopNotification('Deplao', tr('Đây là thông báo thử nghiệm 🎉'));
+                    showDesktopNotification('Deplao', tr('Đây là thông báo thử nghiệm'));
                   });
                 }}>
                 {tr('Popup')}

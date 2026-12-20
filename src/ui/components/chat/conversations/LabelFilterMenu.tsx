@@ -1,17 +1,19 @@
 /**
- * Content of the "Nhãn" filter (conversation list tabs), drawn with the form kit: a segmented switch Local / Zalo,
- * the match mode as radio rows, then one checkbox row per label (colour dot + name). The first row "Tất cả ..."
- * clears the filter and carries the check mark while no label is picked. The footer closes the list; only the label
- * list scrolls (the root shrinks inside the popover's max height), so the footer stays visible.
+ * Content of the "Nhãn" filter (conversation list tabs): a segmented switch Local / Zalo, the match mode as radio
+ * rows, then one checkbox row per label (colour dot + name). The first row "Tất cả ..." clears the filter and carries
+ * the check mark while no label is picked. Rows, group titles and text share the sizes of the ⋮ menu next to it
+ * (filterMenuStyles), so both menus read the same. The footer closes the list; only the label list scrolls (the root
+ * shrinks inside the popover's max height), so the footer stays visible.
  * The parent owns the state and the Popover; this component only draws and reports.
  */
 import React from 'react';
 import { cn } from '@/lib/cn';
-import { Button, RadioGroup, SegmentedControl } from '@/components/ui';
-import { ListGroupTitle, LIST_CLASS, ROW_CLASS } from '@/components/ui/select';
+import { Button, SegmentedControl } from '@/components/ui';
+import { LIST_CLASS } from '@/components/ui/select';
 import ChannelBadge from '@/components/common/avatars/ChannelBadge';
 import { CheckIcon, HardDriveIcon, TagIcon } from '@/components/common/icons';
 import { tr } from '../../../../shared/i18n';
+import { FILTER_MENU_CHECK, FILTER_MENU_GROUP, FILTER_MENU_ROW, FILTER_MENU_TITLE } from './filterMenuStyles';
 
 export type LabelFilterSource = 'local' | 'zalo';
 export type LabelFilterMode = 'all' | 'any';
@@ -20,7 +22,6 @@ export interface LabelFilterItem {
   id: number;
   name: string;
   color?: string;
-  emoji?: string;
 }
 
 export interface LabelFilterMenuProps {
@@ -47,7 +48,7 @@ export interface LabelFilterMenuProps {
 
 const FALLBACK_COLOR = '#3b82f6';
 
-/** Arrow keys move between the rows of the list (Tab still leaves it). */
+/** Arrow keys move between the rows (match mode and labels); Tab still leaves the list. */
 function moveRowFocus(event: React.KeyboardEvent<HTMLDivElement>) {
   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
   const rows = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[data-filter-row]'));
@@ -66,7 +67,10 @@ export default function LabelFilterMenu({
 }: LabelFilterMenuProps) {
   const picked = new Set(selectedIds);
   const isZalo = source === 'zalo';
-  const rowClass = cn(ROW_CLASS, 'w-full text-left transition-[background-color] duration-150 hover:bg-muted focus-visible:bg-muted focus-visible:outline-none');
+  const modes: Array<{ value: LabelFilterMode; label: string }> = [
+    { value: 'all', label: tr('Tất cả nhãn đã chọn') },
+    { value: 'any', label: tr('Có chứa 1 trong số nhãn') },
+  ];
 
   return (
     <div className="flex min-h-0 w-[18rem] max-w-full flex-col">
@@ -85,70 +89,88 @@ export default function LabelFilterMenu({
         </div>
       ) : null}
 
-      <ListGroupTitle>{tr('Cách lọc')}</ListGroupTitle>
-      <div className="px-3">
-        <RadioGroup
-          value={mode}
-          onChange={(value) => onModeChange(value as LabelFilterMode)}
-          options={[
-            { value: 'all', label: tr('Tất cả nhãn đã chọn') },
-            { value: 'any', label: tr('Có chứa 1 trong số nhãn') },
-          ]}
-        />
-      </div>
-
-      <div className="flex items-center justify-between gap-2 pr-1.5">
-        <ListGroupTitle>{isZalo ? tr('Nhãn Zalo') : tr('Nhãn Local')}</ListGroupTitle>
-        {isZalo && onSyncZalo ? (
-          <Button variant="link" size="sm" className="mt-1.5" loading={zaloSyncing} onClick={onSyncZalo}>
-            {tr('Cập nhật')}
-          </Button>
-        ) : null}
-      </div>
-
-      <div className={LIST_CLASS} onKeyDown={moveRowFocus}>
-        <button type="button" data-filter-row role="menuitemradio" aria-checked={picked.size === 0} onClick={onShowAll} className={rowClass}>
-          <TagIcon className="size-[1.125rem] shrink-0 text-muted-foreground" />
-          <span className="min-w-0 flex-1 truncate">{isZalo ? tr('Tất cả nhãn Zalo') : tr('Tất cả Nhãn Local')}</span>
-          {picked.size === 0 ? <CheckIcon className="size-4 shrink-0 text-primary" /> : null}
-        </button>
-
-        {labels.length === 0 ? (
-          !isZalo && localLoadFailed ? (
-            <div role="status" className="flex items-center justify-center gap-2 px-3 py-3 text-13 text-muted-foreground">
-              <span>{tr('Không tải được Nhãn Local')}</span>
-              {onRetryLocal ? <Button variant="link" size="sm" onClick={onRetryLocal}>{tr('Thử lại')}</Button> : null}
-            </div>
-          ) : (
-            <p className="px-3 py-3 text-13 text-muted-foreground">{isZalo ? tr('Chưa có nhãn Zalo') : tr('Chưa có Nhãn Local')}</p>
-          )
-        ) : labels.map((label) => {
-          const on = picked.has(label.id);
-          return (
-            <button
-              key={label.id}
-              type="button"
-              data-filter-row
-              role="menuitemcheckbox"
-              aria-checked={on}
-              onClick={() => onToggle(label.id)}
-              className={rowClass}
-            >
-              <span
-                aria-hidden="true"
-                className={cn(
-                  'flex size-[1.125rem] shrink-0 items-center justify-center rounded border-[1.5px] transition-[background-color,border-color] duration-150',
-                  on ? 'border-primary bg-primary text-white' : 'border-border-strong bg-field',
-                )}
+      <div className="flex min-h-0 flex-col" onKeyDown={moveRowFocus}>
+        <div role="presentation" className={FILTER_MENU_TITLE}>{tr('Cách lọc')}</div>
+        <div role="group" aria-label={tr('Cách lọc')}>
+          {modes.map((item) => {
+            const on = mode === item.value;
+            return (
+              <button
+                key={item.value}
+                type="button"
+                data-filter-row
+                role="menuitemradio"
+                aria-checked={on}
+                onClick={() => onModeChange(item.value)}
+                className={FILTER_MENU_ROW}
               >
-                {on ? <CheckIcon className="size-[0.8125rem] [stroke-width:3]" /> : null}
-              </span>
-              <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: label.color || FALLBACK_COLOR }} />
-              {label.emoji ? <span aria-hidden="true" className="shrink-0 text-sm leading-none">{label.emoji}</span> : null}
-              <span className="min-w-0 flex-1 truncate">{label.name}</span>
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    'size-4 shrink-0 rounded-full bg-field transition-[border-color] duration-150',
+                    on ? 'border-[0.3125rem] border-primary' : 'border-[1.5px] border-border-strong',
+                  )}
+                />
+                <span className="min-w-0 flex-1 truncate">{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className={cn(FILTER_MENU_GROUP, 'flex min-h-0 flex-col')}>
+          <div role="presentation" className={cn(FILTER_MENU_TITLE, 'flex items-center justify-between gap-2')}>
+            <span>{isZalo ? tr('Nhãn Zalo') : tr('Nhãn Local')}</span>
+            {isZalo && onSyncZalo ? (
+              <Button variant="link" size="sm" loading={zaloSyncing} onClick={onSyncZalo}>
+                {tr('Cập nhật')}
+              </Button>
+            ) : null}
+          </div>
+
+          <div className={cn(LIST_CLASS, 'gap-0')}>
+            <button type="button" data-filter-row role="menuitemradio" aria-checked={picked.size === 0} onClick={onShowAll} className={FILTER_MENU_ROW}>
+              <TagIcon className="size-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1 truncate">{isZalo ? tr('Tất cả nhãn Zalo') : tr('Tất cả Nhãn Local')}</span>
+              {picked.size === 0 ? <CheckIcon className={FILTER_MENU_CHECK} /> : null}
             </button>
-          );
-        })}
+
+            {labels.length === 0 ? (
+              !isZalo && localLoadFailed ? (
+                <div role="status" className="flex items-center justify-center gap-2 px-3 py-3 text-13 text-muted-foreground">
+                  <span>{tr('Không tải được Nhãn Local')}</span>
+                  {onRetryLocal ? <Button variant="link" size="sm" onClick={onRetryLocal}>{tr('Thử lại')}</Button> : null}
+                </div>
+              ) : (
+                <p className="px-3 py-3 text-13 text-muted-foreground">{isZalo ? tr('Chưa có nhãn Zalo') : tr('Chưa có Nhãn Local')}</p>
+              )
+            ) : labels.map((label) => {
+              const on = picked.has(label.id);
+              return (
+                <button
+                  key={label.id}
+                  type="button"
+                  data-filter-row
+                  role="menuitemcheckbox"
+                  aria-checked={on}
+                  onClick={() => onToggle(label.id)}
+                  className={FILTER_MENU_ROW}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      'flex size-4 shrink-0 items-center justify-center rounded border-[1.5px] transition-[background-color,border-color] duration-150',
+                      on ? 'border-primary bg-primary text-white' : 'border-border-strong bg-field',
+                    )}
+                  >
+                    {on ? <CheckIcon className="size-3 [stroke-width:3]" /> : null}
+                  </span>
+                  <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: label.color || FALLBACK_COLOR }} />
+                  <span className="min-w-0 flex-1 truncate">{label.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </div>
 
       <div className="mt-1.5 flex shrink-0 items-center justify-between gap-2 border-t border-border px-1.5 pb-1 pt-2.5">

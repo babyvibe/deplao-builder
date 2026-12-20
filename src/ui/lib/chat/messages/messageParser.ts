@@ -21,7 +21,7 @@ export function parseTxt(content: string): string {
     if (p === null || p === undefined) return '';
     if (typeof p === 'string') return convertZaloEmojis(p);
     if (typeof p !== 'object') return convertZaloEmojis(String(p));
-    if (p?.action === 'zinstant.bankcard') return tr('🏦 [Tài khoản ngân hàng]');
+    if (p?.action === 'zinstant.bankcard') return tr('[Tài khoản ngân hàng]');
     if (p?.content && typeof p.content === 'string') return convertZaloEmojis(p.content);
     if (p?.msg && typeof p.msg === 'string') return convertZaloEmojis(p.msg);
     if (p?.message && typeof p.message === 'string') return convertZaloEmojis(p.message);
@@ -725,4 +725,32 @@ export function extractMsgText(msg: any): string {
     if (parsed?.title) return `File: ${parsed.title}`;
     return '[Tin nhắn]';
   } catch { return msg.content || '[Tin nhắn]'; }
+}
+
+/**
+ * Text that Sao chép of the right-click menu copies for a message: the stored text (JSON contents: their text field), a
+ * location with its Google Maps link. '' when the message has no content.
+ */
+export function messageCopyText(msg: any): string {
+  const c = msg?.content;
+  if (!c || c === 'null') return '';
+  try {
+    const parsed = JSON.parse(c);
+    if (msg.msg_type === 'chat.location.new') {
+      const params = typeof parsed?.params === 'string' ? JSON.parse(parsed.params) : (parsed?.params || {});
+      const lat = params?.latitude;
+      const lng = params?.longitude;
+      let text = `📍 ${parsed?.description || tr('Vị trí')}`;
+      if (lat && lng) text += `\nhttps://www.google.com/maps?q=${lat},${lng}`;
+      return text;
+    }
+    if (typeof parsed === 'string') return parsed;
+    if (parsed?.msg) return String(parsed.msg);
+    if (parsed?.message) return String(parsed.message);
+    if (parsed?.content && typeof parsed.content === 'string') return parsed.content;
+    if (parsed?.title) return String(parsed.title);
+    return String(c);
+  } catch {
+    return String(c);
+  }
 }

@@ -11,6 +11,7 @@ import { useInAppNotifyStore } from '@/store/chat/inAppNotifyStore';
 import { useAccountStore, type AccountInfo } from '@/store/accounts/accountStore';
 import { useChatStore } from '@/store/chat/chatStore';
 import { CloseIcon } from '@/components/common/icons';
+import { PreviewText } from '@/components/chat/messages/PreviewText';
 import { ChannelBadgeOverlay, FacebookIcon, TelegramIcon, ZaloIcon, WhatsAppIcon, InstagramIcon, MESSENGER_GRADIENT, INSTAGRAM_GRADIENT } from '../avatars/ChannelBadge';
 import { getChannelLabel, resolveAccountChannel, type Channel } from '../../../../configs/channels/channelConfig';
 import { isFacebook, isTelegram, isWhatsApp, isInstagram } from '@/lib/channels/channelHelper';
@@ -87,7 +88,7 @@ export function InAppToastCard({ toast, account, onOpen, onDismiss, onHover }: {
             )}
           </span>
           <span className="mt-0.5 line-clamp-2 break-words text-xs leading-[1.125rem] text-muted-foreground">
-            <span className="pv-name font-medium text-foreground/90">{body.conversation}</span>{body.rest ? <span className="pv-preview">: {body.rest}</span> : ''}
+            <span className="pv-name font-medium text-foreground/90">{body.conversation}</span>{body.rest ? <span className="pv-preview">: <PreviewText text={body.rest} /></span> : ''}
           </span>
         </span>
       </button>
@@ -158,7 +159,9 @@ export default function InAppMessageToasts({ belowFriendRequest = false }: { bel
     <div
       ref={containerRef}
       aria-live="polite"
-      className={`pointer-events-none fixed right-3 z-[9990] flex w-80 max-w-[calc(100vw-1.5rem)] flex-col gap-2 ${belowFriendRequest ? 'top-[16.5rem]' : 'top-11'}`}
+      className="pointer-events-none fixed right-3 z-[9990] flex w-80 max-w-[calc(100vw-1.5rem)] flex-col gap-2"
+      // Under the title bar (or the friend request card), and under the AI send approval cards while some wait (McpApprovalCards).
+      style={{ top: `calc(${belowFriendRequest ? '16.5rem' : '2.75rem'} + var(--mcp-approvals-h, 0rem))` }}
     >
       {toasts.map((toast) => {
         const account = accounts.find((a) => a.zalo_id === toast.accountId || a.facebook_id === toast.accountId);

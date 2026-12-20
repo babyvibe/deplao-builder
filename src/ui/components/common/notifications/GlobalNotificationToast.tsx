@@ -6,6 +6,7 @@
  */
 import { useShallow } from 'zustand/react/shallow';
 import { useAppStore } from '@/store/app/appStore';
+import { AlertIcon, CheckIcon, CloseIcon, InfoIcon } from '@/components/common/icons';
 import { tr } from '../../../../shared/i18n';
 
 export default function GlobalNotificationToast() {
@@ -19,7 +20,7 @@ export default function GlobalNotificationToast() {
       className={`fixed top-6 right-6 z-[10000] max-w-sm w-[calc(100vw-3rem)] cursor-pointer
         flex items-start gap-3 pl-4 pr-3 py-3.5 rounded-2xl shadow-2xl transition-[color,background-color,border-color,box-shadow]
         ${theme === 'light'
-          ? 'bg-white border border-gray-200 shadow-gray-300/50'
+          ? 'bg-popover border border-gray-200 shadow-gray-300/50'
           : 'bg-background border border-border/70 shadow-black/60'
         }`}
       style={{
@@ -33,15 +34,15 @@ export default function GlobalNotificationToast() {
       }}
     >
       {/* Icon badge */}
-      <div className={`flex-shrink-0 w-7 h-7 rounded-full flex items-center justify-center text-sm font-bold mt-0.5
+      <div className={`flex-shrink-0 w-7 h-7 rounded-full flex items-center justify-center mt-0.5
         ${notification.type === 'success' ? 'bg-green-500/15 text-green-500'
         : notification.type === 'error'   ? 'bg-red-500/15 text-red-500'
         : notification.type === 'warning' ? 'bg-amber-500/15 text-amber-500'
         : 'bg-blue-500/15 text-blue-500'}`}>
-        {notification.type === 'success' ? '✓'
-        : notification.type === 'error'   ? '✕'
-        : notification.type === 'warning' ? '!'
-        : 'i'}
+        {notification.type === 'success' ? <CheckIcon className="size-4" />
+        : notification.type === 'error'   ? <CloseIcon className="size-4" />
+        : notification.type === 'warning' ? <AlertIcon className="size-4" />
+        : <InfoIcon className="size-4" />}
       </div>
 
       {/* Text */}

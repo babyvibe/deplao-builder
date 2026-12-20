@@ -170,6 +170,11 @@ export const BOSS_ONLY_CHANNELS: Readonly<Record<string, string>> = Object.freez
   'integration:webhook': 'Trigger workflow trên Boss; payload webhook thô, renderer không nghe → không gửi mọi nhân viên',
   'integration:posWebhook': 'Trigger workflow trên Boss; đơn / khách hàng từ phần mềm bán hàng, renderer không nghe → không gửi mọi nhân viên',
   'crm:tagChanged': 'Thẻ CRM (crm_tags) không còn UI nào hiển thị (Nhãn Local thay thế)',
+  'db:draftChanged': 'Nháp tin nhắn là dữ liệu riêng của từng máy (như Zalo PC): API / MCP ghi nháp vào máy Boss, nhân viên có nháp riêng trên máy mình',
+  'mcp:statusChanged': 'Trạng thái cổng MCP (đang chạy, lỗi cổng, số kết nối) của máy Boss: chỉ trang Kết nối AI trên máy này nghe, máy nhân viên không có trang đó',
+  'mcp:connectionSeen': 'AI agent vừa gọi lần đầu (hoặc đổi tên / phiên bản) vào máy Boss: chỉ trang Kết nối AI trên máy này cập nhật thẻ kết nối',
+  'mcp:approvalRequested': 'Thẻ duyệt tin AI muốn gửi (có cả nội dung tin): người duyệt là chủ máy Boss, không chuyển cho nhân viên',
+  'mcp:approvalResolved': 'Thẻ duyệt tin AI đã xong (đã gửi / từ chối / hết hạn): chỉ để đóng thẻ trên máy Boss',
 });
 
 /** Employee forwards to the renderer: every channel Boss relays or publishes directly (except control commands + Boss address changes). */

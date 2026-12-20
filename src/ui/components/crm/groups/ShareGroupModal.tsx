@@ -6,6 +6,7 @@ import { submitSharedGroup, DEFAULT_CATEGORIES, type SharedGroupCategory } from 
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { Button, Dialog, DialogClose, Input, Textarea } from '@/components/ui';
+import SharedGroupCategoryIcon from './SharedGroupCategoryIcon';
 
 // ─── Icons ──────────────────────────────────────────────────────────────────
 
@@ -201,7 +202,7 @@ export default function ShareGroupModal({
                 </div>
               </div>
               <div className="text-center py-1">
-                <p className="text-xs text-muted-foreground">{tr('Cảm ơn bạn đã đóng góp nhóm cho cộng đồng! 🎉')}</p>
+                <p className="text-xs text-muted-foreground">{tr('Cảm ơn bạn đã đóng góp nhóm cho cộng đồng!')}</p>
                 <p className="text-11 text-subtle-foreground mt-1">{tr('Nhóm sẽ xuất hiện sau khi admin duyệt.')}</p>
               </div>
               <button onClick={onClose}
@@ -276,7 +277,7 @@ export default function ShareGroupModal({
                         ${selectedCategoryId === cat.id
                           ? 'border-green-500 bg-green-500/10 text-foreground'
                           : 'border-input text-muted-foreground hover:border-border-strong'} press`}>
-                      <span className="text-lg block">{cat.icon}</span>
+                      <span className="flex justify-center"><SharedGroupCategoryIcon id={cat.id} className="size-5" /></span>
                       <span className="mt-0.5 block truncate text-9 leading-tight">{cat.name}</span>
                     </button>
                   ))}

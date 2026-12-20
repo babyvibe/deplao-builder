@@ -345,6 +345,11 @@ interface ChatStore {
   clearDraft: (zaloId: string, threadId: string) => void;
   /** Load all drafts for the account from the DB - called on init or when switching account */
   loadDrafts: (zaloId: string) => Promise<void>;
+  /**
+   * A draft written outside the renderer (db:draftChanged: public API, MCP draft_reply): mirror it into `drafts` / `draftTimestamps`.
+   * No DB write (main already saved it), so it is never echoed back. Blank content = the draft was deleted.
+   */
+  applyExternalDraft: (zaloId: string, threadId: string, content: string) => void;
   removeMessage: (zaloId: string, threadId: string, msgId: string) => void;
   /** Remove a message from the chat frame by id; if the thread is unknown → search all chat frames of the account ("Xoá khỏi app" (Delete from app) on another machine). */
   removeMessagesById: (zaloId: string, msgIds: string[], threadId?: string) => void;
@@ -963,6 +968,24 @@ export const useChatStore = create<ChatStore>((set, get) => ({
         draftTimestamps: { ...state.draftTimestamps, ...newTimestamps },
       }));
     } catch { /* ignore */ }
+  },
+
+  applyExternalDraft: (zaloId, threadId, content) => {
+    const key = `${zaloId}_${threadId}`;
+    set((state) => {
+      if (!content.trim()) {
+        // Nothing stored → keep the old object (a new one would redraw the conversation list)
+        if (!(key in state.drafts) && !(key in state.draftTimestamps)) return state;
+        const { [key]: _, ...restDrafts } = state.drafts;
+        const { [key]: __, ...restTs } = state.draftTimestamps;
+        return { drafts: restDrafts, draftTimestamps: restTs };
+      }
+      if (state.drafts[key] === content) return state;
+      return {
+        drafts: { ...state.drafts, [key]: content },
+        draftTimestamps: { ...state.draftTimestamps, [key]: Date.now() },
+      };
+    });
   },
 
   removeMessage: (zaloId, threadId, msgId) => {

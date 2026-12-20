@@ -3,7 +3,7 @@
  *
  * The inline list took a lot of room in the campaign editor, so the labels are only shown once picked
  * (as pills in the trigger) and the picking happens in a popup — the same conversation-detail style rows
- * (colour dot, emoji, name, ✓) the label picker of a conversation uses.
+ * (colour dot, name, ✓) the label picker of a conversation uses.
  *
  * Zalo keeps ONE label per conversation, so the Zalo section is a radio group and the popup says that a
  * chosen Zalo label replaces the existing one.
@@ -32,9 +32,8 @@ interface SuccessLabelPickerProps {
 }
 
 /** One tickable row, styled like the conversation label picker. */
-function LabelRow({ color, emoji, name, active, single, onToggle: onToggleRow }: {
+function LabelRow({ color, name, active, single, onToggle: onToggleRow }: {
   color?: string;
-  emoji?: string;
   name: string;
   active: boolean;
   single?: boolean;
@@ -50,7 +49,6 @@ function LabelRow({ color, emoji, name, active, single, onToggle: onToggleRow }:
         active ? 'bg-blue-600 border-blue-600 text-white' : 'border-border-strong'
       }`}>{active && (single ? '●' : '✓')}</span>
       <span className="w-3 h-3 rounded-full flex-shrink-0" style={{ backgroundColor: color || '#3B82F6' }} />
-      {emoji && <span className="flex-shrink-0">{emoji}</span>}
       <span className="flex-1 truncate">{name}</span>
     </button>
   );
@@ -103,7 +101,7 @@ export function SuccessLabelPickerDialog({
             {localLabels.length === 0
               ? <p className="px-1 py-1.5 text-11 text-subtle-foreground">{tr('Chưa có nhãn Local')}</p>
               : localLabels.map(label => (
-                <LabelRow key={label.id} color={label.color} emoji={label.emoji} name={label.name}
+                <LabelRow key={label.id} color={label.color} name={label.name}
                   active={localIds.includes(Number(label.id))} onToggle={() => toggleLocal(Number(label.id))} />
               ))}
           </div>
@@ -116,7 +114,7 @@ export function SuccessLabelPickerDialog({
               {zaloLabels.length === 0
                 ? <p className="px-1 py-1.5 text-11 text-subtle-foreground">{tr('Chưa tải được nhãn Zalo')}</p>
                 : zaloLabels.map(label => (
-                  <LabelRow key={label.id} color={label.color} emoji={label.emoji} name={label.text} single
+                  <LabelRow key={label.id} color={label.color} name={label.text} single
                     active={zaloIds.includes(Number(label.id))}
                     onToggle={() => onZaloChange(zaloIds.includes(Number(label.id)) ? [] : [Number(label.id)])} />
                 ))}
@@ -148,10 +146,10 @@ export default function SuccessLabelPicker({
   const picked = useMemo(() => {
     const local = localLabels
       .filter(label => localIds.includes(Number(label.id)))
-      .map(label => ({ key: `l${label.id}`, name: label.name, color: label.color, emoji: label.emoji, zalo: false }));
+      .map(label => ({ key: `l${label.id}`, name: label.name, color: label.color, zalo: false }));
     const zalo = supportsZalo
       ? zaloLabels.filter(label => zaloIds.includes(Number(label.id)))
-        .map(label => ({ key: `z${label.id}`, name: label.text, color: label.color, emoji: label.emoji, zalo: true }))
+        .map(label => ({ key: `z${label.id}`, name: label.text, color: label.color, zalo: true }))
       : [];
     return [...local, ...zalo];
   }, [localLabels, zaloLabels, localIds, zaloIds, supportsZalo]);
@@ -172,7 +170,6 @@ export default function SuccessLabelPicker({
               <span key={label.key}
                 className="inline-flex items-center gap-1 rounded-full border border-border px-1.5 py-0.5 text-11 leading-none max-w-[10rem]">
                 <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: label.color || '#3B82F6' }} />
-                {label.emoji && <span className="flex-shrink-0">{label.emoji}</span>}
                 <span className="truncate">{label.name}</span>
                 {label.zalo && <span className="text-9 text-muted-foreground flex-shrink-0">Zalo</span>}
               </span>

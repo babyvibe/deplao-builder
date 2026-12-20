@@ -25,6 +25,23 @@ function isEmployeeMode(): boolean {
 }
 
 /**
+ * A draft written from outside the renderer (public API saveDraft / deleteDraft, MCP draft_reply, plugins: IpcInvoker's event
+ * carries `fromApi`) → tell the renderer, or the message box of the open conversation keeps its old text until it is reopened.
+ * The composer's own saves arrive with a real Electron event and are never echoed back (they would fight the person typing).
+ * Drafts stay on the machine they were written on: the channel is Boss-only in services/socket/relayChannels.ts.
+ * `content` '' = the draft was deleted.
+ */
+function notifyExternalDraftChange(event: any, zaloId: string, threadId: string, content: string): void {
+    if (!event?.fromApi || !zaloId || !threadId) return;
+    try {
+        EventBroadcaster.emit('db:draftChanged', { zaloId, threadId, content });
+    } catch (error: any) {
+        // The draft is already saved: a failed notification must not turn the save into an error
+        Logger.warn(`[databaseIpc] db:draftChanged not delivered: ${error?.message || error}`);
+    }
+}
+
+/**
  * Pauses DB sync to Cloudflare around operations that replace the DB file (dbsync releases the file first, then checks the DB again).
  * If the module cannot be loaded (or sync is off) → run directly.
  */
@@ -195,7 +212,7 @@ export function registerDatabaseIpc() {
         }
     });
 
-    ipcMain.handle('db:getContactsFiltered', async (_event, params: { zaloId: string; channel?: string; search?: string; othersOnly?: boolean; excludeOthers?: boolean; unreadOnly?: boolean; unrepliedOnly?: boolean; fromTs?: number; toTs?: number; contactIds?: string[]; limit?: number; offset?: number }) => {
+    ipcMain.handle('db:getContactsFiltered', async (_event, params: { zaloId: string; channel?: string; search?: string; othersOnly?: boolean; excludeOthers?: boolean; unreadOnly?: boolean; unrepliedOnly?: boolean; fromTs?: number; toTs?: number; notesOnly?: boolean; notesFromTs?: number; notesToTs?: number; contactIds?: string[]; limit?: number; offset?: number }) => {
         try {
             if (isEmployeeMode()) return { success: true, contacts: [] };
             const contacts = await DatabaseService.getInstance().getContactsFilteredAsync(params.zaloId, params);
@@ -1303,6 +1320,7 @@ export function registerDatabaseIpc() {
     ipcMain.handle('db:upsertDraft', async (_event, { zaloId, threadId, content }: { zaloId: string; threadId: string; content: string }) => {
         try {
             DatabaseService.getInstance().upsertDraft(zaloId, threadId, content);
+            notifyExternalDraftChange(_event, zaloId, threadId, String(content ?? ''));
             return { success: true };
         } catch (error: any) { return { success: false, error: error.message }; }
     });
@@ -1310,6 +1328,7 @@ export function registerDatabaseIpc() {
     ipcMain.handle('db:deleteDraft', async (_event, { zaloId, threadId }: { zaloId: string; threadId: string }) => {
         try {
             DatabaseService.getInstance().deleteDraft(zaloId, threadId);
+            notifyExternalDraftChange(_event, zaloId, threadId, '');
             return { success: true };
         } catch (error: any) { return { success: false, error: error.message }; }
     });

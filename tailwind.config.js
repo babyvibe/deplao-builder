@@ -21,7 +21,7 @@ module.exports = {
         popover: token('popover'),
         muted: token('muted'),
         accent: token('accent'),
-        // Translucent in dark (alpha 0.04 from index.css), solid white in light. No <alpha-value>: no bg-field/50 use.
+        // Translucent in dark (alpha 0.04 from index.css), solid off-white in light. No <alpha-value>: no bg-field/50 use.
         field: 'rgb(var(--field) / var(--field-alpha, 1))',
         'secondary-hover': token('secondary-hover'),
         // lines

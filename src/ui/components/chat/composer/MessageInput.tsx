@@ -9,6 +9,7 @@ import {
 import {useChatStore, type MessageItem} from '@/store/chat/chatStore';
 import { useChatDisplayStore } from '@/store/chat/chatDisplayStore';
 import { forgetReplyDraft, getReplyDraft, replyDraftKey, saveReplyDraft } from '@/lib/chat/composer/replyDrafts';
+import { EXTERNAL_DRAFT_EVENT, externalDraftTextForBox, type ExternalDraftDetail } from '@/lib/chat/composer/externalDraft';
 import { isConversationTab } from '@/lib/chat/composer/conversationTab';
 import { openConversation } from '@/lib/chat/conversations/openConversation';
 import { fetchDroppedImages, isImageFile, readDropPayload, type DropPayload } from '@/lib/chat/media/dropFiles';
@@ -54,7 +55,7 @@ import {
   QuickMessageManagerPanel,
 } from './QuickMessageManager';
 import ReminderPanel from '../reminders/ReminderPanel';
-import { matchesShortcut } from '../../common/inputs/LabelEmojiPicker';
+import { matchesShortcut } from '../../common/inputs/KeyboardShortcutInput';
 import { getCapability } from '../../../../configs/channels/channelConfig';
 import { isNonZalo, isTelegramBot, isTelegramUser, isTelegram, isFacebook, isZalo, isWhatsApp, isInstagram, CHANNEL, isTelegramForumGeneral, resolveChannel } from '@/lib/channels/channelHelper';
 import { isTelegramQuotePlaceholder, telegramQuoteMedia } from '@/lib/chat/messages/messageParser';
@@ -85,7 +86,8 @@ import { PIN_ICON_IDS, renderPinIcon } from '@/components/integration/pinIcons';
 import { isShipCustomerOrdersPin, ShipOrdersPinCount } from '@/components/integration/nhanhship/customer/ShipOrdersCount';
 import { TelegramMediaPicker, lastTelegramPickerTab } from '../telegram/stickers/TelegramMediaPicker';
 import { sendTelegramStickerItem, type TelegramStickerItem } from '@/lib/chat/telegram/telegramStickerStore';
-import { AlertIcon, AwardIcon, BellIcon, BookmarkIcon, BotIcon, ChartIcon, ChatIcon, CheckIcon, ClipboardListIcon, ClockIcon, CreditCardIcon, DollarIcon, EditIcon, FileTextIcon, FolderIcon, GiftIcon, GlobeIcon, ImageIcon, KeyIcon, LightbulbIcon, LightningIcon, LinkIcon, PackageIcon, PinIcon, PluginIcon, RefreshIcon, SearchIcon, SettingsIcon, ShoppingCartIcon, SmartphoneIcon, SmileIcon, SparklesIcon, StarIcon, StoreIcon, TagIcon, TargetIcon, TrashIcon, TrendingUpIcon, TruckIcon, UserIcon } from '@/components/common/icons';
+import { AlertIcon, AwardIcon, BellIcon, BookmarkIcon, BotIcon, ChartIcon, ChatIcon, CheckIcon, ClipboardListIcon, ClockIcon, CreditCardIcon, DollarIcon, EditIcon, FileTextIcon, FolderIcon, GiftIcon, GlobeIcon, ImageIcon, KeyIcon, LightbulbIcon, LightningIcon, LinkIcon, PackageIcon, PinIcon, PluginIcon, RefreshIcon, SearchIcon, SettingsIcon, ShoppingCartIcon, SmartphoneIcon, SmileIcon, SparklesIcon, StarIcon, StickerIcon, StoreIcon, TagIcon, TargetIcon, ThumbsUpIcon, TrashIcon, TrendingUpIcon, TruckIcon, UserIcon } from '@/components/common/icons';
+import { PreviewText } from '@/components/chat/messages/PreviewText';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
 import { ComposerTargetContext } from './composerTarget';
 import { tr } from '../../../../shared/i18n';
@@ -1186,7 +1188,7 @@ export default function MessageInput() {
           const exists = threadLocalLabelIds.has(label.id);
           const action = exists ? tr('Gỡ') : tr('Gắn');
           handleToggleLocalLabel(label).then((toggled) => {
-            if (toggled) showNotification(tr('{{action}} nhãn "{{v1}} {{name}}" thành công', { action, v1: label.emoji || '', name: label.name }), 'success');
+            if (toggled) showNotification(tr('{{action}} nhãn "{{name}}" thành công', { action, name: label.name }), 'success');
           });
           return;
         }
@@ -1278,6 +1280,43 @@ export default function MessageInput() {
     // remove the trailing newline at the end (contenteditable often adds a final <br>)
     return result.replace(/\n$/, '');
   };
+
+  // A draft written from outside the renderer (public API saveDraft / deleteDraft, MCP draft_reply) for THIS conversation: shown at once.
+  // The store already has it (useZaloEvents → applyDraftChanged), so it is also restored when the conversation is reopened. The box is
+  // only swapped when it is empty or still shows the draft the store held before; anything else is the person's text and stays
+  // (lib/chat/composer/externalDraft). Not an input event: no autosave, and no "typing" signal sent to the other person.
+  useEffect(() => {
+    const onExternalDraft = (e: Event) => {
+      const detail = (e as CustomEvent<ExternalDraftDetail>).detail;
+      const el = textareaRef.current;
+      if (!detail || !el) return;
+      const next = externalDraftTextForBox(detail, {
+        ...draftTargetRef.current,
+        boxText: getPlainText(el),
+        editing: !!useChatStore.getState().editingMsg,
+      });
+      if (next === null) return;
+      // The box now shows the stored draft: a pending autosave of the old text must not overwrite or delete it
+      if (draftSaveTimerRef.current) { clearTimeout(draftSaveTimerRef.current); draftSaveTimerRef.current = null; }
+      el.innerText = next;
+      setText(next);
+      prevTextRef.current = next;
+      setMentions([]);
+      setFmtRanges([]);
+      setActiveFmts(new Set());
+      // The caret follows the new text only when the box already has focus: never pull focus away from another field
+      if (document.activeElement === el) {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        range.collapse(false);
+        const sel = window.getSelection();
+        sel?.removeAllRanges();
+        sel?.addRange(range);
+      }
+    };
+    window.addEventListener(EXTERNAL_DRAFT_EVENT, onExternalDraft);
+    return () => window.removeEventListener(EXTERNAL_DRAFT_EVENT, onExternalDraft);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * Get the cursor (caret) position in the equivalent plain text
@@ -3710,7 +3749,7 @@ export default function MessageInput() {
           <div className="flex-1 border-l-2 border-blue-500 pl-2 min-w-0 flex items-center gap-2">
             <div className="flex-1 min-w-0">
               <p className="text-xs text-blue-400 font-medium">{tr('Trả lời')}</p>
-              <p className="pv-message text-xs text-muted-foreground truncate">{parseReplyContent(replyTo.content, replyTo.msg_type, replyTo.channel, replyTo.attachments)}</p>
+              <p className="pv-message text-xs text-muted-foreground truncate"><PreviewText text={parseReplyContent(replyTo.content, replyTo.msg_type, replyTo.channel, replyTo.attachments)} /></p>
             </div>
             {isVideoType(replyTo.msg_type) ? (() => {
               const thumb = pickGalleryThumb(replyTo);
@@ -3796,9 +3835,6 @@ export default function MessageInput() {
                 }}
                 title={active ? tr('✓ {{name}} - nhấn để gỡ', { name: label.name }) : tr('Gắn nhãn "{{name}}"', { name: label.name })}
               >
-                {label.emoji ? (
-                  <span className="text-xs leading-none">{label.emoji}</span>
-                ) : ''}
                 {/* Attached = the solid colour; no extra check mark after the name. */}
                 <span className="leading-none">{label.name}</span>
               </button>
@@ -3850,7 +3886,7 @@ export default function MessageInput() {
             }
           }}
         >
-          <span className="text-10 text-muted-foreground flex-shrink-0 mr-0.5">🎭</span>
+          <StickerIcon className="size-4 text-muted-foreground flex-shrink-0 mr-0.5" />
           {inlineStickerSuggestions.map((s: any) => (
             <button
               key={s.id}
@@ -3867,7 +3903,7 @@ export default function MessageInput() {
                   onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
                 />
               ) : (
-                <span className="text-xl">🎭</span>
+                <StickerIcon className="size-6 text-muted-foreground" />
               )}
             </button>
           ))}
@@ -4386,10 +4422,11 @@ export default function MessageInput() {
           <button
             onClick={handleSendLike}
             disabled={sending}
-            className="flex-shrink-0 w-9 h-9 rounded-lg hover:bg-muted flex items-center justify-center text-blue-400 hover:text-blue-300 transition-colors text-xl press-sm"
+            className="flex-shrink-0 w-9 h-9 rounded-lg hover:bg-muted flex items-center justify-center text-primary transition-colors press-sm"
             title={tr('Gửi 👍')}
+            aria-label={tr('Gửi 👍')}
           >
-            👍
+            <ThumbsUpIcon className="size-[1.375rem]" />
           </button>
         )}
       </div>
@@ -4784,7 +4821,7 @@ function StickerPicker({
             </div>
           ) : searchResults.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-8 text-muted-foreground text-xs">
-              {tr('😕 Không tìm thấy sticker')}
+              {tr('Không tìm thấy sticker')}
             </div>
           ) : (
             <>
@@ -4802,7 +4839,8 @@ function StickerPicker({
         <div className="flex-1 overflow-y-auto px-2 pb-2">
           {recentStickers.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-8 text-muted-foreground text-xs text-center">
-              {trx('<0>🎭</0>Chưa có sticker nào gần đây<1/>Hãy tìm kiếm hoặc mở kho sticker', { 0: <span className="text-3xl mb-2" />, 1: <br/> })}
+              <StickerIcon className="size-8 mb-2 opacity-60" />
+              {trx('Chưa có sticker nào gần đây<0/>Hãy tìm kiếm hoặc mở kho sticker', { 0: <br/> })}
             </div>
           ) : (
             <>
@@ -4863,7 +4901,7 @@ function StickerItem({ sticker, onSelect }: { sticker: StickerDetail; onSelect: 
           onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
         />
       ) : (
-        <span className="text-2xl">🎭</span>
+        <StickerIcon className="size-7 text-muted-foreground" />
       )}
     </button>
   );

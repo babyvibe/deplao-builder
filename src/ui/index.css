@@ -94,24 +94,25 @@ html[data-theme="dark"] {
 html[data-theme="light"] {
   color-scheme: light;
 
-  /* surfaces */
-  --background: 236 238 243;       /* #eceef3 page / chat area */
-  --card: 255 255 255;             /* panels, list rows */
+  /* surfaces: no pure white on large areas (glare on big bright screens). Tone steps like Material 3 and
+     Windows 11 Fluent, with a cool tint for the blue brand: page L*92, panels L*95, floating surfaces L*97. */
+  --background: 230 233 238;       /* #e6e9ee page / chat area */
+  --card: 240 242 245;             /* #f0f2f5 panels, list rows */
   --card-shadow: 0 1px 2px rgb(15 31 61 / 0.06), 0 4px 12px -2px rgb(15 31 61 / 0.1); /* raised cards on the grey page in light */
-  --popover: 255 255 255;
-  --muted: 242 243 246;            /* #f2f3f6 inputs, subtle fills, row hover */
-  --accent: 227 230 236;           /* #e3e6ec stronger fill */
-  --field: 255 255 255;            /* control background: solid white */
+  --popover: 246 247 249;          /* #f6f7f9 menus, dialogs float a step above cards */
+  --muted: 234 237 241;            /* #eaedf1 subtle fills, row hover (between page and card) */
+  --accent: 220 224 231;           /* #dce0e7 stronger fill */
+  --field: 246 247 249;            /* #f6f7f9 control background, a step above the card */
   --field-alpha: 1;
-  --secondary-hover: 214 218 226;  /* #d6dae2 hover of secondary / cancel buttons */
+  --secondary-hover: 207 212 221;  /* #cfd4dd hover of secondary / cancel buttons */
 
-  --border: 221 225 231;           /* #dde1e7 */
-  --input: 201 205 214;            /* #c9cdd6 */
-  --border-strong: 178 184 196;    /* #b2b8c4 */
+  --border: 214 219 226;           /* #d6dbe2 */
+  --input: 193 199 209;            /* #c1c7d1 */
+  --border-strong: 170 177 190;    /* #aab1be */
 
   --foreground: 15 31 61;          /* #0f1f3d */
-  --muted-foreground: 92 107 132;  /* #5c6b84 */
-  --subtle-foreground: 122 136 158;/* #7a889e */
+  --muted-foreground: 83 97 122;   /* #53617a, 4.5:1 or more on every light surface (WCAG AA) */
+  --subtle-foreground: 109 122 144;/* #6d7a90 placeholder, timestamps */
 
   --primary: 31 107 242;           /* #1f6bf2 */
   --primary-hover: 21 87 214;      /* #1557d6 */
@@ -124,11 +125,11 @@ html[data-theme="light"] {
   --ring: 31 107 242;
 
   /* chat */
-  --bubble-in: 255 255 255;        /* incoming message = white */
-  --bubble-in-border: 227 230 235; /* #e3e6eb */
-  --bubble-out: 228 239 253;       /* #e4effd outgoing message */
-  --bubble-out-border: 197 220 250;/* #c5dcfa */
-  --selected: 228 239 253;         /* #e4effd active conversation row */
+  --bubble-in: 246 247 249;        /* #f6f7f9 incoming message */
+  --bubble-in-border: 219 223 229; /* #dbdfe5 */
+  --bubble-out: 219 231 250;       /* #dbe7fa outgoing message */
+  --bubble-out-border: 189 212 246;/* #bdd4f6 */
+  --selected: 219 231 250;         /* #dbe7fa active conversation row */
 
   /* Peer colours — giao diện sáng (đậm hơn để đọc được trên nền trắng) */
   --chat-peer-0: 204 80 73;        /* #cc5049 */
@@ -141,8 +142,8 @@ html[data-theme="light"] {
   --chat-rank: 46 140 64;          /* #2e8c40 */
 
   /* app frame (rail): pale blue-grey, solid blue selected tile */
-  --sidebar: 238 242 249;          /* #eef2f9 */
-  --sidebar-hover: 226 232 243;    /* #e2e8f3 */
+  --sidebar: 231 235 242;          /* #e7ebf2 */
+  --sidebar-hover: 219 225 236;    /* #dbe1ec */
   --sidebar-active: 31 107 242;    /* = primary */
   --sidebar-foreground: 15 31 61;  /* dark icons at rest (use /70) */
   --sidebar-active-foreground: 255 255 255;
@@ -903,7 +904,7 @@ html[data-theme="light"] .text-white.hover\:bg-sky-700:hover { background-color:
 html[data-theme="light"] {
   --wf-canvas: #f3f1ec;
   --wf-dot: #d3ccbf;
-  --wf-card: #ffffff;
+  --wf-card: #fbfaf8;            /* off-white like the app surfaces, no pure white */
   --wf-card-border: #e5dfd5;
   --wf-card-border-strong: #d0c7b9;
   --wf-card-shadow: 0 1px 2px rgba(41, 37, 36, 0.06), 0 8px 20px -12px rgba(41, 37, 36, 0.22);
@@ -913,10 +914,10 @@ html[data-theme="light"] {
   --wf-text-2: #44403c;
   --wf-muted: #78716c;
   --wf-faint: #a39b93;
-  --wf-panel: #ffffff;
+  --wf-panel: #f6f5f2;
   --wf-panel-border: #e5dfd5;
-  --wf-section: #faf8f5;
-  --wf-input: #ffffff;
+  --wf-section: #f1efea;          /* a step below the panel */
+  --wf-input: #fbfaf8;
   --wf-input-border: #dcd5ca;
   --wf-input-border-hover: #c8bfb1;
   --wf-focus: #2563eb;

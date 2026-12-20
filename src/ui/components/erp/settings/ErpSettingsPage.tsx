@@ -9,7 +9,7 @@ import ErpZaloNotifySettings from './ErpZaloNotifySettings';
 export default function ErpSettingsPage() {
   return (
     <div className="h-full overflow-auto bg-background">
-      <div className="mx-auto max-w-3xl space-y-6 p-6">
+      <div className="space-y-6 p-6">
         <div className="flex items-center gap-3">
           <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-primary"><SettingsIcon className="size-4" /></span>
           <div className="min-w-0">

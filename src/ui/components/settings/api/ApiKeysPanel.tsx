@@ -10,13 +10,13 @@ import { Spinner } from '@/components/common/PageLoading';
 import { KeyIcon, PlusIcon } from '@/components/common/icons';
 import type { AccountInfo } from '@/store/accounts/accountStore';
 import { AccountPicker, Badge, btn, ErrorBox, Field, fmtAgo, fmtTime, OneTimeSecret, Section } from './apiUi';
-import { tr } from '../../../../shared/i18n';
+import { tr, trc } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { Button, Checkbox, Dialog, DialogBody, DialogClose, DialogFooter, DialogHeader, DialogTitle, Input, NumberInput, Select, Textarea } from '@/components/ui';
 
 const ERP_ROLES: Array<{ id: ApiKeyRecord['erp_role']; label: string }> = [
   { id: 'member', label: tr('Thành viên') },
-  { id: 'manager', label: tr('Quản lý') },
+  { id: 'manager', label: trc('vai trò ERP', 'Quản lý') },
   { id: 'admin', label: tr('Quản trị') },
   { id: 'owner', label: tr('Chủ') },
   { id: 'guest', label: tr('Khách') },

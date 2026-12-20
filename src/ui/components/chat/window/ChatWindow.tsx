@@ -74,7 +74,7 @@ export default function ChatWindow() {
   // read it from this ref
   list.hasNewerRef.current = hasNewer;
 
-  // Task management: "Thêm vào lịch" (Add to calendar) / "Lưu vào ghi chú" (Save to notes) from a message (right-click a message, or select several messages)
+  // Task management: "Thêm vào lịch" (Add to calendar) / "Lưu vào ghi chú công việc" (Save to work notes) from a message (right-click a message, or select several messages)
   const erpAccess = useQuickErpAccess();
   // Reaction bar: hold the mouse 300 ms on the newly opened button (a quick pass over it does not open it); a click opens it at once, leaving closes it after a delay
   // 250 ms: shared with the comment part of channel posts (MessageReactionCorner)
@@ -274,8 +274,9 @@ export default function ChatWindow() {
       {/* Avoids a "double flash" caused by the container mounting / unmounting when switching threads */}
       {activeAccountId && activeThreadId && (
       // chat-scroll-area: the wallpaper of Cài đặt → Hội thoại (index.css [data-chat-wallpaper]) paints here.
-      // Copying text selected over several messages: only what they say, one message per line (lib/chat/messages/messageSelectionCopy)
-      <div ref={messagesContainerRef} className="chat-scroll-area flex-1 overflow-y-auto [overflow-anchor:auto] relative" style={{ willChange: 'scroll-position' }}
+      // Copying text selected over several messages: only what they say, one message per line (lib/chat/messages/messageSelectionCopy);
+      // data-message-list: where the right-click Sao chép looks for the selection
+      <div ref={messagesContainerRef} data-message-list="" className="chat-scroll-area flex-1 overflow-y-auto [overflow-anchor:auto] relative" style={{ willChange: 'scroll-position' }}
         onCopy={copyMessagesSelection}>
         <StickyDayPill containerRef={messagesContainerRef} />
         {/* "Đang tải..." (Loading...) layer when opening a conversation: z-30, above the reaction chip / 👍 button (z-20), the sticky date label (z-20) and the scroll-down button

@@ -25,7 +25,7 @@ export function SecurityPanel() {
       <Card>
         <SectionTitle>{trx('<0/> Dữ liệu & phiên đăng nhập', { 0: <LockIcon className="w-4 h-4 inline" /> })}</SectionTitle>
         <Paragraph>
-          {tr('Deplao chạy và lưu dữ liệu ngay trên máy tính của bạn. Đám mây, Public API hay kết nối nhân viên đều là tuỳ chọn, chỉ hoạt động khi bạn tự bật.')}
+          {tr('Deplao chạy và lưu dữ liệu ngay trên máy tính của bạn. Đám mây, Public API, Kết nối AI Agent (MCP) hay kết nối nhân viên đều là tuỳ chọn, chỉ hoạt động khi bạn tự bật.')}
         </Paragraph>
         <BulletList items={[
           tr('<strong class="text-foreground">Lưu trên máy:</strong> tin nhắn, danh bạ, CRM, cài đặt và ảnh / video / file đều nằm trong thư mục dữ liệu trên máy (xem đường dẫn ở Cài đặt → Lưu trữ).'),
@@ -59,6 +59,7 @@ export function SecurityPanel() {
           tr('<strong class="text-foreground">Public API tắt sẵn:</strong> chỉ hoạt động khi bạn bật server ở Công cụ → Ứng dụng, API &amp; Webhook → API và tự tạo API key. Mỗi key giới hạn theo quyền, tài khoản được dùng, IP được phép và hạn dùng; key chỉ hiện một lần lúc tạo, có nút <em>Thu hồi tất cả API key</em>.'),
           tr('<strong class="text-foreground">Quyền "admin"</strong> của API key bao gồm mọi quyền khác (kể cả quản lý nhân viên và cài đặt) - chỉ cấp cho hệ thống bạn hoàn toàn tin tưởng.'),
           tr('<strong class="text-foreground">Ứng dụng (plugin):</strong> bạn duyệt danh sách quyền trước khi cài; ứng dụng chỉ gọi được những thao tác đã duyệt, trên các tài khoản được cấp.'),
+          tr('<strong class="text-foreground">Kết nối AI Agent (MCP) tắt sẵn:</strong> bật ở Công cụ → Kết nối AI Agent (MCP). Mỗi AI agent một token riêng, chỉ thấy tài khoản và nhóm công cụ bạn chọn; bạn chọn AI gửi tin luôn hay chờ bạn duyệt từng tin. Tin nhắn agent đọc được sẽ đi tới nhà cung cấp AI bạn chọn.'),
         ]} />
       </Card>
 

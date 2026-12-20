@@ -16,6 +16,8 @@ import {
 import { CAMPAIGN_MIN_CONTACT_DELAY_SECONDS, effectiveContactDelayRange } from '../../../shared/crm/campaignDelay';
 import { partialFailureOf } from '../../../shared/crm/campaignOutcome';
 import { campaignFlag } from '../../../shared/crm/campaignAutoStop';
+import { csvCell, csvLine } from '../app/csvExport';
+import { recipientMessageOf } from '../../../shared/crm/campaignRecipientMessage';
 import {
   matchesEngagementFilter,
   type EngagementFilter,
@@ -400,9 +402,18 @@ export interface CampaignContactRow {
   contact_id: string;
   display_name?: string;
   phone?: string;
+  /** Own message of this recipient (API / MCP): sent instead of the text of the campaign content. */
+  custom_message?: string;
   status: string;
   sent_at?: number;
   error?: string;
+}
+
+/** How many recipients have their own message. */
+export function countOwnMessages(contacts: readonly CampaignContactRow[]): number {
+  let count = 0;
+  for (const contact of contacts) if (recipientMessageOf(contact)) count++;
+  return count;
 }
 
 export interface CampaignContactStats {
@@ -523,22 +534,19 @@ export function filterCampaignContacts<T extends CampaignContactRow>(
     if (filter === 'partial' && !partialFailureOf(contact)) return false;
     if (filter === 'waiting' && status !== 'pending' && status !== 'sending') return false;
     if (!needle) return true;
-    return foldSearchText(`${contact.display_name || ''} ${contact.contact_id || ''} ${contact.phone || ''}`).includes(needle);
+    return foldSearchText(`${contact.display_name || ''} ${contact.contact_id || ''} ${contact.phone || ''} ${contact.custom_message || ''}`).includes(needle);
   });
 }
 
-function csvCell(value: unknown): string {
-  const text = String(value ?? '');
-  // Excel turns long digit strings (phone, UID) into scientific notation → force text.
-  if (/^\d+$/.test(text) && text.length >= 5) return `="${text}"`;
-  if (/[",\r\n]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
-  return text;
-}
-
-/** CSV with a UTF-8 BOM-less body (the caller prepends the BOM for Excel). `engagement`: adds an "Hiệu quả" (Effect) column. */
+/**
+ * CSV with a UTF-8 BOM-less body (the caller prepends the BOM for Excel). `engagement`: adds an "Hiệu quả" (Effect) column;
+ * recipients with their own message add a "Nội dung riêng" (Own message) column.
+ */
 export function buildCampaignContactsCsv(contacts: readonly CampaignContactRow[], engagement?: CampaignEngagementView | null): string {
   const header = ['STT', tr('Tên'), 'UID', tr('Số điện thoại'), tr('Trạng thái'), tr('Thời gian gửi'), tr('Lỗi')];
   if (engagement) header.push(tr('Hiệu quả'));
+  const ownMessages = countOwnMessages(contacts) > 0;
+  if (ownMessages) header.push(tr('Nội dung riêng'));
   const rows = contacts.map((contact, index) => {
     const cells = [
       index + 1,
@@ -554,7 +562,8 @@ export function buildCampaignContactsCsv(contacts: readonly CampaignContactRow[]
       const level = sent ? engagementLevelOf(engagement.byContact.get(String(contact.contact_id))) : null;
       cells.push(csvCell(level ? ENGAGEMENT_LEVEL_META[level].label : sent ? CONTACT_STATUS_META.sent.label : ''));
     }
+    if (ownMessages) cells.push(csvCell(recipientMessageOf(contact)));
     return cells.join(',');
   });
-  return [header.join(','), ...rows].join('\r\n');
+  return [csvLine(header), ...rows].join('\r\n');
 }

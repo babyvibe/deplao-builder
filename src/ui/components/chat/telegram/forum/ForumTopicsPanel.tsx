@@ -13,6 +13,7 @@ import { cn } from '@/lib/cn';
 import { Button, Dialog, DialogBody, DialogClose, DialogFooter, DialogHeader, DialogTitle, FormField, Input } from '@/components/ui';
 import { Spinner } from '@/components/common/PageLoading';
 import { BellOffIcon, LockIcon } from '@/components/common/icons';
+import { PreviewText } from '../../messages/PreviewText';
 import { ForumTopicIcon } from './ForumTopicIcon';
 import {
   forumTopicHasId,
@@ -328,7 +329,7 @@ export default function ForumTopicsPanel({ accountId, chatId, chatName, activeTo
                   <div className="flex items-center gap-1 mt-0.5">
                     <span className="flex-1 min-w-0 truncate text-sm text-muted-foreground">
                       {sender && <span className="text-foreground/80">{sender}: </span>}
-                      {topic.lastMessageText || ''}
+                      {topic.lastMessageText ? <PreviewText text={topic.lastMessageText} /> : ''}
                     </span>
                     {hasMention && (
                       <span className="flex-shrink-0 bg-primary text-primary-foreground text-11 font-bold rounded-full w-[1.125rem] h-[1.125rem] flex items-center justify-center">@</span>

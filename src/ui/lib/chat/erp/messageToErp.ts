@@ -1,5 +1,5 @@
 /**
- * Message → appointment / note of Task management (ERP): right-click a message → "Thêm vào lịch" (Add to calendar) / "Lưu vào ghi chú" (Save to note), select
+ * Message → appointment / note of Task management (ERP): right-click a message → "Thêm vào lịch" (Add to calendar) / "Lưu vào ghi chú công việc" (Save to a work note), select
  * several messages and click in the bar below, or the "Tạo lịch hẹn" (Create appointment) button right under a message with an upcoming date and time. The data pre-fills
  * QuickEventDialog / QuickNoteDialog: the title comes from the message (date and time removed, filler words dropped), the date and time are read from the message
  * (lib/chat/erp/viDateTime, counted from the moment the message was sent: "mai 9h" (tomorrow 9h) in yesterday's message is 9:00 today), the note = the message content with

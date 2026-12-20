@@ -39,6 +39,30 @@ export type ZaloCallEndReason =
     | 'account_offline'
     | 'failed';
 
+/**
+ * Why Zalo gave no call (`call_refused`, or `request_refused` for the `host_*` ones), for the end text and diagnostics:
+ * - `zalo_error`: Zalo answered with an error or a non-zero status (`errorCode` holds it);
+ * - `no_relay`: Zalo answered without call servers or session, so it opens no call now;
+ * - `no_response`: the request got no answer from Zalo (network, timeout);
+ * - `host_offline`: employee machine, the account's Zalo session is offline on the Boss machine;
+ * - `host_unreachable`: employee machine, the Boss machine did not answer;
+ * - `host_refused`: employee machine, the Boss machine refused the request (access, old version).
+ */
+export type ZaloCallRefusal = 'zalo_error' | 'no_relay' | 'no_response' | 'host_offline' | 'host_unreachable' | 'host_refused';
+
+/**
+ * The first name worth showing for the call peer. Deplao keeps placeholder contact rows whose name is just the Zalo id
+ * (an employee machine's own database is full of them), and the chat header falls back to the id: neither is a name.
+ */
+export function callPeerName(peerId: string, ...names: Array<string | null | undefined>): string {
+    const id = String(peerId || '').trim();
+    for (const name of names) {
+        const text = String(name ?? '').trim();
+        if (text && text !== id) return text;
+    }
+    return '';
+}
+
 export interface ZaloCallView {
     callId: number;
     /** The Deplao account (Zalo id) the call goes through, and its name. */
@@ -61,6 +85,8 @@ export interface ZaloCallView {
     endReason: ZaloCallEndReason | null;
     /** Zalo's error code when it refused the call. */
     errorCode: string | null;
+    /** Why the call could not start (see ZaloCallRefusal). */
+    refusal?: ZaloCallRefusal | null;
     /** The call window should hold the microphone open (outgoing from the start, incoming once accepted). */
     micWanted: boolean;
     /** Settings → Cuộc gọi: what the call window does about recording (main fills this in, optional for old rows). */

@@ -175,12 +175,13 @@ export function useMessageActions(deps: {
       // process saves the official counts from the send result. It does not add into the DB the way Zalo does (it used to add onto a message
       // with the same ID in another conversation → "1 đống icon" (a pile of icons)).
       const isTelegramUserMsg = ch === 'telegram_user';
-      // Telegram (user and bot), Messenger: one reaction per person, a new one REPLACES it; Zalo: every tap adds +1
-      const replacesOwn = isTelegramUserMsg || ch === 'telegram_bot' || isFacebook(ch) || isInstagram(ch);
+      // Telegram (user and bot), Messenger, Instagram, WhatsApp: one reaction per person, a new one REPLACES it; Zalo: every tap adds +1
+      const replacesOwn = isTelegramUserMsg || ch === 'telegram_bot' || isFacebook(ch) || isInstagram(ch) || isWhatsApp(ch);
       useChatStore.getState().updateMessageReaction(accId, msg.thread_id, msg.msg_id, accId, emoji, replacesOwn ? 'set' : 'accumulate');
 
-      // Instagram: the main process saves it (one per person, the removal needs the stored reaction) and sends the result back
-      if (!isTelegramUserMsg && !isInstagram(ch)) {
+      // Instagram, WhatsApp: the main process saves it once the platform took it (one per person; Instagram's removal needs the stored
+      // reaction) and sends the result back. Saving it here as well added +1 on top of that copy.
+      if (!isTelegramUserMsg && !isInstagram(ch) && !isWhatsApp(ch)) {
         // Persist the reaction to the DB immediately (so it survives a conversation switch); the Zalo echo of this click is ignored
         markLocalReaction(accId, msg.msg_id, emoji);
         const save = (value: string) =>
@@ -225,8 +226,8 @@ export function useMessageActions(deps: {
       const previousOwn = isFacebook(ch) ? ownReactionOf(msg, accId) : '';
       useChatStore.getState().updateMessageReaction(accId, msg.thread_id, msg.msg_id, accId, '');
       // Always save the removal (it used to be skipped, so reopening the conversation brought the reaction back). A repeated removal with the Zalo echo is harmless.
-      // Telegram: the main process saves the official counts from the send result. Instagram: the main process saves it too.
-      if (ch !== 'telegram_user' && !isInstagram(ch)) {
+      // Telegram: the main process saves the official counts from the send result. Instagram, WhatsApp: the main process saves it too.
+      if (ch !== 'telegram_user' && !isInstagram(ch) && !isWhatsApp(ch)) {
         DataAccessor.updateReaction?.({ zaloId: accId, msgId: msg.msg_id, threadId: msg.thread_id, userId: accId, emoji: '' }).catch(() => {});
       }
 

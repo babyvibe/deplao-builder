@@ -75,6 +75,8 @@ export interface CRMCampaignContact {
     display_name?: string;
     avatar?: string;
     phone?: string;
+    /** The recipient's own message (API / MCP): replaces the text of the campaign content for this person. */
+    custom_message?: string;
     status: CRMContactStatus;
     sent_at?: number;
     retry_count?: number;

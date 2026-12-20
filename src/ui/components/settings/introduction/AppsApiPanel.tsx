@@ -114,6 +114,7 @@ export function AppsApiPanel() {
           tr('{{v1}}, cổng mặc định {{v2}} (chung server với kết nối nhân viên). {{v3}} cho tới khi bạn bật; mọi lời gọi đều cần API key do bạn tạo.', { v1: bold(tr('Chạy ngay trên máy cài Deplao')), v2: mono('9900'), v3: bold(tr('Mặc định tắt')) }),
           tr('{{v1}} tin gửi bằng API vẫn hiện trong khung chat, được lưu và kích hoạt workflow như khi bạn tự gửi.', { v1: bold(tr('Đi đúng luồng của app:')) }),
           tr('Gửi key trong header {{v1}} (hoặc {{v2}}).', { v1: mono('Authorization: Bearer dpk_…'), v2: mono('X-Api-Key') }),
+          tr('{{v1}} (Claude, ChatGPT, Gemini CLI, Cursor, VS Code…) không dùng API key: kết nối ở {{v2}}, mỗi agent một token riêng.', { v1: bold(tr('AI agent')), v2: bold(tr('Công cụ → Kết nối AI Agent (MCP)')) }),
         ]} />
       </Card>
 

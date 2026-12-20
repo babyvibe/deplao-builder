@@ -106,7 +106,7 @@ export function OverviewPanel() {
         <SectionTitle>{trx('<0/> Các khu vực chính trong app', { 0: <LayoutIcon className="w-4 h-4 inline" /> })}</SectionTitle>
         <BulletList items={[
           tr('<strong class="text-foreground">Thanh bên trái:</strong> avatar các tài khoản (bấm để chuyển tài khoản, nút <strong class="text-foreground">+</strong> để thêm) và các mục Dashboard · Chat · CRM · Báo cáo · Công cụ · Cài đặt.'),
-          tr('<strong class="text-foreground">Công cụ:</strong> Workflow, Tích hợp, Quản lý công việc (ERP) và Ứng dụng, API &amp; Webhook.'),
+          tr('<strong class="text-foreground">Công cụ:</strong> Workflow, Tích hợp, Quản lý công việc (ERP), Ứng dụng, API &amp; Webhook và Kết nối AI Agent (MCP).'),
           tr('<strong class="text-foreground">Thanh trên cùng:</strong> nút <em>Tất cả tính năng</em> để tìm và mở nhanh mọi trang (có thể ẩn / hiện từng mục trên thanh bên), đồng bộ tin nhắn cũ (Zalo từ điện thoại, kênh khác chọn khoảng thời gian), đổi giao diện Sáng / Tối.'),
           tr('<strong class="text-foreground">Cài đặt:</strong> Hội thoại, Tin nhắn nhanh/Nhãn, Giao diện, Thông báo, Tài khoản, Proxy, Bảo mật, Nhân viên, Workspace, Lưu trữ, Internet &amp; Cloud, Giới thiệu, Log phiên bản, Nhật ký.'),
         ]} />

@@ -1,21 +1,28 @@
 /**
- * Settings → Accounts → the "Hội thoại ẩn" (Hidden conversations) row under a Zalo account (ZL-03): PIN status + number of hidden conversations (read from
+ * Settings → Accounts → the "Hội thoại ẩn" (Hidden conversations) section on a Zalo account's page (ZL-03): PIN status + number of hidden conversations (read from
  * Zalo), the set / change PIN button and "Quên mã PIN? Đặt lại" (Forgot PIN? Reset): asks for confirmation twice because Zalo may delete messages of the hidden conversations
  * on the phone and Zalo PC, and if the screen lock is on, the password must be entered again
  * (FR-ZL03.7); then the new PIN dialog opens right away.
+ * `deferMs` waits before the first read, so moving fast through the accounts only asks Zalo for the one that stays open.
  */
 import React from 'react';
 import ipc from '@/lib/ipc';
 import { useAppStore } from '@/store/app/appStore';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { EyeOffIcon } from '@/components/common/icons';
+import { Button } from '@/components/ui';
 import { showConfirm } from '@/components/common/ConfirmDialog';
 import { confirmAppLockPassword } from '@/components/auth/lock/AppLockPasswordPrompt';
 import { zaloAuthFor } from '@/hooks/zalo/useZaloHidden';
 import { showZaloPinDialog } from '../../chat/zalo/hidden/ZaloHiddenPinDialog';
+import { AccountSettingSection } from './AccountSettingSection';
 import { tr } from '../../../../shared/i18n';
 
-export default function ZaloHiddenPinSection({ accountId }: { accountId: string }) {
+export default function ZaloHiddenPinSection({ accountId, deferMs = 0 }: {
+  accountId: string;
+  /** Wait this long before the first read from Zalo */
+  deferMs?: number;
+}) {
   const showNotification = useAppStore((s) => s.showNotification);
   const [status, setStatus] = React.useState<{ hasPin: boolean; hiddenCount: number } | null>(null);
   const [error, setError] = React.useState('');
@@ -38,9 +45,16 @@ export default function ZaloHiddenPinSection({ accountId }: { accountId: string 
   }, [accountId]);
 
   React.useEffect(() => {
-    void load();
-    return () => { seq.current++; };
-  }, [load]);
+    if (!deferMs) {
+      void load();
+      return () => { seq.current++; };
+    }
+    const timer = window.setTimeout(() => void load(), deferMs);
+    return () => {
+      window.clearTimeout(timer);
+      seq.current++;
+    };
+  }, [load, deferMs]);
 
   const openDialog = async () => {
     const mode = status?.hasPin ? 'change' : 'setup';
@@ -95,31 +109,28 @@ export default function ZaloHiddenPinSection({ accountId }: { accountId: string 
   };
 
   return (
-    <section className="space-y-1.5" aria-label={tr('Hội thoại ẩn')}>
-      <p className="flex items-center gap-2 text-sm text-foreground">
-        <EyeOffIcon className="h-4 w-4 text-muted-foreground" />
-        {status === null
-          ? (error ? tr('Không rõ') : tr('Đang đọc...'))
-          : status.hasPin ? tr('Đã đặt mã PIN · {{hiddenCount}} hội thoại đang ẩn', { hiddenCount: status.hiddenCount }) : tr('Chưa đặt mã PIN')}
-      </p>
-      <p className="text-11 leading-4 text-muted-foreground">
-        {tr('Chuột phải một hội thoại Zalo → "Ẩn hội thoại". Gõ đúng 4 số PIN vào ô tìm kiếm để xem; PIN dùng chung với app Zalo.')}
-      </p>
-      {error && <p role="alert" className="text-11 text-destructive">{error}</p>}
-      {status !== null && (
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => void openDialog()} disabled={resetting}
-            className="rounded-lg border border-input px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50 press">
-            {status.hasPin ? tr('Đổi mã PIN') : tr('Đặt mã PIN')}
-          </button>
-          {status.hasPin && (
-            <button type="button" onClick={() => void resetPin()} disabled={resetting}
-              className="rounded-lg px-2 py-1.5 text-xs font-medium text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-50 press">
-              {resetting ? tr('Đang đặt lại...') : tr('Quên mã PIN? Đặt lại')}
-            </button>
-          )}
-        </div>
-      )}
-    </section>
+    <AccountSettingSection icon={<EyeOffIcon className="size-4" />} title={tr('Hội thoại ẩn')}
+      description={tr('Chuột phải một hội thoại Zalo → "Ẩn hội thoại". Gõ đúng 4 số PIN vào ô tìm kiếm để xem; PIN dùng chung với app Zalo.')}>
+      <div className="space-y-3">
+        <p className="text-sm text-foreground">
+          {status === null
+            ? (error ? tr('Không rõ') : tr('Đang đọc...'))
+            : status.hasPin ? tr('Đã đặt mã PIN · {{hiddenCount}} hội thoại đang ẩn', { hiddenCount: status.hiddenCount }) : tr('Chưa đặt mã PIN')}
+        </p>
+        {error && <p role="alert" className="text-13 text-destructive">{error}</p>}
+        {status !== null && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" onClick={() => void openDialog()} disabled={resetting}>
+              {status.hasPin ? tr('Đổi mã PIN…') : tr('Đặt mã PIN…')}
+            </Button>
+            {status.hasPin && (
+              <Button variant="destructive" onClick={() => void resetPin()} loading={resetting}>
+                {tr('Quên mã PIN? Đặt lại')}
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+    </AccountSettingSection>
   );
 }

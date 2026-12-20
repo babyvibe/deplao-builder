@@ -9,7 +9,7 @@ import { cn } from '@/lib/cn';
 import { showConfirm } from '@/components/common/ConfirmDialog';
 import { Badge, Button, Card, EmptyState, Input, Tabs, TabsContent, TabsList, TabsTrigger, Tooltip } from '@/components/ui';
 import {
-  AlertIcon, CalendarIcon, ChartIcon, ClockIcon, DownloadIcon, EditIcon, PauseIcon, PlayIcon, PlusIcon,
+  AlertIcon, CalendarIcon, ChartIcon, ClockIcon, DownloadIcon, EditIcon, InfoIcon, PauseIcon, PlayIcon, PlusIcon,
   RefreshIcon, SearchIcon, TrashIcon, UsersIcon,
 } from '@/components/common/icons';
 import {
@@ -30,6 +30,7 @@ import {
   campaignSteps,
   campaignTypeOf,
   contactStatusOf,
+  countOwnMessages,
   filterCampaignContacts,
   formatDay,
   formatDelayRange,
@@ -58,6 +59,7 @@ import {
 } from './CampaignParts';
 import type { CampaignSendOptions } from '../../../../shared/crm/campaignSendPlan';
 import { stopAfterFailuresLabel } from '../../../../shared/crm/campaignAutoStop';
+import { recipientMessageOf } from '../../../../shared/crm/campaignRecipientMessage';
 import type { Channel } from '../../../../configs/channels/channelConfig';
 import { tr, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
@@ -174,12 +176,19 @@ const ContactRow = React.memo(function ContactRow({ contact, engagementLevel, re
     : partialError ? CONTACT_PARTIAL_META : CONTACT_STATUS_META[status];
   const name = contact.display_name || contact.contact_id || '?';
   const secondary = contact.phone || (contact.contact_id && contact.contact_id !== contact.display_name ? contact.contact_id : '');
+  // Own message (API / MCP): what this person gets instead of the text of the campaign content
+  const ownMessage = recipientMessageOf(contact);
   return (
     <li className="group flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-muted/50">
       <ContactAvatar src={contact.avatar} name={name} className="h-8 w-8" />
       <div className="min-w-0 flex-1">
         <p className="truncate text-13 font-medium text-foreground">{name}</p>
         {secondary && <p className="truncate font-mono text-11 text-subtle-foreground">{secondary}</p>}
+        {ownMessage && (
+          <p className="mt-0.5 line-clamp-2 whitespace-pre-line break-words text-13 text-muted-foreground" title={ownMessage}>
+            <span className="font-medium text-subtle-foreground">{tr('Nội dung riêng')}: </span>{ownMessage}
+          </p>
+        )}
         {status === 'failed' && contact.error && (
           <p className="mt-0.5 line-clamp-2 text-11 text-destructive" title={contact.error}>{contact.error}</p>
         )}
@@ -397,6 +406,9 @@ export default function CampaignDetail({ campaign, zaloId, channel, allLabels, l
     return min > 0 ? formatDelayRange(min, max > 0 ? max : min) : tr('1 giây');
   }, [campaign.per_contact_delay_min_seconds, campaign.per_contact_delay_max_seconds]);
   const actionSteps = steps.filter(step => !step.fallback).length;
+  // Recipients with their own message (API / MCP): they get it instead of the text below; a campaign without a message step never uses it
+  const ownMessages = useMemo(() => countOwnMessages(contacts), [contacts]);
+  const sendsMessage = steps.some(step => step.kind === 'message');
   // Photo + text: order / merge only have an effect when there is a send step and a block with both text and photos.
   const showSendOptions = !!onUpdate && steps.some(step => step.kind === 'message') && hasTextWithImages(content);
 
@@ -781,6 +793,20 @@ export default function CampaignDetail({ campaign, zaloId, channel, allLabels, l
       {/* ── Nội dung gửi ── */}
       <TabsContent value="content" className="min-h-0 flex-1 overflow-y-auto">
         <div className="max-w-2xl space-y-5 p-5">
+          {contactsReady && ownMessages > 0 && (
+            <div role="note" className="flex items-start gap-2 rounded-xl border border-info/30 bg-info/10 px-3 py-2 text-13 text-foreground">
+              <InfoIcon className="mt-0.5 size-4 shrink-0 text-info" />
+              <p className="min-w-0 leading-relaxed">
+                {sendsMessage
+                  ? tr('{{count}} người nhận có nội dung riêng: họ nhận nội dung đó thay cho chữ bên dưới, ảnh, video, tệp vẫn gửi kèm. Nhịp gửi vẫn theo chiến dịch.', { count: ownMessages })
+                  : tr('{{count}} người nhận có nội dung riêng, nhưng chiến dịch này không gửi tin nhắn nên nội dung riêng không được dùng.', { count: ownMessages })}
+                {' '}
+                <button type="button" onClick={() => setTab('contacts')} className="font-medium text-primary hover:underline">
+                  {tr('Xem trong danh sách gửi')}
+                </button>
+              </p>
+            </div>
+          )}
           {actionSteps > 1 && <p className="text-11 text-muted-foreground">{trx('{{actionSteps}} bước cho mỗi liên hệ', { actionSteps })}</p>}
           <Card className="p-4">
           <CampaignContentPreview

@@ -46,7 +46,7 @@ export const BUNDLED_CATALOG: PluginCatalogEntry[] = [
     {
         id: 'io.github.babyvibe.fintrack',
         name: 'FinTrack',
-        repo: 'babyvibe/fintrack-deplao-plugin',
+        repo: 'babyvibe/fintrack-deplao-app',
         summary: 'Theo dõi thu chi và đối soát giao dịch ngay trong Deplao.',
         author: 'babyvibe',
         category: 'finance',

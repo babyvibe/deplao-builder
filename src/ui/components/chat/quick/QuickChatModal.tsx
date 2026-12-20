@@ -12,7 +12,7 @@ import { useAppStore, QuickChatTarget } from '@/store/app/appStore';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { getMessageCacheKey, useChatStore, MessageItem } from '@/store/chat/chatStore';
 import ipc, { buildZaloAuth } from '@/lib/ipc';
-import { MessageCircleIcon } from '@/components/common/icons';
+import { CloseIcon, ImageIcon, MessageCircleIcon, SmileIcon, ThumbsUpIcon, VideoIcon } from '@/components/common/icons';
 import DataAccessor from '@/lib/data/DataAccessor';;
 import { liveReadSync } from '@/lib/chat/read/liveReadSync';
 import { messageQueue, generateTempId, type SendResult } from '@/lib/chat/send/MessageQueue';
@@ -168,8 +168,8 @@ function QuickMsgPicker({ getAuth, accountId, channel, onSelect, onClose }: {
               className="w-full flex flex-col px-3 py-2 hover:bg-muted text-left transition-colors gap-0.5">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-11 text-blue-400 font-mono bg-blue-500/10 px-1.5 py-0.5 rounded flex-shrink-0">/{item.keyword}</span>
-                {imgCount > 0 && <span className="text-11 text-muted-foreground">{trx('🖼 {{imgCount}} ảnh', { imgCount })}</span>}
-                {vidCount > 0 && <span className="text-11 text-muted-foreground">{trx('🎬 {{vidCount}} video', { vidCount })}</span>}
+                {imgCount > 0 && <span className="inline-flex items-center gap-1 text-11 text-muted-foreground"><ImageIcon className="size-3" />{trx('{{imgCount}} ảnh', { imgCount })}</span>}
+                {vidCount > 0 && <span className="inline-flex items-center gap-1 text-11 text-muted-foreground"><VideoIcon className="size-3" />{trx('{{vidCount}} video', { vidCount })}</span>}
               </div>
               <p className="text-xs text-foreground/80 line-clamp-2 leading-snug">{item.message.title}</p>
             </button>
@@ -761,11 +761,11 @@ export default function QuickChatModal() {
             ))}
             {pendingQMMedia.videoPaths.map((fp, i) => (
               <div key={`qm_vid_${i}`} className="relative w-11 h-11 bg-muted rounded-lg border border-yellow-600/40 flex items-center justify-center flex-shrink-0">
-                <span className="text-lg">🎬</span>
+                <VideoIcon className="size-5 text-muted-foreground" />
               </div>
             ))}
-            <button onClick={() => setPendingQMMedia(null)}
-              className="ml-auto text-11 text-muted-foreground hover:text-red-400 transition-colors px-1">✕</button>
+            <button onClick={() => setPendingQMMedia(null)} title={tr('Bỏ')} aria-label={tr('Bỏ')}
+              className="ml-auto text-muted-foreground hover:text-red-400 transition-colors px-1"><CloseIcon className="size-3.5" /></button>
           </div>
         )}
 
@@ -776,7 +776,8 @@ export default function QuickChatModal() {
               <div key={img.id} className="relative">
                 <img src={img.dataUrl} alt="" className="w-11 h-11 object-cover rounded-lg border border-input"/>
                 <button onClick={() => setClipImgs(p => p.filter(i => i.id !== img.id))}
-                  className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 rounded-full flex items-center justify-center text-white text-9 hover:bg-red-400 press-sm">✕</button>
+                  aria-label={tr('Bỏ')}
+                  className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 rounded-full flex items-center justify-center text-white hover:bg-red-400 press-sm"><CloseIcon className="size-2.5" /></button>
               </div>
             ))}
           </div>
@@ -847,7 +848,9 @@ export default function QuickChatModal() {
                 <div className="relative" ref={emojiRef}>
                   <button onMouseDown={e => { e.preventDefault(); setShowEmoji(v=>!v); }}
                     title={tr('Emoji')}
-                    className={`w-8 h-8 rounded-lg flex items-center justify-center text-lg transition-colors ${showEmoji?'bg-blue-600':'hover:bg-muted'} press-sm`}>😊</button>
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${showEmoji?'bg-primary/15 text-primary':'text-muted-foreground hover:text-foreground hover:bg-muted'} press-sm`}>
+                    <SmileIcon className="size-[1.0625rem]" />
+                  </button>
                   {showEmoji && (
                     <div className="absolute bottom-10 left-0 bg-card border border-input rounded-2xl shadow-2xl z-50 w-72 overflow-hidden">
                       <div className="max-h-64 overflow-y-auto p-2 space-y-2.5">
@@ -901,13 +904,15 @@ export default function QuickChatModal() {
                   : <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>}
               </button>
             ) : (
-              <button disabled={!target} title={tr('Gửi 👍')}
+              <button disabled={!target} title={tr('Gửi 👍')} aria-label={tr('Gửi 👍')}
                 onClick={() => {
                   const sendTo = sendTargetOf(); if (!sendTo) return;
                   enqueueSend(sendTo, { content: '👍', msg_type: 'text', media_type: 'text' } as Partial<MessageItem>,
                     () => sendQuickText(sendTo, '👍'));
                 }}
-                className="w-9 h-9 rounded-lg hover:bg-muted flex items-center justify-center text-blue-400 hover:text-blue-300 disabled:opacity-30 transition-colors text-xl flex-shrink-0 press-sm">👍</button>
+                className="w-9 h-9 rounded-lg hover:bg-muted flex items-center justify-center text-primary disabled:opacity-30 transition-colors flex-shrink-0 press-sm">
+                <ThumbsUpIcon className="size-[1.375rem]" />
+              </button>
             )}
           </div>
 

@@ -450,7 +450,8 @@ export class DataAccessor {
    */
   static async getContactsFiltered(params: {
     zaloId: string; channel?: string; search?: string; unreadOnly?: boolean; othersOnly?: boolean; excludeOthers?: boolean;
-    unrepliedOnly?: boolean; fromTs?: number; toTs?: number; limit?: number; offset?: number;
+    unrepliedOnly?: boolean; fromTs?: number; toTs?: number; notesOnly?: boolean; notesFromTs?: number; notesToTs?: number;
+    limit?: number; offset?: number;
   }): Promise<{ success: boolean; contacts: any[]; error?: string; code?: string }> {
     if (isEmployee()) {
       const res = await rest().get('/api/query/conversations/filtered', params);

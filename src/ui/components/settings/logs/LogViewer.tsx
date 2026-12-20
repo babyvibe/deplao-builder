@@ -87,7 +87,6 @@ export default function LogViewer() {
     <SettingsPage
       title={tr('Nhật ký')}
       description={tr('Hoạt động của app theo thời gian thực (gửi tin, kết nối, lỗi…). Gửi kèm khi báo lỗi.')}
-      width="full"
       fill
     >
       <div className="mb-2 flex flex-shrink-0 flex-wrap items-center gap-2">

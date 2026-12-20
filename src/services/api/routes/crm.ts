@@ -11,6 +11,7 @@ import { s } from '../schema';
 import { ApiContext, ApiError, route, RouteDef } from '../types';
 import { accountParams, mapConversation, mapMessage, notFound, offsetPage, pageShape } from './common';
 import { publicNote } from '../../../shared/crm/noteAttachments';
+import { MAX_RECIPIENT_MESSAGE_CHARS } from '../../../shared/crm/campaignRecipientMessage';
 import { tr } from '../../../shared/i18n';
 
 const contactParams = s.object({ accountId: s.id(), contactId: s.id() });
@@ -80,7 +81,14 @@ export function crmRoutes(): RouteDef[] {
                     opts: { search: search || undefined, contactType: type, sortBy: sort_by, sortDir: sort_dir, limit, offset },
                 });
                 const rows: any[] = res?.contacts || [];
-                return offsetPage(rows.map(mapConversation), limit, offset, Number.isFinite(res?.total) ? Number(res.total) : undefined);
+                // getCRMContacts selects neither the owner nor the channel and names the picture column "avatar".
+                const items = rows.map(row => mapConversation({
+                    ...row,
+                    owner_zalo_id: row?.owner_zalo_id ?? acc.id,
+                    channel: row?.channel || acc.channel,
+                    avatar_url: row?.avatar_url ?? row?.avatar,
+                }));
+                return offsetPage(items, limit, offset, Number.isFinite(res?.total) ? Number(res.total) : undefined);
             },
         }),
         route({
@@ -295,6 +303,7 @@ export function crmRoutes(): RouteDef[] {
         route({
             method: 'POST', path: '/accounts/:accountId/campaigns/:campaignId/contacts', scope: 'crm:write', tags: ctags, operationId: 'addCampaignContacts',
             summary: tr('Thêm người nhận vào chiến dịch'),
+            description: tr('`contact_id` là hội thoại của tài khoản, hoặc `phone:<SĐT>` (Zalo, WhatsApp) để tra lúc gửi; SĐT đã là hội thoại thì dùng luôn hội thoại đó. `message`: nội dung riêng của người này, thay cho chữ của nội dung chiến dịch (ảnh, video, tệp vẫn gửi kèm, nhịp gửi vẫn theo chiến dịch). Người đã có trong chiến dịch không bị thêm lần nữa; nếu còn chờ gửi và có `message` thì nội dung riêng được thay.'),
             params: campaignParams,
             body: s.object({
                 contacts: s.array(s.object({
@@ -302,16 +311,25 @@ export function crmRoutes(): RouteDef[] {
                     display_name: s.string().max(200).optional(),
                     phone: s.string().max(30).optional(),
                     avatar: s.string().max(1000).optional(),
+                    message: s.string().max(MAX_RECIPIENT_MESSAGE_CHARS).optional(),
                 })).min(1).max(5000),
             }),
             handler: async ctx => {
                 const acc = await ctx.account(ctx.params.accountId);
                 await findCampaign(ctx, acc.id, ctx.params.campaignId);
-                await ctx.call('crm:addCampaignContacts', {
+                const res = await ctx.call('crm:addCampaignContacts', {
                     zaloId: acc.id, campaignId: ctx.params.campaignId,
-                    contacts: ctx.body.contacts.map((c: any) => ({ contactId: c.contact_id, displayName: c.display_name, phone: c.phone, avatar: c.avatar })),
+                    contacts: ctx.body.contacts.map((c: any) => ({
+                        contactId: c.contact_id, displayName: c.display_name, phone: c.phone, avatar: c.avatar, message: c.message,
+                    })),
                 });
-                return { added: ctx.body.contacts.length };
+                // An older Boss (employee machine) answers without the counts
+                const counted = typeof res?.added === 'number';
+                return {
+                    added: counted ? res.added : ctx.body.contacts.length,
+                    updated: counted ? Number(res.updated) || 0 : 0,
+                    matched: counted ? Number(res.matched) || 0 : 0,
+                };
             },
         }),
         route({

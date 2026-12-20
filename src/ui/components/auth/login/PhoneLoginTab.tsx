@@ -13,7 +13,7 @@ import { useAccountStore } from '@/store/accounts/accountStore';
 import { useAppStore } from '@/store/app/appStore';
 import { createDefaultLabels } from '@/lib/labels/defaultLabels';
 import { Spinner } from '@/components/common/PageLoading';
-import { CheckIcon, AlertIcon, SmartphoneIcon } from '@/components/common/icons';
+import { CheckIcon, AlertIcon, LockIcon, MailIcon, SmartphoneIcon } from '@/components/common/icons';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { Select, Input } from '@/components/ui';
@@ -208,7 +208,7 @@ export default function PhoneLoginTab({ onSuccess, onBack }: Props) {
       {step === 'phone' && (
         <>
           <div className="bg-blue-900/20 border border-blue-700/30 rounded-xl p-4">
-            <p className="text-blue-300 text-xs font-semibold mb-2">{tr('📱 Đăng nhập Telegram cá nhân')}</p>
+            <p className="text-blue-300 text-xs font-semibold mb-2 flex items-center gap-1.5"><SmartphoneIcon className="size-3.5 shrink-0" />{tr('Đăng nhập Telegram cá nhân')}</p>
             <p className="text-blue-400 text-11 leading-relaxed">
               {tr('Nhập số điện thoại đã đăng ký Telegram. Mã OTP sẽ được gửi đến ứng dụng Telegram trên điện thoại của bạn.')}
             </p>
@@ -246,7 +246,7 @@ export default function PhoneLoginTab({ onSuccess, onBack }: Props) {
       {step === 'code' && (
         <>
           <div className="bg-green-900/20 border border-green-700/30 rounded-xl p-4">
-            <p className="text-green-300 text-xs font-semibold mb-2">{tr('✉️ Kiểm tra Telegram')}</p>
+            <p className="text-green-300 text-xs font-semibold mb-2 flex items-center gap-1.5"><MailIcon className="size-3.5 shrink-0" />{tr('Kiểm tra Telegram')}</p>
             <p className="text-green-400 text-11 leading-relaxed">
               {tr('Mã OTP đã được gửi đến ứng dụng Telegram của bạn. Nhập mã gồm 5 chữ số bên dưới.')}
             </p>
@@ -273,7 +273,7 @@ export default function PhoneLoginTab({ onSuccess, onBack }: Props) {
       {step === 'password' && (
         <>
           <div className="bg-yellow-900/20 border border-yellow-700/30 rounded-xl p-4">
-            <p className="text-yellow-300 text-xs font-semibold mb-2">{tr('🔒 Xác thực 2 lớp')}</p>
+            <p className="text-yellow-300 text-xs font-semibold mb-2 flex items-center gap-1.5"><LockIcon className="size-3.5 shrink-0" />{tr('Xác thực 2 lớp')}</p>
             <p className="text-yellow-400 text-11 leading-relaxed">
               {tr('Tài khoản Telegram của bạn có bật xác thực 2 lớp. Nhập mật khẩu cloud password.')}
             </p>

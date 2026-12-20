@@ -170,7 +170,7 @@ const GroupPicker: React.FC<GroupPickerProps> = ({
   const isTemplateValue = value?.startsWith('{{');
 
   return (
-    <div ref={containerRef} className={`border rounded-xl overflow-hidden ${isLight ? 'border-gray-200 bg-white' : 'border-border bg-card'}`}>
+    <div ref={containerRef} className={`border rounded-xl overflow-hidden ${isLight ? 'border-gray-200 bg-field' : 'border-border bg-card'}`}>
       {/* Account selector (if multiple accounts) */}
       {accounts.length > 1 && (
         <div className={`px-3 py-2 border-b ${isLight ? 'border-gray-100 bg-gray-50' : 'border-border/50 bg-card/50'}`}>
@@ -294,7 +294,7 @@ const GroupPicker: React.FC<GroupPickerProps> = ({
       {/* Dropdown */}
       {isOpen && !disabled && (
         <div className={`border-t max-h-60 overflow-y-auto ${
-          isLight ? 'border-gray-200 bg-white' : 'border-border bg-background'
+          isLight ? 'border-gray-200 bg-popover' : 'border-border bg-background'
         }`}>
           {loading ? (
             <div className={`px-4 py-3 text-center text-xs ${isLight ? 'text-muted-foreground' : 'text-muted-foreground'}`}>

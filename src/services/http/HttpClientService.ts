@@ -487,7 +487,7 @@ class HttpClientService {
         if (channel === 'event:zaloCall' && data?.zaloId && data?.event) {
             try {
                 const CallService = require('../zalo/calls/ZaloCallService').default;
-                CallService.getInstance().onRemoteVoipEvent(String(data.zaloId), data.event, data.callSettings ?? null);
+                CallService.getInstance().onRemoteVoipEvent(String(data.zaloId), data.event, data.callSettings ?? null, data.peer ?? null, String(this.workspaceId || ''));
             } catch (err: any) {
                 Logger.warn(`[HttpClientService] event:zaloCall error: ${err?.message || err}`);
             }

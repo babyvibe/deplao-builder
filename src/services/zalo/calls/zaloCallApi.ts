@@ -93,3 +93,34 @@ export async function zaloVoiceCall<T = any>(api: any, path: string, params: Rec
     if (typeof api?.[CUSTOM_NAME] !== 'function') return { ok: false, data: null, errorMessage: 'zca-js custom API unavailable' };
     return api[CUSTOM_NAME]({ path, params });
 }
+
+/**
+ * How long one voicecall request may take. zca-js gives its request no timeout: a request that hangs (network, proxy)
+ * kept the call in `calling` for ever, and every later call `busy` until the app restarted.
+ */
+export const CALL_API_TIMEOUT_MS = 15_000;
+
+/**
+ * Stops waiting for `work` after `ms` and resolves with `late()` instead. The work itself cannot be cancelled: its answer,
+ * if it ever comes, is dropped. A rejection of `work` before then passes through.
+ */
+export function settleWithin<T>(work: Promise<T>, ms: number, late: () => T): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<T>((resolve) => {
+        timer = setTimeout(() => resolve(late()), ms);
+    });
+    return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * zaloVoiceCall that gives up after `timeoutMs`. A timeout carries no error code, so the call screen says Zalo did not
+ * answer (check the network), never that Zalo refused the call.
+ */
+export function zaloVoiceCallWithTimeout<T = any>(
+    api: any,
+    path: string,
+    params: Record<string, unknown>,
+    timeoutMs = CALL_API_TIMEOUT_MS,
+): Promise<ZaloCallApiResult<T>> {
+    return settleWithin(zaloVoiceCall<T>(api, path, params), timeoutMs, () => ({ ok: false, data: null, errorMessage: `timeout ${timeoutMs} ms` }));
+}

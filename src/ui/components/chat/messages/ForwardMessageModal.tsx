@@ -15,6 +15,7 @@ import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import { formatMsgTime } from '@/lib/chat/messages/messageParser';
 import { messageRowPreview } from '@/lib/chat/messages/starredMessages';
 import { QuoteVideoMark } from './QuoteVideoMark';
+import { PreviewText } from './PreviewText';
 import { CHANNEL, isZalo, isTelegram, isFacebook } from '@/lib/channels/channelHelper';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
 import { tr } from '../../../../shared/i18n';
@@ -383,7 +384,7 @@ export default function ForwardMessageModal({ messages, onClose, onForward, mode
               {mode === 'share' ? tr('Chia sẻ tới') : tr('Chuyển tiếp {{v1}}', { v1: msgCount > 1 ? tr('{{msgCount}} tin nhắn', { msgCount }) : tr('tin nhắn') })}
             </DialogTitle>
             <DialogDescription className="mt-0.5 truncate max-w-[21.875rem] text-xs">
-              {mode === 'share' ? tr('Điền sẵn vào ô soạn tin, chưa gửi') : previewText}
+              {mode === 'share' ? tr('Điền sẵn vào ô soạn tin, chưa gửi') : <PreviewText text={previewText} />}
             </DialogDescription>
           </div>
           </div>
@@ -514,7 +515,7 @@ export default function ForwardMessageModal({ messages, onClose, onForward, mode
                   onClick={() => setSelectedLabelId(selectedLabelId === l.id ? null : l.id)}
                   className={`flex-shrink-0 flex items-center gap-1 text-xs px-2.5 py-1 rounded-full border transition-colors ${selectedLabelId === l.id ? 'text-foreground' : 'text-foreground/80 hover:border-border-strong'}`}
                   style={{ borderColor: selectedLabelId === l.id ? (l.color || '#3b82f6') : '#4b5563', backgroundColor: selectedLabelId === l.id ? (l.color || '#3b82f6') + '40' : 'transparent' }}>
-                  {l.emoji && <span>{l.emoji}</span>}
+                  <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: l.color || '#3b82f6' }} />
                   <span>{effectiveLabelSource === 'local' ? l.name : (l as any).text}</span>
                 </button>
               ))}

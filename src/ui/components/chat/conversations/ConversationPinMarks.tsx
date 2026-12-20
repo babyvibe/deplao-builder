@@ -1,6 +1,7 @@
 /**
  * Marks before a conversation name: the yellow star of My Documents, the orange pushpin of a pin kept only in Deplao and
- * the blue pushpin of a pin made on the chat app itself. The row menu uses the same two pushpins.
+ * the blue pushpin of a pin made on the chat app itself; pinned both ways, one pushpin half orange and half blue. The row
+ * menu uses the same two pushpins.
  */
 import React from 'react';
 import { PushPinIcon, StarIcon } from '@/components/common/icons';
@@ -42,12 +43,27 @@ export function PlatformPinIcon({ className = 'size-4' }: { className?: string }
   return <PushPinIcon className={`${className} text-blue-400 fill-blue-400/20`} />;
 }
 
+/** Pinned both ways: one pushpin split along its axis, orange half (Deplao) and blue half (the chat app). */
+export function BothPinIcon({ className = 'size-4' }: { className?: string }) {
+  return (
+    <span className={`relative inline-flex shrink-0 ${className}`}>
+      {/* The pushpin's axis is the box diagonal from top-right to bottom-left, so each triangle holds half of it */}
+      <span className="absolute inset-0" style={{ clipPath: 'polygon(0 0, 100% 0, 0 100%)' }}><InAppPinIcon className="size-full" /></span>
+      <span className="absolute inset-0" style={{ clipPath: 'polygon(100% 0, 100% 100%, 0 100%)' }}><PlatformPinIcon className="size-full" /></span>
+    </span>
+  );
+}
+
 function Mark({ label, children }: { label: string; children: React.ReactNode }) {
   return <span role="img" aria-label={label} title={label} className="inline-flex shrink-0">{children}</span>;
 }
 
 export function ConversationPinMarks({ channel, platformPinned, localPinned }: { channel?: string; platformPinned: boolean; localPinned: boolean }) {
   const marks = conversationPinMarks(channel, platformPinned, localPinned);
+  if (marks.inApp && marks.platform) {
+    const label = tr('Ghim trong app và trên {{channel}}', { channel: pinPlatformName(channel) });
+    return <Mark label={label}><BothPinIcon /></Mark>;
+  }
   return (
     <>
       {marks.inApp && <Mark label={tr('Ghim trong app')}><InAppPinIcon /></Mark>}

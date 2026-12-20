@@ -160,29 +160,30 @@ export async function scanGroupViaBackend(params: {
 export interface SharedGroupCategory {
   id: number;
   name: string;
-  icon: string;
+  /** Emoji sent by the backend; screens draw a line icon by `id` instead (SharedGroupCategoryIcon). */
+  icon?: string;
   count?: number;
 }
 
 export const DEFAULT_CATEGORIES: SharedGroupCategory[] = [
-  { id: 1, name: 'Kinh doanh', icon: '💼' },
-  { id: 2, name: tr('Bất động sản'), icon: '🏠' },
-  { id: 3, name: tr('Giáo dục'), icon: '📚' },
-  { id: 4, name: tr('Công nghệ'), icon: '💻' },
-  { id: 5, name: tr('Sức khỏe'), icon: '🏥' },
-  { id: 6, name: tr('Du lịch'), icon: '✈️' },
-  { id: 7, name: tr('Ẩm thực'), icon: '🍜' },
-  { id: 8, name: tr('Thời trang'), icon: '👗' },
-  { id: 9, name: tr('Mỹ phẩm'), icon: '💄' },
-  { id: 10, name: tr('Thực phẩm chức năng'), icon: '💊' },
-  { id: 11, name: tr('Mẹ và bé'), icon: '👶' },
-  { id: 12, name: tr('Nội thất'), icon: '🛋️' },
-  { id: 13, name: tr('Ô tô - Xe máy'), icon: '🚗' },
-  { id: 14, name: tr('Điện tử'), icon: '📱' },
-  { id: 15, name: tr('Thể thao'), icon: '⚽' },
-  { id: 16, name: tr('Thú cưng'), icon: '🐾' },
-  { id: 17, name: tr('Nhà hàng - Khách sạn'), icon: '🏨' },
-  { id: 99, name: tr('Khác'), icon: '📁' },
+  { id: 1, name: 'Kinh doanh' },
+  { id: 2, name: tr('Bất động sản') },
+  { id: 3, name: tr('Giáo dục') },
+  { id: 4, name: tr('Công nghệ') },
+  { id: 5, name: tr('Sức khỏe') },
+  { id: 6, name: tr('Du lịch') },
+  { id: 7, name: tr('Ẩm thực') },
+  { id: 8, name: tr('Thời trang') },
+  { id: 9, name: tr('Mỹ phẩm') },
+  { id: 10, name: tr('Thực phẩm chức năng') },
+  { id: 11, name: tr('Mẹ và bé') },
+  { id: 12, name: tr('Nội thất') },
+  { id: 13, name: tr('Ô tô - Xe máy') },
+  { id: 14, name: tr('Điện tử') },
+  { id: 15, name: tr('Thể thao') },
+  { id: 16, name: tr('Thú cưng') },
+  { id: 17, name: tr('Nhà hàng - Khách sạn') },
+  { id: 99, name: tr('Khác') },
 ];
 
 export interface SharedGroupItem {

@@ -302,7 +302,7 @@ export default function CloudSettings({ initialSubtab, initial }: CloudSettingsP
 
   if (!api) {
     return (
-      <SettingsPage title={tr('Internet & Cloud')} description={pageDescription} width="wide">
+      <SettingsPage title={tr('Internet & Cloud')} description={pageDescription}>
       <div className="space-y-5">
         <Notice tone="warning" title={tr('Bản app này chưa có tính năng Cloudflare')}>
           <p>{tr('Cập nhật Deplao lên bản mới nhất để dùng địa chỉ cố định, lưu media và sao lưu lên Cloudflare.')}</p>
@@ -408,7 +408,7 @@ export default function CloudSettings({ initialSubtab, initial }: CloudSettingsP
   const spinner = <div className="flex justify-center py-12"><CloudSpinner className="h-5 w-5" /></div>;
 
   const page = (
-    <SettingsPage title={tr('Internet & Cloud')} description={pageDescription} width="wide">
+    <SettingsPage title={tr('Internet & Cloud')} description={pageDescription}>
     <div className="space-y-5">
       <RestoreStateBanner onOpenAccounts={() => setView('dashboard')} />
 

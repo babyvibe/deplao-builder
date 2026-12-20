@@ -36,7 +36,7 @@ export interface SyncZaloLabelsOptions {
  * Correctly maps Zalo API fields:
  *   text/name/title  ->  name
  *   color            ->  color
- *   emoji/icon       ->  emoji
+ *   (none)           ->  emoji ''   (a label is name + colour; the Zalo emoji is not copied)
  *   (computed)       ->  textColor  (based on background luminance)
  *
  * Returns the number of labels actually upserted.
@@ -82,7 +82,6 @@ export async function syncZaloLabelsToLocalDB(opts: SyncZaloLabelsOptions): Prom
         if (mode === 'merge' && existingNames.has(name.toLowerCase())) continue;
 
         const color = zLabel.color || '#3b82f6';
-        const emoji = zLabel.emoji || zLabel.icon || '🏷️';
         const textColor = '#ffffff';
 
         try {
@@ -91,7 +90,7 @@ export async function syncZaloLabelsToLocalDB(opts: SyncZaloLabelsOptions): Prom
                     name,
                     color,
                     textColor,
-                    emoji,
+                    emoji: '',
                     pageIds: activeZaloId,
                     isActive: 1,
                     sortOrder: count,

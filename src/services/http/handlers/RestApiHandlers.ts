@@ -230,7 +230,7 @@ export const handlers = {
 
   /**
    * Like IPC db:getContactsFiltered: the conversation list filters (channel, search, Unread, Other, Not replied, date
-   * range) run DatabaseService.getContactsFiltered on the Boss DB for the assigned account (checkEmployeeAccess has already checked
+   * range, Has notes) run DatabaseService.getContactsFiltered on the Boss DB for the assigned account (checkEmployeeAccess has already checked
    * `zaloId`). No limit → every matching conversation, like the IPC path.
    */
   getConversationsFiltered(employee: RegisteredEmployee, params: any): JsonResponse {
@@ -250,6 +250,9 @@ export const handlers = {
       unrepliedOnly: flag(params.unrepliedOnly),
       fromTs: positive(params.fromTs),
       toTs: positive(params.toTs),
+      notesOnly: flag(params.notesOnly),
+      notesFromTs: positive(params.notesFromTs),
+      notesToTs: positive(params.notesToTs),
       limit: positive(params.limit),
       offset: positive(params.offset),
     }) || [];

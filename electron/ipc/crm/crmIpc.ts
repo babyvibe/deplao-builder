@@ -11,6 +11,8 @@ import { campaignMissingInviteGroups, type CampaignCloneParams } from '../../../
 import { noteImages, parseNoteAttachments, serializeNoteAttachments } from '../../../src/shared/crm/noteAttachments';
 import { deleteNoteImageFiles, prepareNoteAttachments, saveNoteImage } from '../../../src/services/crm/noteImages';
 import { tr } from '../../../src/shared/i18n';
+import { employeeReplyReport, type ReportDb } from '../../../src/services/employee/employeeReplyReport';
+import { shipOrdersReport } from '../../../src/services/integrations/nhanhship/shipOrdersReport';
 
 function isEmployeeMode(): boolean {
     try {
@@ -224,10 +226,11 @@ export function registerCRMIpc(): void {
             if (!campaign || campaign.owner_zalo_id !== zaloId) return { success: false, error: tr('Không tìm thấy chiến dịch') };
             const capability = validateCampaignForChannel(zaloId, campaign);
             if (!capability.allowed) return { success: false, error: capability.reason };
-            DatabaseService.getInstance().addCampaignContacts(campaignId, zaloId, contacts);
+            // added / updated (a waiting recipient got a new own message) / matched (a phone number that is already a chat)
+            const result = DatabaseService.getInstance().addCampaignContacts(campaignId, zaloId, contacts);
             DatabaseService.getInstance().save();
             EventBroadcaster.emit('crm:campaignChanged', { action: 'contactsAdded', ownerZaloId: zaloId, campaignId });
-            return { success: true };
+            return { success: true, ...result };
         } catch (e: any) { return { success: false, error: e.message }; }
     });
 
@@ -363,6 +366,21 @@ export function registerCRMIpc(): void {
 
     ipcMain.handle('analytics:labelUsage', async (_e, { zaloId, sinceTs, untilTs }: { zaloId: string; sinceTs: number; untilTs: number }) => {
         try { return { success: true, ...DatabaseService.getInstance().getLabelUsageAnalytics(zaloId, sinceTs, untilTs) }; }
+        catch (e: any) { return { success: false, error: e.message }; }
+    });
+
+    // Reports of the API and MCP (no screen yet). Reads go through queryStrict: a failed read answers an error, never zeros.
+    const reportDb: ReportDb = { query: (sql, params) => DatabaseService.getInstance().queryStrict(sql, params) };
+    const reportAccounts = (zaloId?: string, zaloIds?: string[]): string[] =>
+        (Array.isArray(zaloIds) && zaloIds.length > 0 ? zaloIds : [zaloId]).map(id => String(id ?? '')).filter(Boolean);
+
+    ipcMain.handle('analytics:employeeResponseTime', async (_e, { zaloId, zaloIds, sinceTs, untilTs, threadType }: { zaloId?: string; zaloIds?: string[]; sinceTs: number; untilTs: number; threadType?: number }) => {
+        try { return { success: true, ...employeeReplyReport(reportDb, { accountIds: reportAccounts(zaloId, zaloIds), sinceTs, untilTs, threadType, now: Date.now() }) }; }
+        catch (e: any) { return { success: false, error: e.message }; }
+    });
+
+    ipcMain.handle('analytics:shipOrders', async (_e, { zaloId, zaloIds, sinceTs, untilTs }: { zaloId?: string; zaloIds?: string[]; sinceTs: number; untilTs: number }) => {
+        try { return { success: true, ...shipOrdersReport(reportDb, { accountIds: reportAccounts(zaloId, zaloIds), sinceTs, untilTs }) }; }
         catch (e: any) { return { success: false, error: e.message }; }
     });
 }

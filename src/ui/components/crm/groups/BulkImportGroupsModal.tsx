@@ -7,6 +7,7 @@ import { ensureHiddenScanConsent } from './HiddenScanConsentDialog';
 import { tr, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { Button, Dialog, DialogClose, DialogTitle, NumberInput } from '@/components/ui';
+import { CheckCircleIcon, SkipForwardIcon, XCircleIcon } from '@/components/common/icons';
 
 // ─── Icons ──────────────────────────────────────────────────────────────────
 
@@ -464,9 +465,9 @@ export default function BulkImportGroupsModal({ pageId, onClose, onImported }: B
               <div className="max-h-[15.625rem] overflow-y-auto space-y-1">
                 {groups.filter(g => g.status !== 'pending').map((g, i) => (
                   <div key={i} className="flex items-center gap-2 px-3 py-1.5 text-xs">
-                    {g.status === 'success' && <span className="text-green-400">✅</span>}
-                    {g.status === 'error' && <span className="text-red-400">❌</span>}
-                    {g.status === 'skipped' && <span className="text-yellow-400">⏭️</span>}
+                    {g.status === 'success' && <CheckCircleIcon className="size-3.5 shrink-0 text-green-400" />}
+                    {g.status === 'error' && <XCircleIcon className="size-3.5 shrink-0 text-red-400" />}
+                    {g.status === 'skipped' && <SkipForwardIcon className="size-3.5 shrink-0 text-yellow-400" />}
                     <span className="text-foreground/80 truncate flex-1">
                       {g.resolvedName || g.csvName || g.groupId}
                     </span>
@@ -521,7 +522,7 @@ export default function BulkImportGroupsModal({ pageId, onClose, onImported }: B
           </Button>
           {step === 'preview' && (
             <Button onClick={handleStartImport} className="flex-1">
-              {trx('🚀 Bắt đầu nhập ({{count}} nhóm)', { count: groups.length })}
+              {trx('Bắt đầu nhập ({{count}} nhóm)', { count: groups.length })}
             </Button>
           )}
         </div>

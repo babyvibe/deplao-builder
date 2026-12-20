@@ -30,7 +30,8 @@ import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import type { Channel } from '../../../../configs/channels/channelConfig';
 import { isNonZalo, CHANNEL, isZalo, isTelegram, isFacebook } from '@/lib/channels/channelHelper';
 import ChannelBadge from '@/components/common/avatars/ChannelBadge';
-import { CloseIcon, EditIcon, FolderIcon, ImageIcon, MonitorIcon, RefreshIcon, SendIcon, StarIcon, TrashIcon } from '@/components/common/icons';
+import { CloseIcon, EditIcon, FilmIcon, FolderIcon, FolderOpenIcon, ImageIcon, MonitorIcon, RefreshIcon, SendIcon, StarIcon, TrashIcon } from '@/components/common/icons';
+import { Spinner } from '@/components/common/PageLoading';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { rem } from '@/lib/app/uiScale';
@@ -811,7 +812,7 @@ export default function LibraryPickerModal({
   };
 
   const selectedItems = items.filter(i => selected.has(i.uuid));
-  const typeLabel = TYPE_LABELS[initialType] || '📁 Media';
+  const typeLabel = TYPE_LABELS[initialType] || 'Media';
 
   // ── Build folder tree ───────────────────────────────────────
 
@@ -926,7 +927,7 @@ export default function LibraryPickerModal({
                 className={`flex items-center gap-2 px-3 py-1.5 rounded-lg cursor-pointer text-sm transition-colors ${
                   activeFolderId === undefined ? 'bg-blue-600/30 text-blue-300' : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
                 }`}>
-                <span>📂</span>
+                <FolderOpenIcon className="w-4 h-4" />
                 <span className="flex-1">{tr('Tất cả')}</span>
               </div>
               <div onClick={() => setActiveFolderId(-1)}
@@ -987,7 +988,7 @@ export default function LibraryPickerModal({
               className={`flex-1 overflow-y-auto p-4 transition-colors ${isDragOver ? 'bg-blue-900/20 border-2 border-dashed border-blue-500/50 rounded-lg' : ''}`}>
               {items.length === 0 && !loading && (
                 <div className="flex flex-col items-center justify-center h-full text-muted-foreground">
-                  <span className="text-4xl mb-2">📂</span>
+                  <FolderOpenIcon className="size-9 mb-2 opacity-60" />
                   <p className="text-sm">{tr('Thư viện trống')}</p>
                   <p className="text-xs mt-1">{tr('Nhấn "Upload vào thư viện" để thêm file')}</p>
                 </div>
@@ -1066,7 +1067,7 @@ export default function LibraryPickerModal({
                         }`}>
                         {/*** Clip the video icon separately ***/}
                         <div className="absolute inset-0 overflow-hidden rounded-xl pointer-events-none">
-                          <div className="w-full h-full bg-muted flex items-center justify-center text-3xl">🎬</div>
+                          <div className="w-full h-full bg-muted flex items-center justify-center text-muted-foreground"><FilmIcon className="size-8" /></div>
                         </div>
 
                         {/*** Star favorite (top-left) ***/}
@@ -1153,7 +1154,7 @@ export default function LibraryPickerModal({
                 </div>
               )}
 
-              {loading && <div className="flex justify-center py-4"><span className="text-muted-foreground animate-pulse">{tr('⏳ Đang tải...')}</span></div>}
+              {loading && <div className="flex justify-center py-4"><span className="inline-flex items-center gap-2 text-muted-foreground"><Spinner size={3} />{tr('Đang tải...')}</span></div>}
               {hasMore && !loading && (
                 <button onClick={handleLoadMore} className="w-full py-3 text-sm text-muted-foreground hover:text-foreground transition-colors">{tr('Tải thêm...')}</button>
               )}
@@ -1196,7 +1197,7 @@ export default function LibraryPickerModal({
               style={{ top: menuPos.top, left: menuPos.left }} onClick={e => e.stopPropagation()}>
               <button onClick={() => { handleToggleFavorite(item.uuid, item.is_favorite); closeMenus(); }}
                 className="w-full text-left px-3 py-1.5 text-xs text-foreground hover:bg-muted flex items-center gap-2">
-                {item.is_favorite ? <>{trx('<0/> Bỏ yêu thích', { 0: <StarIcon className="w-3.5 h-3.5 inline" /> })}</> : tr('☆ Yêu thích')}
+                {item.is_favorite ? <>{trx('<0/> Bỏ yêu thích', { 0: <StarIcon className="w-3.5 h-3.5 inline" /> })}</> : <>{trx('<0/> Yêu thích', { 0: <StarIcon className="w-3.5 h-3.5 inline" /> })}</>}
               </button>
               <button onClick={() => { setMoveFolderTarget(item.uuid); setFolderPos(menuPos); setMenuTarget(null); setMenuPos(null); }}
                 className="w-full text-left px-3 py-1.5 text-xs text-foreground hover:bg-muted flex items-center gap-2">{trx('<0/> Chuyển đến thư mục →', { 0: <FolderIcon className="w-4 h-4 inline" /> })}

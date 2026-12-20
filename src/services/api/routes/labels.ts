@@ -14,7 +14,7 @@ const labelBody = s.object({
     name: s.string().min(1).max(100),
     color: s.string().max(20).default('#3B82F6'),
     text_color: s.string().max(20).default('#FFFFFF'),
-    emoji: s.string().max(16).default('🏷️'),
+    emoji: s.string().max(16).default(''),
     account_ids: s.array(s.string()).max(200).optional().describe(tr('Chỉ hiện ở các tài khoản này; bỏ trống = mọi tài khoản')),
     shortcut: s.string().max(20).optional(),
 });

@@ -596,9 +596,9 @@ VÍ DỤ ĐẦU RA ĐÚNG:
       const { result } = await this.callAssistantModel(assistant, [
         { role: 'user', content: 'Xin chào, đây là tin nhắn test. Trả lời ngắn gọn.' }
       ], 50, undefined, origin ?? { feature: 'test' });
-      return { success: true, message: result ? tr('✅ Kết nối thành công! AI trả lời: "{{v1}}"', { v1: result.substring(0, 80) }) : tr('✅ Kết nối OK') };
+      return { success: true, message: result ? tr('Kết nối thành công! AI trả lời: "{{v1}}"', { v1: result.substring(0, 80) }) : tr('Kết nối OK') };
     } catch (e: any) {
-      return { success: false, message: tr('❌ Lỗi: {{v1}}', { v1: e.response?.data?.error?.message || e.message }) };
+      return { success: false, message: tr('Lỗi: {{v1}}', { v1: e.response?.data?.error?.message || e.message }) };
     }
   }
 

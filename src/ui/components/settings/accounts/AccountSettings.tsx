@@ -1,222 +1,131 @@
 /**
- * Settings → Accounts: each account is a card; the account's own settings appear right under the account row with its
- * current status. Click a row to open its editor right below it (previously hidden behind the gear button → dialog).
- * "Thông báo trong app" (In-app notifications) is a switch right on the row (InAppNotifySettings).
- * "Tự động xoá media" (Auto-delete media) is available on every channel and reads its config when the page opens (reads app_settings on the machine only); Zalo adds
- * "Quyền riêng tư Zalo" (Zalo privacy) and "Hội thoại ẩn" (Hidden conversations): these two call Zalo, so they only load when opened.
- * "Proxy" (Zalo, Facebook, server): add / change / remove a proxy, the account reconnects by itself (AccountProxyLine).
+ * Settings → Accounts, in two columns so it stays short with many accounts: the accounts on the left (grouped by channel;
+ * picture with channel badge, name, then phone / @username / UID, or the connection state when not online; a search box
+ * once there are more than 7), the selected account and its own settings on the right. ↑ ↓ Home End move through the list.
+ * A frame narrower than 34rem (small window, large font) puts the account picker above the settings instead of the list.
+ * Every setting of the open account is a section that is always open: its title is larger than what is inside
+ * (AccountSettingSection), the options sit right below it.
+ * "Thông báo trong app" (In-app notifications): a switch next to the title, applies at once.
+ * "Proxy" (Zalo, Facebook): add / change / remove a proxy, the account reconnects by itself (AccountProxySettings).
+ * "Tự động xoá media" (Auto-delete media): every channel, reads its config when the account opens (app_settings on this
+ * machine only) (MediaAutoDeleteSection).
+ * Zalo adds "Quyền riêng tư Zalo" (Zalo privacy) and "Hội thoại ẩn" (Hidden conversations): both read from Zalo, a short
+ * moment after the account opens, so moving fast through the list does not call Zalo for every account passed.
  */
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ipc from '@/lib/ipc';
+import { cn } from '@/lib/cn';
 import { useAccountStore, type AccountInfo } from '@/store/accounts/accountStore';
 import { useAppStore } from '@/store/app/appStore';
 import { useEmployeeStore } from '@/store/employee/employeeStore';
 import { showConfirm } from '../../common/ConfirmDialog';
 import { extractApiError } from '@/lib/app/apiError';
-import { EyeOffIcon, FolderIcon, SearchIcon, ShieldIcon, TrashIcon } from '@/components/common/icons';
-import { Button, ChoiceCard, ChoiceCardGroup, Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle, Input, NumberInput, Switch } from '@/components/ui';
+import { BellIcon, TrashIcon } from '@/components/common/icons';
+import { Button, ChoiceCard, ChoiceCardGroup, Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle, Switch } from '@/components/ui';
+import { ListEmpty, ListSearchBox } from '@/components/ui/select';
+import { AccountAvatar } from '@/components/common/accounts/AccountAvatar';
+import AccountSelect, { ACCOUNT_SEARCH_MIN, accountSecondaryLine, groupAccountsByChannel } from '@/components/common/accounts/AccountSelect';
+import { useFrameRem } from '@/hooks/layout/useFrameRem';
 import { matchAccountSearch } from '@/lib/accounts/accountSearch';
 import { getChannelLabel, resolveAccountChannel } from '../../../../configs/channels/channelConfig';
 import { isZalo } from '@/lib/channels/channelHelper';
+import { useInAppNotifyStore } from '@/store/chat/inAppNotifyStore';
+import { isInAppNotifyEnabled } from '@/lib/chat/notifications/inAppNotify';
 import ZaloPrivacySettings from './ZaloPrivacySettings';
 import ZaloHiddenPinSection from './ZaloHiddenPinSection';
-import AccountProxyLine, { type ProxyOption } from './AccountProxyLine';
+import AccountProxySettings, { type ProxyOption } from './AccountProxySettings';
+import MediaAutoDeleteSection from './MediaAutoDeleteSection';
+import { AccountSettingSection } from './AccountSettingSection';
 import { supportsAccountProxy } from '../../../../shared/accounts/accountProxy';
-import { InAppNotifyAccountLine, MiniAccountAvatar } from '../notifications/InAppNotifySettings';
-import { SettingLine, SettingsPage } from '../settingsUi';
+import { SettingsPage } from '../settingsUi';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 
-type MediaConfig = { enabled: boolean; days: number };
-type MediaDraft = { enabled: boolean; days: string };
-type SettingId = 'proxy' | 'media' | 'privacy' | 'hidden';
+type ConnectionState = 'online' | 'connecting' | 'offline';
 
-const DEFAULT_MEDIA: MediaConfig = { enabled: false, days: 30 };
-const toDraft = (config: MediaConfig): MediaDraft => ({ enabled: config.enabled, days: String(config.days) });
-/** Number of days 1–365; if the field is empty or the input is invalid, keep the saved number. */
-const clampDays = (text: string, fallback: number) => {
-  const n = parseInt(text, 10);
-  return Number.isFinite(n) ? Math.min(365, Math.max(1, n)) : fallback;
+/** Wait before the Zalo sections read from Zalo: moving through the list with ↑ ↓ only reads the account that stays open. */
+const ZALO_READ_DELAY_MS = 400;
+
+/** Online, connecting again (the session is still there) or offline: the same three states as the account cards. */
+function connectionState(acc: AccountInfo): ConnectionState {
+  if (acc.isOnline) return 'online';
+  return acc.isConnected ? 'connecting' : 'offline';
+}
+
+const STATE_TONE: Record<ConnectionState, { text: string; dot: string }> = {
+  online: { text: 'text-success', dot: 'bg-success' },
+  connecting: { text: 'text-warning', dot: 'bg-warning' },
+  offline: { text: 'text-muted-foreground', dot: 'bg-border-strong' },
 };
 
-function AccountCard({ acc, proxies, onDelete }: {
+/** Dot + word of the connection state (the list shows it in place of the phone when the account is not online). */
+function ConnectionStatus({ state, className }: { state: ConnectionState; className?: string }) {
+  const label = state === 'online' ? tr('Online') : state === 'connecting' ? tr('Đang kết nối') : tr('Offline');
+  return (
+    <span className={cn('flex min-w-0 items-center gap-1.5', STATE_TONE[state].text, className)}>
+      <span aria-hidden="true" className={cn('size-1.5 flex-shrink-0 rounded-full', STATE_TONE[state].dot)} />
+      <span className="truncate">{label}</span>
+    </span>
+  );
+}
+
+/** "Thông báo trong app" (In-app notifications) of the account: the switch next to the title applies at once. */
+function InAppNotifySection({ accountId }: { accountId: string }) {
+  const on = useInAppNotifyStore((s) => isInAppNotifyEnabled(s.prefs, accountId));
+  const setAccount = useInAppNotifyStore((s) => s.setAccount);
+  return (
+    <AccountSettingSection icon={<BellIcon className="size-4" />} title={tr('Thông báo trong app')}
+      description={tr('Hiện tin nhắn mới ở góc trên')}
+      action={<Switch checked={on} onCheckedChange={(next) => setAccount(accountId, next)} aria-label={tr('Thông báo tin nhắn trong app')} />} />
+  );
+}
+
+/** Right side: the selected account (picture, name, channel, UID · phone, connection, delete) and all its settings, open. */
+export function AccountDetail({ acc, proxies, onDelete }: {
   acc: AccountInfo;
-  /** Proxy list (null = loading, undefined = the Proxy row is not shown) */
+  /** Proxy list (null = loading, undefined = no Proxy section) */
   proxies?: ProxyOption[] | null;
   onDelete: () => void;
 }) {
-  const showNotification = useAppStore((s) => s.showNotification);
-  const baseId = useId();
   const zalo = isZalo(acc.channel);
-  const [open, setOpen] = useState<ReadonlySet<SettingId>>(() => new Set());
-
-  // Auto-delete media: saved = the config currently saved (null while not yet read / on read error), draft = being edited
-  const [saved, setSaved] = useState<MediaConfig | null>(null);
-  const [draft, setDraft] = useState<MediaDraft>(() => toDraft(DEFAULT_MEDIA));
-  const [loadError, setLoadError] = useState('');
-  const [saving, setSaving] = useState(false);
-  const loadSeq = useRef(0);
-
-  const loadMedia = useCallback(async () => {
-    const mySeq = ++loadSeq.current;
-    setLoadError('');
-    try {
-      const res = await ipc.login?.getMediaAutoDelete(acc.zalo_id);
-      if (mySeq !== loadSeq.current) return;
-      if (res?.success) {
-        const config = res.config ? { enabled: !!res.config.enabled, days: Number(res.config.days) || DEFAULT_MEDIA.days } : DEFAULT_MEDIA;
-        setSaved(config);
-        setDraft(toDraft(config));
-      } else {
-        setLoadError(extractApiError(res, tr('Không đọc được cấu hình')));
-      }
-    } catch (err: any) {
-      if (mySeq === loadSeq.current) setLoadError(err?.message || tr('Không đọc được cấu hình'));
-    }
-  }, [acc.zalo_id]);
-
-  useEffect(() => {
-    void loadMedia();
-    return () => { loadSeq.current++; };
-  }, [loadMedia]);
-
-  const toggle = (id: SettingId) => {
-    const closing = open.has(id);
-    // Closing "Tự động xoá media" (Auto-delete media) = discard unsaved changes
-    if (closing && id === 'media' && saved) setDraft(toDraft(saved));
-    setOpen((prev) => {
-      const next = new Set(prev);
-      if (closing) next.delete(id); else next.add(id);
-      return next;
-    });
-  };
-
-  const draftDays = clampDays(draft.days, saved?.days ?? DEFAULT_MEDIA.days);
-  const dirty = !!saved && (draft.enabled !== saved.enabled || draftDays !== saved.days);
-
-  const saveMedia = async () => {
-    if (!saved || saving) return;
-    setSaving(true);
-    try {
-      const res = await ipc.login?.setMediaAutoDelete(acc.zalo_id, draft.enabled, draftDays);
-      if (res?.success) {
-        const config = res.config ?? { enabled: draft.enabled, days: draftDays };
-        setSaved(config);
-        setDraft(toDraft(config));
-        setOpen((prev) => {
-          const next = new Set(prev);
-          next.delete('media');
-          return next;
-        });
-        showNotification(res.message || tr('Đã lưu cấu hình xoá media'), 'success');
-      } else {
-        showNotification(extractApiError(res, tr('Lỗi lưu cấu hình')), 'error');
-      }
-    } catch (err: any) {
-      showNotification(err?.message || tr('Lỗi lưu cấu hình'), 'error');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const mediaSummary = saved
-    ? (saved.enabled ? <>{trx('<0>Bật</0> · xoá media cũ hơn {{days}} ngày', { 0: <span className="font-medium text-foreground" />, days: saved.days })}</> : tr('Tắt'))
-    : (loadError ? tr('Không đọc được') : tr('Đang tải...'));
+  const name = acc.full_name || acc.zalo_id;
 
   return (
-    <div className="rounded-xl border border-border/60 bg-card">
-      {/* Account row */}
-      <div className="flex items-center gap-3 px-3 py-2.5">
-        <MiniAccountAvatar account={acc} size={40} />
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2">
-            <p className="text-sm text-foreground truncate font-medium">{acc.full_name || acc.zalo_id}</p>
-            <span className="flex-shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-10 font-medium text-muted-foreground">
-              {getChannelLabel(resolveAccountChannel(acc))}
-            </span>
+    <section aria-label={name}>
+      {/* Account header. The name block keeps 16rem; on a narrower pane the status and the delete button go to the next line */}
+      <header className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-border/60 px-6 py-5">
+        <div className="flex min-w-0 flex-[1_1_16rem] items-center gap-3">
+          <AccountAvatar account={acc} size={40} />
+          <div className="min-w-0">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+              <h3 className="min-w-0 max-w-full truncate text-base font-semibold text-foreground">{name}</h3>
+              <span className="max-w-full flex-shrink-0 truncate rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                {getChannelLabel(resolveAccountChannel(acc))}
+              </span>
+            </div>
+            <p className="truncate text-13 text-muted-foreground" title={acc.phone ? tr('UID {{zalo_id}} · SĐT {{phone}}', { zalo_id: acc.zalo_id, phone: acc.phone }) : `UID ${acc.zalo_id}`}>
+              {acc.zalo_id}
+              {acc.phone && <> {trx('· SĐT {{phone}}', { phone: acc.phone })}</>}
+            </p>
           </div>
-          <p className="truncate text-xs text-muted-foreground" title={acc.phone ? tr('UID {{zalo_id}} · SĐT {{phone}}', { zalo_id: acc.zalo_id, phone: acc.phone }) : `UID ${acc.zalo_id}`}>
-            {acc.zalo_id}
-            {acc.phone && <> {trx('· SĐT {{phone}}', { phone: acc.phone })}</>}
-          </p>
         </div>
-        <span className={`flex flex-shrink-0 items-center gap-1.5 text-xs ${acc.isOnline ? 'text-success' : 'text-muted-foreground'}`}>
-          <span className={`h-1.5 w-1.5 rounded-full ${acc.isOnline ? 'bg-success' : 'bg-border-strong'}`} />
-          {acc.isOnline ? tr('Online') : tr('Offline')}
-        </span>
-        <Button variant="ghost" size="icon" onClick={onDelete} aria-label={tr('Xoá tài khoản')} title={tr('Xoá tài khoản')}
-          className="h-8 w-8 flex-shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive">
-          <TrashIcon className="h-4 w-4" />
-        </Button>
-      </div>
+        <div className="flex flex-shrink-0 items-center gap-4">
+          <ConnectionStatus state={connectionState(acc)} className="text-13" />
+          <Button variant="destructive" leftIcon={<TrashIcon className="size-4" />} onClick={onDelete}>
+            {tr('Xoá tài khoản…')}
+          </Button>
+        </div>
+      </header>
 
-      {/* Account's own settings */}
-      <div className="border-t border-border/60 px-1.5 py-1">
-        <InAppNotifyAccountLine accountId={acc.zalo_id} />
-        {proxies !== undefined && supportsAccountProxy(acc.channel) && (
-          <AccountProxyLine account={acc} proxies={proxies} panelId={`${baseId}-proxy`}
-            open={open.has('proxy')} onToggle={() => toggle('proxy')} />
-        )}
-        <SettingLine panelId={`${baseId}-media`} icon={<FolderIcon className="h-4 w-4" />} title={tr('Tự động xoá media')}
-          summary={mediaSummary} open={open.has('media')} onToggle={() => toggle('media')}>
-          {saved ? (
-            <div className="space-y-3">
-              <Switch size="sm" checked={draft.enabled} disabled={saving}
-                onCheckedChange={(on) => setDraft((d) => ({ ...d, enabled: on }))}
-                label={tr('Bật tự động xoá')} description={tr('Xoá ảnh, video, file trên máy cũ hơn số ngày dưới đây (tin nhắn vẫn giữ)')} />
-              <div className="flex items-center gap-2">
-                <label htmlFor={`${baseId}-days`} className="text-xs text-muted-foreground">{tr('Xoá sau')}</label>
-                <NumberInput
-                  id={`${baseId}-days`}
-                  group={false}
-                  controlSize="sm"
-                  value={draft.days}
-                  disabled={!draft.enabled || saving}
-                  onChange={(digits) => setDraft((d) => ({ ...d, days: digits }))}
-                  onBlur={() => setDraft((d) => ({ ...d, days: String(clampDays(d.days, saved.days)) }))}
-                  className="w-20"
-                />
-                <span className="text-xs text-muted-foreground">{tr('ngày')}</span>
-              </div>
-              <p className="text-11 leading-relaxed text-muted-foreground">
-                {tr('Tự dọn mỗi ngày lúc 3:00. Lưu khi đang bật thì dọn ngay.')}
-              </p>
-              <div className="flex justify-end gap-2">
-                {dirty && (
-                  <Button variant="ghost" size="sm" onClick={() => setDraft(toDraft(saved))} disabled={saving}>{tr('Huỷ')}</Button>
-                )}
-                <Button size="sm" onClick={() => void saveMedia()} disabled={saving || (!dirty && !draft.enabled)}>
-                  {saving ? tr('Đang lưu...') : draft.enabled ? tr('Lưu & chạy ngay') : tr('Lưu')}
-                </Button>
-              </div>
-            </div>
-          ) : loadError ? (
-            <div className="flex items-center gap-2 text-xs">
-              <span role="alert" className="text-destructive">{loadError}</span>
-              <Button variant="ghost" size="sm" onClick={() => void loadMedia()}>{tr('Thử lại')}</Button>
-            </div>
-          ) : (
-            <div className="flex items-center gap-2 py-1 text-xs text-muted-foreground">
-              <div className="w-3 h-3 border-2 border-border-strong border-t-transparent rounded-full animate-spin" />
-              {tr('Đang tải cấu hình...')}
-            </div>
-          )}
-        </SettingLine>
-
-        {zalo && (
-          <>
-            <SettingLine panelId={`${baseId}-privacy`} icon={<ShieldIcon className="h-4 w-4" />} title={tr('Quyền riêng tư Zalo')}
-              summary={tr('Nhắn tin, gọi điện, ngày sinh, trạng thái truy cập…')} open={open.has('privacy')} onToggle={() => toggle('privacy')}>
-              <ZaloPrivacySettings accountId={acc.zalo_id} />
-            </SettingLine>
-            <SettingLine panelId={`${baseId}-hidden`} icon={<EyeOffIcon className="h-4 w-4" />} title={tr('Hội thoại ẩn')}
-              summary={tr('Mã PIN, đặt lại khi quên')} open={open.has('hidden')} onToggle={() => toggle('hidden')}>
-              <ZaloHiddenPinSection accountId={acc.zalo_id} />
-            </SettingLine>
-          </>
-        )}
+      {/* The account's own settings, each one open with its title above its options */}
+      <div className="space-y-8 px-6 py-6">
+        <InAppNotifySection accountId={acc.zalo_id} />
+        {proxies !== undefined && supportsAccountProxy(acc.channel) && <AccountProxySettings account={acc} proxies={proxies} />}
+        <MediaAutoDeleteSection accountId={acc.zalo_id} />
+        {zalo && <ZaloPrivacySettings accountId={acc.zalo_id} deferMs={ZALO_READ_DELAY_MS} />}
+        {zalo && <ZaloHiddenPinSection accountId={acc.zalo_id} deferMs={ZALO_READ_DELAY_MS} />}
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -226,9 +135,6 @@ export default function AccountSettings() {
   const showNotification = useAppStore((s) => s.showNotification);
   // Proxy managed by the server: employee machines do not have a Proxy row
   const isEmployeeMachine = useEmployeeStore((s) => s.mode) === 'employee';
-  // Quick search by name, UID, phone number
-  const [query, setQuery] = useState('');
-  const visible = useMemo(() => accounts.filter((acc) => matchAccountSearch(acc, query)), [accounts, query]);
   const [proxies, setProxies] = useState<ProxyOption[] | null>(null);
   useEffect(() => {
     if (isEmployeeMachine) return;
@@ -238,6 +144,50 @@ export default function AccountSettings() {
       .catch(() => { if (alive) setProxies([]); });
     return () => { alive = false; };
   }, [isEmployeeMachine]);
+
+  // Accounts by channel (Zalo → Facebook → Telegram → …), the same order as the account pickers; titles only with 2+ channels
+  const groups = useMemo(() => groupAccountsByChannel(accounts), [accounts]);
+  const showGroupTitles = groups.length > 1;
+  // Quick search by name, UID, phone number (only filters the list, the open account stays on the right)
+  const [query, setQuery] = useState('');
+  const searchOn = accounts.length > ACCOUNT_SEARCH_MIN || query !== '';
+  const visibleGroups = useMemo(() => groups
+    .map((group) => ({ label: group.label, accounts: group.accounts.filter((acc) => matchAccountSearch(acc, query)) }))
+    .filter((group) => group.accounts.length > 0), [groups, query]);
+  const visible = useMemo(() => visibleGroups.flatMap((group) => group.accounts), [visibleGroups]);
+
+  // The open account; the first one in the list on arrival or after it is deleted
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const current = accounts.find((acc) => acc.zalo_id === selectedId) ?? groups[0]?.accounts[0] ?? null;
+  // Frame width in rem of the real root font: below 34rem two columns get too tight, the picker goes on top instead
+  const [frameRef, frameRem] = useFrameRem<HTMLDivElement>();
+  const narrow = frameRem < 34;
+
+  const searchRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const openAccount = (id: string, focus: boolean) => {
+    setSelectedId(id);
+    if (focus) listRef.current?.querySelector<HTMLElement>(`[data-account-id="${CSS.escape(id)}"]`)?.focus();
+  };
+  // ↑ ↓ Home End move through the list and open the account right away
+  const onListKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!visible.length || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const index = current ? visible.findIndex((acc) => acc.zalo_id === current.zalo_id) : -1;
+    const last = visible.length - 1;
+    const next = event.key === 'Home' ? 0
+      : event.key === 'End' ? last
+      : event.key === 'ArrowDown' ? Math.min(last, index + 1)
+      : Math.max(0, index - 1);
+    openAccount(visible[next].zalo_id, true);
+  };
+  // Search box: ↓ or Enter opens the first account found
+  const onSearchKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if ((event.key === 'ArrowDown' || event.key === 'Enter') && visible.length) {
+      event.preventDefault();
+      openAccount(visible[0].zalo_id, true);
+    }
+  };
 
   // Delete account dialog: defaults to "Chỉ xoá tài khoản" (Delete account only) (keeps data); deleting all data must be chosen explicitly
   const [deleteModalAcc, setDeleteModalAcc] = useState<string | null>(null);
@@ -273,27 +223,79 @@ export default function AccountSettings() {
   return (
     <SettingsPage
       title={tr('Tài khoản')}
-      description={tr('Bấm một dòng dưới tài khoản để chỉnh ngay tại chỗ.')}
-      actions={accounts.length > 0 ? (
-        <div className="relative w-56">
-          <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tr('Tìm tên, UID, SĐT')} aria-label={tr('Tìm tài khoản')}
-            className="h-8 pl-8" />
-        </div>
-      ) : undefined}
+      description={tr('Chọn một tài khoản để xem và chỉnh cài đặt riêng.')}
+      fill={accounts.length > 0}
     >
-      <div className="space-y-3">
-        {visible.map((acc) => (
-          <AccountCard key={acc.zalo_id} acc={acc} proxies={isEmployeeMachine ? undefined : proxies}
-            onDelete={() => openDelete(acc.zalo_id)} />
-        ))}
-        {accounts.length === 0 && (
+      <div ref={frameRef} className="flex min-h-0 flex-1 flex-col">
+        {accounts.length === 0 ? (
           <p className="rounded-xl border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">{tr('Chưa có tài khoản nào')}</p>
-        )}
-        {accounts.length > 0 && visible.length === 0 && (
-          <div className="rounded-xl border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
-            {trx('Không thấy tài khoản khớp "{{v1}}". ', { v1: query.trim() })}
-            <button type="button" onClick={() => setQuery('')} className="font-medium text-primary hover:underline">{tr('Xoá tìm kiếm')}</button>
+        ) : (
+          <div className={cn('flex min-h-0 flex-1 overflow-hidden rounded-xl border border-border/60 bg-card', narrow && 'flex-col')}>
+            {narrow ? (
+              // Narrow frame: the account picker (groups, search over 7 accounts) above the settings
+              <div className="flex-shrink-0 border-b border-border/60 px-6 py-4">
+                <AccountSelect accounts={accounts} value={current?.zalo_id ?? null} onChange={(id) => { if (id) setSelectedId(id); }}
+                  triggerClassName="w-full" aria-label={tr('Chọn tài khoản')} />
+              </div>
+            ) : (
+              /* Left: the accounts (scrolls by itself) */
+              <nav aria-label={tr('Danh sách tài khoản')} className="flex w-72 max-w-[40%] flex-shrink-0 flex-col border-r border-border/60">
+                {searchOn && (
+                  <div className="flex-shrink-0 px-3 pt-3" onKeyDown={onSearchKeyDown}>
+                    <ListSearchBox inputRef={searchRef} value={query} onChange={setQuery}
+                      onClear={() => { setQuery(''); searchRef.current?.focus(); }} placeholder={tr('Tìm tên, UID, SĐT')} />
+                  </div>
+                )}
+                <div ref={listRef} onKeyDown={onListKeyDown} className="min-h-0 flex-1 overflow-y-auto py-2">
+                  {visible.length === 0 ? (
+                    <ListEmpty query={query} onClear={() => { setQuery(''); searchRef.current?.focus(); }} />
+                  ) : visibleGroups.map((group, groupIndex) => (
+                    <div key={group.label} role="group" aria-label={group.label}>
+                      {showGroupTitles && (
+                        <p aria-hidden="true" className={cn('px-4 pb-1 text-xs font-medium text-subtle-foreground', groupIndex === 0 ? 'pt-1' : 'pt-3')}>{group.label}</p>
+                      )}
+                      {group.accounts.map((acc) => {
+                        const active = acc.zalo_id === current?.zalo_id;
+                        const state = connectionState(acc);
+                        return (
+                          <button
+                            key={acc.zalo_id}
+                            type="button"
+                            data-account-id={acc.zalo_id}
+                            aria-current={active ? 'true' : undefined}
+                            onClick={() => openAccount(acc.zalo_id, false)}
+                            className={cn(
+                              'relative flex w-full min-w-0 items-center gap-3 px-4 py-2 text-left outline-none',
+                              'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary',
+                              active ? 'bg-selected' : 'hover:bg-muted',
+                            )}
+                          >
+                            {active && <span aria-hidden="true" className="absolute inset-y-1 left-0 w-[0.1875rem] rounded-r-full bg-primary" />}
+                            <AccountAvatar account={acc} size={32} />
+                            <span className="flex min-w-0 flex-1 flex-col">
+                              <span className={cn('truncate text-sm', active ? 'font-medium text-primary' : 'text-foreground')}>
+                                {acc.full_name || acc.zalo_id}
+                              </span>
+                              {state === 'online'
+                                ? <span className="truncate text-xs text-muted-foreground">{accountSecondaryLine(acc)}</span>
+                                : <ConnectionStatus state={state} className="text-xs" />}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+              </nav>
+            )}
+
+            {/* Right (below the picker when narrow): the open account and its settings (scrolls by itself, back at the top for each account) */}
+            {current && (
+              <div key={current.zalo_id} className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+                <AccountDetail acc={current} proxies={isEmployeeMachine ? undefined : proxies}
+                  onDelete={() => openDelete(current.zalo_id)} />
+              </div>
+            )}
           </div>
         )}
       </div>

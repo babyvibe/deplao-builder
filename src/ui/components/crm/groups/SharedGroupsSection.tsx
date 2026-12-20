@@ -8,6 +8,7 @@ import {
 import { tr, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { Input } from '@/components/ui';
+import SharedGroupCategoryIcon from './SharedGroupCategoryIcon';
 
 // ─── Icons ──────────────────────────────────────────────────────────────────
 
@@ -105,7 +106,7 @@ export default function SharedGroupsSection({ activeAccountId, onJoinGroup }: Sh
                 ${selectedCategoryId === cat.id
                   ? 'bg-blue-600 text-white'
                   : 'bg-muted text-muted-foreground hover:bg-accent'} press`}>
-              <span>{cat.icon}</span>
+              <SharedGroupCategoryIcon id={cat.id} className="size-3.5 shrink-0" />
               <span>{cat.name}</span>
               <span className="text-10 opacity-60">({cat.count ?? 0})</span>
             </button>
@@ -161,7 +162,7 @@ export default function SharedGroupsSection({ activeAccountId, onJoinGroup }: Sh
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-1.5">
                     <p className="text-sm text-foreground font-medium truncate">{group.groupName}</p>
-                    <span className="text-xs">{group.category.icon}</span>
+                    <span className="shrink-0 text-muted-foreground" title={group.category.name}><SharedGroupCategoryIcon id={group.category.id} className="size-3.5" /></span>
                   </div>
                   <p className="text-11 text-muted-foreground mt-0.5">
                     {trx('{{v1}} thành viên<0>·</0><1>Chia sẻ bởi {{submittedBy}}</1>', { v1: group.memberCount.toLocaleString(appLocale()), 0: <span className="mx-1.5" />, 1: <span className="text-subtle-foreground" />, submittedBy: group.submittedBy })}

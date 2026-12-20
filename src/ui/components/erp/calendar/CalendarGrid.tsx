@@ -5,6 +5,7 @@ import { cn } from '@/lib/cn';
 import { Button, DropdownMenu, DropdownMenuItem } from '@/components/ui';
 import { Popover } from '@/components/ui/popover';
 import { EditIcon, TrashIcon, MoreHorizontalIcon } from '@/components/common/icons';
+import { erpEventTitle } from '@/lib/erp/erpReminder';
 import { eventColor, fmtRange, fmtTime, startOfDay, weekdayLabels } from './calendarUtils';
 
 interface Props {
@@ -63,12 +64,12 @@ export default function CalendarGrid({ mode, narrow, days, month, selectedDay, e
                 <button
                   key={ev.id}
                   type="button"
-                  title={ev.title}
+                  title={erpEventTitle(ev.title)}
                   onClick={e => { e.stopPropagation(); onSelectDay(dayTs); onOpenEvent(ev); }}
                   className="flex min-w-0 items-center gap-1.5 rounded-md border-l-2 bg-muted px-1.5 py-1 text-left text-xs transition-colors hover:bg-accent"
                   style={{ borderLeftColor: eventColor(ev) }}
                 >
-                  <span className="truncate font-medium text-foreground">{ev.title}</span>
+                  <span className="truncate font-medium text-foreground">{erpEventTitle(ev.title)}</span>
                   {!ev.all_day && <span className="ml-auto flex-shrink-0 text-subtle-foreground">{fmtTime(ev.start_at)}</span>}
                 </button>
               ))}
@@ -99,7 +100,7 @@ export default function CalendarGrid({ mode, narrow, days, month, selectedDay, e
               {eventsOnDay(moreDay).map(ev => (
                 <div key={ev.id} className="flex items-start gap-1 rounded-lg border border-border/60 border-l-[3px] bg-card py-2 pl-3 pr-1" style={{ borderLeftColor: eventColor(ev) }}>
                   <button type="button" className="min-w-0 flex-1 text-left" onClick={() => { setMoreDay(null); onEdit(ev); }}>
-                    <div className="truncate text-sm font-medium text-foreground">{ev.title}</div>
+                    <div className="truncate text-sm font-medium text-foreground">{erpEventTitle(ev.title)}</div>
                     <div className="text-13 text-muted-foreground">{fmtRange(ev)}</div>
                   </button>
                   <DropdownMenu

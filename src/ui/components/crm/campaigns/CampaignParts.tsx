@@ -8,7 +8,7 @@ import React, { useMemo, useState } from 'react';
 import { cn } from '@/lib/cn';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import { Badge, Checkbox } from '@/components/ui';
-import { ChatIcon, ImageIcon, RepeatIcon, ShuffleIcon, UserPlusIcon, UsersIcon } from '@/components/common/icons';
+import { ChatIcon, FileIcon, ImageIcon, PlayIcon, RepeatIcon, ShuffleIcon, UserPlusIcon, UsersIcon } from '@/components/common/icons';
 import {
   TEMPLATE_VARIABLE_HINT,
   captionText,
@@ -195,7 +195,7 @@ function MessageBlock({ block, formatting, channel, options }: {
     <div className="flex flex-wrap gap-1.5">
       {paths.map((path, i) => (
         <div key={`${kind}-${i}`} className="flex items-center gap-1.5 rounded-lg border border-bubble-out-border bg-bubble-out px-2 py-1">
-          <span className="text-10">{kind === 'video' ? '▶' : '📄'}</span>
+          <span className="shrink-0 text-muted-foreground">{kind === 'video' ? <PlayIcon className="size-3" /> : <FileIcon className="size-3" />}</span>
           <span className="max-w-[10rem] truncate text-11 text-foreground/80" title={path}>
             {path.split(/[\\/]/).pop() || path}
           </span>

@@ -68,7 +68,6 @@ export default function LocalLabelSelector({
                 className="inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-11 font-medium leading-none"
                 style={{ backgroundColor: l.color || '#3b82f6', color: l.text_color || '#fff' }}
               >
-                {l.emoji && <span className="text-9">{l.emoji}</span>}
                 <span className="truncate max-w-[3.75rem]">{l.name}</span>
               </span>
             ))
@@ -114,7 +113,6 @@ export default function LocalLabelSelector({
                   className="size-3 shrink-0 rounded-full"
                   style={{ backgroundColor: label.color || '#3b82f6' }}
                 />
-                {label.emoji && <span className="text-xs">{label.emoji}</span>}
                 <span className="truncate">{label.name}</span>
                 {isToggling && (
                   <span className="ml-auto text-10 text-muted-foreground animate-pulse">...</span>

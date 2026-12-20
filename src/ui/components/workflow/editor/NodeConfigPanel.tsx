@@ -77,7 +77,7 @@ import { ThreadScopeField } from './ThreadScopeField';
 import { isTriggerType, isVarAvailable, upstreamNodeIds, VarNode } from './templateVars';
 import { pluginFieldsFor } from '../nodes/pluginNodes';
 import { retiredIntegrationOfNode, retiredStepMessage } from '../../../../shared/integrations/retiredIntegrations';
-import { AlertIcon, ArrowDownIcon, BellIcon, BellOffIcon, BookIcon, BotIcon, CalendarIcon, ChatIcon, CheckCircleIcon, CheckIcon, ChevronDownIcon, ClipboardIcon, ClipboardListIcon, ClockIcon, CloseIcon, CopyIcon, DatabaseIcon, DiamondIcon, EditIcon, EyeIcon, FilterIcon, FlagIcon, GlobeIcon, HardDriveIcon, HelpCircleIcon, ImageIcon, InboxIcon, InfoIcon, LightbulbIcon, LightningIcon, LinkIcon, MaximizeIcon, MessageSquareIcon, MinimizeIcon, PaletteIcon, PaperclipIcon, PlusIcon, RefreshIcon, SearchIcon, SendIcon, SettingsIcon, ShieldIcon, ShuffleIcon, SlidersIcon, StarIcon, SunIcon, TagIcon, TargetIcon, TrashIcon, UserIcon, UsersIcon } from '@/components/common/icons';
+import { AlertIcon, ArrowDownIcon, BellIcon, BellOffIcon, BookIcon, BotIcon, CalendarIcon, ChatIcon, CheckCircleIcon, CheckIcon, ChevronDownIcon, ClipboardIcon, ClipboardListIcon, ClockIcon, CloseIcon, CopyIcon, DatabaseIcon, DiamondIcon, EditIcon, EyeIcon, FilterIcon, FlagIcon, GlobeIcon, HardDriveIcon, HelpCircleIcon, ImageIcon, InboxIcon, InfoIcon, LightbulbIcon, LightningIcon, LinkIcon, MaximizeIcon, MessageSquareIcon, MinimizeIcon, PaletteIcon, PaperclipIcon, PlusIcon, RefreshIcon, SearchIcon, SendIcon, SettingsIcon, ShieldIcon, ShuffleIcon, SlidersIcon, StarIcon, SunIcon, TagIcon, TargetIcon, TrashIcon, UserIcon, UsersIcon, CloudIcon } from '@/components/common/icons';
 import { tr } from '../../../../shared/i18n';
 import { getChannelLabel, getAvailableChannels } from '../../../../configs/channels/channelConfig';
 
@@ -196,8 +196,7 @@ interface LoadedLabelOption {
   source: 'local' | 'zalo';
   color?: string;        // Label color hex
   textColor?: string;    // Text color for contrast
-  emoji?: string;        // Emoji icon
-  name?: string;         // Clean name without emoji
+  name?: string;         // Label name (a label is name + colour, no emoji)
   pageIds?: string[];    // For local labels: which pages it's applied to
   pageId?: string;       // For zalo labels: which account it belongs to
   pageName?: string;     // Account display name
@@ -1569,7 +1568,7 @@ export const CONFIG_SCHEMA: Record<string, Field[]> = {
     },
     {
       key: 'message', label: tr('Nội dung thông báo'), type: 'textarea',
-      placeholder: tr('🔔 Tin nhắn mới từ {{ $trigger.fromName }}:\n{{ $trigger.content }}'),
+      placeholder: tr('Tin nhắn mới từ {{ $trigger.fromName }}:\n{{ $trigger.content }}'),
       desc: tr('Nội dung tin nhắn gửi qua Telegram. Để trống sẽ dùng kết quả văn bản từ node phía trước. Hỗ trợ HTML đơn giản (<b>bold</b>, <i>italic</i>).'),
       templateVars: ['$trigger.fromName', '$trigger.content', '$trigger.fromId', '$date.now'],
     },
@@ -1593,7 +1592,7 @@ export const CONFIG_SCHEMA: Record<string, Field[]> = {
     },
     {
       key: 'message', label: tr('Nội dung thông báo'), type: 'textarea',
-      placeholder: tr('📩 **{{ $trigger.fromName }}** vừa nhắn:\n> {{ $trigger.content }}'),
+      placeholder: tr('**{{ $trigger.fromName }}** vừa nhắn:\n> {{ $trigger.content }}'),
       desc: tr('Nội dung gửi vào kênh Discord. Hỗ trợ định dạng Markdown (**bold**, *italic*, > quote).'),
       templateVars: ['$trigger.fromName', '$trigger.content', '$trigger.fromId', '$date.now'],
     },
@@ -1620,7 +1619,7 @@ export const CONFIG_SCHEMA: Record<string, Field[]> = {
     },
     {
       key: 'subject', label: tr('Tiêu đề email'), type: 'text',
-      placeholder: tr('🔔 Tin nhắn mới từ {{ $trigger.fromName }}'),
+      placeholder: tr('Tin nhắn mới từ {{ $trigger.fromName }}'),
       desc: tr('Tiêu đề hiển thị trong hộp thư.'),
       templateVars: ['$trigger.fromName', '$date.today'],
     },
@@ -3769,7 +3768,7 @@ function LabelPickerModal({
                     : 'border-transparent text-muted-foreground hover:text-foreground/80 hover:bg-muted/30'
                 }`}
               >
-                <span>☁️</span>
+                <span><CloudIcon className="w-4 h-4" /></span>
                 <span>{tr('Nhãn Zalo')}</span>
                 {zaloOpts.length > 0 && (
                   <span className={`text-xs px-2 py-0.5 rounded-full ${
@@ -3844,7 +3843,7 @@ function LabelPickerModal({
                           className="text-xs px-2.5 py-1 rounded-md font-medium shadow-sm"
                           style={{ backgroundColor: bgColor, color: textColor }}
                         >
-                          {opt.emoji || '🏷️'} {opt.name}
+                          {opt.name}
                         </span>
 
                         {/* Account info - show when viewing all (for both Local and Zalo) */}
@@ -4008,7 +4007,6 @@ function LabelPickerField({
                       )}
                     </span>
                   )}
-                  <span className="text-xs">{opt?.emoji || '🏷️'}</span>
                   <span>{opt?.name || v}</span>
                   <button
                     type="button"
@@ -4579,15 +4577,13 @@ export default function NodeConfigPanel({ node, nodes, edges, onConfigChange, on
         locals.forEach((l: any) => {
           if (!l?.id) return;
           const name = l.name || `Label #${l.id}`;
-          const emoji = l.emoji || '🏷️';
           const pageIds = l.page_ids ? l.page_ids.split(',').filter(Boolean) : [];
           opts.push({
             value: `local:${l.id}`,
-            label: tr('{{emoji}} {{name}} (Local)', { emoji, name }),
+            label: tr('{{name}} (Local)', { name }),
             source: 'local',
             color: l.color || '#14b8a6',
             textColor: l.text_color || '#ffffff',
-            emoji,
             name,
             pageIds,
           });
@@ -4606,13 +4602,11 @@ export default function NodeConfigPanel({ node, nodes, edges, onConfigChange, on
             labels.forEach((l: any) => {
               if (l?.id === undefined || l?.id === null) return;
               const text = l.text || `Label #${l.id}`;
-              const emoji = l.emoji || '🏷️';
               opts.push({
                 value: `zalo:${acc.zalo_id}:${l.id}`,
-                label: `${emoji} ${text} (Zalo - ${acc.full_name || acc.zalo_id})`,
+                label: `${text} (Zalo - ${acc.full_name || acc.zalo_id})`,
                 source: 'zalo',
                 color: l.color || '#a855f7',
-                emoji,
                 name: text,
                 pageId: acc.zalo_id,
                 pageName: acc.full_name || acc.zalo_id,

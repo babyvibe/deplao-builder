@@ -9,7 +9,7 @@ import { callApi, extractApiError } from '@/lib/app/apiError';
 import { showConfirm } from '../../common/ConfirmDialog';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import { CHANNEL, isZalo } from '@/lib/channels/channelHelper';
-import { ImageIcon, PlayIcon } from '@/components/common/icons';
+import { AlertIcon, ImageIcon, PlayIcon } from '@/components/common/icons';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { rem } from '@/lib/app/uiScale';
@@ -312,7 +312,7 @@ function QuickMessageDialog({
           )}
           {saveError && (
             <p className="text-xs text-red-400 bg-red-900/20 border border-red-700/40 rounded-lg px-3 py-2 leading-relaxed">
-              ⚠ {saveError}
+              <AlertIcon className="size-3 inline-block align-[-0.125em] mr-1" />{saveError}
             </p>
           )}
       </DialogBody>
@@ -776,7 +776,7 @@ export function QuickMessageManagerPanel({ onClose, onSelect }: { onClose: () =>
             ? tr('✓ Local - tin nhắn nhanh nội bộ cho kênh này')
             : mode === 'local'
             ? tr('✓ Local - không bị Zalo chặn số lượng tin nhắn nhanh')
-            : tr('⚠ Zalo API - có thể bị giới hạn nếu bạn không dùng gói trả phí của Zalo')}
+            : <><AlertIcon className="size-3 inline-block align-[-0.125em] mr-1" />{tr('Zalo API - có thể bị giới hạn nếu bạn không dùng gói trả phí của Zalo')}</>}
         </div>
       </div>
 

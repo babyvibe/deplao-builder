@@ -85,7 +85,6 @@ interface ActionField {
 interface QuickActionDef {
   action: string;
   label: string;
-  icon: string;
   desc: string;
   fields: ActionField[];
 }
@@ -125,15 +124,15 @@ const NHANH_SHIP_INTEGRATION: SavedIntegration = {
 
 const NHANH_SHIP_ACTIONS: QuickActionDef[] = [
   {
-    action: 'createOrder', label: tr('Tạo vận đơn'), icon: '📦',
+    action: 'createOrder', label: tr('Tạo vận đơn'),
     desc: tr('Tạo đơn qua nhiều hãng, xem phí ngay'), fields: [],
   },
   {
-    action: SHIP_CUSTOMER_ORDERS_ACTION, label: tr('Đơn của khách'), icon: '📋',
+    action: SHIP_CUSTOMER_ORDERS_ACTION, label: tr('Đơn của khách'),
     desc: tr('Các đơn đã tạo trong hội thoại này'), fields: [],
   },
   {
-    action: 'center', label: tr('Trung tâm Ship Nhanh'), icon: '🚚',
+    action: 'center', label: tr('Trung tâm Ship Nhanh'),
     desc: tr('Tổng quan, vận đơn, tra cước, khiếu nại'), fields: [],
   },
 ];
@@ -147,12 +146,12 @@ const SHIP_ACTION_ICONS: Record<string, React.ReactNode> = {
 const ACTIONS_BY_TYPE: Record<string, QuickActionDef[]> = {
   kiotviet: [
     {
-      action: 'lookupCustomer', label: tr('Tra cứu khách hàng'), icon: '👤',
+      action: 'lookupCustomer', label: tr('Tra cứu khách hàng'),
       desc: tr('Tìm thông tin khách hàng theo SĐT'),
       fields: [{ key: 'phone', label: tr('Số điện thoại'), placeholder: '0901234567' }],
     },
     {
-      action: 'lookupOrder', label: tr('Tra cứu đơn hàng'), icon: '📋',
+      action: 'lookupOrder', label: tr('Tra cứu đơn hàng'),
       desc: tr('Tìm đơn hàng theo mã hoặc SĐT'),
       fields: [
         { key: 'phone', label: tr('SĐT khách hàng'), placeholder: '0901234567', optional: true },
@@ -160,82 +159,82 @@ const ACTIONS_BY_TYPE: Record<string, QuickActionDef[]> = {
       ],
     },
     {
-      action: 'lookupProduct', label: tr('Tìm sản phẩm'), icon: '🔍',
+      action: 'lookupProduct', label: tr('Tìm sản phẩm'),
       desc: tr('Tìm sản phẩm theo tên hoặc mã SKU'),
       fields: [
         { key: 'keyword', label: tr('Tên hoặc mã SKU'), placeholder: tr('Áo thun...') },
       ],
     },
     {
-      action: 'createOrder', label: tr('Tạo đơn hàng'), icon: '✏️',
+      action: 'createOrder', label: tr('Tạo đơn hàng'),
       desc: tr('Tạo đơn hàng mới trong KiotViet'),
       fields: [],
     },
   ],
   haravan: [
-    { action: 'lookupCustomer', label: tr('Tra cứu khách hàng'), icon: '👤', desc: tr('Tìm theo SĐT'),
+    { action: 'lookupCustomer', label: tr('Tra cứu khách hàng'), desc: tr('Tìm theo SĐT'),
       fields: [{ key: 'phone', label: tr('Số điện thoại'), placeholder: '0901234567' }] },
-    { action: 'lookupOrder', label: tr('Tra cứu đơn hàng'), icon: '📋', desc: tr('Tìm theo SĐT hoặc mã đơn'),
+    { action: 'lookupOrder', label: tr('Tra cứu đơn hàng'), desc: tr('Tìm theo SĐT hoặc mã đơn'),
       fields: [
         { key: 'phone', label: tr('SĐT'), placeholder: '0901234567', optional: true },
         { key: 'orderId', label: tr('Mã đơn'), placeholder: tr('ID đơn'), optional: true },
       ] },
-    { action: 'lookupProduct', label: tr('Tìm sản phẩm'), icon: '🔍', desc: tr('Tìm theo tên'),
+    { action: 'lookupProduct', label: tr('Tìm sản phẩm'), desc: tr('Tìm theo tên'),
       fields: [{ key: 'keyword', label: tr('Tên sản phẩm'), placeholder: tr('Áo...') }] },
-    { action: 'createOrder', label: tr('Tạo đơn hàng'), icon: '✏️', desc: tr('Tạo đơn hàng mới trong Haravan'),
+    { action: 'createOrder', label: tr('Tạo đơn hàng'), desc: tr('Tạo đơn hàng mới trong Haravan'),
       fields: [] },
   ],
   sapo: [
-    { action: 'lookupCustomer', label: tr('Tra cứu khách hàng'), icon: '👤', desc: tr('Tìm theo SĐT'),
+    { action: 'lookupCustomer', label: tr('Tra cứu khách hàng'), desc: tr('Tìm theo SĐT'),
       fields: [{ key: 'phone', label: tr('Số điện thoại'), placeholder: '0901234567' }] },
-    { action: 'lookupOrder', label: tr('Tra cứu đơn hàng'), icon: '📋', desc: tr('Tìm theo SĐT hoặc mã đơn'),
+    { action: 'lookupOrder', label: tr('Tra cứu đơn hàng'), desc: tr('Tìm theo SĐT hoặc mã đơn'),
       fields: [
         { key: 'phone', label: tr('SĐT'), placeholder: '0901234567', optional: true },
         { key: 'orderId', label: tr('Mã đơn'), placeholder: tr('ID đơn'), optional: true },
       ] },
-    { action: 'lookupProduct', label: tr('Tìm sản phẩm'), icon: '🔍', desc: tr('Tìm theo tên'),
+    { action: 'lookupProduct', label: tr('Tìm sản phẩm'), desc: tr('Tìm theo tên'),
       fields: [{ key: 'keyword', label: tr('Tên sản phẩm'), placeholder: tr('Áo...') }] },
-    { action: 'createOrder', label: tr('Tạo đơn hàng'), icon: '✏️', desc: tr('Tạo đơn hàng mới trong Sapo'),
+    { action: 'createOrder', label: tr('Tạo đơn hàng'), desc: tr('Tạo đơn hàng mới trong Sapo'),
       fields: [] },
   ],
   nhanh: [
-    { action: 'lookupCustomer', label: tr('Tra cứu khách hàng'), icon: '👤', desc: tr('Tìm theo SĐT'),
+    { action: 'lookupCustomer', label: tr('Tra cứu khách hàng'), desc: tr('Tìm theo SĐT'),
       fields: [{ key: 'phone', label: tr('Số điện thoại'), placeholder: '0901234567' }] },
-    { action: 'lookupOrder', label: tr('Tra cứu đơn hàng'), icon: '📋', desc: tr('Tìm theo SĐT hoặc mã đơn'),
+    { action: 'lookupOrder', label: tr('Tra cứu đơn hàng'), desc: tr('Tìm theo SĐT hoặc mã đơn'),
       fields: [
         { key: 'phone', label: tr('SĐT'), placeholder: '0901234567', optional: true },
         { key: 'orderId', label: tr('Mã đơn'), placeholder: tr('ID đơn'), optional: true },
       ] },
-    { action: 'lookupProduct', label: tr('Tìm sản phẩm'), icon: '🔍', desc: tr('Tìm theo tên hoặc mã'),
+    { action: 'lookupProduct', label: tr('Tìm sản phẩm'), desc: tr('Tìm theo tên hoặc mã'),
       fields: [
         { key: 'keyword', label: tr('Tên sản phẩm'), placeholder: tr('Sản phẩm...'), optional: true },
         { key: 'code', label: tr('Mã sản phẩm'), placeholder: 'SP001', optional: true },
       ] },
-    { action: 'createOrder', label: tr('Tạo đơn hàng'), icon: '✏️', desc: tr('Tạo đơn hàng mới trong Nhanh.vn'),
+    { action: 'createOrder', label: tr('Tạo đơn hàng'), desc: tr('Tạo đơn hàng mới trong Nhanh.vn'),
       fields: [] },
   ],
   pancake: [
-    { action: 'lookupCustomer', label: tr('Tra cứu khách hàng'), icon: '👤', desc: tr('Tìm theo SĐT'),
+    { action: 'lookupCustomer', label: tr('Tra cứu khách hàng'), desc: tr('Tìm theo SĐT'),
       fields: [{ key: 'phone', label: tr('Số điện thoại'), placeholder: '0901234567' }] },
-    { action: 'lookupOrder', label: tr('Tra cứu đơn hàng'), icon: '📋', desc: tr('Tìm theo SĐT hoặc mã đơn'),
+    { action: 'lookupOrder', label: tr('Tra cứu đơn hàng'), desc: tr('Tìm theo SĐT hoặc mã đơn'),
       fields: [
         { key: 'phone', label: tr('SĐT'), placeholder: '0901234567', optional: true },
         { key: 'orderId', label: tr('Mã đơn'), placeholder: tr('ID đơn'), optional: true },
       ] },
-    { action: 'lookupProduct', label: tr('Tìm sản phẩm'), icon: '🔍', desc: tr('Tìm theo tên hoặc mã'),
+    { action: 'lookupProduct', label: tr('Tìm sản phẩm'), desc: tr('Tìm theo tên hoặc mã'),
       fields: [
         { key: 'keyword', label: tr('Từ khoá sản phẩm'), placeholder: tr('Sản phẩm...'), optional: true },
         { key: 'code', label: tr('Mã sản phẩm'), placeholder: 'SP001', optional: true },
       ] },
-    { action: 'createOrder', label: tr('Tạo đơn hàng'), icon: '✏️', desc: tr('Tạo đơn hàng mới trong Pancake'),
+    { action: 'createOrder', label: tr('Tạo đơn hàng'), desc: tr('Tạo đơn hàng mới trong Pancake'),
       fields: [] },
   ],
   casso: [
-    { action: 'getTransactions', label: tr('Lịch sử giao dịch'), icon: '💳', desc: tr('Lấy giao dịch gần nhất'),
+    { action: 'getTransactions', label: tr('Lịch sử giao dịch'), desc: tr('Lấy giao dịch gần nhất'),
       fields: [{ key: 'pageSize', label: tr('Số giao dịch'), placeholder: '10', type: 'number' }] },
   ],
   sepay: [
-    { action: 'getTransactions', label: tr('Lịch sử giao dịch'), icon: '💰', desc: tr('Lấy giao dịch gần nhất'),
+    { action: 'getTransactions', label: tr('Lịch sử giao dịch'), desc: tr('Lấy giao dịch gần nhất'),
       fields: [{ key: 'limit', label: tr('Số giao dịch'), placeholder: '10', type: 'number' }] },
   ],
 };

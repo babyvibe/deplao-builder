@@ -1,6 +1,6 @@
 /**
  * Images of a message for "Tạo task" (Create task) from a message (lib/chat/erp/messageToErp.taskDraftFromMessages): reads the image of an image message from Zalo /
- * Telegram / Facebook into a data URL (shrunk, longest side ≤ 1600px) to insert into the task content. The task content saves the image itself,
+ * Telegram / Facebook / WhatsApp / Instagram (a picture sent as a file too) into a data URL (shrunk, longest side ≤ 1600px) to insert into the task content. The task content saves the image itself,
  * so it shows on any machine, and the Zalo link expiring does not matter.
  *
  * Source: the file on the machine (employee machine: the copy on the Boss machine via /api/media), otherwise the original link; a Zalo image that the Boss machine
@@ -9,8 +9,9 @@
  * ≤ 6 seconds (the create-task popup does not wait too long because of one broken image).
  */
 import ipc from '@/lib/ipc';
-import { isFacebook, isTelegram, isZalo } from '@/lib/channels/channelHelper';
-import { getLocalMediaPath, getRemoteMediaUrl } from '@/lib/media/mediaResolver';
+import { isFacebook, isInstagram, isTelegram, isWhatsApp, isZalo } from '@/lib/channels/channelHelper';
+import { getLocalMediaPath, getRemoteMediaUrl, isEncryptedMediaUrl } from '@/lib/media/mediaResolver';
+import { isImageDocumentMessage } from '../../../../shared/chat/imageDocument';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import { ensureMessageImage } from '@/lib/media/ensureMessageImage';
 import { useEmployeeStore } from '@/store/employee/employeeStore';
@@ -46,16 +47,20 @@ export function messageImageSource(msg: any): MessageImageSource | null {
     const localPath = /\.jxl$/i.test(local) ? '' : local;
     return localPath || remote ? { localPath, remoteUrl: remote } : null;
   }
-  if (isTelegram(msg?.channel) || isFacebook(msg?.channel)) {
+  if (isTelegram(msg?.channel) || isFacebook(msg?.channel) || isWhatsApp(msg?.channel) || isInstagram(msg?.channel)) {
     const attachments = (() => {
       const parsed = typeof msg?.attachments === 'string' ? (() => { try { return JSON.parse(msg.attachments); } catch { return []; } })() : msg?.attachments;
       return Array.isArray(parsed) ? parsed : [];
     })();
     const isPhoto = type === 'photo' || type === 'image'
-      || attachments.some((item: any) => item?.type === 'photo' || item?.type === 'image');
+      || attachments.some((item: any) => item?.type === 'photo' || item?.type === 'image')
+      // A picture sent as a file (Telegram Desktop sends pasted screenshots that way): the chat draws it as a photo
+      || isImageDocumentMessage(type, attachments);
     if (!isPhoto) return null;
     const localPath = getLocalMediaPath(msg, 'photo') || getLocalMediaPath(msg, 'image');
-    const remoteUrl = getRemoteMediaUrl(msg);
+    // WhatsApp's link is encrypted: only the file the bridge saved can be read
+    const remote = getRemoteMediaUrl(msg);
+    const remoteUrl = isEncryptedMediaUrl(remote) ? '' : remote;
     return localPath || remoteUrl ? { localPath, remoteUrl } : null;
   }
   return null;

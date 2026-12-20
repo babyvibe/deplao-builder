@@ -85,9 +85,11 @@ export type CampaignRecipientRow = {
   display_name?: string | null;
   avatar?: string | null;
   phone?: string | null;
+  /** The recipient's own message (shared/crm/campaignRecipientMessage): it belongs to the person, so it travels with the number. */
+  custom_message?: string | null;
 };
 
-export type CopiedRecipient = { contactId: string; displayName: string; avatar: string; phone: string };
+export type CopiedRecipient = { contactId: string; displayName: string; avatar: string; phone: string; message?: string };
 
 /** Fewer digits than this is not a phone number the sending account could look up. */
 const MIN_PHONE_DIGITS = 8;
@@ -101,10 +103,12 @@ export function recipientForOtherAccount(row: CampaignRecipientRow, canLookUpPho
   const id = String(row.contact_id || '').trim();
   const phone = (String(row.phone || '').trim() || (id.startsWith('phone:') ? id.slice(6) : '')).replace(/\s+/g, '');
   if (phone.replace(/\D/g, '').length < MIN_PHONE_DIGITS) return null;
+  const message = String(row.custom_message || '');
   return {
     contactId: `phone:${phone}`,
     displayName: String(row.display_name || '').trim() || phone,
     avatar: String(row.avatar || ''),
     phone,
+    ...(message.trim() ? { message } : {}),
   };
 }

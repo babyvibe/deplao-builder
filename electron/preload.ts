@@ -2,10 +2,39 @@ import { contextBridge, ipcRenderer, webFrame, webUtils } from 'electron';
 import type { TelegramForumTopicContext } from '../src/models/telegram/telegram';
 // import type: the preload does not require other files at runtime (channel constants are type-checked with typeof below).
 import type { CloudflareIpc, CLOUD_CHANGED_EVENT, CLOUD_CLEANUP_PROGRESS_EVENT, CLOUD_RESTORE_PROGRESS_EVENT } from '../src/shared/cloud/cloudContracts';
+import type { MCP_EVENTS, MCP_IPC } from '../src/shared/mcp/types';
 
 // ─── Cloudflare (Internet & Cloud): 'cloudflare:*' channels, see electron/ipc/cloud/cloudflareIpc.ts ───────────
 // Token / backup passwords only flow one way, renderer → main (connect, setPassphrase, restore…), and never come back.
 const CLOUD_EVENT_CHANNELS: [typeof CLOUD_CHANGED_EVENT, typeof CLOUD_RESTORE_PROGRESS_EVENT, typeof CLOUD_CLEANUP_PROGRESS_EVENT] = ['cloudflare:changed', 'cloudflare:restoreProgress', 'cloudflare:cleanupProgress'];
+// ─── AI agents (MCP): 'mcp:*' channels. Literals are checked against the contract (src/shared/mcp/types.ts) with `satisfies`,
+// so a renamed channel fails to compile here instead of silently breaking the page.
+const MCP_CH = {
+  status: 'mcp:status',
+  setEnabled: 'mcp:setEnabled',
+  setSetting: 'mcp:settings:set',
+  connectionsList: 'mcp:connections:list',
+  connectionsCreate: 'mcp:connections:create',
+  connectionsUpdate: 'mcp:connections:update',
+  connectionsRevoke: 'mcp:connections:revoke',
+  connectionsRotate: 'mcp:connections:rotate',
+  connectionsRevokeAll: 'mcp:connections:revokeAll',
+  logsList: 'mcp:logs:list',
+  clientsList: 'mcp:clients:list',
+  clientsSaveMcpb: 'mcp:clients:saveMcpb',
+  clientsOpenLink: 'mcp:clients:openLink',
+  clientsConfigure: 'mcp:clients:configure',
+  clientsUnconfigure: 'mcp:clients:unconfigure',
+  approvalsList: 'mcp:approvals:list',
+  approvalsDecide: 'mcp:approvals:decide',
+} as const satisfies typeof MCP_IPC;
+const MCP_EV = {
+  statusChanged: 'mcp:statusChanged',
+  connectionSeen: 'mcp:connectionSeen',
+  approvalRequested: 'mcp:approvalRequested',
+  approvalResolved: 'mcp:approvalResolved',
+} as const satisfies typeof MCP_EVENTS;
+const MCP_EVENT_CHANNELS: readonly string[] = Object.values(MCP_EV);
 // WhatsApp / Instagram: one generic bridge per channel ('wa:*' / 'ig:*' handlers, events on 'wa:event' / 'ig:event').
 /** Method names a channel bridge may invoke: a letter, then letters / digits (no ':' or tricks reaching other channels). */
 const CHANNEL_BRIDGE_METHOD = /^[A-Za-z][A-Za-z0-9]*$/;
@@ -787,6 +816,33 @@ contextBridge.exposeInMainWorld('electronAPI', {
     retryDelivery:     (deliveryId: string) => ipcRenderer.invoke('api:webhooks:retry', { deliveryId }),
     eventTypes:        () => ipcRenderer.invoke('api:events:types'),
   },
+  // ─── AI agents (MCP) (Tools → Kết nối AI Agent): see src/shared/mcp/types.ts ─────────────
+  mcp: {
+    status:               () => ipcRenderer.invoke(MCP_CH.status),
+    setEnabled:           (enabled: boolean) => ipcRenderer.invoke(MCP_CH.setEnabled, { enabled }),
+    setSetting:           (key: string, value: string) => ipcRenderer.invoke(MCP_CH.setSetting, { key, value }),
+    connectionsList:      (includeRevoked?: boolean) => ipcRenderer.invoke(MCP_CH.connectionsList, { includeRevoked }),
+    connectionsCreate:    (input: any) => ipcRenderer.invoke(MCP_CH.connectionsCreate, input),
+    connectionsUpdate:    (id: string, patch: any) => ipcRenderer.invoke(MCP_CH.connectionsUpdate, { id, patch }),
+    connectionsRevoke:    (id: string) => ipcRenderer.invoke(MCP_CH.connectionsRevoke, { id }),
+    connectionsRotate:    (id: string) => ipcRenderer.invoke(MCP_CH.connectionsRotate, { id }),
+    connectionsRevokeAll: () => ipcRenderer.invoke(MCP_CH.connectionsRevokeAll),
+    logsList:             (query?: { connectionId?: string; limit?: number; sinceMs?: number }) => ipcRenderer.invoke(MCP_CH.logsList, query || {}),
+    clientsList:          () => ipcRenderer.invoke(MCP_CH.clientsList),
+    clientsSaveMcpb:      () => ipcRenderer.invoke(MCP_CH.clientsSaveMcpb),
+    clientsOpenLink:      (agentId: string, link: string) => ipcRenderer.invoke(MCP_CH.clientsOpenLink, { agentId, link }),
+    clientsConfigure:     (agentId: string, token: string) => ipcRenderer.invoke(MCP_CH.clientsConfigure, { agentId, token }),
+    clientsUnconfigure:   (agentId: string) => ipcRenderer.invoke(MCP_CH.clientsUnconfigure, { agentId }),
+    approvalsList:        () => ipcRenderer.invoke(MCP_CH.approvalsList),
+    approvalsDecide:      (decision: any) => ipcRenderer.invoke(MCP_CH.approvalsDecide, decision),
+    /** Push events (MCP_EVENTS). Returns the unsubscribe function. */
+    on: (channel: string, callback: (payload: any) => void): (() => void) => {
+      if (!MCP_EVENT_CHANNELS.includes(channel)) return () => {};
+      const subscription = (_event: any, payload: any) => callback(payload);
+      ipcRenderer.on(channel, subscription);
+      return () => { ipcRenderer.removeListener(channel, subscription); };
+    },
+  },
   // ─── Plugin ───────────────────────────────────────────────────────
   plugins: {
     list:              () => ipcRenderer.invoke('plugins:list'),
@@ -1298,6 +1354,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
       'db:starredMessageChanged',
       'db:contactFlagsChanged',
       'db:contactAliasChanged',
+      'db:draftChanged',
       'db:unreadChanged',
       'db:replyStateChanged',
       'db:conversationDeleted',

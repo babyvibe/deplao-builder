@@ -35,6 +35,8 @@ import { registerMobileSyncIpc } from './ipc/zalo/mobileSyncIpc';
 import { registerZaloCallIpc } from './ipc/zalo/zaloCallIpc';
 import { registerCallSettingsIpc } from './ipc/zalo/callSettingsIpc';
 import { registerApiIpc } from './ipc/api/apiIpc';
+import { registerMcpIpc } from './ipc/mcp/mcpIpc';
+import { initMcpRuntime, stopMcpRuntime } from '../src/services/mcp/mcpRuntime';
 import { registerPluginIpc } from './ipc/plugins/pluginIpc';
 import { registerI18nIpc } from './ipc/i18n/i18nIpc';
 import { registerChatIpc } from './ipc/chat/chatIpc';
@@ -130,6 +132,16 @@ function cancelDockBounce() {
     }
   } else {
     mainWindow?.flashFrame(false);
+  }
+}
+
+/** Start the taskbar flash / dock bounce (the opposite of cancelDockBounce: focusing or showing the window stops it). Never raises the window. */
+function startDockBounce() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (process.platform === 'darwin') {
+    if (app.dock && dockBounceId === null) dockBounceId = app.dock.bounce('informational');
+  } else {
+    mainWindow.flashFrame(true);
   }
 }
 
@@ -258,6 +270,14 @@ if (!gotLock) {
 let mainWindow: BrowserWindow | null = null;
 let inAppBrowserWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
+/** Unread count in the tray tooltip (Windows only, as before) and the AI send requests waiting for approval (MCP, all platforms). */
+let trayUnreadCount = 0;
+let mcpPendingApprovals = 0;
+/** "Deplao - 3 tin chưa đọc · 2 tin AI chờ duyệt": the unread part as it always was, the approvals part only while some wait. */
+function refreshTrayTooltip() {
+  const base = trayUnreadCount > 0 ? tr('Deplao - {{count}} tin chưa đọc', { count: trayUnreadCount }) : 'Deplao';
+  tray?.setToolTip(mcpPendingApprovals > 0 ? `${base} · ${tr('{{count}} tin AI chờ duyệt', { count: mcpPendingApprovals })}` : base);
+}
 let rendererReportedReady = false;
 /** Reloads a page whose app module never ran (app/bootWatchdog); set in createWindow. */
 let bootWatchdog: ReturnType<typeof createBootWatchdog> | null = null;
@@ -962,7 +982,8 @@ function registerWindowControls() {
             tray?.setImage(cachedDotIcon);
           }
         }
-        tray?.setToolTip(tr('Deplao - {{count}} tin chưa đọc', { count }));
+        trayUnreadCount = count;
+        refreshTrayTooltip();
       } else {
         if (currentIconIsDot) {
           currentIconIsDot = false;
@@ -971,7 +992,8 @@ function registerWindowControls() {
             tray?.setImage(cachedNormalIcon);
           }
         }
-        tray?.setToolTip('Deplao');
+        trayUnreadCount = 0;
+        refreshTrayTooltip();
       }
     } else {
       try { app.setBadgeCount(count > 0 ? count : 0); } catch {}
@@ -1671,6 +1693,13 @@ app.whenReady().then(async () => {
 registerCallSettingsIpc();
   registerCloudflareIpc();
   registerApiIpc();
+  // AI agents (MCP): the IPC now; the listener only opens after the app has settled and only while its switch is on (mcpRuntime).
+  registerMcpIpc();
+  initMcpRuntime({
+    isWindowFocused: () => !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused(),
+    flashWindow: startDockBounce,
+    pendingApprovalsChanged: (count) => { mcpPendingApprovals = count; refreshTrayTooltip(); },
+  });
   ApiPlatform.getInstance().configure({
     handlers: ipcHandlerRegistry,
     onBeforeSend: (channel, cb) => EventBroadcaster.onBeforeSend(channel, cb),
@@ -1933,6 +1962,9 @@ app.on('before-quit', (event) => {
     const PluginsPlatform = require('../src/services/plugins/PluginsPlatform').default;
     void PluginsPlatform.getInstance().stop();
   } catch {}
+
+  // AI agents (MCP): writes the audit log now (before the DB closes below) and closes the listener in the background.
+  try { void stopMcpRuntime(); } catch {}
 
   // ── Clean up background services that keep the event loop alive ──────────────────────
   // If they are not cleaned up, CRM timers / cron / the webhook server keep the process alive,

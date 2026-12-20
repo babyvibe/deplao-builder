@@ -80,7 +80,7 @@ export function SelectionBar({ channelCap, erpAccess, msgs, onAddToNotes, select
           }}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg hover:bg-muted text-foreground/80 hover:text-foreground text-xs transition-colors press">
             {kind === 'task' ? <CheckSquareIcon className="w-3.5 h-3.5" /> : kind === 'event' ? <CalendarIcon className="w-3.5 h-3.5" /> : <FileTextIcon className="w-3.5 h-3.5" />}
-            {kind === 'task' ? tr('Tạo task') : kind === 'event' ? tr('Thêm vào lịch') : tr('Lưu ghi chú')}
+            {kind === 'task' ? tr('Tạo task') : kind === 'event' ? tr('Thêm vào lịch') : tr('Ghi chú công việc')}
           </button>
         ))}
         {channelCap.supportsForward && (

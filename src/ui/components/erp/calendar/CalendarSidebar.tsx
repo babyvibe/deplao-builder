@@ -3,6 +3,7 @@ import type { ErpCalendarEvent, ErpEventType } from '../../../../models/erp';
 import { tr, appLocale } from '../../../../shared/i18n';
 import { Button, Checkbox } from '@/components/ui';
 import { PlusIcon, ChevronDownIcon } from '@/components/common/icons';
+import { erpEventTitle } from '@/lib/erp/erpReminder';
 import { cn } from '@/lib/cn';
 import { buildDays, EVENT_TYPES, EVENT_TYPE_COLORS, eventColor, eventTypeLabel, fmtTime, startOfDay, startOfMonth, startOfWeek, weekdayLabels } from './calendarUtils';
 
@@ -135,7 +136,7 @@ export default function CalendarSidebar({
                   className="flex items-center gap-2 rounded-lg px-1 py-1.5 text-left transition-colors hover:bg-muted"
                 >
                   <span className="size-2 flex-shrink-0 rounded-full" style={{ background: eventColor(ev) }} />
-                  <span className="min-w-0 flex-1 truncate text-13 text-foreground">{ev.title}</span>
+                  <span className="min-w-0 flex-1 truncate text-13 text-foreground">{erpEventTitle(ev.title)}</span>
                   <span className="flex-shrink-0 text-xs text-muted-foreground">{when}</span>
                 </button>
               );

@@ -37,6 +37,7 @@ export function PolicyPanel() {
           tr('<strong class="text-foreground">Phiên Zalo</strong>: Cookie phiên Zalo được mã hóa AES và lưu cục bộ, chỉ dùng để duy trì kết nối Zalo từ máy bạn.'),
           tr('<strong class="text-foreground">Tin nhắn tự xoá trên Zalo</strong>: khi hội thoại bật "Tự xoá tin nhắn", Zalo xoá tin trên các thiết bị Zalo nhưng Deplao <em>vẫn giữ</em> bản đã lưu trên máy bạn (và trong bản sao lưu nếu có).'),
           tr('<strong class="text-foreground">Đám mây và Public API là tuỳ chọn, mặc định tắt</strong>: lưu media, sao lưu dữ liệu lên Cloudflare R2 hoặc Google Drive chỉ chạy khi bạn tự kết nối tài khoản Cloudflare / Google <em>của chính bạn</em> và bật tính năng (bản sao lưu cơ sở dữ liệu được mã hoá ngay trên máy trước khi tải lên). Public API chạy ngay trên máy bạn và chỉ gọi được bằng API key do bạn tạo.'),
+          tr('<strong class="text-foreground">Kết nối AI Agent (MCP) là tuỳ chọn, mặc định tắt</strong>: khi bạn bật và nối một AI agent (Claude, Cursor…), agent đó đọc nội dung chat bạn cho phép rồi gửi tới nhà cung cấp AI <em>do bạn chọn</em>, theo điều khoản của nhà cung cấp đó; Deplao không gửi gì về máy chủ của chúng tôi. Mỗi agent có token riêng, thu hồi được một chạm; nhật ký chỉ ghi AI đã gọi công cụ nào, không lưu nội dung tin nhắn.'),
         ]} />
       </Card>
 

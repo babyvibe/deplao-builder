@@ -104,11 +104,12 @@ export const FEATURE_SEEN_EVENT = 'feature:seen';
  * communityTelegram: the "Cộng đồng Telegram" link (dot on the top bar ⋯ button and on the item until it is clicked) ·
  * shipNhanh: Ship Nhanh in the chat "Tích hợp nhanh" panel (dot on the header link button and on the Ship Nhanh column
  * until Ship Nhanh is clicked there) · newChannels: the add-account + button (dot until the channel picker is opened) ·
- * channelWhatsapp / channelInstagram: the "Mới" corner tag on that channel's card in the picker (until it is picked).
+ * channelWhatsapp / channelInstagram: the "Mới" corner tag on that channel's card in the picker (until it is picked) ·
+ * mcp: the Kết nối AI Agent (MCP) item in the Tools group (dot until the page is opened).
  */
 export type FeatureKey =
   | 'mobileSync' | 'plugins' | 'api' | 'webhooks' | 'communityTelegram'
-  | 'shipNhanh' | 'newChannels' | 'channelWhatsapp' | 'channelInstagram';
+  | 'shipNhanh' | 'newChannels' | 'channelWhatsapp' | 'channelInstagram' | 'mcp';
 
 function loadSeenFeatures(): Set<string> {
   try {

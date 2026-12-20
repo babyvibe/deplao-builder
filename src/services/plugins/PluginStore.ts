@@ -11,6 +11,7 @@ import { tr, appLocale } from '../../shared/i18n';
 import {
     BUNDLED_CATALOG, DEFAULT_CATALOG_URL, PluginCatalogEntry, mergeCatalog, parseGithubRepo, validateCatalog,
 } from '../../shared/plugins/pluginCatalog';
+import { electronNetFetch } from './netRequestFetch';
 import { compareSemver, isValidSemver } from './semver';
 import { DEFAULT_ZIP_LIMITS } from './zip';
 import type { InstallPreview, PluginManager } from './PluginManager';
@@ -67,7 +68,8 @@ class RateLimited extends Error {
 }
 
 function defaultFetch(): FetchLike {
-    return (url, init) => require('electron').net.fetch(url, init as any) as any;
+    // Not net.fetch: it rejects every redirect in 'manual' mode, and request() needs each hop to check its host.
+    return electronNetFetch();
 }
 function defaultVersion(): string {
     try { return require('electron').app.getVersion(); } catch { return '0.0.0'; }

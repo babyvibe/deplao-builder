@@ -107,7 +107,7 @@ export function CrmPanel() {
             <BulletList items={[
               tr('Không giới hạn số nhãn; một hội thoại gắn được nhiều nhãn'),
               tr('Dùng chung cho nhiều tài khoản Zalo, Facebook, WhatsApp, Instagram, Telegram'),
-              tr('Tuỳ chỉnh màu, emoji, thứ tự, phím tắt'),
+              tr('Tuỳ chỉnh màu, thứ tự, phím tắt'),
               tr('Chỉ có trong Deplao, không hiện trên điện thoại'),
             ]} />
           </div>
@@ -225,6 +225,7 @@ export function CrmPanel() {
           tr('<strong class="text-foreground">Nhân bản sang nhiều tài khoản:</strong> ở ô Tài khoản nhận bản sao chọn một hay nhiều tài khoản cùng kênh (tìm theo tên, SĐT), mỗi tài khoản nhận một bản nháp. Mã người nhận và nhóm chỉ dùng được ở tài khoản gốc, nên tài khoản khác chỉ nhận người nhận có SĐT (Zalo) và cần chọn lại nhóm mời'),
           tr('<strong class="text-foreground">Màn chi tiết</strong> có 4 tab. <strong class="text-foreground">Tổng quan</strong>: 4 ô Tổng liên hệ · Đã gửi · Đang chờ · Lỗi, thanh Đã xử lý x/y (kèm Hôm nay a/b khi có giới hạn) và Hiệu quả tin đã gửi, cập nhật ngay khi gửi'),
           tr('<strong class="text-foreground">Danh sách gửi</strong>: tìm tên / UID / SĐT, lọc Tất cả · Chờ gửi · Đã gửi · Lỗi, xem lỗi và giờ gửi từng người, xuất CSV. <strong class="text-foreground">Nội dung gửi</strong>: xem trước và Ảnh kèm chữ. <strong class="text-foreground">Log gửi tin</strong>: từng lần gửi của chiến dịch, gồm giờ, nội dung, lỗi'),
+          tr('<strong class="text-foreground">Nội dung riêng từng người</strong> (đưa vào qua API hoặc AI agent, ví dụ từ file Excel): người có nội dung riêng nhận nội dung đó thay cho chữ của chiến dịch, ảnh, video, tệp vẫn gửi kèm, giãn cách và giới hạn vẫn theo chiến dịch. Danh sách gửi hiện nội dung riêng dưới tên người nhận, file CSV có thêm cột Nội dung riêng'),
           tr('<strong class="text-foreground">Hiệu quả tin đã gửi:</strong> Đã nhận · Đã xem · Đã phản hồi (kèm %), nút Cập nhật; mỗi người nhận hiện mức cao nhất đã đạt. Lọc <strong class="text-foreground">Đã phản hồi · Đã xem, chưa phản hồi · Chưa xem · Chưa nhận</strong>, rồi bấm <strong class="text-foreground">Tạo chiến dịch từ N liên hệ</strong> để gửi tiếp đúng nhóm khách (chiến dịch nháp, chép nội dung để bạn sửa). Đã xem tính cả khách đã trả lời; Zalo chỉ báo đã xem khi người nhận bật trạng thái Đã xem, Telegram không báo đã nhận, Deplao cần đang mở để nhận các báo này'),
           tr('<strong class="text-foreground">Hỗn hợp:</strong> người nhận có hành động lỗi (vd đã nhắn tin nhưng kết bạn lỗi) hiện <strong class="text-foreground">Gửi một phần</strong> kèm hành động lỗi và có bộ lọc Lỗi một phần; mọi hành động đều lỗi thì hiện Lỗi'),
           tr('<strong class="text-foreground">Tab Lịch sử:</strong> nhật ký gửi của mọi chiến dịch, lọc theo chiến dịch, khoảng ngày, trạng thái, loại gửi (Tin nhắn / Kết bạn / Mời nhóm); bấm một dòng để xem chi tiết; Xuất CSV'),

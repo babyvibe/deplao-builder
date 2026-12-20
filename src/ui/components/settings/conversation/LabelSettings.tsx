@@ -8,13 +8,12 @@ import AccountSelectorDropdown, { AccountOption } from '../../common/accounts/Ac
 import AccountMultiDropdown from '../../common/accounts/AccountMultiDropdown';
 import { syncZaloLabelsToLocalDB } from '@/lib/labels/labelUtils';
 import { CHANNEL, isZalo } from '@/lib/channels/channelHelper';
-import { LabelEmojiPicker, KeyboardShortcutInput } from '../../common/inputs/LabelEmojiPicker';
+import { KeyboardShortcutInput } from '../../common/inputs/KeyboardShortcutInput';
 import PageLoading from '@/components/common/PageLoading';
-import { AlertIcon, CheckIcon, ClipboardListIcon, CloudIcon, CloseIcon, EditIcon, HardDriveIcon, InboxIcon, PluginIcon, RefreshIcon, TagIcon } from '@/components/common/icons';
+import { AlertIcon, ArrowDownIcon, CheckIcon, ClipboardListIcon, CloudIcon, CloseIcon, EditIcon, HardDriveIcon, InboxIcon, KeyboardIcon, MenuIcon, PlusIcon, PluginIcon, RefreshIcon, TagIcon } from '@/components/common/icons';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { Button, Dialog, DialogBody, DialogClose, DialogFooter, DialogHeader, DialogSize, DialogTitle, Input, NumberInput } from '@/components/ui';
-import { Popover } from '@/components/ui/popover';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 type LabelSource = 'local' | 'zalo';
@@ -83,13 +82,12 @@ function LabelRow({
         {/* Label preview */}
         <div className="px-2.5 py-1.5 rounded-xl flex items-center gap-1.5 shadow shrink-0 min-w-0 max-w-[11.25rem] text-foreground"
           style={{ backgroundColor: item.color }}>
-          <span className="text-sm leading-none shrink-0">{item.emoji || ''}</span>
           <span className="font-semibold text-xs truncate" style={{ color: item.text_color || '#fff' }}>{item.name}</span>
         </div>
         {/* Shortcut badge */}
         {item.shortcut && (
-          <span className="px-1.5 py-0.5 bg-card border border-border rounded text-10 text-muted-foreground font-mono shrink-0" title={tr('Phím tắt')}>
-            ⌨ {item.shortcut}
+          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-card border border-border rounded text-10 text-muted-foreground font-mono shrink-0" title={tr('Phím tắt')}>
+            <KeyboardIcon className="size-3 shrink-0" />{item.shortcut}
           </span>
         )}
         {(item.sort_order ?? 0) > 0 && (
@@ -158,15 +156,16 @@ function ZaloLabelsSection({
   onSaveItem?: (label: any, newData: any) => void;
 }) {
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
-  const [editForm, setEditForm] = useState({ text: '', color: '#3b82f6', emoji: '🏷️' });
+  const [editForm, setEditForm] = useState({ text: '', color: '#3b82f6' });
 
   const startEdit = (idx: number, label: any) => {
     setEditingIdx(idx);
-    setEditForm({ text: label.text || label.name || '', color: label.color || '#3b82f6', emoji: label.emoji || label.icon || '🏷️' });
+    setEditForm({ text: label.text || label.name || '', color: label.color || '#3b82f6' });
   };
 
   const handleSaveEdit = (label: any) => {
-    onSaveItem?.(label, { text: editForm.text, name: editForm.text, color: editForm.color, emoji: editForm.emoji, icon: editForm.emoji });
+    // Labels are name + colour only; whatever emoji Zalo keeps for the label passes through untouched.
+    onSaveItem?.(label, { text: editForm.text, name: editForm.text, color: editForm.color });
     setEditingIdx(null);
   };
 
@@ -214,15 +213,12 @@ function ZaloLabelsSection({
                 <Input type="text" value={editForm.text} onChange={e => setEditForm(f => ({ ...f, text: e.target.value }))}
                   placeholder={tr('Tên nhãn...')} autoFocus
                   className="flex-1" />
-                <Input controlSize="lg" type="text" value={editForm.emoji} onChange={e => setEditForm(f => ({ ...f, emoji: e.target.value }))}
-                  className="w-12 text-center" title={tr('Emoji')} />
                 <input type="color" value={editForm.color} onChange={e => setEditForm(f => ({ ...f, color: e.target.value }))}
                   className="h-8 w-10 rounded cursor-pointer bg-transparent border border-input" title={tr('Màu nhãn')} />
               </div>
               <div className="flex items-center gap-2">
                 <span className="text-11 text-muted-foreground">{tr('Xem trước:')}</span>
                 <div className="px-2 py-1 rounded-lg flex items-center gap-1 text-xs" style={{ backgroundColor: editForm.color }}>
-                  <span>{editForm.emoji || '🏷️'}</span>
                   <span className="font-semibold text-foreground">{editForm.text || tr('Nhãn')}</span>
                 </div>
               </div>
@@ -236,7 +232,6 @@ function ZaloLabelsSection({
             <div className="flex items-center gap-3">
               <div className="px-2.5 py-1.5 rounded-xl flex items-center gap-1.5 shadow shrink-0 text-foreground"
                 style={{ backgroundColor: label.color || '#3b82f6' }}>
-                <span className="text-sm leading-none">{label.emoji || label.icon || '🏷️'}</span>
                 <span className="font-semibold text-xs text-foreground max-w-[7.5rem] truncate">
                   {label.text || label.name || label.title || tr('Nhãn #{{id}}', { id: label.id })}
                 </span>
@@ -281,10 +276,8 @@ function LabelModal({ initialData, accounts, filterAccounts, onClose, onSave }: 
   const [form, setForm] = useState<Partial<LocalLabel>>(
     initialData
       ? { ...initialData, shortcut: initialData.shortcut || '' }
-      : { name: '', color: '#3b82f6', text_color: '#ffffff', emoji: '', is_active: 1, sort_order: 0, shortcut: '' }
+      : { name: '', color: '#3b82f6', text_color: '#ffffff', is_active: 1, sort_order: 0, shortcut: '' }
   );
-  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
-  const emojiButtonRef = useRef<HTMLButtonElement>(null);
 
   const defaultPages = initialData
     ? (initialData.page_ids ?? '').split(',').filter(Boolean)
@@ -312,7 +305,6 @@ function LabelModal({ initialData, accounts, filterAccounts, onClose, onSave }: 
           {/* Preview */}
           <div className="flex justify-center py-2">
             <div className="px-4 py-2 rounded-xl flex items-center gap-2 shadow-lg" style={{ backgroundColor: form.color }}>
-              <span className="text-lg">{form.emoji}</span>
               <span className="font-semibold text-sm" style={{ color: form.text_color }}>{form.name || tr('Tên nhãn Demo')}</span>
               {form.shortcut && (
                 <span className="ml-1 px-1.5 py-0.5 bg-black/20 rounded text-10 text-foreground/70 font-mono">
@@ -322,38 +314,11 @@ function LabelModal({ initialData, accounts, filterAccounts, onClose, onSave }: 
             </div>
           </div>
 
-          {/* Name & Emoji */}
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs text-muted-foreground mb-1.5">{tr('Tên nhãn')}</label>
-              <Input type="text" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} limit={20}
-                className="w-full" />
-            </div>
-            <div>
-              <label className="block text-xs text-muted-foreground mb-1.5">{tr('Emoji')}</label>
-              <button
-                ref={emojiButtonRef}
-                type="button"
-                onClick={() => setShowEmojiPicker(!showEmojiPicker)}
-                className={`w-full bg-muted text-foreground text-lg rounded-lg px-3 py-1.5 border transition-colors flex items-center justify-center gap-2 ${
-                  showEmojiPicker ? 'border-blue-500' : 'border-input hover:border-border-strong'
-                } press`}
-              >
-                <span>{form.emoji || ''}</span>
-                <span className="text-xs text-muted-foreground">▼</span>
-              </button>
-              <Popover open={showEmojiPicker} onOpenChange={setShowEmojiPicker} anchorRef={emojiButtonRef}
-                placement="bottom-end" className="flex flex-col border-0 bg-transparent p-0 shadow-none">
-                {/* Closing on outside press and Escape is done by the Popover; the trigger toggles. */}
-                <LabelEmojiPicker
-                  value={form.emoji || ''}
-                  onChange={(emoji) => {
-                    setForm({ ...form, emoji });
-                    setShowEmojiPicker(false);
-                  }}
-                />
-              </Popover>
-            </div>
+          {/* Name (a label is name + colour) */}
+          <div>
+            <label className="block text-xs text-muted-foreground mb-1.5">{tr('Tên nhãn')}</label>
+            <Input type="text" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} limit={20}
+              className="w-full" />
           </div>
 
           {/* Colors */}
@@ -479,7 +444,7 @@ function ZaloLabelsSyncModal({ zaloCount, accountName, onClose, onSave }: {
           <p className="text-xs text-muted-foreground font-medium pt-1">{tr('Chọn chế độ đồng bộ:')}</p>
           <button onClick={() => onSave('merge')}
             className="w-full bg-muted hover:bg-accent border border-input rounded-xl p-3.5 text-left transition-colors">
-            <p className="text-sm font-semibold text-foreground">{tr('➕ Thêm vào (Merge)')}</p>
+            <p className="text-sm font-semibold text-foreground"><PlusIcon className="w-4 h-4 inline" /> {tr('Thêm vào (Merge)')}</p>
             <p className="text-xs text-muted-foreground mt-0.5">{tr('Chỉ thêm nhãn mới chưa có trong Local. Không ghi đè.')}</p>
           </button>
           <button onClick={() => onSave('replace')}
@@ -506,7 +471,7 @@ function ZaloLabelsEditModal({ zaloId, accountName, initialLabels, buildAuth, on
   const [saving, setSaving] = useState(false);
   const [editIdx, setEditIdx] = useState<number | null>(null);
   const [addingNew, setAddingNew] = useState(false);
-  const [newLabel, setNewLabel] = useState({ name: '', color: '#3b82f6', icon: '🏷️' });
+  const [newLabel, setNewLabel] = useState({ name: '', color: '#3b82f6' });
   const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -532,8 +497,8 @@ function ZaloLabelsEditModal({ zaloId, accountName, initialLabels, buildAuth, on
 
   const handleAddNew = () => {
     if (!newLabel.name.trim()) return;
-    setLabels(prev => [...prev, { id: -(Date.now()), text: newLabel.name.trim(), color: newLabel.color, emoji: newLabel.icon, icon: newLabel.icon, conversations: [] }]);
-    setNewLabel({ name: '', color: '#3b82f6', icon: '🏷️' });
+    setLabels(prev => [...prev, { id: -(Date.now()), text: newLabel.name.trim(), color: newLabel.color, emoji: '', conversations: [] }]);
+    setNewLabel({ name: '', color: '#3b82f6' });
     setAddingNew(false);
   };
 
@@ -575,9 +540,6 @@ function ZaloLabelsEditModal({ zaloId, accountName, initialLabels, buildAuth, on
                       onChange={e => { handleFieldChange(idx, 'text', e.target.value); handleFieldChange(idx, 'name', e.target.value); }}
                       placeholder={tr('Tên nhãn...')} autoFocus
                       className="flex-1" />
-                    <Input controlSize="lg" type="text" value={label.emoji || label.icon || '🏷️'}
-                      onChange={e => { handleFieldChange(idx, 'emoji', e.target.value); handleFieldChange(idx, 'icon', e.target.value); }}
-                      className="w-12 text-center" title={tr('Emoji')} />
                     <input type="color" value={label.color || '#3b82f6'}
                       onChange={e => handleFieldChange(idx, 'color', e.target.value)}
                       className="h-8 w-10 rounded cursor-pointer bg-transparent border border-input" title={tr('Màu nhãn')} />
@@ -585,7 +547,6 @@ function ZaloLabelsEditModal({ zaloId, accountName, initialLabels, buildAuth, on
                   <div className="flex items-center gap-2">
                     <span className="text-11 text-muted-foreground">{tr('Xem trước:')}</span>
                     <div className="px-2 py-1 rounded-lg flex items-center gap-1 text-xs" style={{ backgroundColor: label.color || '#3b82f6' }}>
-                      <span>{label.emoji || label.icon || '🏷️'}</span>
                       <span className="font-semibold text-foreground">{label.text || label.name || tr('Nhãn')}</span>
                     </div>
                   </div>
@@ -596,7 +557,6 @@ function ZaloLabelsEditModal({ zaloId, accountName, initialLabels, buildAuth, on
               ) : (
                 <div className="flex items-center gap-3">
                   <div className="px-2.5 py-1.5 rounded-xl flex items-center gap-1.5 shadow shrink-0 text-foreground" style={{ backgroundColor: label.color || '#3b82f6' }}>
-                    <span className="text-sm leading-none">{label.emoji || label.icon || '🏷️'}</span>
                     <span className="font-semibold text-xs text-foreground max-w-[7.5rem] truncate">
                       {label.text || label.name || label.title || tr('Nhãn #{{id}}', { id: label.id })}
                     </span>
@@ -632,9 +592,6 @@ function ZaloLabelsEditModal({ zaloId, accountName, initialLabels, buildAuth, on
                   placeholder={tr('Tên nhãn...')} autoFocus
                   onKeyDown={e => e.key === 'Enter' && handleAddNew()}
                   className="flex-1" />
-                <Input controlSize="lg" type="text" value={newLabel.icon}
-                  onChange={e => setNewLabel(p => ({ ...p, icon: e.target.value }))}
-                  className="w-12 text-center" title={tr('Emoji')} />
                 <input type="color" value={newLabel.color}
                   onChange={e => setNewLabel(p => ({ ...p, color: e.target.value }))}
                   className="h-8 w-10 rounded cursor-pointer bg-transparent border border-input" title={tr('Màu nhãn')} />
@@ -643,13 +600,12 @@ function ZaloLabelsEditModal({ zaloId, accountName, initialLabels, buildAuth, on
                 <div className="flex items-center gap-2">
                   <span className="text-11 text-muted-foreground">{tr('Xem trước:')}</span>
                   <div className="px-2 py-1 rounded-lg flex items-center gap-1 text-xs" style={{ backgroundColor: newLabel.color }}>
-                    <span>{newLabel.icon}</span>
                     <span className="font-semibold text-foreground">{newLabel.name}</span>
                   </div>
                 </div>
               )}
               <div className="flex justify-end gap-2">
-                <button onClick={() => { setAddingNew(false); setNewLabel({ name: '', color: '#3b82f6', icon: '🏷️' }); }}
+                <button onClick={() => { setAddingNew(false); setNewLabel({ name: '', color: '#3b82f6' }); }}
                   className="px-3 py-1 text-xs text-muted-foreground hover:text-foreground">{tr('Hủy')}</button>
                 <button onClick={handleAddNew} disabled={!newLabel.name.trim()}
                   className="px-3 py-1 text-xs bg-blue-600 hover:bg-blue-500 text-white rounded-lg disabled:opacity-40 press">{tr('Thêm')}</button>
@@ -709,7 +665,7 @@ function CloneLabelsModal({ accounts, onClose, onSave }: {
             <label className="block text-xs text-muted-foreground mb-1.5">{tr('Từ tài khoản (Nguồn)')}</label>
             <AccountSelectorDropdown position="up-left" fullWidth options={sourceOptions} activeId={source} onSelect={setSource} placeholder={tr('Chọn tài khoản nguồn...')} />
           </div>
-          <div className="flex justify-center text-xl text-muted-foreground">⬇️</div>
+          <div className="flex justify-center text-muted-foreground"><ArrowDownIcon className="size-5" /></div>
           <div>
             <label className="block text-xs text-muted-foreground mb-1.5">{tr('Sang tài khoản (Đích)')}</label>
             {targetOptions.length === 0
@@ -748,7 +704,7 @@ function LabelHelpModal({ onClose }: { onClose: () => void }) {
               <li className="flex items-start gap-1.5"><span className="text-green-400 mt-0.5 shrink-0">✓</span><span>{trx('<0>Không giới hạn</0> số lượng nhãn tạo ra', { 0: <strong className="text-foreground" /> })}</span></li>
               <li className="flex items-start gap-1.5"><span className="text-green-400 mt-0.5 shrink-0">✓</span><span>{trx('<0>Không giới hạn</0> số nhãn gắn vào 1 hội thoại', { 0: <strong className="text-foreground" /> })}</span></li>
               <li className="flex items-start gap-1.5"><span className="text-green-400 mt-0.5 shrink-0">✓</span><span>{tr('Dùng chung cho nhiều tài khoản')}</span></li>
-              <li className="flex items-start gap-1.5"><span className="text-green-400 mt-0.5 shrink-0">✓</span><span>{tr('Tuỳ chỉnh màu sắc, emoji, thứ tự')}</span></li>
+              <li className="flex items-start gap-1.5"><span className="text-green-400 mt-0.5 shrink-0">✓</span><span>{tr('Tuỳ chỉnh màu sắc, thứ tự')}</span></li>
               <li className="flex items-start gap-1.5"><span className="text-yellow-500 mt-0.5 shrink-0">−</span><span className="text-muted-foreground">{tr('Không đồng bộ điện thoại Zalo')}</span></li>
             </ul>
           </div>
@@ -769,7 +725,7 @@ function LabelHelpModal({ onClose }: { onClose: () => void }) {
           <p>{trx('<0/> <1>Zalo:</1> Xem & quản lý nhãn trực tiếp trên server Zalo. Cần tài khoản kết nối.', { 0: <CloudIcon className="w-4 h-4 inline" />, 1: <strong className="text-foreground/80" /> })}</p>
           <p>{trx('<0/> <1>Đồng bộ về Local:</1> Kéo nhãn Zalo về Local (Merge hoặc Replace).', { 0: <InboxIcon className="w-4 h-4 inline" />, 1: <strong className="text-foreground/80" /> })}</p>
           <p>{trx('<0/> <1>Sao chép:</1> Copy toàn bộ Nhãn Local từ tài khoản A sang B.', { 0: <ClipboardListIcon className="w-4 h-4 inline" />, 1: <strong className="text-foreground/80" /> })}</p>
-          <p>{trx('↕️ <0>Kéo thả:</0> Kéo icon ⠿ để sắp xếp thứ tự hiển thị.', { 0: <strong className="text-foreground/80" /> })}</p>
+          <p><MenuIcon className="w-4 h-4 inline" /> {trx('<0>Kéo thả:</0> Kéo icon ⠿ để sắp xếp thứ tự hiển thị.', { 0: <strong className="text-foreground/80" /> })}</p>
         </div>
       </DialogBody>
     </Dialog>

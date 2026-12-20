@@ -30,7 +30,7 @@ import {
 } from './triggerFilters';
 import { posLookupNode, posLookupQuery, refusedPosLookup, vietnamLocalPhone } from './posLookupGuard';
 import { retiredIntegrationOfNode, retiredStepMessage } from '../../shared/integrations/retiredIntegrations';
-import { evaluateCondition, isBotCommandText, looseText, matchCategory, parseBotCommand, workflowLocale } from './workflowText';
+import { evaluateCondition, isBotCommandText, looseText, matchCategory, parseBotCommand, sheetRowsFromConfig, workflowLocale } from './workflowText';
 import { MAX_LOOP_ITERATIONS_PER_RUN, forEachBodyNodeIds, forEachItemLimit, forEachVariableName, parseForEachList } from './forEachLoop';
 import { paymentFromEvent } from '../integrations/paymentWebhook';
 import { markConversationUnread } from '../chat/unread/markedUnread';
@@ -3159,16 +3159,8 @@ class WorkflowEngineService {
           scopes: ['https://www.googleapis.com/auth/spreadsheets'],
         });
         const sheets = google.sheets({ version: 'v4', auth });
-        let rowValues: any[][];
-        try {
-          const parsed = typeof cfg.values === 'string' ? JSON.parse(cfg.values) : cfg.values;
-          rowValues = Array.isArray(parsed[0]) ? parsed : [parsed];
-        } catch {
-          // JSON parse failed (e.g., template vars contain special chars) → split by newline or single cell
-          const raw = String(cfg.values ?? '');
-          const lines = raw.split('\n').filter(Boolean);
-          rowValues = lines.length > 0 ? [lines] : [[raw]];
-        }
+        // Cells of the array as written are filled one by one: quotes / line breaks in a customer message stay in their cell
+        const rowValues = sheetRowsFromConfig(node.config?.values, cfg.values, text => this.renderTemplate(text, ctx));
         const res = await sheets.spreadsheets.values.append({
           spreadsheetId: cfg.spreadsheetId,
           range: `${cfg.sheetName || 'Sheet1'}!A:Z`,

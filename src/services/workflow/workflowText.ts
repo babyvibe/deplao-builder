@@ -114,3 +114,30 @@ export function workflowLocale(value: unknown): string {
     return 'vi-VN';
   }
 }
+
+/**
+ * Rows of "Ghi thêm dòng mới" (Google Sheets append row).
+ * `raw` is the field as the user wrote it, `rendered` the same field after {{ }} was filled, `render` fills one string.
+ * A JSON array as written (one row, or an array of rows) is read first and each cell is filled on its own, so a customer
+ * message with quotes or line breaks stays in its cell. Anything else is read from the filled text: a JSON array, or one
+ * cell per line.
+ */
+export function sheetRowsFromConfig(raw: unknown, rendered: unknown, render: (template: string) => string): unknown[][] {
+  let written: unknown = raw;
+  if (typeof raw === 'string') {
+    try { written = JSON.parse(raw); } catch { written = undefined; }
+  }
+  if (Array.isArray(written)) {
+    const fill = (cell: unknown) => (typeof cell === 'string' ? render(cell) : cell);
+    const rows: unknown[] = written.length > 0 && Array.isArray(written[0]) ? written : [written];
+    return rows.map(row => (Array.isArray(row) ? row : [row]).map(fill));
+  }
+
+  try {
+    const parsed = typeof rendered === 'string' ? JSON.parse(rendered) : rendered;
+    if (Array.isArray(parsed)) return parsed.length > 0 && Array.isArray(parsed[0]) ? parsed : [parsed];
+  } catch { /* not JSON: one cell per line below */ }
+  const text = String(rendered ?? '');
+  const lines = text.split('\n').filter(Boolean);
+  return lines.length > 0 ? [lines] : [[text]];
+}

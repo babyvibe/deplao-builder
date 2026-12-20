@@ -11,6 +11,7 @@ import type { Channel } from '@/../configs/channels/channelConfig';
 import { MY_DOCUMENTS_NAME } from '@/lib/chat/zalo/myDocuments';
 import { ChannelBadgeOverlay } from '../../common/avatars/ChannelBadge';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
+import { PreviewText } from '@/components/chat/messages/PreviewText';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 
@@ -82,7 +83,7 @@ export default function MyDocumentsPanel({ entries, activeKey, onSelect, onBack 
                   )}
                 </div>
                 <div className="flex items-center gap-1 mt-0.5">
-                  <span className="flex-1 min-w-0 truncate text-sm text-muted-foreground">{entry.preview || tr('Chưa có tin nhắn')}</span>
+                  <span className="flex-1 min-w-0 truncate text-sm text-muted-foreground">{entry.preview ? <PreviewText text={entry.preview} /> : tr('Chưa có tin nhắn')}</span>
                   {hasUnread && (
                     <span className="flex-shrink-0 bg-primary text-primary-foreground text-11 font-medium leading-none tabular-nums rounded-full h-[1.125rem] min-w-[1.125rem] px-1.5 inline-flex items-center justify-center">
                       {entry.unread > 99 ? '99+' : entry.unread}

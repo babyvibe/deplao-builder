@@ -9,6 +9,7 @@ import { useInView } from '@/lib/media/inView';
 import { loadTgsJson } from '@/lib/media/tgs';
 import { useStickerFile, type TelegramStickerItem } from '@/lib/chat/telegram/telegramStickerStore';
 import { rem } from '@/lib/app/uiScale';
+import { StickerIcon } from '@/components/common/icons';
 import { tr } from '../../../../../shared/i18n';
 
 /** Lottie (.tgs). `playing` = false → stays on the first frame. `onReady`: the first frame has been drawn. */
@@ -135,7 +136,7 @@ export function TelegramStickerTile({ accountId, item, size = 64, cover = false,
     >
       {base ?? (
         <span className={cn('select-none leading-none', cover ? 'text-xs font-semibold' : 'text-2xl', thumb === undefined && visible ? 'animate-pulse opacity-50' : 'opacity-40')}>
-          {item.format === 'gif' ? tr('GIF') : item.emoji || '🙂'}
+          {item.format === 'gif' ? tr('GIF') : item.emoji || <StickerIcon className="block size-[1em]" />}
         </span>
       )}
       {overlay}
@@ -150,7 +151,7 @@ export function StickerThumb({ accountId, item, className }: { accountId: string
   const visible = useInView(ref, { rootMargin: '80px' });
   const thumb = useStickerFile(accountId, item.id, 'thumb', visible);
   const [broken, setBroken] = React.useState(false);
-  let content: React.ReactNode = <span className="text-base leading-none opacity-60">{item.emoji || '🙂'}</span>;
+  let content: React.ReactNode = <span className="text-base leading-none opacity-60">{item.emoji || <StickerIcon className="block size-[1em]" />}</span>;
   if (thumb && !broken) {
     if (thumb.kind === 'image') content = <img src={thumb.url} alt="" draggable={false} className="h-full w-full object-contain" onError={() => setBroken(true)} />;
     else if (thumb.kind === 'tgs') content = <TgsAnimation url={thumb.url} playing={false} className="h-full w-full" onError={() => setBroken(true)} />;

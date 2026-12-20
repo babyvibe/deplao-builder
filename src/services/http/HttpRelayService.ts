@@ -2716,7 +2716,8 @@ class HttpRelayService {
                 EventBroadcaster.emit('crm:tagChanged', { action: 'update', ownerZaloId: zaloId, tag: { ...tag, id: existing.id } });
                 return { success: true, data: { id: existing.id } };
             }
-            const rowId = db.runInsert(`INSERT INTO crm_tags (owner_zalo_id,name,color) VALUES (?,?,?)`, [zaloId, tag.name, tag.color]);
+            // emoji given explicitly: older databases still have a 🏷️ column default
+            const rowId = db.runInsert(`INSERT INTO crm_tags (owner_zalo_id,name,color,emoji) VALUES (?,?,?,?)`, [zaloId, tag.name, tag.color, typeof tag.emoji === 'string' ? tag.emoji : '']);
             EventBroadcaster.emit('crm:tagChanged', { action: 'create', ownerZaloId: zaloId, tag: { ...tag, id: rowId } });
             return { success: true, data: { id: rowId } };
         }

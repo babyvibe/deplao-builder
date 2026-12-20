@@ -20,8 +20,8 @@ import EventBroadcaster from '../../event/EventBroadcaster';
 import HttpConnectionManager from '../../http/HttpConnectionManager';
 import DatabaseService from '../../database/DatabaseService';
 import { tr } from '../../../shared/i18n';
-import { ZALO_CALL_ENDED_BY_US, type ZaloCallView } from '../../../shared/zalo/zaloCall';
-import { installZaloCallApi, zaloVoiceCall } from './zaloCallApi';
+import { callPeerName, ZALO_CALL_ENDED_BY_US, type ZaloCallRefusal, type ZaloCallView } from '../../../shared/zalo/zaloCall';
+import { CALL_API_TIMEOUT_MS, installZaloCallApi, settleWithin, zaloVoiceCallWithTimeout } from './zaloCallApi';
 import {
     attachVoipEventListener, describeVoipEvent, VoipEventFilter, voipCallIdOf, voipEventTsMs, type WsFrameNote, type ZaloVoipEvent,
 } from './zaloVoipEvents';
@@ -47,6 +47,13 @@ const CLOSE_AFTER_OWN_END_MS = 1000;
 const CLOSE_AFTER_OTHER_END_MS = 3000;
 /** Voip acts that end a call; its employee routing entry can be forgotten after forwarding them. */
 const CALL_TERMINAL_ACTS = new Set(['end_call', 'cancel', 'reject', 'busy', 'timeout', 'answered_elsewhere']);
+/**
+ * Employee machine: how long to wait for the Boss machine to answer one proxied voicecall step. The Boss gives up on Zalo
+ * after CALL_API_TIMEOUT_MS and answers; the margin lets that answer ("Zalo did not answer") arrive first.
+ */
+const HOST_CALL_API_TIMEOUT_MS = CALL_API_TIMEOUT_MS + 5_000;
+/** A proxied step the Boss did not answer in time (compared by identity). */
+const HOST_TIMED_OUT = Object.freeze({ hostTimedOut: true });
 
 interface RecordedEvent {
     zaloId: string;
@@ -103,8 +110,26 @@ interface CallRecord {
     endReason: string | null;
     durationS: number;
     errorCode: string | null;
+    /** Why the call could not start, and the shape of the answer that said so (no values). */
+    refusal?: ZaloCallRefusal | null;
+    refusalDetail?: string | null;
     /** Packet / frame counters of the media process (numbers only). */
     media: CallMediaStats | null;
+}
+
+/**
+ * The Boss machine's answer to a proxied voicecall step, as a call API result (employee machine). The Boss handler
+ * answers like zaloVoiceCall (`ok`, `data`…); the relay itself answers `{ success: false, error }` when it refuses the
+ * request (no access, old version without the handler).
+ */
+export function hostCallResult(r: any): ZaloCallApiResult {
+    if (!r || typeof r !== 'object') return { ok: false, data: null, errorMessage: 'bad_response', host: 'unreachable' };
+    if ('ok' in r) {
+        const result: ZaloCallApiResult = { ok: Boolean(r.ok), data: r.data ?? null, errorCode: r.errorCode, errorMessage: r.errorMessage };
+        if (!result.ok && r.errorMessage === 'account offline') result.host = 'offline';
+        return result;
+    }
+    return { ok: false, data: null, errorMessage: String(r.error || 'refused'), host: 'refused' };
 }
 
 /** "601/0": 3 … : how many frames of each command came during a probe. */
@@ -158,6 +183,8 @@ class ZaloCallService {
     private callRoutes = new Map<string, string[]>();
     /** Call settings snapshot of the last forwarded voip event (employee machine uses it for an incoming call). */
     private remoteCallSettings: ZaloCallSettings | null = null;
+    /** Employee machine: the caller's name / avatar the Boss saved, per relayed incoming call (`${zaloId}:${callId}`). */
+    private remotePeers = new Map<string, { name: string; avatar: string }>();
 
     public static getInstance(): ZaloCallService {
         if (!ZaloCallService.instance) ZaloCallService.instance = new ZaloCallService();
@@ -196,10 +223,61 @@ class ZaloCallService {
         this.processEvent(zaloId, event, true);
     }
 
-    /** Employee machine: the call window / window state of an incoming call relayed from the Boss. */
-    public onRemoteVoipEvent(zaloId: string, event: ZaloVoipEvent, callSettings?: ZaloCallSettings | null): void {
+    /**
+     * Employee machine: the call window / window state of an incoming call relayed from the Boss. `viaWorkspaceId` is the
+     * employee workspace whose relay connection delivered the event.
+     */
+    public onRemoteVoipEvent(zaloId: string, event: ZaloVoipEvent, callSettings?: ZaloCallSettings | null, peer?: unknown, viaWorkspaceId = ''): void {
+        // Boss and an employee workspace open in this same app (trying the employee features on one machine): the
+        // account's Zalo session lives here, so this process already handled every voip event of it as the Boss, and
+        // the relayed copy would only be dropped as a repeat. It just decides whether this app rings for the employee.
+        if (ConnectionManager.getConnection(zaloId)?.api) {
+            if (event?.act === 'request') this.ringRelayedInSameApp(zaloId, event, callSettings, viaWorkspaceId);
+            return;
+        }
         if (callSettings && typeof callSettings === 'object') this.remoteCallSettings = callSettings;
+        if (event?.act === 'request' && peer && typeof peer === 'object') {
+            const name = String((peer as any).name || '').trim().slice(0, 200);
+            const avatar = String((peer as any).avatar || '');
+            if (this.remotePeers.size >= 20) this.remotePeers.clear();
+            this.remotePeers.set(this.callRouteKey(zaloId, voipCallIdOf(event)), { name, avatar: /^https:\/\//.test(avatar) ? avatar : '' });
+        }
         this.processEvent(zaloId, event, false);
+    }
+
+    /**
+     * Same app as the Boss: rings a call the Boss sent to this employee workspace, only while the UI shows that
+     * workspace. The Boss side of this process already rang or not by its own setting, so a call already on screen
+     * (busy) is not shown twice.
+     */
+    private ringRelayedInSameApp(zaloId: string, event: ZaloVoipEvent, callSettings: ZaloCallSettings | null | undefined, viaWorkspaceId: string): void {
+        const callId = voipCallIdOf(event);
+        let shownId = '';
+        try {
+            shownId = String(WorkspaceManager.getInstance().getActiveWorkspace()?.id || '');
+        } catch { /* no workspace info */ }
+        if (!viaWorkspaceId || shownId !== viaWorkspaceId) {
+            Logger.info(`[ZaloCall] ${zaloId} #${callId} đã chuyển cho workspace nhân viên trong app này nhưng app đang mở workspace khác, không đổ chuông`);
+            return;
+        }
+        const at = Date.now();
+        const ts = voipEventTsMs(event);
+        const verdict = incomingVerdict({
+            zaloId,
+            data: event.data,
+            ageMs: ts ? at - ts : 0,
+            ownCallIds: new Set(this.ownCallIds.get(zaloId)?.keys() ?? []),
+            ownMediaUid: this.ownMediaUids.get(zaloId),
+            busy: Boolean(this.current),
+            probing: this.probing,
+        });
+        if (!shouldRing(verdict)) {
+            Logger.info(`[ZaloCall] ${zaloId} #${callId} không đổ chuông cho workspace nhân viên: ${JSON.stringify(verdict)}`);
+            return;
+        }
+        Logger.info(`[ZaloCall] ${zaloId} #${callId} đổ chuông cho workspace nhân viên (cùng app với Boss)`);
+        // The Zalo session is in this process, so the call runs on it directly like a Boss call (signalling, recording).
+        this.ringIncomingLocally(zaloId, event, callSettings && typeof callSettings === 'object' ? callSettings : getZaloCallSettings(), false);
     }
 
     private callRouteKey(zaloId: string, callId: string): string {
@@ -223,6 +301,11 @@ class ZaloCallService {
     private emitCallToEmployees(zaloId: string, event: ZaloVoipEvent, settings: ZaloCallSettings, targetEmployeeIds?: string[]): void {
         const payload: Record<string, unknown> = { zaloId, event, callSettings: settings };
         if (targetEmployeeIds) payload.targetEmployeeIds = targetEmployeeIds;
+        // An incoming call: the caller's name / avatar saved here, so employees see the Boss's alias, not a bare id.
+        if (event.act === 'request') {
+            const peer = this.peerInfo(zaloId, String(event.data?.uidN ?? ''));
+            if (peer.name || peer.avatar) payload.peer = peer;
+        }
         try {
             EventBroadcaster.emit('event:zaloCall', payload);
         } catch { /* relay not ready */ }
@@ -305,12 +388,25 @@ class ZaloCallService {
         }
     }
 
+    /** The name (alias first) and avatar saved on this machine; a placeholder row named by the id gives no name. */
     private peerInfo(zaloId: string, peerId: string): { name: string; avatar: string } {
         try {
             const c = DatabaseService.getInstance().getContactById(zaloId, peerId);
-            return { name: String(c?.alias || c?.display_name || ''), avatar: String(c?.avatar_url || '') };
+            return { name: callPeerName(peerId, c?.alias, c?.display_name), avatar: String(c?.avatar_url || '') };
         } catch {
             return { name: '', avatar: '' };
+        }
+    }
+
+    /**
+     * The app shows a Boss's data (employee workspace): this machine's database is only a cache there, so the name and
+     * avatar the UI sends come first.
+     */
+    private activeWorkspaceIsRemote(): boolean {
+        try {
+            return WorkspaceManager.getInstance().getActiveWorkspace()?.type === 'remote';
+        } catch {
+            return false;
         }
     }
 
@@ -370,27 +466,33 @@ class ZaloCallService {
         }
     }
 
-    /** The voicecall API of the account's current zca-js instance (a reconnect replaces it during the call). */
+    /**
+     * The voicecall API of the account's current zca-js instance (a reconnect replaces it during the call). Every step has a
+     * time limit, so a request that hangs ends the call instead of leaving it (and every later call) stuck.
+     */
     private async callApi(zaloId: string, apiPath: string, params: Record<string, unknown>): Promise<ZaloCallApiResult> {
         if (this.isEmployeeCall(zaloId)) {
             try {
-                const r: any = await HttpConnectionManager.getInstance().proxyActiveWorkspace('zaloCall:api', {
-                    zaloId, path: apiPath, params,
-                });
-                const result: ZaloCallApiResult = r && typeof r === 'object'
-                    ? { ok: Boolean(r.ok), data: r.data ?? null, errorCode: r.errorCode, errorMessage: r.errorMessage }
-                    : { ok: false, data: null, errorMessage: 'bad_response' };
+                const r: any = await settleWithin<any>(
+                    HttpConnectionManager.getInstance().proxyActiveWorkspace('zaloCall:api', { zaloId, path: apiPath, params }),
+                    HOST_CALL_API_TIMEOUT_MS,
+                    () => HOST_TIMED_OUT,
+                );
+                if (r === HOST_TIMED_OUT) {
+                    return { ok: false, data: null, errorMessage: `timeout ${HOST_CALL_API_TIMEOUT_MS} ms`, host: 'unreachable' };
+                }
+                const result = hostCallResult(r);
                 if (apiPath === ZALO_CALL_PATHS.requestCall && result.ok && result.data?.fromId) {
                     this.ownMediaUids.set(zaloId, String(result.data.fromId));
                 }
                 return result;
             } catch (err: any) {
-                return { ok: false, data: null, errorMessage: String(err?.message || err) };
+                return { ok: false, data: null, errorMessage: String(err?.message || err), host: 'unreachable' };
             }
         }
         const conn = ConnectionManager.getConnection(zaloId);
         if (!conn?.api) return { ok: false, data: null, errorMessage: 'account offline' };
-        const r = await zaloVoiceCall(conn.api, apiPath, params);
+        const r = await zaloVoiceCallWithTimeout(conn.api, apiPath, params);
         if (apiPath === ZALO_CALL_PATHS.requestCall && r.ok && r.data?.fromId) this.ownMediaUids.set(zaloId, String(r.data.fromId));
         if (apiPath === ZALO_CALL_PATHS.answer && r.ok && Number((params as any)?.status) === 0 && (params as any)?.callId !== undefined) {
             this.announceCallAnswered(zaloId, String((params as any).callId));
@@ -462,7 +564,8 @@ class ZaloCallService {
         const duration = view.connectedAt ? Math.max(0, Math.round((Date.now() - view.connectedAt) / 1000)) : 0;
         this.calls.push({
             at: new Date().toISOString(), role: view.role, video: view.video, endReason: view.endReason, durationS: duration,
-            errorCode: view.errorCode, media: stats ? { ...stats } : null,
+            errorCode: view.errorCode, refusal: view.refusal ?? null, refusalDetail: active.session?.refusalDetail ?? null,
+            media: stats ? { ...stats } : null,
         });
         if (this.calls.length > RECENT_CALLS) this.calls.shift();
         if (this.shown === active && this.window) {
@@ -533,9 +636,13 @@ class ZaloCallService {
             }
         }
 
+        // Employee workspace: the UI's name and avatar come from the Boss, this machine may only hold a row named by the id.
+        // Boss: the alias saved here comes first. An id is never shown as the name.
         const known = this.peerInfo(zaloId, peerId);
-        const peerName = known.name || String(req.peerName || '');
-        const peerAvatar = known.avatar || String(req.peerAvatar || '');
+        const uiAvatar = String(req.peerAvatar || '');
+        const uiFirst = this.activeWorkspaceIsRemote();
+        const peerName = uiFirst ? callPeerName(peerId, req.peerName, known.name) : callPeerName(peerId, known.name, req.peerName);
+        const peerAvatar = uiFirst ? (uiAvatar || known.avatar) : (known.avatar || uiAvatar);
         const accountName = this.accountName(zaloId);
         const active = this.newCall(zaloId, (deps) => ZaloCallSession.outgoing(deps, { zaloId, accountName, peerId, peerName, peerAvatar }, { video }));
         if (!active?.session) return { success: false, error: 'failed' };
@@ -650,9 +757,16 @@ class ZaloCallService {
                 ringtone: zaloCallRingtoneView(settings),
             };
         }
-        // Prefer the name and avatar saved in Deplao (alias first) over the ones in the event
-        const known = this.peerInfo(zaloId, session.snapshot().peerId);
-        if (known.name || known.avatar) session.setPeerInfo(known.name, known.avatar);
+        // Prefer the name and avatar saved in Deplao (alias first) over the ones in the event; on an employee machine the
+        // Boss's (sent with the relayed call) come before this machine's cache.
+        const peerId = session.snapshot().peerId;
+        const routeKey = this.callRouteKey(zaloId, voipCallIdOf(event));
+        const fromBoss = remote ? this.remotePeers.get(routeKey) : undefined;
+        this.remotePeers.delete(routeKey);
+        const known = this.peerInfo(zaloId, peerId);
+        const savedName = callPeerName(peerId, fromBoss?.name, known.name);
+        const savedAvatar = fromBoss?.avatar || known.avatar;
+        if (savedName || savedAvatar) session.setPeerInfo(savedName, savedAvatar);
         this.current = active;
         Logger.info(`[ZaloCall] ${zaloId} #${session.callId} cuộc gọi đến (${session.snapshot().video ? 'video' : 'thoại'})`);
         const name = session.snapshot().peerName;
@@ -834,7 +948,7 @@ class ZaloCallService {
             Logger.info(`[ZaloCall] ${zaloId} thử gọi (bước 0): ring=${Boolean(opts.ring)} video=${Boolean(opts.video)}`);
             const report = await runZaloCallProbe({
                 call: async (p, params) => {
-                    const r = await zaloVoiceCall(api, p, params);
+                    const r = await zaloVoiceCallWithTimeout(api, p, params);
                     if (p === ZALO_CALL_PATHS.requestCall && params.callId) this.rememberOwnCall(zaloId, Number(params.callId));
                     return r;
                 },

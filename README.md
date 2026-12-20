@@ -7,9 +7,9 @@
 **Desktop app for managing multiple Zalo, Facebook Messenger, WhatsApp, Instagram & Telegram accounts**
 CRM · Marketing · ERP · POS · Workflow · AI Assistant — all in one unified workspace
 
-[🌐 Website](https://deplaoapp.com/) · [🇻🇳 Tiếng Việt](./README.vi.md)
+[Website](https://deplaoapp.com/) · [Tiếng Việt](./README.vi.md)
 
-![Version](https://img.shields.io/badge/version-26.12.4-22c55e)
+![Version](https://img.shields.io/badge/version-26.12.5-22c55e)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Ubuntu-3b82f6)
 ![Electron](https://img.shields.io/badge/Electron-41-47848f?logo=electron&logoColor=white)
 ![React](https://img.shields.io/badge/React-18-61dafb?logo=react&logoColor=white)
@@ -22,14 +22,14 @@ CRM · Marketing · ERP · POS · Workflow · AI Assistant — all in one unifie
 </div>
 
 <p align="center">
-  <a href="#download">📥 Download</a> &nbsp;|&nbsp;
-  <a href="#features">✨ Features</a> &nbsp;|&nbsp;
-  <a href="#security">🔒 Security</a> &nbsp;|&nbsp;
-  <a href="#tech-stack">🛠️ Tech Stack</a> &nbsp;|&nbsp;
-  <a href="#installation">📦 Install</a> &nbsp;|&nbsp;
-  <a href="#public-api">🌐 Public API</a> &nbsp;|&nbsp;
-  <a href="#license">📝 License</a> &nbsp;|&nbsp;
-  <a href="#contact">📞 Contact</a>
+  <a href="#download">Download</a> &nbsp;|&nbsp;
+  <a href="#features">Features</a> &nbsp;|&nbsp;
+  <a href="#security">Security</a> &nbsp;|&nbsp;
+  <a href="#tech-stack">Tech Stack</a> &nbsp;|&nbsp;
+  <a href="#installation">Install</a> &nbsp;|&nbsp;
+  <a href="#public-api">Public API</a> &nbsp;|&nbsp;
+  <a href="#license">License</a> &nbsp;|&nbsp;
+  <a href="#contact">Contact</a>
 </p>
 
 ---
@@ -42,72 +42,72 @@ CRM · Marketing · ERP · POS · Workflow · AI Assistant — all in one unifie
 <tr>
 <td align="center" width="50%">
 
-<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-Setup-26.12.4.exe">
-<img src="https://img.shields.io/badge/🪟_Windows_10/11-v26.12.4-0078d4?style=for-the-badge&logo=windows&logoColor=white" alt="Download Windows" />
+<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-Setup-26.12.5.exe">
+<img src="https://img.shields.io/badge/Windows_10/11-v26.12.5-0078d4?style=for-the-badge&logo=windows&logoColor=white" alt="Download Windows" />
 </a>
 
-<big><strong>Deplao-Setup-26.12.4.exe</strong></big>
+<big><strong>Deplao-Setup-26.12.5.exe</strong></big>
 
 </td>
 <td align="center" width="50%">
 
-<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-26.12.4-arm64.dmg">
-<img src="https://img.shields.io/badge/🍎_macOS_M1+-v26.12.4-000000?style=for-the-badge&logo=apple&logoColor=white" alt="Download macOS Apple Silicon" />
+<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-26.12.5-arm64.dmg">
+<img src="https://img.shields.io/badge/macOS_M1+-v26.12.5-000000?style=for-the-badge&logo=apple&logoColor=white" alt="Download macOS Apple Silicon" />
 </a>
 
-<big><strong>Deplao-26.12.4-arm64.dmg</strong></big>
+<big><strong>Deplao-26.12.5-arm64.dmg</strong></big>
 
 </td>
 </tr>
 <tr>
 <td align="center" width="50%">
 
-<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-26.12.4.AppImage">
-<img src="https://img.shields.io/badge/🐧_Ubuntu_Linux-v26.12.4-e95420?style=for-the-badge&logo=ubuntu&logoColor=white" alt="Download Ubuntu" />
+<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-26.12.5.AppImage">
+<img src="https://img.shields.io/badge/Ubuntu_Linux-v26.12.5-e95420?style=for-the-badge&logo=ubuntu&logoColor=white" alt="Download Ubuntu" />
 </a>
 
-<big><strong>Deplao-26.12.4.AppImage</strong></big><br>
+<big><strong>Deplao-26.12.5.AppImage</strong></big><br>
 <big>works on any distro - <code>chmod +x</code> & run</big>
 
 </td>
 <td align="center" width="50%">
 
-<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-26.12.4.dmg">
-<img src="https://img.shields.io/badge/🍎_macOS_Intel-v26.12.4-555555?style=for-the-badge&logo=apple&logoColor=white" alt="Download macOS Intel" />
+<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-26.12.5.dmg">
+<img src="https://img.shields.io/badge/macOS_Intel-v26.12.5-555555?style=for-the-badge&logo=apple&logoColor=white" alt="Download macOS Intel" />
 </a>
 
-<big><strong>Deplao-26.12.4.dmg</strong></big>
+<big><strong>Deplao-26.12.5.dmg</strong></big>
 
 </td>
 </tr>
 </table>
 
 <p align="center">
-👉 <strong><a href="https://github.com/babyvibe/deplao-builder/releases">View all releases</a></strong>
+<strong><a href="https://github.com/babyvibe/deplao-builder/releases">View all releases</a></strong>
 </p>
 
 <details>
-<summary>⚠️ Security warning on first launch (blocked by Windows / macOS / Linux)</summary>
+<summary>Security warning on first launch (blocked by Windows / macOS / Linux)</summary>
 
 Deplao is not code-signed (we're bootstrapped), so your OS may show a warning when opening the installer.
 
 ---
 
-### 🪟 Windows (.exe)
+### Windows (.exe)
 
 Windows may show **"Windows protected your PC"**:
 
-👉 How to proceed:
+How to proceed:
 1. Click **More info**
 2. Click **Run anyway**
 
 ---
 
-### 🍎 macOS (.dmg)
+### macOS (.dmg)
 
 macOS may show **"cannot be opened because it is from an unidentified developer"**
 
-👉 How to proceed:
+How to proceed:
 
 **Option 1:**
 - Right-click the file → **Open**
@@ -120,7 +120,7 @@ macOS may show **"cannot be opened because it is from an unidentified developer"
 
 ---
 
-### 🐧 Ubuntu Linux (.AppImage)
+### Ubuntu Linux (.AppImage)
 
 After downloading the `.AppImage` file:
 
@@ -153,21 +153,22 @@ At a glance, Deplao is:
 
 ## ✨ Highlights
 
-- 👤 **Multi-account Zalo, Facebook Messenger, WhatsApp, Instagram, Telegram Bot, Telegram User** - unlimited accounts, fast switching
-- 💬 **Unified inbox** - merged mode consolidates conversations from multiple accounts into one view
-- 📱 **Old message sync** - pull Zalo chat history from your phone into the app by time range; sync Facebook Messenger history by time range
-- 👥 **CRM & Campaign** - contacts, labels, internal notes, re-engagement; campaigns for friends and customers who have messaged you, with a chat-style content preview and realtime stats
-- ⚙️ **Workflow automation** - drag-and-drop Trigger → Node → Action or chat with the AI copilot to build flows, test them in Simulation mode, run 24/7 with no code
-- 🤖 **AI Assistant** - reply suggestions, in-chat AI Q&A, message classification and 24/7 auto-replies
-- 🔗 **External integrations** - POS, shipping, payments, Google Sheets, Telegram, Email, HTTP Request... usable in chat or workflows
-- 🧩 **Apps & Public API** - ~300 APIs, webhooks, realtime events and your own apps running inside Deplao
-- ☁️ **Internet & Cloud** - a fixed Internet address through your own Cloudflare; media plus encrypted DB backup + sync on Cloudflare R2 or Google Drive (Google One), with usage and estimated cost; restore to a new machine
-- 📈 **Reports & analytics** - track messages, contacts, labels, employees, campaigns, workflows, AI
-- 🗂️ **Internal ERP** - tasks, calendars, notes and team coordination within the same system
-- 🧑‍💼 **Boss ↔ Employee workspaces** - connect via **LAN or the Internet**, automatic reconnects, two-way realtime sync, fine-grained permissions and per-employee performance tracking
-- 🎨 **Light / Dark UI** - one color system and component set, a compact navigation bar with a "Tools" group
-- 🔒 **Per-account proxy** - assign a dedicated proxy to each account, add / change / remove it anytime without logging in again
-- 🔐 **Local-first data** - prioritizes data ownership and security on the user's machine
+- **Multi-account Zalo, Facebook Messenger, WhatsApp, Instagram, Telegram Bot, Telegram User** - unlimited accounts, fast switching
+- **Unified inbox** - merged mode consolidates conversations from multiple accounts into one view
+- **Old message sync** - pull Zalo chat history from your phone into the app by time range; sync Facebook Messenger history by time range
+- **CRM & Campaign** - contacts, labels, internal notes, re-engagement; campaigns for friends and customers who have messaged you, with a chat-style content preview and realtime stats
+- **Workflow automation** - drag-and-drop Trigger → Node → Action or chat with the AI copilot to build flows, test them in Simulation mode, run 24/7 with no code
+- **AI Assistant** - reply suggestions, in-chat AI Q&A, message classification and 24/7 auto-replies
+- **External integrations** - POS, shipping, payments, Google Sheets, Telegram, Email, HTTP Request... usable in chat or workflows
+- **Apps & Public API** - ~300 APIs, webhooks, realtime events and your own apps running inside Deplao
+- **AI Agent Connections (MCP)** - connect AI agents (Claude, ChatGPT, Cursor, VS Code, Gemini CLI, n8n...) to read chats, draft or send replies, look up customers, build workflows, draft campaigns and make reports in Deplao; off by default, each agent with its own permissions
+- **Internet & Cloud** - a fixed Internet address through your own Cloudflare; media plus encrypted DB backup + sync on Cloudflare R2 or Google Drive (Google One), with usage and estimated cost; restore to a new machine
+- **Reports & analytics** - track messages, contacts, labels, employees, campaigns, workflows, AI
+- **Internal ERP** - tasks, calendars, notes and team coordination within the same system
+- **Boss ↔ Employee workspaces** - connect via **LAN or the Internet**, automatic reconnects, two-way realtime sync, fine-grained permissions and per-employee performance tracking
+- **Light / Dark UI** - one color system and component set, a compact navigation bar with a "Tools" group
+- **Per-account proxy** - assign a dedicated proxy to each account, add / change / remove it anytime without logging in again
+- **Local-first data** - prioritizes data ownership and security on the user's machine
 
 
 ## 🎯 Who is it for?
@@ -240,19 +241,29 @@ Deplao is a great fit for:
 - Employees connect over LAN or the Internet, reconnect automatically, realtime sync including edits / deletes / reactions
 - Track individual and team performance across time periods
 
-### 7) 🤖 AI Assistant
+### 7) AI Assistant
 - Smart reply suggestions in conversations
 - Ask AI questions directly in the chat window
 - Create and edit workflows with Vietnamese prompts through the AI copilot — no drag-and-drop needed
 - Use AI nodes in workflows to build 24/7 auto-reply chatbots
 - Multi-platform AI support: OpenAI, Claude, Gemini, DeepSeek, Grok, … and local AI gateways like 9Router, OpenRouter, etc.
 
-### 8) 🧩 Apps, Public API & Webhook
+### 8) Apps, Public API & Webhook
 - Public API v1 with ~300 operations, API keys scoped by permission / account / IP / expiry, request log
 - Realtime events and signed outgoing webhooks, a docs page + OpenAPI
 - Install or write your own apps that run inside Deplao, with an SDK and CLI (see [Public API](#public-api))
 
-### 9) ☁️ Internet & Cloud (Cloudflare · Google Drive)
+<a id="mcp"></a>
+
+### 9) AI Agent Connections (MCP)
+- Open **Tools → AI Agent Connections (MCP)** with four tabs: **Connect**, **Logs**, **Settings** and **Introduction** (Introduction shows real use cases)
+- Supported agents: Claude Desktop, Claude Code, ChatGPT (app and Codex CLI), Cursor, VS Code (GitHub Copilot), Gemini CLI, Windsurf, Cline, Zed, LM Studio, n8n and JetBrains; Deplao fills in the agent's own config file for you where it can, otherwise shows the config to copy
+- What an agent can do: read, search and summarize chats and group chats on every channel and account; draft replies into the reply box or send them; reactions, mark as read and labels; look up customers and add notes; create tasks and calendar appointments
+- Automation, campaigns and reports: build workflows and run the ones you made; draft campaigns where each customer can get their own message (for example from your spreadsheet); make reports such as message counts, how fast each employee replies, Ship Nhanh delivery orders and cash on delivery
+- Control and safety: off by default and only on this machine (other machines on your network are opt-in); one token and one set of permissions per agent, revoked in one tap
+- Send modes: **Draft**, **Ask before sending** (an approval card for each message or workflow run) or **Send now**; workflows an agent creates stay switched off and its campaigns stay drafts until you check and start them; a log of every call that never stores message text; in an employee workspace the agent never gets more than that employee's permissions
+
+### 10) Internet & Cloud (Cloudflare · Google Drive)
 - One place to configure your Internet address (temporary address, automatic Cloudflare, ngrok, manual Cloudflare) for remote employees, webhooks and payments
 - Choose where to store: Cloudflare R2 or Google Drive (Google One) — sign in to Google in your browser; Deplao only sees the files it created
 - Store media on the chosen storage, fetch it back when local files are missing, optionally free up disk space
@@ -270,6 +281,7 @@ Deplao is designed to run locally on the user's machine:
 - Storage directory can be moved to another drive at any time
 - The cloud is optional and uses your own Cloudflare / Google account (on Google Drive, Deplao only gets access to the files it created); DB backups are encrypted on the machine before upload
 - The Public API is off by default, API keys are limited by permission, account and IP; apps run only within the permissions you approved
+- AI Agent Connections (MCP) are off by default and local only (other machines on your network are opt-in); each AI agent has its own token and permissions, revocable in one tap; the activity log never stores message text; chat content an agent reads goes to that agent's own AI provider
 - Employees can only access their assigned accounts; locking an employee or changing their password revokes their session immediately
 - Ideal for teams wanting tighter internal data control
 - Deplao is a tool for managing your own accounts: follow the terms of Zalo, Facebook Messenger, WhatsApp, Instagram, Telegram and the personal data protection rules that apply to you; do not use it to send spam or collect data unlawfully
@@ -302,10 +314,10 @@ Deplao is built on the following core technologies:
 
 <a id="installation"></a>
 
-## Installation
+## 📦 Installation
 
 <details open>
-<summary>🛠️ Build from source</summary>
+<summary>Build from source</summary>
 
 ### Requirements
 
@@ -342,34 +354,34 @@ npm run production
 
 ---
 
-### 1️⃣ Build Pipeline
+### 1) Build Pipeline
 
 ```mermaid
 flowchart LR
-    subgraph SRC["📁 Source Code"]
-        E("⚡ electron/\n*.ts")
-        S("🔧 services/\n*.ts")
-        R("🎨 src/ui/\n*.tsx")
-        G("🐹 bridge-e2ee/\nGo")
+    subgraph SRC["Source Code"]
+        E("electron/\n*.ts")
+        S("services/\n*.ts")
+        R("src/ui/\n*.tsx")
+        G("bridge-e2ee/\nGo")
     end
 
-    subgraph COMPILE["🔨 Compile"]
+    subgraph COMPILE["Compile"]
         TSC("tsc\ntsconfig.electron")
         VITE("vite build\n+ Tailwind CSS")
         GO("go build\nfbchat-v2 bridge")
     end
 
-    subgraph OUT["📦 Output"]
+    subgraph OUT["Output"]
         DE("dist-electron/\nmain · services · ipc")
         D("dist/\nindex.html · assets")
         B("bridge-e2ee/build/\nfbchat bridge")
     end
 
-    subgraph PKG["🚀 Package"]
+    subgraph PKG["Package"]
         EB(("electron\nbuilder"))
-        WIN("🪟 Windows\n.exe / dir")
-        MAC("🍎 macOS\n.dmg arm64 · x64")
-        LIN("🐧 Linux\n.AppImage · .deb")
+        WIN("Windows\n.exe / dir")
+        MAC("macOS\n.dmg arm64 · x64")
+        LIN("Linux\n.AppImage · .deb")
     end
 
     E & S --> TSC --> DE
@@ -380,17 +392,17 @@ flowchart LR
 
 ---
 
-### 2️⃣ Runtime Architecture
+### 2) Runtime Architecture
 
 ```mermaid
 mindmap
-  root((🖥️ Deplao))
-    ⚙️ Main Process
-      📡 IPC Handlers
+  root((Deplao))
+    Main Process
+      IPC Handlers
         login · zalo · fb · telegram
         crm · workflow · erp
         api · plugins · cloudflare
-      🔧 Services
+      Services
         DatabaseService
         WorkspaceManager
         WorkflowEngineService
@@ -399,25 +411,25 @@ mindmap
         ApiRouter · Webhook
         PluginManager
         AIAssistantService
-    🎨 Renderer
-      ⚛️ React Pages
+    Renderer
+      React Pages
         Dashboard
         Chat & Inbox
         CRM & Campaign
         Workflow Editor
         Integrations · Apps
         ERP · Settings
-      🗃️ Zustand State
+      Zustand State
         accountStore
         chatStore
         workspaceStore
         employeeStore
-    📱 Messaging channels
+    Messaging channels
       zca-js · Zalo
       fbchat-v2 · Facebook Messenger
       GramJS · Telegram User
       Bot API · Telegram Bot
-    🌐 External APIs
+    External APIs
       OpenAI · Claude · Gemini
       Google Sheets
       KiotViet · Haravan · Sapo
@@ -428,31 +440,31 @@ mindmap
 
 ---
 
-### 3️⃣ Boss ↔ Employee Model (REST API)
+### 3) Boss ↔ Employee Model (REST API)
 
 ```mermaid
 flowchart TB
-    subgraph BOSS["🖥️ BOSS Machine - Local Workspace"]
-        BZ("📱 Zalo / FB / Telegram\nAccounts")
-        BSV("🔧 Services\nCRM · ERP · AI · Workflow · Library")
-        BSD[("🗄️ SQLite DB\n+ Media Files")]
-        BRL("🔁 Relay Server\nHTTP REST + Socket.IO :9900")
-        BRS("📡 REST API Handlers\n/api/query | /api/command\n/api/library | /api/media")
+    subgraph BOSS["BOSS Machine - Local Workspace"]
+        BZ("Zalo / FB / Telegram\nAccounts")
+        BSV("Services\nCRM · ERP · AI · Workflow · Library")
+        BSD[("SQLite DB\n+ Media Files")]
+        BRL("Relay Server\nHTTP REST + Socket.IO :9900")
+        BRS("REST API Handlers\n/api/query | /api/command\n/api/library | /api/media")
     end
 
-    subgraph NET["🌐 Connection"]
-        LAN("🏠 LAN\n192.168.x.x:9900")
-        WAN("🌍 Internet\nCloudflare Tunnel / ngrok")
+    subgraph NET["Connection"]
+        LAN("LAN\n192.168.x.x:9900")
+        WAN("Internet\nCloudflare Tunnel / ngrok")
     end
 
-    subgraph EMP["💻 Employee - Remote Workspace"]
-        EA("📲 Deplao App\nEmployee Mode")
-        DA("🔀 DataAccessor\nauto routing")
-        RQ("🌐 RestQueryService\nHTTP REST client")
-        EP("🔐 Permission Filter\nerp · crm · workflow · ...")
-        EU("👁️ UI\nassigned accounts only")
-        MC("📦 Media Cache\nworkspace → Boss → CDN")
-        EC("⚡ Employee Cache\nconversations · messages · labels")
+    subgraph EMP["Employee - Remote Workspace"]
+        EA("Deplao App\nEmployee Mode")
+        DA("DataAccessor\nauto routing")
+        RQ("RestQueryService\nHTTP REST client")
+        EP("Permission Filter\nerp · crm · workflow · ...")
+        EU("UI\nassigned accounts only")
+        MC("Media Cache\nworkspace → Boss → CDN")
+        EC("Employee Cache\nconversations · messages · labels")
     end
 
     BZ --> BSV
@@ -476,30 +488,30 @@ flowchart TB
 
 ---
 
-### 4️⃣ Multi-account & Local Storage
+### 4) Multi-account & Local Storage
 
 ```mermaid
 flowchart LR
-    subgraph ACCS["👤 Accounts"]
+    subgraph ACCS["Accounts"]
         Z1("Zalo #1\nzca-js")
         ZN("Zalo #N\nzca-js")
         FB("Facebook Messenger\nfbchat-v2 bridge")
         TG("Telegram\nUser · Bot")
     end
 
-    subgraph STORE["💾 Local Storage"]
-        DB[("🗄️ SQLite\ndeplao-tool.db\nmessages · contacts\ncrm · workflow · erp")]
-        MED("📁 FileStorage\n~/media/\nphotos · videos · files")
-        ES("🔑 electron-store\ncookies · tokens\nsettings")
+    subgraph STORE["Local Storage"]
+        DB[("SQLite\ndeplao-tool.db\nmessages · contacts\ncrm · workflow · erp")]
+        MED("FileStorage\n~/media/\nphotos · videos · files")
+        ES("electron-store\ncookies · tokens\nsettings")
     end
 
-    subgraph WS["🗂️ Workspace Manager"]
-        WA("🏠 Local WS\nDefault")
-        WB("🌐 Remote WS\nBoss")
-        WC("⚙️ Custom WS\ncustom path")
+    subgraph WS["Workspace Manager"]
+        WA("Local WS\nDefault")
+        WB("Remote WS\nBoss")
+        WC("Custom WS\ncustom path")
     end
 
-    subgraph CLOUD["☁️ Cloudflare R2 / Google Drive (optional)"]
+    subgraph CLOUD["Cloudflare R2 / Google Drive (optional)"]
         R2M("Media")
         R2B("DB backups\nencrypted on device")
     end
@@ -556,7 +568,7 @@ node packages/plugin-cli/bin/deplao-plugin.js pack my-app --out my-app.zip
 
 ## 📣 Contact & support
 
-- Bug reports, feedback or support: 👉 [Open an issue](https://github.com/babyvibe/deplao-builder/issues)
+- Bug reports, feedback or support: [Open an issue](https://github.com/babyvibe/deplao-builder/issues)
 
 ---
 

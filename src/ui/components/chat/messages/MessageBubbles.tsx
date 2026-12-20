@@ -42,6 +42,7 @@ import { isZinstantMsgType } from '../../../../shared/zalo/zaloZinstant';
 import { toZaloJpgUrl } from '../../../../utils/zalo/zaloImageUrl';
 import { isFacebook, isInstagram, isNonZalo, isTelegram, isTelegramUser, isWhatsApp } from '@/lib/channels/channelHelper';
 import { rem } from '@/lib/app/uiScale';
+import { FilmIcon, LandmarkIcon, StickerIcon, VideoIcon } from '@/components/common/icons';
 import { tr, appLocale } from '../../../../shared/i18n';
 
 // ── RTF style constants ───────────────────────────────────────────────────────
@@ -158,7 +159,7 @@ export function StickerRetryButton({ emoji, onRetry, children }: { emoji?: strin
     <div className="relative w-fit">
       <button type="button" onClick={onRetry} title={tr('Bấm để tải lại sticker')} aria-label={tr('Tải lại sticker')}
         className="w-28 h-28 rounded-xl bg-muted/30 border border-input/30 flex flex-col items-center justify-center gap-1 hover:bg-muted/50 transition-colors">
-        <span className="text-4xl leading-none">{emoji || '🎭'}</span>
+        {emoji ? <span className="text-4xl leading-none">{emoji}</span> : <StickerIcon className="size-9 text-muted-foreground" />}
         <span className="text-10 text-muted-foreground">{tr('Bấm để tải lại')}</span>
       </button>
       {children}
@@ -313,7 +314,7 @@ function StickerBubble({ msg }: { msg: any }) {
     if (!facebookSticker.src) {
       return (
         <div className="w-28 h-28 rounded-xl bg-muted/50 flex items-center justify-center animate-pulse">
-          <span className="text-2xl">🎭</span>
+          <StickerIcon className="size-6 text-muted-foreground" />
         </div>
       );
     }
@@ -325,7 +326,7 @@ function StickerBubble({ msg }: { msg: any }) {
     if (!metaSticker.src) {
       return (
         <div className="w-28 h-28 rounded-xl bg-muted/50 flex items-center justify-center animate-pulse">
-          <span className="text-2xl">🎭</span>
+          <StickerIcon className="size-6 text-muted-foreground" />
         </div>
       );
     }
@@ -335,7 +336,7 @@ function StickerBubble({ msg }: { msg: any }) {
   if (unsupported || isFacebook(msg.channel)) {
     return (
       <div className="w-28 h-28 rounded-xl bg-muted/30 border border-input/30 flex flex-col items-center justify-center gap-1">
-        <span className="text-2xl opacity-40">🎭</span>
+        <StickerIcon className="size-6 opacity-40" />
         <span className="text-10 text-muted-foreground text-center px-1 leading-tight">{tr('Sticker chưa hỗ trợ')}</span>
       </div>
     );
@@ -344,7 +345,7 @@ function StickerBubble({ msg }: { msg: any }) {
   if (!stickerUrl) {
     return (
       <div className="w-28 h-28 rounded-xl bg-muted/50 flex items-center justify-center animate-pulse">
-        <span className="text-2xl">🎭</span>
+        <StickerIcon className="size-6 text-muted-foreground" />
       </div>
     );
   }
@@ -446,7 +447,7 @@ export function TgsBubble({ filePath }: { filePath: string }) {
   if (failed) {
     return (
       <div className="w-28 h-28 rounded-xl bg-muted/30 border border-input/30 flex flex-col items-center justify-center gap-1">
-        <span className="text-2xl opacity-40">🎭</span>
+        <StickerIcon className="size-6 opacity-40" />
         <span className="text-10 text-muted-foreground text-center px-1 leading-tight">{tr('Animated sticker')}</span>
       </div>
     );
@@ -479,7 +480,7 @@ function GifBubble({ msg, onView }: { msg: any; onView?: (src: string) => void }
   }, [msg.local_paths, msg.attachments]);
 
   if (failed || !mediaUrl) {
-    return <span className="text-xs text-muted-foreground px-2 py-1">{tr('🎞️ [GIF]')}</span>;
+    return <span className="inline-flex items-center gap-1 text-xs text-muted-foreground px-2 py-1"><FilmIcon className="size-3.5" />{tr('[GIF]')}</span>;
   }
   return (
     <div className="max-w-[17.5rem] max-h-[17.5rem] rounded-xl overflow-hidden cursor-pointer"
@@ -510,7 +511,7 @@ function VideoNoteBubble({ msg }: { msg: any }) {
   if (failed || !mediaUrl) {
     return (
       <div className="w-20 h-20 rounded-full bg-muted/50 flex items-center justify-center">
-        <span className="text-xl">🎬</span>
+        <VideoIcon className="size-5 text-muted-foreground" />
       </div>
     );
   }
@@ -1036,7 +1037,7 @@ function LocationBubble({ msg, isSelf }: { msg: any; isSelf: boolean }) {
             <circle cx="12" cy="10" r="3"/>
           </svg>
           <div className="min-w-0 flex-1">
-            <span className="text-sm font-medium">{tr('📍 Vị trí')}</span>
+            <span className="text-sm font-medium">{tr('Vị trí')}</span>
             {description && <span className="text-xs opacity-80 ml-1">· {description}</span>}
           </div>
           <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="opacity-50 flex-shrink-0">
@@ -1735,7 +1736,7 @@ export function BankCardBubble({ msg }: { msg: any }) {
     return (
       <div className="rounded-2xl overflow-hidden shadow-lg max-w-[18.75rem] select-text" style={{ background: info.color }}>
         <div className="flex items-center gap-2.5 px-4 pt-3.5 pb-2">
-          <div className="w-9 h-9 rounded-lg bg-white flex items-center justify-center flex-shrink-0 shadow-sm"><span className="text-lg">🏦</span></div>
+          <div className="w-9 h-9 rounded-lg bg-white flex items-center justify-center flex-shrink-0 shadow-sm"><LandmarkIcon className="size-5 text-slate-700" /></div>
           <span className="text-white text-sm font-semibold">{info.name}</span>
           <span className="ml-auto text-11 leading-none text-white/70 select-none">{formatBubbleTime(msg.timestamp)}</span>
         </div>
@@ -1763,7 +1764,7 @@ export function BankCardBubble({ msg }: { msg: any }) {
     return (
       <div className="rounded-2xl overflow-hidden shadow-lg max-w-[18.75rem] bg-card animate-pulse">
         <div className="flex items-center gap-2.5 px-4 pt-3.5 pb-2">
-          <div className="w-9 h-9 rounded-lg bg-foreground/10 flex items-center justify-center flex-shrink-0"><span className="text-lg">🏦</span></div>
+          <div className="w-9 h-9 rounded-lg bg-foreground/10 flex items-center justify-center flex-shrink-0"><LandmarkIcon className="size-5 text-foreground/60" /></div>
           <span className="text-foreground/60 text-sm font-semibold">{tr('Đang tải thẻ ngân hàng...')}</span>
         </div>
         <div className="h-[12.5rem] bg-muted/50 mx-4 mb-3 rounded-lg" />
@@ -1791,7 +1792,7 @@ export function BankCardBubble({ msg }: { msg: any }) {
   return (
     <div className="rounded-2xl overflow-hidden shadow-lg max-w-[18.75rem]" style={{ background: '#1a2332' }}>
       <div className="flex items-center gap-2.5 px-4 pt-3.5 pb-2">
-        <div className="w-9 h-9 rounded-lg bg-white/10 flex items-center justify-center flex-shrink-0"><span className="text-lg">🏦</span></div>
+        <div className="w-9 h-9 rounded-lg bg-white/10 flex items-center justify-center flex-shrink-0"><LandmarkIcon className="size-5 text-white/80" /></div>
         <span className="text-white/90 text-sm font-semibold">{tr('Tài khoản ngân hàng')}</span>
         <span className="ml-auto text-11 leading-none text-white/70 select-none">{formatBubbleTime(msg.timestamp)}</span>
       </div>

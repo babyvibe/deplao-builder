@@ -29,6 +29,7 @@ import { isLatestOnScreen } from '@/lib/chat/read/readProgress';
 import { isRestoredThread } from '@/lib/chat/read/restoredThread';
 import { getFilteredUnreadCount } from '@/lib/notifications/badgeUtils';
 import { applyRepeatedFbMessage } from '@/lib/chat/facebook/repeatedFbMessage';
+import { stripPreviewEmoji } from '@/lib/chat/messages/previewEmoji';
 import { ImageIcon, PaletteIcon, PaperclipIcon } from '@/components/common/icons';
 import { tr } from '../../../shared/i18n';
 
@@ -428,7 +429,7 @@ export function useChatEvents(): void {
             const notifTitle = `[${getAccountDisplayName(fbAccountId)}] ${contactName}`;
             showDesktopNotification(
               notifTitle,
-              lastMsgPreview,
+              stripPreviewEmoji(lastMsgPreview), // the OS popup takes plain text only
               contactAvatar,
               { zaloId: fbAccountId, threadId, threadType: 0 }
             );
@@ -527,7 +528,7 @@ export function useChatEvents(): void {
             const acc = accounts.find((a: any) => a.zalo_id === data.fbAccountId || a.facebook_id === data.fbAccountId);
             const name = acc?.full_name || acc?.zalo_id || data.fbAccountId;
             useAppStore.getState().showNotification(
-              tr('⚠️ Tài khoản Facebook "{{name}}" đã hết phiên đăng nhập (FB phát hiện bất thường hoặc cookie hết hạn). Vào Dashboard → "Đăng nhập lại" để đăng nhập lại.', { name }),
+              tr('Tài khoản Facebook "{{name}}" đã hết phiên đăng nhập (FB phát hiện bất thường hoặc cookie hết hạn). Vào Dashboard → "Đăng nhập lại" để đăng nhập lại.', { name }),
               'error'
             );
           }

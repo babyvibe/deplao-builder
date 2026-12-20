@@ -228,7 +228,7 @@ export default function LockScreenSettings() {
   );
 
   const showPasswordToggle = (
-    <Checkbox checked={showPassword} onCheckedChange={setShowPassword} label={tr('Hiện mật khẩu')} />
+    <Checkbox checked={showPassword} onCheckedChange={setShowPassword} label={tr('Hiện mật khẩu')} className="flex w-fit" />
   );
 
   // ─── Just enabled: show the recovery code once ─────────────────────────────────

@@ -425,10 +425,11 @@ export default class ErpCalendarService {
       `SELECT id FROM erp_calendar_events WHERE linked_task_id = ?`, [taskId]
     );
     if (existing) {
-      this.updateEvent(existing.id, { title: `📋 ${title}`, start_at: dueDate, end_at: dueDate + 3600_000 });
+      // The event type ('task') marks it as a task; the title stays plain text
+      this.updateEvent(existing.id, { title, start_at: dueDate, end_at: dueDate + 3600_000 });
     } else {
       this.createEvent({
-        title: `📋 ${title}`,
+        title,
         type: 'task',
         start_at: dueDate,
         end_at: dueDate + 3600_000,

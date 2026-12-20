@@ -109,7 +109,7 @@ export function MessagingPanel() {
           {trx('Lưu sẵn các mẫu tin hay dùng, gõ <0>/</0> ở đầu ô soạn tin để gọi ra theo từ khoá — đỡ gõ lại cùng một nội dung mỗi ngày.', { 0: <code className="px-1 rounded border border-border bg-muted text-foreground font-mono" /> })}
         </Paragraph>
         <BulletList items={[
-          tr('{{v1}} gõ / và vài chữ của từ khoá hoặc nội dung → chọn bằng ↑ ↓ → {{v2}} hoặc {{v3}} để chèn. Hoặc bấm nút ⚡ "Tin nhắn nhanh" trên thanh công cụ.', { v1: b(tr('Dùng:')), v2: kbd('Enter'), v3: kbd('Tab') }),
+          tr('{{v1}} gõ / và vài chữ của từ khoá hoặc nội dung → chọn bằng ↑ ↓ → {{v2}} hoặc {{v3}} để chèn. Hoặc bấm nút "Tin nhắn nhanh" trên thanh công cụ.', { v1: b(tr('Dùng:')), v2: kbd('Enter'), v3: kbd('Tab') }),
           tr('{{v1}} mẫu Local gửi được nhiều ảnh và video cùng nội dung (ảnh / video gửi trước, chữ gửi sau).', { v1: b(tr('Kèm ảnh / video:')) }),
           tr('{{v1}} Local — lưu trong Deplao, không bị Zalo giới hạn số lượng; Zalo — lưu trên Zalo, dùng được cả trên điện thoại nhưng có thể bị giới hạn nếu không dùng gói trả phí của Zalo. Facebook và Telegram dùng Local.', { v1: b(tr('Hai chế độ với Zalo:')) }),
           tr('{{v1}} Cài đặt → Tin nhắn nhanh/Nhãn → Tin nhắn nhanh: thêm / sửa / xoá, lưu một mẫu cho nhiều tài khoản cùng lúc, sao chép tin nhắn nhanh từ tài khoản này sang tài khoản khác.', { v1: b(tr('Quản lý tập trung:')) }),
@@ -122,9 +122,9 @@ export function MessagingPanel() {
         <Paragraph>{tr('Chuột phải vào tin nhắn để mở menu — các mục hiện ra tuỳ loại tin và kênh.')}</Paragraph>
         <BulletList items={[
           tr('{{v1}} bấm hoặc giữ chuột trên nút 👍 dưới tin nhắn để mở thanh cảm xúc dạng dọc (tự mở lên / xuống theo chỗ trống); bấm lại cảm xúc của mình để gỡ. Zalo, Facebook có 6 cảm xúc quen thuộc; Telegram có đủ bộ cảm xúc của hội thoại (cuộn trong thanh, hoặc menu chuột phải → nút mở rộng).', { v1: b(tr('Thả cảm xúc:')) }),
-          tr('{{v1}}, Sao chép link, Copy hình ảnh, Mở trong thư mục, Lưu về máy.', { v1: b(tr('Trả lời · Chuyển tiếp · Sao chép')) }),
+          tr('{{v1}}, Sao chép link, Copy hình ảnh, Mở trong thư mục, Lưu về máy. Ảnh, video hay tệp có chữ kèm thì có thêm Sao chép chữ.', { v1: b(tr('Trả lời · Chuyển tiếp · Sao chép')) }),
           tr('{{v1}} chọn nhiều tin (hoặc giữ chuột kéo qua nhiều tin) để Sao chép hoặc Chuyển tiếp một lần.', { v1: b(tr('Chọn tin nhắn:')) }),
-          tr('{{v1}} (khi được dùng Quản lý công việc): tạo task từ tin (chữ và ảnh của tin thành nội dung task, ngày giờ trong tin thành hạn), tạo lịch hẹn từ tin, ngày giờ tự đọc trong tin ("Mai 9h" thành 9:00 ngày mai), ghi chú là nội dung tin kèm người gửi; nhắc trước thì chuông trên thanh tiêu đề báo "15 phút nữa tới lịch hẹn", tới giờ hiện popup nhắc như nhắc hẹn Zalo, bấm Mở hội thoại để về đúng tin. Chọn nhiều tin thì thanh dưới cũng có các nút này.', { v1: b(tr('Tạo task · Thêm vào lịch · Lưu vào ghi chú')) }),
+          tr('{{v1}} (khi được dùng Quản lý công việc): tạo task từ tin (chữ và ảnh của tin thành nội dung task, ngày giờ trong tin thành hạn), tạo lịch hẹn từ tin, ngày giờ tự đọc trong tin ("Mai 9h" thành 9:00 ngày mai), ghi chú là nội dung tin kèm người gửi; nhắc trước thì chuông trên thanh tiêu đề báo "15 phút nữa tới lịch hẹn", tới giờ hiện popup nhắc như nhắc hẹn Zalo, bấm Mở hội thoại để về đúng tin. Chọn nhiều tin thì thanh dưới cũng có các nút này.', { v1: b(tr('Tạo task · Thêm vào lịch · Lưu vào ghi chú công việc')) }),
           tr('{{v1}} ngay dưới tin có ngày giờ sắp tới ("mai 9h", "20 phút nữa", "thứ 6", "20/11"), như Zalo: bấm là điền sẵn ngày giờ theo tin; tin chỉ có ngày thì bạn chọn giờ. Nút tự ẩn khi đã qua giờ hẹn.', { v1: b(tr('Tạo lịch hẹn')) }),
           tr('{{v1}} của bạn; trưởng / phó nhóm có thêm Xoá tin nhắn của thành viên. Ngoài ra có Xóa (chỉ mình tôi) và Xóa vĩnh viễn khỏi app.', { v1: b(tr('Thu hồi tin nhắn')) }),
           tr('{{v1}} đã gửi: có ở Telegram. Tin Telegram bạn gửi có thêm dòng "Đã xem" cho biết ai đã xem (trong nhóm) hoặc xem lúc nào (chat riêng).', { v1: b(tr('Sửa tin nhắn')) }),

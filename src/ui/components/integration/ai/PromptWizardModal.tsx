@@ -7,7 +7,7 @@ import React, { useState, useCallback } from 'react';
 import ipc from '@/lib/ipc';
 import { useAppStore } from '@/store/app/appStore';
 import { Spinner } from '@/components/common/PageLoading';
-import { AlertIcon, BookIcon, BotIcon, BrainIcon, CalendarIcon, CampaignIcon, ChatIcon, CheckIcon, ClipboardListIcon, CloseIcon, CoffeeIcon, DollarIcon, EditIcon, FileTextIcon, HeadphonesIcon, HeartIcon, HomeIcon, LightningIcon, MapPinIcon, MonitorIcon, PackageIcon, PaletteIcon, RefreshIcon, RocketIcon, SearchIcon, ShieldIcon, ShoppingCartIcon, SmileIcon, SparklesIcon, StarIcon, SunIcon, TargetIcon, TruckIcon, UserIcon, UsersIcon } from '@/components/common/icons';
+import { AlertIcon, BookIcon, BotIcon, BrainIcon, BriefcaseIcon, CalendarIcon, CampaignIcon, ChatIcon, CheckIcon, ClipboardListIcon, CloseIcon, CoffeeIcon, DollarIcon, EditIcon, FileTextIcon, HeadphonesIcon, HeartIcon, HomeIcon, LightningIcon, MapPinIcon, MonitorIcon, PackageIcon, PaletteIcon, RefreshIcon, RocketIcon, SearchIcon, ShieldIcon, ShoppingCartIcon, SmileIcon, SparklesIcon, StarIcon, SunIcon, TargetIcon, TruckIcon, UserIcon, UsersIcon } from '@/components/common/icons';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { Dialog, DialogBody, DialogFooter, DialogHeader, Input, Textarea } from '@/components/ui';
@@ -656,7 +656,7 @@ Viết tự nhiên, cụ thể, dùng emoji, có thể copy dùng ngay. Không d
               {/* ─── Step 1: Industry ─── */}
               {step === 1 && (
                 <div>
-                  <h3 className="text-sm font-semibold text-foreground mb-1">{tr('🧱 Bước 1: Chọn ngành nghề')}</h3>
+                  <h3 className="text-sm font-semibold text-foreground mb-1 flex items-center gap-1.5"><BriefcaseIcon className="size-4" />{tr('Bước 1: Chọn ngành nghề')}</h3>
                   <p className="text-10 text-muted-foreground mb-3">{tr('Chọn ngành để AI tạo prompt phù hợp nhất')}</p>
                   <Input controlSize="sm" type="text" value={industrySearch} onChange={e => setIndustrySearch(e.target.value)}
                     placeholder={tr('Tìm ngành...')}

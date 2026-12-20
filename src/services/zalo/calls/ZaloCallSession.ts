@@ -13,7 +13,7 @@
  *
  * Every dependency is injected (the voicecall API, the media process, timers) so tests drive it without Zalo or sockets.
  */
-import type { ZaloCallEndReason, ZaloCallPhase, ZaloCallView } from '../../../shared/zalo/zaloCall';
+import type { ZaloCallEndReason, ZaloCallPhase, ZaloCallRefusal, ZaloCallView } from '../../../shared/zalo/zaloCall';
 import {
     buildZaloExtendData, newZaloCallId, parseMaybeJson, srtpKeyOf, ZALO_CALL_CODEC, ZALO_CALL_EMPTY_CODEC, ZALO_CALL_LOG_STATUS,
     ZALO_CALL_PATHS, zaloCallType, zaloTypeRequest, type ZaloRelayServer,
@@ -38,6 +38,45 @@ export interface ZaloCallApiResult {
     data: any;
     errorCode?: number | string | null;
     errorMessage?: string | null;
+    /** Employee machine: the step failed on the way through the Boss machine, before or without Zalo. */
+    host?: 'offline' | 'refused' | 'unreachable';
+}
+
+const HOST_REFUSAL: Record<NonNullable<ZaloCallApiResult['host']>, ZaloCallRefusal> = {
+    offline: 'host_offline',
+    refused: 'host_refused',
+    unreachable: 'host_unreachable',
+};
+
+/** Why a requestcall answer that gave no call failed (`d` = its data). */
+export function requestCallRefusal(r: ZaloCallApiResult, d: any): ZaloCallRefusal {
+    if (r.host) return HOST_REFUSAL[r.host];
+    if (!r.ok) return r.errorCode !== null && r.errorCode !== undefined && r.errorCode !== '' ? 'zalo_error' : 'no_response';
+    if (d && typeof d === 'object' && Number(d.status || 0) !== 0) return 'zalo_error';
+    // A plain answer without relays or session (or one Deplao could not read): Zalo opens no call now.
+    return 'no_relay';
+}
+
+/**
+ * Diagnostics text of a refused step: the answer's shape and a short error, never its values (the session key is in
+ * them). `servers` = usable relays of a requestcall answer (left out for other steps).
+ */
+export function refusalDetail(r: ZaloCallApiResult, d: any, servers?: number): string {
+    const answer = d && typeof d === 'object' ? `keys ${Object.keys(d).slice(0, 12).join(',') || '-'}` : `type ${d === null ? 'null' : typeof d}`;
+    const message = String(r.errorMessage || '')
+        .replace(/https?:\/\/[^\s?]+\?\S*/g, (url) => `${url.split('?')[0]}?…`)
+        .replace(/\s+/g, ' ')
+        .slice(0, 120);
+    const status = d && typeof d === 'object' && d.status !== undefined ? String(d.status) : '-';
+    return [
+        `ok ${r.ok ? 1 : 0}`,
+        `code ${r.errorCode ?? '-'}`,
+        `status ${status}`,
+        ...(servers === undefined ? [] : [`${servers} relay`, `session ${d?.sessId ? 1 : 0}`]),
+        answer,
+        ...(r.host ? [`host ${r.host}`] : []),
+        ...(message ? [message] : []),
+    ].join(', ');
 }
 
 export interface CallMediaPrepared {
@@ -95,6 +134,8 @@ export class ZaloCallSession {
     private incoming: IncomingSetup | null = null;
     private ended = false;
     private micReady = false;
+    /** Diagnostics text when the call could not start (answer shape, no values). */
+    private refusalNote: string | null = null;
 
     private constructor(private readonly deps: ZaloCallSessionDeps, view: ZaloCallView) {
         this.view = view;
@@ -115,6 +156,10 @@ export class ZaloCallSession {
 
     get isEnded(): boolean {
         return this.ended;
+    }
+
+    get refusalDetail(): string | null {
+        return this.refusalNote;
     }
 
     snapshot(): ZaloCallView {
@@ -332,8 +377,12 @@ export class ZaloCallSession {
         const d = r.data || {};
         const servers: ZaloRelayServer[] = Array.isArray(d.servers) ? d.servers.filter((s: any) => s && typeof s.rtpaddr === 'string') : [];
         if (!r.ok || Number(d.status || 0) !== 0 || !servers.length || !d.sessId) {
-            this.view.errorCode = String(r.errorCode ?? d.status ?? '') || null;
-            this.deps.log(`requestcall: không gọi được (mã ${this.view.errorCode ?? '-'}, ${servers.length} relay)`);
+            const refusal = requestCallRefusal(r, d);
+            // Only Zalo's own code is shown: an empty answer has none ("0" would read like an error code).
+            this.view.errorCode = refusal === 'zalo_error' ? (String(r.errorCode ?? d.status ?? '') || null) : null;
+            this.view.refusal = refusal;
+            this.refusalNote = `requestcall ${refusal}: ${refusalDetail(r, d, servers.length)}`;
+            this.deps.log(`không gọi được: ${this.refusalNote}`);
             await this.finish('call_refused');
             return;
         }
@@ -364,6 +413,11 @@ export class ZaloCallSession {
             return;
         }
         if (!req.ok) {
+            // The Boss machine's own failure, a Zalo code ("Zalo không chuyển được cuộc gọi"), or no answer at all (timeout,
+            // network): the last one reads as Zalo not answering, not as Zalo refusing the call.
+            this.view.refusal = requestCallRefusal(req, req.data);
+            this.refusalNote = `request: ${refusalDetail(req, req.data)}`;
+            this.deps.log(`không gọi được: ${this.refusalNote}`);
             await this.finish('request_refused');
             return;
         }

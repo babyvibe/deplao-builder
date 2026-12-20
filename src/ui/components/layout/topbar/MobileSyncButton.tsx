@@ -371,7 +371,7 @@ export default function MobileSyncButton({ renderButton }: { renderButton: (stat
         <Dialog open onOpenChange={setOpen} size="sm">
           <div className="flex min-h-0 flex-1 flex-col">
             {/* Header */}
-            <div className="px-6 pt-6 pb-4 flex items-start gap-4">
+            <div className="px-6 pt-6 pb-4 flex flex-shrink-0 items-start gap-4">
               <div className="w-12 h-12 rounded-full bg-blue-500/15 flex items-center justify-center flex-shrink-0 text-blue-400">
                 <SmartphoneIcon className="w-6 h-6" />
               </div>
@@ -396,7 +396,9 @@ export default function MobileSyncButton({ renderButton }: { renderButton: (stat
               </div>
             </div>
 
-            <div className="px-6 pb-5 space-y-4">
+            {/* Only the middle scrolls: after a sync the steps, totals and the range picker outgrow a short window,
+                the header and the buttons stay in view */}
+            <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-5 space-y-4">
               {targetGap && !running && (
                 <div className="flex items-start gap-2 rounded-xl bg-red-500/10 border border-red-500/30 px-3 py-2 text-xs text-red-300">
                   <span className="flex-1 leading-relaxed">{tr('Offline từ {{from}} đến {{to}}, có thể đã lỡ tin nhắn.', offlineWindow(targetGap))}</span>
@@ -529,7 +531,7 @@ export default function MobileSyncButton({ renderButton }: { renderButton: (stat
             </div>
 
             {/* Footer */}
-            <div className="flex items-center justify-end gap-2 px-6 py-4 border-t border-border/60">
+            <div className="flex flex-shrink-0 items-center justify-end gap-2 px-6 py-4 border-t border-border/60">
               <button
                 onClick={() => setOpen(false)}
                 className="px-4 py-2 rounded-xl text-sm font-medium text-foreground/80 hover:text-foreground hover:bg-muted transition-colors press"

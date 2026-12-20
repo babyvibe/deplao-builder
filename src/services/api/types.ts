@@ -79,9 +79,12 @@ export const SCOPE_PRESETS: Record<string, { label: string; scopes: ApiScope[] }
 export type ErpRoleName = 'owner' | 'admin' | 'manager' | 'member' | 'guest';
 
 export interface Principal {
-    /** 'system' = internal Deplao call (reads the account list, anonymous for public routes). */
-    kind: 'apikey' | 'employee' | 'plugin' | 'system';
-    /** api_keys.id | employee_id | plugin id */
+    /**
+     * 'system' = internal Deplao call (reads the account list, anonymous for public routes).
+     * 'mcp' = an AI agent connected through the MCP server (src/services/mcp), one principal per connection.
+     */
+    kind: 'apikey' | 'employee' | 'plugin' | 'system' | 'mcp';
+    /** api_keys.id | employee_id | plugin id | mcp_connections.id */
     id: string;
     name: string;
     scopes: Set<ApiScope>;
@@ -96,6 +99,7 @@ export interface Principal {
 }
 
 export function principalLogId(p: Principal): string {
+    // API keys log their bare id; every other kind is prefixed ('plugin:<id>', 'employee:<id>', 'mcp:<id>').
     if (p.kind === 'apikey') return p.id;
     return `${p.kind}:${p.id}`;
 }
@@ -137,6 +141,7 @@ export const ERROR_CODES: Record<string, { status: number; description: string }
     UPSTREAM_ERROR: { status: 502, description: tr('Zalo/Facebook/Telegram hoặc handler nội bộ trả lỗi') },
     NOT_IMPLEMENTED: { status: 501, description: tr('Thiếu kênh IPC tương ứng') },
     API_DISABLED: { status: 503, description: tr('API đang tắt trong Cài đặt') },
+    MCP_DISABLED: { status: 503, description: tr('Kết nối AI Agent (MCP) đang tắt trong Cài đặt') },
     TIMEOUT: { status: 504, description: tr('Xử lý quá thời gian cho phép') },
     PLUGIN_ERROR: { status: 502, description: tr('Route/node của plugin trả lỗi') },
     PLUGIN_DISABLED: { status: 404, description: tr('Plugin chưa cài hoặc đang tắt') },

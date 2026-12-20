@@ -33,7 +33,51 @@ const conversationSchema = s.object({
     phone: s.string(), is_friend: s.boolean(), unread_count: s.int(),
     last_message: s.string(), last_message_time: s.int(), is_muted: s.boolean(), mute_until: s.int(),
     is_in_others: s.boolean(), has_mention: s.boolean(),
+    is_replied: s.boolean().nullable().optional().describe(tr('false = người kia nhắn cuối và chưa ai trả lời, true = đã trả lời (hoặc đánh dấu đã trả lời), null = chưa có tin')),
+    peer_delivered_ts: s.int().optional().describe(tr('Tin của bạn đến mốc này đã tới phía kia (epoch ms, 0 = chưa biết)')),
+    peer_read_ts: s.int().optional().describe(tr('Tin của bạn đến mốc này đã được phía kia xem (epoch ms, 0 = chưa biết)')),
 });
+
+/** One row of listConversations: the conversation, who wrote last (is_replied) and the marks of the other side. */
+function mapListedConversation(row: any): any {
+    const replied = row?.is_replied;
+    return {
+        ...mapConversation(row),
+        is_replied: replied === null || replied === undefined ? null : Number(replied) === 1,
+        peer_delivered_ts: Number(row?.peer_delivered_ts) || 0,
+        peer_read_ts: Number(row?.peer_read_ts) || 0,
+    };
+}
+
+/**
+ * `from` / `to` of a list: epoch ms or an ISO date. A date alone is the start of that day (the end of it for `to`) in the
+ * time zone of this machine; a date-time without an offset is machine time too.
+ */
+function timeBound(value: unknown, edge: 'from' | 'to'): number | undefined {
+    if (value === undefined || value === null || value === '') return undefined;
+    if (typeof value === 'number') return value;
+    const text = String(value).trim();
+    const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+    let ms = NaN;
+    if (day) {
+        const y = Number(day[1]);
+        const m = Number(day[2]) - 1;
+        const d = Number(day[3]);
+        // 2026-02-31 is not a day: the calendar must not roll it over to March
+        const probe = new Date(y, m, d);
+        if (probe.getFullYear() === y && probe.getMonth() === m && probe.getDate() === d) {
+            ms = edge === 'to' ? new Date(y, m, d + 1).getTime() - 1 : probe.getTime();
+        }
+    } else if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}(?::?\d{2})?)?$/i.test(text)) {
+        ms = Date.parse(text.replace(' ', 'T'));
+    }
+    if (!Number.isFinite(ms)) {
+        throw new ApiError(400, 'VALIDATION_ERROR', tr('`{{name}}` phải là epoch ms hoặc ngày ISO (vd 2026-12-01 hoặc 2026-12-01T09:00:00+07:00)', { name: edge }));
+    }
+    return ms;
+}
+
+const timeParam = s.union(s.timestamp(), s.string().min(1).max(40));
 
 const messageSchema = s.object({
     msg_id: s.string(), cli_msg_id: s.string().nullable(), account_id: s.string(), channel: s.string(),
@@ -140,22 +184,32 @@ export function chatRoutes(deps: ChatRouteDeps): RouteDef[] {
                 ...pageShape,
                 search: s.string().max(200).optional().describe(tr('Tìm theo tên/số điện thoại')),
                 unread_only: s.boolean().optional(),
+                unreplied_only: s.boolean().optional().describe(tr('Chỉ chat 1-1 mà người kia nhắn cuối và chưa ai trả lời (như bộ lọc "Chưa trả lời" của app)')),
+                type: threadTypeSchema.optional().describe(tr('Chỉ chat 1-1 (user) hoặc chỉ nhóm (group)')),
+                from: timeParam.optional().describe(tr('Chỉ hội thoại có tin cuối từ mốc này (epoch ms hoặc ngày ISO, vd 2026-12-01 = đầu ngày giờ máy)')),
+                to: timeParam.optional().describe(tr('Chỉ hội thoại có tin cuối đến mốc này (epoch ms hoặc ngày ISO; ngày không kèm giờ = hết ngày đó)')),
+                thread_ids: s.array(s.id()).max(200).optional().describe(tr('Chỉ các hội thoại này (tối đa 200 ID)')),
                 folder: s.enum(['all', 'main', 'others'] as const).default('all').describe(tr('Zalo: hộp thư chính / khác')),
             }),
             response: s.array(conversationSchema),
             handler: async ctx => {
                 const acc = await ctx.account(ctx.params.accountId);
-                const { limit, offset, search, unread_only, folder } = ctx.query;
+                const { limit, offset, search, unread_only, unreplied_only, type, from, to, thread_ids, folder } = ctx.query;
                 const res = await ctx.call('db:getContactsFiltered', {
                     zaloId: acc.id,
                     search: search || undefined,
                     unreadOnly: !!unread_only,
+                    unrepliedOnly: !!unreplied_only,
+                    contactType: type || undefined,
+                    fromTs: timeBound(from, 'from'),
+                    toTs: timeBound(to, 'to'),
+                    contactIds: thread_ids,
                     othersOnly: folder === 'others',
                     excludeOthers: folder === 'main',
                     limit,
                     offset,
                 });
-                return offsetPage((res?.contacts || []).map(mapConversation), limit, offset);
+                return offsetPage((res?.contacts || []).map(mapListedConversation), limit, offset);
             },
         }),
         route({
@@ -420,9 +474,8 @@ export function chatRoutes(deps: ChatRouteDeps): RouteDef[] {
                 const acc = await ctx.account(ctx.params.accountId);
                 const row = await loadMessage(ctx, acc.id, ctx.params.threadId, ctx.params.msgId);
                 await actions.react(ctx, acc, row, ctx.body.emoji);
-                if (acc.channel !== CHANNELS.TELEGRAM_USER) {
-                    await ctx.call('db:updateReaction', { zaloId: acc.id, msgId: row.msg_id, threadId: row.thread_id, userId: acc.id, emoji: ctx.body.emoji }).catch(() => null);
-                }
+                // Per channel, as after a tap in the app (Zalo: its own copy of the reaction is what gets saved)
+                await actions.saveOwnReaction(ctx, acc, row, ctx.body.emoji);
                 return { reacted: true };
             },
         }),
@@ -434,6 +487,7 @@ export function chatRoutes(deps: ChatRouteDeps): RouteDef[] {
                 const acc = await ctx.account(ctx.params.accountId);
                 const row = await loadMessage(ctx, acc.id, ctx.params.threadId, ctx.params.msgId);
                 await actions.react(ctx, acc, row, null);
+                await actions.saveOwnReaction(ctx, acc, row, null);
                 return { removed: true };
             },
         }),
@@ -599,17 +653,23 @@ export function chatRoutes(deps: ChatRouteDeps): RouteDef[] {
             method: 'GET', path: '/accounts/:accountId/conversations/:threadId/messages/:msgId/media', scope: 'media:read', tags: ['Media'], operationId: 'downloadMessageMedia',
             summary: tr('Tải file/ảnh/video/ghi âm của một tin (tự tải về máy nếu chưa có)'),
             params: messageParams,
+            query: s.object({
+                index: s.int().min(0).max(99).default(0).describe(tr('Tệp thứ mấy của tin (Facebook, Instagram có thể gửi nhiều tệp trong một tin), bắt đầu từ 0')),
+            }),
             rawResponse: { contentType: 'application/octet-stream', description: tr('Nội dung file'), file: true },
             handler: async ctx => {
                 const acc = await ctx.account(ctx.params.accountId);
                 const row = await loadMessage(ctx, acc.id, ctx.params.threadId, ctx.params.msgId);
+                const index: number = ctx.query.index || 0;
                 // Zalo voice notes: the app downloads them in the background when the message arrives (EventBroadcaster), so calling right after the message may not be done yet → download now.
                 const kind: string = VOICE_MSG_TYPES.includes(String(row.msg_type || '')) ? 'voice' : actions.forwardKind(row);
                 let filePath = '';
                 try {
                     const lp = typeof row.local_paths === 'string' ? JSON.parse(row.local_paths || '{}') : (row.local_paths || {});
-                    filePath = actions.storedMediaPath(lp);
+                    // Facebook / Instagram keep the files of a message as att_0, att_1...; the first one may also be main / file
+                    filePath = index > 0 ? String(lp?.[`att_${index}`] || '') : (actions.storedMediaPath(lp) || String(lp?.att_0 || ''));
                 } catch { filePath = ''; }
+                if (index > 0 && !filePath) throw new ApiError(404, 'NOT_FOUND', tr('Tin này không có tệp thứ {{index}} trên máy', { index }));
                 if (!filePath && acc.channel === CHANNELS.ZALO && (kind === 'image' || kind === 'video' || kind === 'file' || kind === 'voice')) {
                     const dl = await ctx.call('file:downloadMessageMedia', { zaloId: acc.id, msgId: String(row.msg_id), threadId: String(row.thread_id), kind }, { timeoutMs: 300_000 });
                     filePath = String(dl?.localPath || '');

@@ -315,10 +315,20 @@ export function describeNodeDetails(args: unknown, ctx: CopilotContext): string 
   }).join('\n\n');
 }
 
+/**
+ * Top-level settings of a node type as the docs list them: the keys of its dedicated editor, its schema fields, else its
+ * defaults. null when the type is not in the catalog.
+ */
+export function configKeysOf(type: string, schema: CopilotSchema = {}): string[] | null {
+  if (!ITEM_BY_TYPE.has(type)) return null;
+  const custom = CUSTOM_CONFIG_DOCS[type];
+  if (custom) return [...custom.keys];
+  const fields = docFields(type, schema);
+  return fields.length ? fields.map(field => field.key) : Object.keys(DEFAULT_CONFIGS[type] || {});
+}
+
 function compactNodeLine(item: CatalogItem, schema: CopilotSchema): string {
-  const custom = CUSTOM_CONFIG_DOCS[item.type];
-  const fields = docFields(item.type, schema);
-  const keys = custom ? custom.keys : fields.length ? fields.map(field => field.key) : Object.keys(DEFAULT_CONFIGS[item.type] || {});
+  const keys = configKeysOf(item.type, schema) || [];
   return `- ${item.type} — ${item.label}: ${clip(item.desc, 100)}${keys.length ? ` [${keys.join(', ')}]` : ''}`;
 }
 
@@ -1354,13 +1364,14 @@ export function formatContactSearch(query: string, groups: ContactSearchGroup[])
   return lines.join('\n');
 }
 
-export function formatLabelList(labels: Array<{ id: any; name?: string; emoji?: string }>): string {
+/** Labels are listed by id and name only (a label is name + colour, its old emoji is not shown). */
+export function formatLabelList(labels: Array<{ id: any; name?: string }>): string {
   const valid = labels.filter(label => label && label.id !== undefined && label.id !== null && String(label.id) !== '');
   if (!valid.length) return 'Chưa có Nhãn Local nào. Nhắc người dùng tạo nhãn trong CRM rồi chọn trong node sau khi áp dụng.';
   const shown = valid.slice(0, 80);
   return [
     'Nhãn Local (dùng giá trị trong ngoặc kép cho labelIds):',
-    ...shown.map(label => `- "local:${label.id}" — ${label.emoji ? `${label.emoji} ` : ''}${label.name || `Nhãn #${label.id}`}`),
+    ...shown.map(label => `- "local:${label.id}" — ${label.name || `Nhãn #${label.id}`}`),
     ...(valid.length > shown.length ? [`… và ${valid.length - shown.length} nhãn khác.`] : []),
   ].join('\n');
 }

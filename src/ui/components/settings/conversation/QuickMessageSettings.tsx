@@ -14,7 +14,7 @@ import {
   pickOwnMediaCopy, planQuickMessageSave, qmContentSignature, rowsByOwnerForKeyword, summarizeQuickMessageResult,
 } from '@/lib/chat/composer/quickMessageAccounts';
 import PhoneDisplay from '@/components/common/inputs/PhoneDisplay';
-import { AlertIcon, ChartIcon, ClipboardListIcon, CloudIcon, HardDriveIcon, ImageIcon, InboxIcon, LightningIcon, PluginIcon, PlusIcon, RefreshIcon, UsersIcon } from '@/components/common/icons';
+import { AlertIcon, ArrowDownIcon, ChartIcon, ClipboardListIcon, CloudIcon, HardDriveIcon, ImageIcon, InboxIcon, LightningIcon, MenuIcon, PluginIcon, PlusIcon, RefreshIcon, UsersIcon, VideoIcon } from '@/components/common/icons';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { Dialog, DialogBody, DialogClose, DialogFooter, DialogHeader, DialogSize, DialogTitle, Input, RadioGroup, Textarea } from '@/components/ui';
@@ -114,7 +114,7 @@ function MediaThumbs({ item }: { item: QuickMessage }) {
       ) : null}
       {localFiles?.filter(f => f.type === 'video').length ? (
         <span className="self-center text-11 text-purple-400 bg-purple-900/30 px-1.5 py-0.5 rounded flex items-center gap-0.5">
-          ▶ {localFiles.filter(f => f.type === 'video').length} {tr('video')}
+          <VideoIcon className="size-4 shrink-0" /> {localFiles.filter(f => f.type === 'video').length} {tr('video')}
         </span>
       ) : null}
     </div>
@@ -416,8 +416,8 @@ function LocalMsgModal({
                           </div>
                         </div>
                     }
-                    <span className="absolute bottom-0.5 left-0.5 text-8 bg-black/70 text-white px-1 rounded z-10">
-                      {f.type === 'video' ? '▶' : '🖼'}
+                    <span className="absolute bottom-0.5 left-0.5 flex bg-black/70 text-white p-0.5 rounded z-10">
+                      {f.type === 'video' ? <VideoIcon className="size-2.5" /> : <ImageIcon className="size-2.5" />}
                     </span>
                     <button onClick={() => setLocalMediaFiles(p => p.filter(x => x.path !== f.path))}
                       className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-red-500 rounded-full flex items-center justify-center text-white text-xs font-bold shadow z-20 opacity-0 group-hover:opacity-100 transition-opacity press-sm">✕</button>
@@ -634,7 +634,7 @@ function CloneMsgModal({ accounts, onClose, onSave }: {
             <label className="block text-xs text-muted-foreground mb-1.5">{tr('Từ tài khoản (Nguồn)')}</label>
             <AccountSelectorDropdown position="up-left" fullWidth options={sourceOptions} activeId={source} onSelect={setSource} placeholder={tr('Chọn tài khoản nguồn...')} />
           </div>
-          <div className="flex justify-center text-xl text-muted-foreground">⬇️</div>
+          <div className="flex justify-center text-muted-foreground"><ArrowDownIcon className="size-5" /></div>
           <div>
             <label className="block text-xs text-muted-foreground mb-1.5">{tr('Sang tài khoản (Đích)')}</label>
             {targetOptions.length === 0
@@ -648,7 +648,7 @@ function CloneMsgModal({ accounts, onClose, onSave }: {
               value={mode}
               onChange={v => setMode(v as 'add' | 'replace')}
               options={[
-                { value: 'add', label: tr('➕ Thêm mới'), description: tr('Chỉ thêm keyword chưa có ở đích. Không ghi đè.') },
+                { value: 'add', label: <><PlusIcon className="w-4 h-4 inline" /> {tr('Thêm mới')}</>, description: tr('Chỉ thêm keyword chưa có ở đích. Không ghi đè.') },
                 { value: 'replace', label: trx('<0/> Thay thế (Ghi đè)', { 0: <RefreshIcon className="w-4 h-4 inline" /> }), description: tr('Trùng keyword sẽ bị ghi đè bởi bản từ nguồn.') },
               ]}
             />
@@ -682,7 +682,7 @@ function SyncModal({ accountName, zaloCount, onClose, onSave }: {
           <p className="text-xs text-muted-foreground font-medium pt-1">{tr('Chọn chế độ đồng bộ:')}</p>
           <button onClick={() => onSave('merge')}
             className="w-full bg-muted hover:bg-accent border border-input rounded-xl p-3.5 text-left transition-colors">
-            <p className="text-sm font-semibold text-foreground">{tr('➕ Thêm vào (Merge)')}</p>
+            <p className="text-sm font-semibold text-foreground"><PlusIcon className="w-4 h-4 inline" /> {tr('Thêm vào (Merge)')}</p>
             <p className="text-xs text-muted-foreground mt-0.5">{tr('Chỉ thêm keyword mới chưa có trong Local. Không ghi đè.')}</p>
           </button>
           <button onClick={() => onSave('replace')}
@@ -781,7 +781,7 @@ function HelpModal({ onClose }: { onClose: () => void }) {
           <p>{trx('<0/> <1>Zalo:</1> Xem & quản lý trực tiếp trên server Zalo. Cần tài khoản kết nối.', { 0: <CloudIcon className="w-4 h-4 inline" />, 1: <strong className="text-foreground/80" /> })}</p>
           <p>{trx('<0/> <1>Đồng bộ về Local:</1> Kéo tin nhắn Zalo về Local (Merge hoặc Replace).', { 0: <InboxIcon className="w-4 h-4 inline" />, 1: <strong className="text-foreground/80" /> })}</p>
           <p>{trx('<0/> <1>Sao chép:</1> Copy tin nhắn Local từ tài khoản A sang B.', { 0: <ClipboardListIcon className="w-4 h-4 inline" />, 1: <strong className="text-foreground/80" /> })}</p>
-          <p>{trx('↕️ <0>Kéo thả:</0> Kéo icon ⠿ để sắp xếp thứ tự hiển thị.', { 0: <strong className="text-foreground/80" /> })}</p>
+          <p><MenuIcon className="w-4 h-4 inline" /> {trx('<0>Kéo thả:</0> Kéo icon ⠿ để sắp xếp thứ tự hiển thị.', { 0: <strong className="text-foreground/80" /> })}</p>
         </div>
       </DialogBody>
     </Dialog>

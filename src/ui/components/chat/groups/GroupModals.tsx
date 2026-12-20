@@ -159,7 +159,7 @@ function useFriends(accountId?: string | null) {
   return { friends, loading, refreshing, refresh, loadFailed, retry };
 }
 
-type FilterLocalLabel = { id: number; name: string; color: string; emoji: string };
+type FilterLocalLabel = { id: number; name: string; color: string };
 const NO_FILTER_LABELS: FilterLocalLabel[] = [];
 const NO_LABEL_THREADS: Map<number, string[]> = new Map();
 
@@ -186,7 +186,7 @@ function useLocalLabelFilter(accountId: string | null) {
     let labels: FilterLocalLabel[] | null = null;
     if (labelsOk) {
       const rawLabels: any[] = (labelsRes?.labels || []).filter((l: any) => l.isActive !== 0);
-      labels = rawLabels.map((l: any) => ({ id: l.id, name: l.name, color: l.color, emoji: l.emoji || '' }));
+      labels = rawLabels.map((l: any) => ({ id: l.id, name: l.name, color: l.color }));
     }
     let threadMap: Map<number, string[]> | null = null;
     if (threadsOk) {
@@ -231,7 +231,7 @@ function LabelTabsFilter({
   onRetryLocal,
 }: {
   zaloLabels: LabelData[];
-  localLabels: { id: number; name: string; color: string; emoji: string }[];
+  localLabels: { id: number; name: string; color: string }[];
   value: Set<string>;
   onChange: (keys: Set<string>) => void;
   /** The latest Local label load failed (employee mode) → the Local tab shows "Thử lại" instead of "Không có nhãn" (No labels). */
@@ -259,10 +259,10 @@ function LabelTabsFilter({
   const selectedLocalCount = [...value].filter(k => k.startsWith('l:')).length;
   const selectedZaloCount = [...value].filter(k => k.startsWith('z:')).length;
 
-  const currentLabels: Array<{ key: string; label: string; color: string; emoji: string }> =
+  const currentLabels: Array<{ key: string; label: string; color: string }> =
     tab === 'local'
-      ? localLabels.map(l => ({ key: `l:${l.id}`, label: l.name, color: l.color, emoji: l.emoji }))
-      : zaloLabels.map(l => ({ key: `z:${l.id}`, label: l.text, color: l.color, emoji: l.emoji || '' }));
+      ? localLabels.map(l => ({ key: `l:${l.id}`, label: l.name, color: l.color }))
+      : zaloLabels.map(l => ({ key: `z:${l.id}`, label: l.text, color: l.color }));
 
   return (
     <div>
@@ -317,7 +317,7 @@ function LabelTabsFilter({
       <div className="flex gap-1.5 px-4 py-2.5 max-h-20 overflow-y-auto">
         {currentLabels.length === 0 ? (
           showLocalRetry ? null : <span className="text-xs text-muted-foreground py-1">{tr('Không có nhãn')}</span>
-        ) : currentLabels.map(({ key, label, color, emoji }) => {
+        ) : currentLabels.map(({ key, label, color }) => {
           const active = value.has(key);
           return (
             <button
@@ -328,9 +328,7 @@ function LabelTabsFilter({
               } press`}
               style={active ? { backgroundColor: color || (tab === 'local' ? '#9333ea' : '#2563eb') } : {}}
             >
-              {emoji ? (
-                <span className="text-sm leading-none">{emoji}</span>
-              ) : color ? (
+              {color ? (
                 <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: color }} />
               ) : null}
               {label}
@@ -689,7 +687,7 @@ export function InviteToGroupModal({ contactId, contactName, onClose }: {
             <LabelChip label={tr('Tất cả')} active={selectedLabel === null} onClick={() => setSelectedLabel(null)} />
             {labels.map(l => (
               <LabelChip key={l.id} label={l.text} active={selectedLabel === l.id}
-                onClick={() => setSelectedLabel(p => p === l.id ? null : l.id)} color={l.color} emoji={l.emoji} />
+                onClick={() => setSelectedLabel(p => p === l.id ? null : l.id)} color={l.color} />
             ))}
           </div>
         )}
@@ -1117,7 +1115,7 @@ function PersonRow({ id, name, avatar, selected, onToggle, isGroup, subtitle }: 
 // ─── LabelSelectFilter - dropdown filter by label ────────────────────────────
 function LabelSelectFilter({ zaloLabels, localLabels, value, onChange }: {
   zaloLabels: LabelData[];
-  localLabels: { id: number; name: string; color: string; emoji: string }[];
+  localLabels: { id: number; name: string; color: string }[];
   value: string | null;
   onChange: (key: string | null) => void;
 }) {
@@ -1132,17 +1130,17 @@ function LabelSelectFilter({ zaloLabels, localLabels, value, onChange }: {
   }, [open]);
 
   // Resolve display for current value
-  const getDisplay = (): { label: string; color?: string; emoji?: string } => {
+  const getDisplay = (): { label: string; color?: string } => {
     if (!value) return { label: tr('Tất cả nhãn') };
     if (value.startsWith('z:')) {
       const id = parseInt(value.slice(2));
       const lbl = zaloLabels.find(l => l.id === id);
-      return lbl ? { label: lbl.text, color: lbl.color, emoji: lbl.emoji } : { label: tr('Nhãn Zalo') };
+      return lbl ? { label: lbl.text, color: lbl.color } : { label: tr('Nhãn Zalo') };
     }
     if (value.startsWith('l:')) {
       const id = parseInt(value.slice(2));
       const lbl = localLabels.find(l => l.id === id);
-      return lbl ? { label: lbl.name, color: lbl.color, emoji: lbl.emoji } : { label: tr('Nhãn Local') };
+      return lbl ? { label: lbl.name, color: lbl.color } : { label: tr('Nhãn Local') };
     }
     return { label: tr('Tất cả nhãn') };
   };
@@ -1160,8 +1158,7 @@ function LabelSelectFilter({ zaloLabels, localLabels, value, onChange }: {
         {current.color && (
           <span className="w-3 h-3 rounded-full flex-shrink-0 ring-1 ring-foreground/20" style={{ backgroundColor: current.color }} />
         )}
-        {current.emoji && !current.color && <span className="text-sm leading-none">{current.emoji}</span>}
-        {!current.color && !current.emoji && (
+        {!current.color && (
           <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground flex-shrink-0">
             <path d="M20.59 13.41l-7.17 7.17a2 2 0 01-2.83 0L2 12V2h10l8.59 8.59a2 2 0 010 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/>
           </svg>
@@ -1201,7 +1198,6 @@ function LabelSelectFilter({ zaloLabels, localLabels, value, onChange }: {
                   <button key={key} onClick={() => { onChange(active ? null : key); setOpen(false); }}
                     className={`w-full flex items-center gap-2.5 px-3 py-2 text-sm hover:bg-muted transition-colors text-left ${active ? 'bg-muted/60 text-foreground' : 'text-foreground/80'}`}>
                     <span className="w-3 h-3 rounded-full flex-shrink-0 ring-1 ring-foreground/20" style={{ backgroundColor: l.color || '#6b7280' }} />
-                    {l.emoji && <span className="text-sm leading-none">{l.emoji}</span>}
                     <span className="truncate">{l.text}</span>
                     {active && <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" className="ml-auto text-blue-400 flex-shrink-0"><polyline points="20 6 9 17 4 12"/></svg>}
                   </button>
@@ -1224,7 +1220,6 @@ function LabelSelectFilter({ zaloLabels, localLabels, value, onChange }: {
                   <button key={key} onClick={() => { onChange(active ? null : key); setOpen(false); }}
                     className={`w-full flex items-center gap-2.5 px-3 py-2 text-sm hover:bg-muted transition-colors text-left ${active ? 'bg-muted/60 text-foreground' : 'text-foreground/80'}`}>
                     <span className="w-3 h-3 rounded-full flex-shrink-0 ring-1 ring-foreground/20" style={{ backgroundColor: l.color || '#9333ea' }} />
-                    {l.emoji && <span className="text-sm leading-none">{l.emoji}</span>}
                     <span className="truncate">{l.name}</span>
                     {active && <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" className="ml-auto text-blue-400 flex-shrink-0"><polyline points="20 6 9 17 4 12"/></svg>}
                   </button>
@@ -1239,14 +1234,14 @@ function LabelSelectFilter({ zaloLabels, localLabels, value, onChange }: {
 }
 
 // ─── Shared components ───────────────────────────────────────────────────────
-function LabelChip({ label, active, onClick, color, emoji }: {
-  label: string; active: boolean; onClick: () => void; color?: string; emoji?: string;
+function LabelChip({ label, active, onClick, color }: {
+  label: string; active: boolean; onClick: () => void; color?: string;
 }) {
   return (
     <button onClick={onClick}
       className={`flex items-center gap-1 px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap flex-shrink-0 transition-colors ${active ? 'text-foreground' : 'bg-muted text-foreground/80 hover:bg-accent'} press`}
       style={active ? { backgroundColor: color || '#2563eb' } : {}}>
-      {emoji && <span>{emoji}</span>}
+      {color && <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: color }} />}
       {label}
     </button>
   );

@@ -25,7 +25,7 @@ import ipc from '../../../lib/ipc'
 import DataAccessor from '@/lib/data/DataAccessor';;
 import { useAppStore } from '@/store/app/appStore';
 import PageLoading from '../../common/PageLoading';
-import { SearchIcon, PlayIcon, SparklesIcon, LayoutIcon, UndoIcon } from '@/components/common/icons';
+import { SearchIcon, PlayIcon, SparklesIcon, LayoutIcon, UndoIcon, AlertIcon } from '@/components/common/icons';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import {
@@ -687,7 +687,7 @@ export default function WorkflowEditor({ workflowId, onBack }: Props) {
           />
           {workflowMeta.pageIds.length === 0 && (
             <span className="text-11 text-amber-400 truncate">
-              {tr('⚠ Chưa chọn tài khoản - workflow sẽ chạy cho TẤT CẢ tài khoản {{channelLabel}} ({{count}})', { channelLabel, count: filteredAccounts.length })}
+              <AlertIcon className="size-3 inline-block align-[-0.125em] mr-1" />{tr('Chưa chọn tài khoản - workflow sẽ chạy cho TẤT CẢ tài khoản {{channelLabel}} ({{count}})', { channelLabel, count: filteredAccounts.length })}
             </span>
           )}
         </div>

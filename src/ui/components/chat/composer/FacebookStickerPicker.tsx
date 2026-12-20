@@ -5,6 +5,7 @@
 import React from 'react';
 import { ipc } from '@/lib/ipc';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
+import { ThumbsUpIcon } from '@/components/common/icons';
 import { tr } from '../../../../shared/i18n';
 
 /** Messenger's like sticker (what its 👍 button sends in ordinary threads). */
@@ -66,7 +67,7 @@ export default function FacebookStickerPicker({ accountId, imageStickers = true,
           className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-sm text-foreground hover:bg-muted press"
           title={tr('Gửi biểu tượng thích')}
         >
-          <span className="text-xl leading-none">👍</span>
+          <ThumbsUpIcon className="size-5 text-blue-500" />
           <span>{tr('Thích')}</span>
         </button>
       </div>

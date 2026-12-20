@@ -3,7 +3,7 @@ import DataAccessor from '@/lib/data/DataAccessor';
 import ipc from '@/lib/ipc';
 import { useAppStore } from '@/store/app/appStore';
 import PublicAddressCard, { usePublicAddresses } from '@/components/common/cloud/PublicAddressCard';
-import { AlertIcon, ChatIcon, CheckIcon, ClipboardListIcon, CloseIcon, CreditCardIcon, GlobeIcon, HardDriveIcon, KeyIcon, LinkIcon, LockIcon, PluginIcon, RefreshIcon, SearchIcon, SettingsIcon, SunIcon, UserIcon , EditIcon } from '@/components/common/icons';
+import { AlertIcon, ChatIcon, CheckIcon, ClipboardListIcon, CloseIcon, CreditCardIcon, GlobeIcon, HardDriveIcon, KeyIcon, LinkIcon, LockIcon, PluginIcon, RefreshIcon, SearchIcon, SettingsIcon, SunIcon, UserIcon , EditIcon, EyeIcon, EyeOffIcon } from '@/components/common/icons';
 import { getNodeLabel } from '@/components/workflow/nodes/workflowConfig';
 import { getNodeDescription } from '@/components/workflow/nodes/nodeVisuals';
 import { missingCredentialMessage, type CredentialAlternative } from './credentialRules';
@@ -313,8 +313,10 @@ export default function IntegrationDetailPage({ catalogItem, saved, webhookPort,
                       type="button"
                       className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
                       onClick={() => setShowSecret(prev => ({ ...prev, [field.key]: !prev[field.key] }))}
+                      title={showSecret[field.key] ? tr('Ẩn key') : tr('Hiện key')}
+                      aria-label={showSecret[field.key] ? tr('Ẩn key') : tr('Hiện key')}
                     >
-                      {showSecret[field.key] ? '🙈' : '👁'}
+                      {showSecret[field.key] ? <EyeOffIcon className="size-4" /> : <EyeIcon className="size-4" />}
                     </button>
                   )}
                 </div>

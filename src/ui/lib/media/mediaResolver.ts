@@ -129,6 +129,14 @@ export function getRemoteMediaUrl(msg: MsgLike): string {
 }
 
 /**
+ * WhatsApp keeps media encrypted on its CDN (mmg.whatsapp.net, `.enc` files): the link downloads bytes no viewer can open, so
+ * copying or saving must use the file the bridge decrypted instead.
+ */
+export function isEncryptedMediaUrl(url: string): boolean {
+  return /^https?:\/\/mmg\.whatsapp\.net\//i.test(url) || /\.enc(?:[?#]|$)/i.test(url);
+}
+
+/**
  * Get local file path for media.
  * Facebook/Telegram: from attachments[].localPath, fallback to msg.local_paths JSON
  * Zalo: from local_paths JSON or content.params.localPath

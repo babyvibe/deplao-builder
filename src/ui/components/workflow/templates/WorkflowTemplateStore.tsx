@@ -1,30 +1,31 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import ReactFlow, { Background, Controls, MiniMap, MarkerType } from 'reactflow';
 import 'reactflow/dist/style.css';
 import { v4 as uuidv4 } from 'uuid';
 import { Channel, getChannelLabel } from '../../../../configs/channels/channelConfig';
-import {
-  WORKFLOW_TEMPLATES,
-  TEMPLATE_CATEGORIES,
-  instantiateTemplate,
-  WorkflowTemplate,
-  TemplateCategory,
-} from './workflowTemplates';
-import { INTEGRATION_TEMPLATES } from './integrationTemplates';
-import { TELEGRAM_BOT_TEMPLATES } from './telegramBotTemplates';
+import { TEMPLATE_CATEGORIES, instantiateTemplate, WorkflowTemplate } from './workflowTemplates';
+import { STORE_TEMPLATES } from './storeTemplates';
 import { nodeTypeGroup, getNodeLabel, GROUP_COLORS } from '../nodes/workflowConfig';
 import { CHANNEL } from '@/lib/channels/channelHelper';
 import { TriggerNode, ActionNode, LogicNode, DataNode, OutputNode, IntegrationNode } from '../nodes/WorkflowNodes';
 import ipc from '../../../lib/ipc';
+import { cn } from '@/lib/cn';
 import { useAppStore } from '@/store/app/appStore';
-import { PackageIcon, SearchIcon, SunIcon } from '@/components/common/icons';
-import { tr } from '../../../../shared/i18n';
+import { AlertIcon, ArrowLeftIcon, CloseIcon, DashboardIcon, DownloadIcon, EyeIcon, PackageIcon, SearchIcon, SunIcon } from '@/components/common/icons';
+import { tr, trc } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { BrandLogo } from '@/components/common/brand/BrandLogo';
-import { Button, Checkbox, Dialog, Input } from '@/components/ui';
-import { ChannelFilterSelect, type ChannelFilterValue } from '../../common/channels/ChannelFilterSelect';
+import { Badge, Button, Checkbox, Dialog, EmptyState, Input, type BadgeVariant } from '@/components/ui';
+import { ChannelFilterSelect, ChannelMark, type ChannelFilterValue } from '../../common/channels/ChannelFilterSelect';
 import AccountMultiDropdown from '@/components/common/accounts/AccountMultiDropdown';
 import type { AccountInfo } from '@/store/accounts/accountStore';
+import {
+  countByCategory,
+  filterTemplates,
+  templateChannel,
+  templateDisplayName,
+  type TemplateCategoryFilter,
+} from '@/lib/workflow/templateStore';
 
 
 const nodeTypes = {
@@ -35,9 +36,6 @@ const nodeTypes = {
   output: OutputNode,
   integration: IntegrationNode,
 };
-
-// Merge templates: keep the existing templates + add the new integration templates
-const ALL_TEMPLATES = [...WORKFLOW_TEMPLATES, ...INTEGRATION_TEMPLATES, ...TELEGRAM_BOT_TEMPLATES];
 
 interface PageAccount {
   zalo_id: string;
@@ -53,113 +51,104 @@ interface Props {
 }
 
 // ── Difficulty badge ───────────────────────────────────────────────────────────
-function DifficultyBadge({ level }: { level: 'easy' | 'medium' | 'advanced' }) {
-  const cfg = {
-    easy:     { label: tr('Dễ'),       color: 'bg-green-500/20 text-green-400 border-green-500/30' },
-    medium:   { label: tr('Trung bình'), color: 'bg-amber-500/20 text-amber-400 border-amber-500/30' },
-    advanced: { label: tr('Nâng cao'),  color: 'bg-red-500/20 text-red-400 border-red-500/30' },
+const DIFFICULTY_VARIANT: Record<WorkflowTemplate['difficulty'], BadgeVariant> = {
+  easy: 'success',
+  medium: 'warning',
+  advanced: 'destructive',
+};
+
+function DifficultyBadge({ level }: { level: WorkflowTemplate['difficulty'] }) {
+  const label = {
+    easy: trc('độ khó', 'Dễ'),
+    medium: trc('độ khó', 'Trung bình'),
+    advanced: trc('độ khó', 'Nâng cao'),
   }[level];
+  return <Badge size="sm" variant={DIFFICULTY_VARIANT[level]}>{label}</Badge>;
+}
+
+/** Template icon tile, or the logo of the one brand it works with. */
+function TemplateGlyph({ tpl, size }: { tpl: WorkflowTemplate; size: 40 | 48 }) {
+  if (tpl.brand) return <BrandLogo brand={tpl.brand} size={size} className="flex-shrink-0 rounded-lg" />;
   return (
-    <span className={`text-10 px-2 py-0.5 rounded-full border font-medium ${cfg.color}`}>
-      {cfg.label}
-    </span>
+    <div className={cn(
+      'flex flex-shrink-0 items-center justify-center rounded-lg bg-muted text-foreground/80',
+      size === 40 ? 'size-10 text-lg' : 'size-12 text-2xl',
+    )}>
+      {tpl.icon}
+    </div>
   );
 }
 
 // ── Template Card ──────────────────────────────────────────────────────────────
-function TemplateCard({
+const TemplateCard = memo(function TemplateCard({
   tpl,
+  showChannel,
   onPreview,
   onInstall,
 }: {
   tpl: WorkflowTemplate;
-  onPreview: () => void;
-  onInstall: () => void;
+  /** Channel logo in the corner: only while every channel is listed (a channel filter already says it). */
+  showChannel: boolean;
+  onPreview: (tpl: WorkflowTemplate) => void;
+  onInstall: (tpl: WorkflowTemplate) => void;
 }) {
-  const cat = TEMPLATE_CATEGORIES.find(c => c.key === tpl.category);
-
   return (
-    <div className="bg-card border border-border/80 rounded-2xl p-5 hover:border-input transition-colors group relative flex flex-col">
-      {/* Channel badge */}
-      {(tpl.channel === CHANNEL.FACEBOOK) && (
-        <div className="absolute top-3 right-3 flex items-center gap-1 text-10 px-1.5 py-0.5 rounded-full bg-[#1877F2]/10 border border-[#1877F2]/30 text-[#1877F2] font-medium">
-          <span className="w-1 h-1 rounded-full bg-[#1877F2]" />
-          Facebook
-        </div>
-      )}
-      {(tpl.channel === CHANNEL.TELEGRAM_USER || tpl.channel === CHANNEL.TELEGRAM_BOT) && (
-        <div className="absolute top-3 right-3 flex items-center gap-1 text-10 px-1.5 py-0.5 rounded-full bg-[#0088CC]/10 border border-[#0088CC]/30 text-[#0088CC] font-medium">
-          <span className="w-1 h-1 rounded-full bg-[#0088CC]" />
-          {tpl.channel === CHANNEL.TELEGRAM_BOT ? 'Telegram Bot' : 'Telegram'}
-        </div>
-      )}
-
-      {/* Header */}
-      <div className="flex items-start gap-3 mb-3">
-        {tpl.brand ? <BrandLogo brand={tpl.brand} size={44} className="rounded-xl" /> : (
-        <div className="w-11 h-11 rounded-xl bg-card border border-border flex items-center justify-center text-xl flex-shrink-0">
-          {tpl.icon}
-        </div>
-        )}
-        <div className="flex-1 min-w-0">
-          <h3 className="text-foreground font-semibold text-sm leading-tight mb-1 truncate">{tpl.name}</h3>
-          <div className="flex items-center gap-2 flex-wrap">
-            {cat && (
-              <span className={`text-10 px-2 py-0.5 rounded-full text-foreground/80 font-medium flex ${cat.color}`}>
-                {cat.icon} {cat.label}
-              </span>
-            )}
+    <article className="flex min-w-0 flex-col rounded-[0.875rem] border border-border bg-card p-4 shadow-card hover:border-border-strong">
+      <div className="flex items-start gap-3">
+        <TemplateGlyph tpl={tpl} size={40} />
+        <div className="min-w-0 flex-1">
+          <h3 className="line-clamp-2 text-sm font-semibold leading-snug text-foreground" title={tpl.name}>
+            {templateDisplayName(tpl.name)}
+          </h3>
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
             <DifficultyBadge level={tpl.difficulty} />
+            <span className="text-13 text-muted-foreground">{tr('{{count}} bước', { count: tpl.nodes.length })}</span>
           </div>
         </div>
+        {showChannel && <ChannelMark channel={templateChannel(tpl)} size="md" />}
       </div>
 
-      {/* Description */}
-      <p className="text-muted-foreground text-xs leading-relaxed mb-3 flex-1 line-clamp-3">{tpl.description}</p>
-
-      {/* Stats */}
-      <div className="flex items-center gap-3 text-11 text-muted-foreground mb-4">
-        <span className="flex items-center gap-1">
-          <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
-          {trx('{{count}} bước', { count: tpl.nodes.length })}
-        </span>
-        <span className="flex items-center gap-1">
-          <svg width="0.6875rem" height="0.6875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-          {trx('{{count}} kết nối', { count: tpl.edges.length })}
-        </span>
+      {/* The wrapper takes the spare height; the paragraph keeps its own height so the clamp hides the third line */}
+      <div className="mt-3 flex-1">
+        <p className="line-clamp-2 text-13 leading-relaxed text-muted-foreground">{tpl.description}</p>
       </div>
 
-      {/* Tags */}
-      <div className="flex flex-wrap gap-1.5 mb-4">
-        {tpl.tags.slice(0, 4).map(tag => (
-          <span key={tag} className="text-10 px-2 py-0.5 rounded-md bg-card border border-border/60 text-muted-foreground">
-            {tag}
-          </span>
+      <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+        <Button variant="ghost" size="sm" leftIcon={<EyeIcon className="size-4" />} onClick={() => onPreview(tpl)}>
+          {tr('Xem trước')}
+        </Button>
+        <Button variant="secondary" size="sm" leftIcon={<DownloadIcon className="size-4" />} onClick={() => onInstall(tpl)}>
+          {trc('cài mẫu workflow', 'Cài đặt…')}
+        </Button>
+      </div>
+    </article>
+  );
+});
+
+/** One group of cards: the heading of its category and a grid that fits as many columns as the width allows. */
+function TemplateSection({ id, icon, label, templates, showChannel, onPreview, onInstall }: {
+  id: string;
+  icon: React.ReactNode;
+  label: string;
+  templates: WorkflowTemplate[];
+  showChannel: boolean;
+  onPreview: (tpl: WorkflowTemplate) => void;
+  onInstall: (tpl: WorkflowTemplate) => void;
+}) {
+  const headingId = `tpl-store-${id}`;
+  return (
+    <section aria-labelledby={headingId}>
+      <h2 id={headingId} className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground">
+        <span aria-hidden="true" className="flex text-muted-foreground">{icon}</span>
+        {label}
+        <span className="text-13 font-normal tabular-nums text-subtle-foreground">{templates.length}</span>
+      </h2>
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-3">
+        {templates.map(tpl => (
+          <TemplateCard key={tpl.id} tpl={tpl} showChannel={showChannel} onPreview={onPreview} onInstall={onInstall} />
         ))}
       </div>
-
-      {/* Actions */}
-      <div className="flex gap-2 mt-auto">
-        <button
-          onClick={onPreview}
-          className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-card hover:bg-muted border border-border text-foreground/80 text-xs font-medium rounded-xl transition-colors press"
-        >
-          <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>
-          </svg>
-          {tr('Xem trước')}
-        </button>
-        <button
-          onClick={onInstall}
-          className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium rounded-xl transition-colors press"
-        >
-          <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-            <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
-          </svg>
-          {tr('Cài đặt')}
-        </button>
-      </div>
-    </div>
+    </section>
   );
 }
 
@@ -205,8 +194,8 @@ function PreviewModal({
   }, [tpl]);
 
   const groupLabels: Record<string, string> = {
-    trigger: 'Kích hoạt',
-    action: 'Thao tác',
+    trigger: trc('nhóm node', 'Kích hoạt'),
+    action: tr('Thao tác'),
     logic: 'Logic',
     data: tr('Dữ liệu'),
     integration: tr('Tích hợp'),
@@ -217,36 +206,25 @@ function PreviewModal({
     <Dialog open onOpenChange={o => { if (!o) onClose(); }} size="xl">
         {/* Header */}
         <div className="px-6 py-4 border-b border-border flex items-center gap-4 flex-shrink-0">
-          {tpl.brand ? <BrandLogo brand={tpl.brand} size={48} className="rounded-xl" /> : (
-          <div className="w-12 h-12 rounded-xl bg-card border border-border flex items-center justify-center text-2xl flex-shrink-0">
-            {tpl.icon}
-          </div>
-          )}
+          <TemplateGlyph tpl={tpl} size={48} />
           <div className="flex-1 min-w-0">
             <h2 className="text-foreground font-bold text-base">{tpl.name}</h2>
             <div className="flex items-center gap-2 mt-1 flex-wrap">
+              <ChannelMark channel={templateChannel(tpl)} size="sm" />
               {cat && (
-                <span className={`text-11 px-2.5 py-0.5 rounded-full text-foreground/80 font-medium ${cat.color}`}>
+                <span className="flex items-center gap-1.5 text-13 text-muted-foreground">
                   {cat.icon} {cat.label}
                 </span>
               )}
               <DifficultyBadge level={tpl.difficulty} />
-              <span className="text-11 text-muted-foreground">{trx('{{count}} bước · {{count1}} kết nối', { count: tpl.nodes.length, count1: tpl.edges.length })}</span>
+              <span className="text-13 text-muted-foreground">{trx('{{count}} bước · {{count1}} kết nối', { count: tpl.nodes.length, count1: tpl.edges.length })}</span>
             </div>
           </div>
-          <button
-            onClick={onInstall}
-            className="flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium rounded-xl transition-colors flex-shrink-0 press"
-          >
-            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
-            </svg>
-            {tr('Cài đặt workflow này')}
-          </button>
-          <button onClick={onClose} className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors flex-shrink-0 press-sm">
-            <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-            </svg>
+          <Button className="flex-shrink-0" leftIcon={<DownloadIcon className="size-4" />} onClick={onInstall}>
+            {trc('cài mẫu workflow', 'Cài đặt workflow này…')}
+          </Button>
+          <button onClick={onClose} aria-label={tr('Đóng')} className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors flex-shrink-0 press-sm">
+            <CloseIcon className="size-4" />
           </button>
         </div>
 
@@ -350,12 +328,12 @@ function InstallModal({
   onDone: (workflowId: string) => void;
 }) {
   const { showNotification } = useAppStore();
-  const channel = tpl.channel || CHANNEL.ZALO;
+  const channel = templateChannel(tpl);
   const channelLabel = getChannelLabel(channel as Channel);
   const filteredAccounts = (() => {
     const ch = channel;
     if (ch === CHANNEL.ZALO) return accounts.filter(a => (a as any).channel === CHANNEL.ZALO || !(a as any).channel);
-    // Facebook, Telegram User, Telegram Bot: exactly the template's channel (Telegram User nodes do not run on a Bot)
+    // Other channels: exactly the template's channel (Telegram User nodes do not run on a Bot)
     return accounts.filter(a => (a as any).channel === ch);
   })();
   const [selectedPages, setSelectedPages] = useState<string[]>([]);
@@ -404,14 +382,12 @@ function InstallModal({
             </div>
             )}
             <div className="min-w-0">
-              <p className="text-foreground font-semibold text-sm truncate">{tr('Cài đặt workflow')}</p>
+              <p className="text-foreground font-semibold text-sm truncate">{trc('cài mẫu workflow', 'Cài đặt workflow')}</p>
               <p className="text-muted-foreground text-11 truncate">{tpl.name}</p>
             </div>
           </div>
-          <button onClick={onClose} className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors press-sm">
-            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-            </svg>
+          <button onClick={onClose} aria-label={tr('Đóng')} className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors press-sm">
+            <CloseIcon className="size-3.5" />
           </button>
         </div>
 
@@ -451,7 +427,7 @@ function InstallModal({
             )}
             <p className="text-muted-foreground text-10 mt-1.5">
               {selectedPages.length === 0
-                ? tr('⚠ Chưa chọn - workflow sẽ chạy cho TẤT CẢ tài khoản {{channelLabel}}', { channelLabel })
+                ? <><AlertIcon className="size-3 inline-block align-[-0.125em] mr-1" />{tr('Chưa chọn - workflow sẽ chạy cho TẤT CẢ tài khoản {{channelLabel}}', { channelLabel })}</>
                 : tr('✓ Sẽ áp dụng cho {{count}} tài khoản {{channelLabel}}', { count: selectedPages.length, channelLabel })}
             </p>
           </div>
@@ -470,7 +446,7 @@ function InstallModal({
         <div className="px-5 pb-5 flex gap-2">
           <Button variant="secondary" className="flex-1" onClick={onClose}>{tr('Hủy')}</Button>
           <Button className="flex-1" onClick={handleInstall} disabled={installing || !wfName.trim()} loading={installing}>
-            {tr('Cài đặt')}
+            {trc('cài mẫu workflow', 'Cài đặt')}
           </Button>
         </div>
     </Dialog>
@@ -481,13 +457,15 @@ function InstallModal({
 // ── Main TemplateStore Component ──────────────────────────────────────────────
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
+/** Categories on the left, cards of the chosen category on the right ("Tất cả" groups the cards by category). */
 export default function WorkflowTemplateStore({ onBack, onEdit }: Props) {
   const [search, setSearch] = useState('');
-  const [activeCategory, setActiveCategory] = useState<TemplateCategory | 'all'>('all');
+  const [activeCategory, setActiveCategory] = useState<TemplateCategoryFilter>('all');
   const [channelFilter, setChannelFilter] = useState<ChannelFilterValue>('all');
   const [previewTpl, setPreviewTpl] = useState<WorkflowTemplate | null>(null);
   const [installTpl, setInstallTpl] = useState<WorkflowTemplate | null>(null);
   const [accounts, setAccounts] = useState<PageAccount[]>([]);
+  const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     ipc.login?.getAccounts().then((res: any) => {
@@ -502,37 +480,30 @@ export default function WorkflowTemplateStore({ onBack, onEdit }: Props) {
     }).catch(() => {});
   }, []);
 
-  const filtered = useMemo(() => {
-    let list = ALL_TEMPLATES;
+  // Counts follow the channel and the search, so the list shows where the matches are
+  const counts = useMemo(() => countByCategory(STORE_TEMPLATES, { channel: channelFilter, search }), [channelFilter, search]);
+  const visible = useMemo(
+    () => filterTemplates(STORE_TEMPLATES, { category: activeCategory, channel: channelFilter, search }),
+    [activeCategory, channelFilter, search],
+  );
+  const sections = useMemo(() => TEMPLATE_CATEGORIES
+    .map(cat => ({ cat, templates: visible.filter(tpl => tpl.category === cat.key) }))
+    .filter(section => section.templates.length > 0), [visible]);
 
-    if (activeCategory !== 'all') {
-      list = list.filter(t => t.category === activeCategory);
-    }
+  // A new category, channel or search starts at the top of the list
+  useEffect(() => { listRef.current?.scrollTo({ top: 0 }); }, [activeCategory, channelFilter, search]);
 
-    if (channelFilter !== 'all') {
-      // A template is installed on exactly one channel (no channel = Zalo), so it is listed under that channel only
-      list = list.filter(t => (t.channel || CHANNEL.ZALO) === channelFilter);
-    }
+  const showChannel = channelFilter === 'all';
+  const navItems: { key: TemplateCategoryFilter; label: string; icon: React.ReactNode }[] = [
+    { key: 'all', label: tr('Tất cả'), icon: <DashboardIcon className="w-4 h-4" /> },
+    ...TEMPLATE_CATEGORIES,
+  ];
 
-    if (search.trim()) {
-      const q = search.toLowerCase().trim();
-      list = list.filter(t =>
-        t.name.toLowerCase().includes(q) ||
-        t.description.toLowerCase().includes(q) ||
-        t.tags.some(tag => tag.toLowerCase().includes(q))
-      );
-    }
-
-    return list;
-  }, [search, activeCategory, channelFilter]);
-
-  const categoryCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const cat of TEMPLATE_CATEGORIES) {
-      counts[cat.key] = ALL_TEMPLATES.filter(t => t.category === cat.key).length;
-    }
-    return counts;
-  }, []);
+  const clearFilters = () => {
+    setSearch('');
+    setChannelFilter('all');
+    setActiveCategory('all');
+  };
 
   const handleInstallDone = (workflowId: string) => {
     setInstallTpl(null);
@@ -547,116 +518,106 @@ export default function WorkflowTemplateStore({ onBack, onEdit }: Props) {
   return (
     <div className="flex flex-col h-full">
       {/* Header */}
-      <div className="px-6 py-5 border-b border-border flex-shrink-0">
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-3">
-            <button onClick={onBack} className="text-muted-foreground hover:text-foreground text-sm flex items-center gap-1 transition-colors">
-              <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <polyline points="15 18 9 12 15 6"/>
-              </svg>
-              {tr('Quay lại')}
-            </button>
-            <div className="w-px h-5 bg-muted" />
-            <div>
-              <h1 className="text-foreground text-xl font-bold flex items-center gap-2">
-                {trx('<0><1/></0> Kho Workflow mẫu', { 0: <span />, 1: <PackageIcon className="w-4 h-4" /> })}
-              </h1>
-              <p className="text-muted-foreground text-sm mt-0.5">{tr('Chọn workflow có sẵn, xem trước rồi cài đặt chỉ với 1 click')}</p>
-            </div>
-          </div>
-          <div className="text-muted-foreground text-xs">
-            {trx('{{count}} mẫu có sẵn', { count: ALL_TEMPLATES.length })}
+      {/* Title keeps at least 22rem; when the search and the channel filter do not fit beside it they wrap below */}
+      <header className="flex flex-shrink-0 flex-wrap items-center gap-x-6 gap-y-3 border-b border-border px-6 py-4">
+        <div className="flex min-w-0 flex-[1_1_22rem] items-center gap-3">
+          <Button variant="ghost" size="sm" className="flex-shrink-0" leftIcon={<ArrowLeftIcon className="size-4" />} onClick={onBack}>
+            {tr('Quay lại')}
+          </Button>
+          <span aria-hidden="true" className="h-5 w-px flex-shrink-0 bg-border" />
+          <div className="min-w-0">
+            <h1 className="flex items-center gap-2 text-xl font-bold text-foreground">
+              {trx('<0><1/></0> Kho Workflow mẫu', { 0: <span className="flex text-muted-foreground" />, 1: <PackageIcon className="size-5" /> })}
+            </h1>
+            <p className="mt-0.5 truncate text-sm text-muted-foreground">{tr('Chọn workflow có sẵn, xem trước rồi cài đặt chỉ với 1 click')}</p>
           </div>
         </div>
-
-        {/* Search + Category filter */}
-        <div className="flex items-center gap-3 flex-wrap">
-          {/* Search */}
-          <div className="relative flex-1 min-w-[12.5rem] max-w-[25rem]">
-            <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">
-              <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
-            </svg>
-            <Input
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              placeholder={tr('Tìm kiếm mẫu workflow...')}
-              className="w-full pl-9 pr-3"
-            />
-            {search && (
-              <button onClick={() => setSearch('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground/80 transition-colors">
-                <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-                </svg>
-              </button>
-            )}
-          </div>
-
-          {/* Category pills */}
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <button
-              onClick={() => setActiveCategory('all')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors border flex ${
-                activeCategory === 'all'
-                  ? 'bg-blue-600/20 border-blue-500/50 text-blue-300'
-                  : 'bg-card border-border text-muted-foreground hover:border-input hover:text-foreground/80'
-              } press`}
-            >
-              {trx('Tất cả <0>({{count}})</0>', { 0: <span className="text-muted-foreground ml-1" />, count: ALL_TEMPLATES.length })}
-            </button>
-            {TEMPLATE_CATEGORIES.map(cat => (
+        <div className="flex min-w-0 flex-[1_1_auto] items-center justify-end gap-3">
+          <Input
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Escape' && search) { e.preventDefault(); e.stopPropagation(); setSearch(''); }
+            }}
+            placeholder={tr('Tìm kiếm mẫu workflow...')}
+            aria-label={tr('Tìm kiếm mẫu workflow...')}
+            leftIcon={<SearchIcon className="size-4" />}
+            rightSlot={search ? (
               <button
-                key={cat.key}
-                onClick={() => setActiveCategory(cat.key)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors border flex ${
-                  activeCategory === cat.key
-                    ? 'bg-blue-600/20 border-blue-500/50 text-blue-300'
-                    : 'bg-card border-border text-muted-foreground hover:border-input hover:text-foreground/80'
-                } press`}
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label={tr('Xoá tìm kiếm')}
+                title={tr('Xoá tìm kiếm')}
+                className="flex size-6 items-center justify-center rounded-full text-muted-foreground hover:text-foreground"
               >
-                {cat.icon} <span className="ml-2">{cat.label}</span> <span className="text-muted-foreground">({categoryCounts[cat.key] || 0})</span>
+                <CloseIcon className="size-3.5" />
               </button>
-            ))}
-          </div>
+            ) : undefined}
+            wrapperClassName="w-72 min-w-0"
+          />
+          <ChannelFilterSelect value={channelFilter} onChange={setChannelFilter} wrapperClassName="w-52 flex-shrink-0" />
         </div>
+      </header>
 
-        {/* Channel filter */}
-        <div className="mt-3">
-          <ChannelFilterSelect value={channelFilter} onChange={setChannelFilter} wrapperClassName="w-52" />
-        </div>
-      </div>
+      <div className="flex min-h-0 flex-1">
+        {/* Categories */}
+        <nav aria-label={tr('Danh mục')} className="flex w-60 max-w-[40%] flex-shrink-0 flex-col overflow-y-auto border-r border-border bg-card py-3">
+          <p className="px-5 pb-2 pt-1 text-13 font-semibold text-muted-foreground">{tr('Danh mục')}</p>
+          {navItems.map(item => {
+            const active = activeCategory === item.key;
+            const count = counts[item.key] || 0;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                aria-current={active ? 'true' : undefined}
+                onClick={() => setActiveCategory(item.key)}
+                className={cn(
+                  'relative flex w-full items-center gap-2.5 px-5 py-2 text-left text-sm',
+                  active ? 'bg-selected font-medium text-primary'
+                    : count > 0 ? 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                    : 'text-subtle-foreground hover:bg-muted',
+                )}
+              >
+                {active && <span aria-hidden="true" className="absolute inset-y-1 left-0 w-[0.1875rem] rounded-r-full bg-primary" />}
+                <span aria-hidden="true" className="flex flex-shrink-0">{item.icon}</span>
+                <span className="min-w-0 flex-1 leading-snug">{item.label}</span>
+                <span className={cn('flex-shrink-0 text-13 tabular-nums', active ? 'text-primary' : 'text-subtle-foreground')}>{count}</span>
+              </button>
+            );
+          })}
+        </nav>
 
-      {/* Content */}
-      <div className="flex-1 overflow-y-auto p-6">
-        {filtered.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-20 text-center">
-            <div className="w-16 h-16 rounded-2xl bg-card border border-border flex items-center justify-center mb-4 text-3xl"><SearchIcon className="w-4 h-4 inline" /> </div>
-            <p className="text-foreground/80 font-semibold mb-1">{tr('Không tìm thấy mẫu nào')}</p>
-            <p className="text-muted-foreground text-sm mb-4 max-w-xs">
-              {tr('Thử tìm kiếm với từ khoá khác hoặc chọn danh mục khác.')}
-            </p>
-            <button onClick={() => { setSearch(''); setActiveCategory('all'); }}
-              className="text-blue-400 text-xs hover:text-blue-300 transition-colors">
-              {tr('Xóa bộ lọc')}
-            </button>
-          </div>
-        ) : (
-          <>
-
-            {/* Template grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-              {filtered.map(tpl => (
-                <TemplateCard
-                  key={tpl.id}
-                  tpl={tpl}
-                  onPreview={() => setPreviewTpl(tpl)}
-                  onInstall={() => setInstallTpl(tpl)}
+        {/* Templates */}
+        <div ref={listRef} className="min-w-0 flex-1 overflow-y-auto px-6 py-5">
+          {visible.length === 0 ? (
+            <EmptyState
+              icon={<SearchIcon className="h-6 w-6" />}
+              title={tr('Không tìm thấy mẫu nào')}
+              description={counts.all > 0
+                ? tr('Có {{count}} mẫu khớp ở danh mục khác.', { count: counts.all })
+                : tr('Thử tìm kiếm với từ khoá khác hoặc chọn danh mục khác.')}
+              action={counts.all > 0
+                ? <Button variant="secondary" size="sm" onClick={() => setActiveCategory('all')}>{tr('Xem tất cả danh mục')}</Button>
+                : <Button variant="secondary" size="sm" onClick={clearFilters}>{tr('Xóa bộ lọc')}</Button>}
+            />
+          ) : (
+            <div className="space-y-8">
+              {sections.map(({ cat, templates }) => (
+                <TemplateSection
+                  key={cat.key}
+                  id={cat.key}
+                  icon={cat.icon}
+                  label={cat.label}
+                  templates={templates}
+                  showChannel={showChannel}
+                  onPreview={setPreviewTpl}
+                  onInstall={setInstallTpl}
                 />
               ))}
             </div>
-          </>
-        )}
+          )}
+        </div>
       </div>
 
       {/* Preview Modal */}
@@ -682,5 +643,3 @@ export default function WorkflowTemplateStore({ onBack, onEdit }: Props) {
     </div>
   );
 }
-
-

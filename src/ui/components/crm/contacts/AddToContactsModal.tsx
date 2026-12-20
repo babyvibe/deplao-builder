@@ -542,7 +542,6 @@ export default function AddToContactsModal({ contacts, zaloId: overrideZaloId, o
                               {isSelected && '✓'}
                             </span>
                             <span className="w-3 h-3 rounded-full flex-shrink-0" style={{ backgroundColor: label.color || '#3b82f6' }} />
-                            {label.emoji && <span className="text-xs">{label.emoji}</span>}
                             <span className="text-sm text-foreground truncate">{label.name}</span>
                           </button>
                         );

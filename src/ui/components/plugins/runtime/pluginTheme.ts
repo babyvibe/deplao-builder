@@ -35,12 +35,12 @@ const DARK: Record<string, string> = {
 };
 
 const LIGHT: Record<string, string> = {
-  '--dp-bg': '#eceef3',
-  '--dp-surface': '#ffffff',
-  '--dp-surface-2': '#f2f3f6',
-  '--dp-border': '#dde1e7',
+  '--dp-bg': '#e6e9ee',
+  '--dp-surface': '#f0f2f5',
+  '--dp-surface-2': '#eaedf1',
+  '--dp-border': '#d6dbe2',
   '--dp-text': '#0f1f3d',
-  '--dp-text-muted': '#5c6b84',
+  '--dp-text-muted': '#53617a',
   '--dp-accent': '#1f6bf2',
   '--dp-accent-text': '#ffffff',
   '--dp-accent-soft': 'rgba(37, 99, 235, .12)',

@@ -6,6 +6,7 @@ import DataAccessor from '@/lib/data/DataAccessor';
 import { cacheSentBankCard } from '@/lib/chat/zalo/bankCardCache';
 import { tr } from '../../../../shared/i18n';
 import { Select, Input, Button, Checkbox, Dialog, DialogHeader, DialogTitle, DialogBody } from '@/components/ui';
+import { Spinner } from '@/components/common/PageLoading';
 
 // List of popular banks in Vietnam (BinBankCard enum values)
 const BANK_LIST: { name: string; bin: number }[] = [
@@ -303,7 +304,7 @@ export default function BankCardModal({ threadId, threadType, onClose }: Props) 
                             title={tr('Gửi thẻ này')}
                           >
                             {sending === card.id ? (
-                              <span className="animate-spin">⏳</span>
+                              <Spinner size={3} className="text-white-important" />
                             ) : (
                               <>
                                 <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">

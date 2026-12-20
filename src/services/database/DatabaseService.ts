@@ -41,6 +41,7 @@ import { idleWaitReason, lastWakeOrStartAt, onSystemPower, systemIdleInfo } from
 import { createCRMContactFilter, hasCRMContactFilters, type CRMContactFilters } from '../../shared/crm/crmContactFilters';
 import { campaignFlag, normalizeStopAfterFailures } from '../../shared/crm/campaignAutoStop';
 import { campaignInviteGroupIds, recipientForOtherAccount, withoutInviteGroups, type CopiedRecipient } from '../../shared/crm/campaignCopy';
+import { normalizeCampaignPhone } from '../../shared/crm/campaignPhones';
 import { mergeZaloReactionAliases, normalizeZaloReactionEmoji } from '../../shared/zalo/zaloReactions';
 import { zinstantPreviewText } from '../../shared/zalo/zaloZinstant';
 import { parseZaloReminderCard, withReminderFullTitle } from '../../shared/zalo/zaloReminderCard';
@@ -369,6 +370,7 @@ class DatabaseService {
             this.initialized = true;
             this.encryptStoredCredentials();
             this.repairZaloZinstantPreviewsOnce();
+            this.clearDefaultLabelEmojiOnce();
             this.repairNonZaloContactChannelsOnce();
             this.scheduleJxlImageRepair();
             this.scheduleRemotePinTrim();
@@ -505,6 +507,7 @@ class DatabaseService {
                 this.initErpSchema();
                 this.encryptStoredCredentials();
                 this.repairZaloZinstantPreviewsOnce();
+                this.clearDefaultLabelEmojiOnce();
                 this.repairNonZaloContactChannelsOnce();
             });
         }
@@ -641,6 +644,7 @@ class DatabaseService {
             this.initialized = true;
             this.encryptStoredCredentials();
             this.repairZaloZinstantPreviewsOnce();
+            this.clearDefaultLabelEmojiOnce();
             this.repairNonZaloContactChannelsOnce();
             this.scheduleJxlImageRepair();
             this.scheduleRemotePinTrim();
@@ -788,6 +792,12 @@ class DatabaseService {
             Logger.error(`[DatabaseService] Query error: ${err.message} | SQL: ${sql}`);
             return [];
         }
+    }
+
+    /** Like query(), but a failure reaches the caller: for reports, where a failed read must not look like "no data". */
+    public queryStrict<T>(sql: string, params: any[] = []): T[] {
+        if (!this.initialized || !currentDb()) throw new Error('Database is not ready');
+        return conn().prepare(sql).all(...params) as T[];
     }
 
     /**
@@ -1251,7 +1261,7 @@ class DatabaseService {
                 owner_zalo_id TEXT NOT NULL,
                 name TEXT NOT NULL,
                 color TEXT NOT NULL DEFAULT '#3B82F6',
-                emoji TEXT NOT NULL DEFAULT '🏷️',
+                emoji TEXT NOT NULL DEFAULT '',
                 created_at INTEGER NOT NULL DEFAULT 0,
                 UNIQUE(owner_zalo_id, name)
             );
@@ -1343,6 +1353,8 @@ class DatabaseService {
         `);
         // The migration must run AFTER the table exists (a new DB would throw if ALTER runs before CREATE)
         try { this.exec(`ALTER TABLE crm_campaign_contacts ADD COLUMN phone TEXT NOT NULL DEFAULT ''`); } catch {}
+        // The recipient's own message (API / MCP): replaces the text of the campaign content for that person (shared/crm/campaignRecipientMessage)
+        try { this.exec(`ALTER TABLE crm_campaign_contacts ADD COLUMN custom_message TEXT NOT NULL DEFAULT ''`); } catch {}
 
         this.exec(`
             CREATE TABLE IF NOT EXISTS crm_send_log (
@@ -1375,7 +1387,7 @@ class DatabaseService {
                 name TEXT NOT NULL,
                 color TEXT NOT NULL DEFAULT '#3B82F6',
                 text_color TEXT NOT NULL DEFAULT '#FFFFFF',
-                emoji TEXT NOT NULL DEFAULT '🏷️',
+                emoji TEXT NOT NULL DEFAULT '',
                 page_ids TEXT NOT NULL DEFAULT '',
                 created_at INTEGER NOT NULL DEFAULT 0,
                 updated_at INTEGER NOT NULL DEFAULT 0
@@ -5486,6 +5498,10 @@ class DatabaseService {
         /** Last message within a time range (ms, already computed from the renderer's local date and time). */
         fromTs?: number;
         toTs?: number;
+        /** "Có ghi chú" (Has notes): conversations with a Deplao note (crm_notes), optionally written within a time range (ms). */
+        notesOnly?: boolean;
+        notesFromTs?: number;
+        notesToTs?: number;
         limit?: number;
         offset?: number;
     }): Contact[] {
@@ -5545,6 +5561,23 @@ class DatabaseService {
         }
         if (opts?.unrepliedOnly) {
             conditions.push("(contact_type IS NULL OR contact_type != 'group')");
+        }
+        if (opts?.notesOnly) {
+            // Notes are few: the account's matching note conversations first (idx_crm_notes), then those contacts.
+            const noteConditions = ['owner_zalo_id = ?'];
+            const noteParams: any[] = [ownerZaloId];
+            const notesFrom = Number(opts.notesFromTs);
+            if (Number.isFinite(notesFrom) && notesFrom > 0) {
+                noteConditions.push('created_at >= ?');
+                noteParams.push(Math.floor(notesFrom));
+            }
+            const notesTo = Number(opts.notesToTs);
+            if (Number.isFinite(notesTo) && notesTo > 0) {
+                noteConditions.push('created_at <= ?');
+                noteParams.push(Math.floor(notesTo));
+            }
+            conditions.push(`contact_id IN (SELECT contact_id FROM crm_notes WHERE ${noteConditions.join(' AND ')})`);
+            params.push(...noteParams);
         }
 
         const where = conditions.join(' AND ');
@@ -6312,6 +6345,22 @@ class DatabaseService {
      * Messages saved before `normalizeZaloPhotoContent` existed still have `.jxl` image URLs (Chromium cannot display them) →
      * switch to the JPG URL and drop the downloaded `.jxl` file. Runs in the background after the DB opens, in id ranges.
      */
+    /**
+     * Labels used to get 🏷️ when they had no emoji of their own (new labels, Zalo labels copied in when an account is
+     * added). Labels now show an emoji only when the user picks one: clear that old default once per DB.
+     */
+    private clearDefaultLabelEmojiOnce(): void {
+        const key = 'clear_default_label_emoji_v1';
+        try {
+            if (this.getSetting(key) === '1') return;
+            this.run(`UPDATE local_labels SET emoji = '', updated_at = ? WHERE emoji IN ('🏷️', '🏷')`, [Date.now()]);
+            this.run(`UPDATE crm_tags SET emoji = '' WHERE emoji IN ('🏷️', '🏷')`);
+            this.setSetting(key, '1');
+        } catch (err: any) {
+            Logger.warn(`[DatabaseService] clearDefaultLabelEmojiOnce: ${err?.message}`);
+        }
+    }
+
     /**
      * Official Account conversations whose last message is a zinstant news / notification (chat.webcontent / .v2): the old copies stored
      * last_message "[Đính kèm]" (Attachment) → the OA's text ("📢 …"). Runs once per DB; new messages already have the right preview when saved.
@@ -8360,7 +8409,7 @@ class DatabaseService {
                         label.name,
                         label.color,
                         tc,
-                        label.emoji,
+                        label.emoji || '',
                         label.pageIds,
                         label.isActive ?? null,
                         label.sortOrder ?? null,
@@ -8379,7 +8428,7 @@ class DatabaseService {
                         label.name,
                         label.color,
                         tc,
-                        label.emoji,
+                        label.emoji || '',
                         label.pageIds,
                         label.isActive ?? 1,
                         label.sortOrder ?? 0,
@@ -8760,7 +8809,9 @@ class DatabaseService {
             if (opts.includeContacts) {
                 const wanted = opts.contactIds && opts.contactIds.length > 0 ? new Set(opts.contactIds.map(String)) : null;
                 const rows = this.getCampaignContacts(campaignId).filter((c) => !wanted || wanted.has(String(c.contact_id)));
-                ownRecipients = rows.map((c) => ({ contactId: c.contact_id ?? '', displayName: c.display_name ?? '', avatar: c.avatar ?? '', phone: c.phone ?? '' }));
+                ownRecipients = rows.map((c) => ({
+                    contactId: c.contact_id ?? '', displayName: c.display_name ?? '', avatar: c.avatar ?? '', phone: c.phone ?? '', message: c.custom_message ?? '',
+                }));
                 otherRecipients = rows.flatMap((c) => recipientForOtherAccount(c, !!opts.canLookUpPhone) ?? []);
             }
         } catch (err: any) { Logger.error(`[DB] cloneCRMCampaign: ${err.message}`); return none(); }
@@ -8784,14 +8835,14 @@ class DatabaseService {
                     if (!newId) throw new Error('saveCRMCampaign returned 0');
                     let contacts = 0;
                     if (recipients.length > 0) {
-                        // Every copied recipient starts again as pending; the phone travels too (send log, re-copy to another account)
+                        // Every copied recipient starts again as pending; the phone and the own message travel too (send log, re-copy to another account)
                         const stmt = conn().prepare(
                             `INSERT OR IGNORE INTO crm_campaign_contacts
-                             (campaign_id, owner_zalo_id, contact_id, display_name, avatar, phone, status, sent_at, retry_count, error)
-                             VALUES (?,?,?,?,?,?,'pending',0,0,'')`
+                             (campaign_id, owner_zalo_id, contact_id, display_name, avatar, phone, custom_message, status, sent_at, retry_count, error)
+                             VALUES (?,?,?,?,?,?,?,'pending',0,0,'')`
                         );
                         for (const r of recipients) {
-                            contacts += Number(stmt.run(newId, ownerZaloId, r.contactId, r.displayName, r.avatar, r.phone).changes) || 0;
+                            contacts += Number(stmt.run(newId, ownerZaloId, r.contactId, r.displayName, r.avatar, r.phone, r.message || '').changes) || 0;
                         }
                         Logger.log(`[DB] cloneCRMCampaign: copied ${contacts} contacts to campaign ${newId}${otherAccount ? ' (other account)' : ''}`);
                     }
@@ -8801,17 +8852,106 @@ class DatabaseService {
         });
     }
 
-    public addCampaignContacts(campaignId: number, ownerZaloId: string, contacts: Array<{ contactId: string; displayName?: string; avatar?: string; phone?: string }>): void {
-        if (!this.initialized || !contacts.length) return;
+    /**
+     * Adds recipients to a campaign. `message` is the recipient's own text (shared/crm/campaignRecipientMessage).
+     * A "phone:<number>" recipient that is already a chat of this account (the same number in contacts or friends, in the channel's
+     * form) is added as that chat, so the number is not looked up again when sending. A recipient already in the campaign (same id,
+     * or same number) is not added twice; when it is still waiting and comes with a message, its message is replaced (an agent fixing
+     * one line). Returns how many were added, how many waiting recipients got a new message, and how many numbers matched a chat.
+     */
+    public addCampaignContacts(
+        campaignId: number,
+        ownerZaloId: string,
+        contacts: Array<{ contactId: string; displayName?: string; avatar?: string; phone?: string; message?: string }>,
+    ): { added: number; updated: number; matched: number } {
+        const result = { added: 0, updated: 0, matched: 0 };
+        if (!this.initialized || !contacts.length) return result;
         try {
-            const stmt = conn().prepare(
-                `INSERT OR IGNORE INTO crm_campaign_contacts (campaign_id, owner_zalo_id, contact_id, display_name, avatar, phone, status, sent_at, retry_count, error) VALUES (?,?,?,?,?,?,'pending',0,0,'')`
-            );
-            for (const c of contacts) {
-                stmt.run(campaignId, ownerZaloId, c.contactId, c.displayName || '', c.avatar || '', c.phone || '');
+            const channel = this.getAccountChannel(ownerZaloId) || this.getCRMCampaign(campaignId)?.channel || 'zalo';
+            const hasPhones = contacts.some((c) => String(c?.contactId ?? '').startsWith('phone:'));
+            const chats = hasPhones ? this.chatsByPhone(ownerZaloId, channel) : null;
+            // Numbers already in this campaign → their row (a "phone:" row, or one resolved to a chat that kept its number)
+            const inCampaign = new Map<string, string>();
+            if (hasPhones) {
+                for (const row of this.query<{ contact_id: string; phone: string }>(
+                    `SELECT contact_id, phone FROM crm_campaign_contacts WHERE campaign_id=?`, [campaignId],
+                )) {
+                    const id = String(row.contact_id || '');
+                    const key = normalizeCampaignPhone(String(row.phone || '') || (id.startsWith('phone:') ? id.slice(6) : ''), channel);
+                    if (key && !inCampaign.has(key)) inCampaign.set(key, id);
+                }
             }
+            const insert = conn().prepare(
+                `INSERT OR IGNORE INTO crm_campaign_contacts (campaign_id, owner_zalo_id, contact_id, display_name, avatar, phone, custom_message, status, sent_at, retry_count, error) VALUES (?,?,?,?,?,?,?,'pending',0,0,'')`
+            );
+            const setMessage = conn().prepare(
+                `UPDATE crm_campaign_contacts SET custom_message=? WHERE campaign_id=? AND contact_id=? AND status='pending'`
+            );
+            this.transaction(() => {
+                for (const c of contacts) {
+                    let contactId = String(c?.contactId ?? '').trim();
+                    if (!contactId) continue;
+                    let displayName = c.displayName || '';
+                    let avatar = c.avatar || '';
+                    let phone = c.phone || '';
+                    const message = typeof c.message === 'string' && c.message.trim() ? c.message : '';
+                    let number = '';
+                    let matchedChat = false;
+                    if (contactId.startsWith('phone:')) {
+                        number = normalizeCampaignPhone(contactId.slice(6) || phone, channel);
+                        if (number) {
+                            phone = number;
+                            const already = inCampaign.get(number);
+                            const chat = already ? undefined : chats?.get(number);
+                            if (already) contactId = already;
+                            else if (chat) {
+                                contactId = chat.contactId;
+                                if (!displayName || displayName === number) displayName = chat.name || number;
+                                avatar = avatar || chat.avatar;
+                                matchedChat = true;
+                            } else contactId = `phone:${number}`;
+                        }
+                    }
+                    if (Number(insert.run(campaignId, ownerZaloId, contactId, displayName, avatar, phone, message).changes) > 0) {
+                        result.added++;
+                        if (matchedChat) result.matched++;
+                        // A chat added with its number counts as that number too: a "phone:" row for it later in the list is the same person
+                        const key = number || (hasPhones ? normalizeCampaignPhone(phone, channel) : '');
+                        if (key && !inCampaign.has(key)) inCampaign.set(key, contactId);
+                    } else if (message) {
+                        result.updated += Number(setMessage.run(message, campaignId, contactId).changes) || 0;
+                    }
+                }
+            });
             this.save();
-        } catch (err: any) { Logger.error(`[DB] addCampaignContacts: ${err.message}`); }
+        } catch (err: any) {
+            // The transaction rolled back, so nothing was added: tell the caller instead of reporting counts that did not happen
+            Logger.error(`[DB] addCampaignContacts: ${err.message}`);
+            throw err;
+        }
+        return result;
+    }
+
+    /** 1-1 chats of an account by phone number in the channel's form (campaign "phone:" recipients): contacts first, then friends. */
+    private chatsByPhone(ownerZaloId: string, channel: string): Map<string, { contactId: string; name: string; avatar: string }> {
+        const chats = new Map<string, { contactId: string; name: string; avatar: string }>();
+        const add = (rows: Array<{ id?: string; name?: string; avatar?: string; phone?: string }>) => {
+            for (const row of rows) {
+                const key = normalizeCampaignPhone(row.phone, channel);
+                if (!key || !row.id || chats.has(key)) continue;
+                chats.set(key, { contactId: String(row.id), name: String(row.name || ''), avatar: String(row.avatar || '') });
+            }
+        };
+        add(this.query(
+            `SELECT contact_id AS id, COALESCE(NULLIF(alias, ''), display_name) AS name, avatar_url AS avatar, phone
+             FROM contacts WHERE owner_zalo_id=? AND COALESCE(contact_type, 'user') <> 'group' AND phone IS NOT NULL AND phone <> ''`,
+            [ownerZaloId],
+        ));
+        add(this.query(
+            `SELECT user_id AS id, display_name AS name, avatar, phone FROM friends WHERE owner_zalo_id=? AND phone IS NOT NULL AND phone <> ''`,
+            [ownerZaloId],
+        ));
+        return chats;
     }
 
     public getCampaignContacts(campaignId: number): CRMCampaignContact[] {
@@ -9612,7 +9752,7 @@ class DatabaseService {
             ).map((r: any) => ({
                 labelId: r.label_id,
                 name: r.name || tr('Không tên'),
-                emoji: r.emoji || '🏷️',
+                emoji: r.emoji || '',
                 color: r.color || '#3B82F6',
                 count: r.cnt,
             }));
@@ -9628,7 +9768,7 @@ class DatabaseService {
                 [zaloId, sinceTs, untilTs]
             ).map((r: any) => ({
                 labelName: r.label_name || tr('Không tên'),
-                emoji: r.emoji || '🏷️',
+                emoji: r.emoji || '',
                 color: r.color || '#3B82F6',
                 threadId: r.thread_id,
                 createdAt: r.created_at,

@@ -16,8 +16,7 @@ import { isZalo, isFacebook, isTelegram, isTelegramUser, isTelegramBot } from '@
 import { getAccountActionRoute } from './accountActionRoute';
 import { PhoneIcon } from '@/components/common/icons';
 import { Spinner } from '@/components/common/PageLoading';
-import type { Channel } from '@/../configs/channels/channelConfig';
-import { channelSupports, resolveAccountChannel, getChannelLabel } from '@/../configs/channels/channelConfig';
+import { resolveAccountChannel, getChannelLabel } from '@/../configs/channels/channelConfig';
 import * as channelIpc from '@/lib/channels/channelIpc';
 import { tr } from '../../../shared/i18n';
 
@@ -259,7 +258,7 @@ export default function AccountCard({ account: acc, onReconnect, employeeChatOnl
   // Badge status
   const statusBadge = (() => {
     if (listenerDead) {
-      return { label: tr('⚠ Listener chết'), cls: 'bg-red-900/40 text-red-400 border border-red-700/50', dot: 'bg-red-400 animate-pulse' };
+      return { label: tr('Listener chết'), cls: 'bg-red-900/40 text-red-400 border border-red-700/50', dot: 'bg-red-400 animate-pulse' };
     }
     if (acc.isOnline) {
       return { label: tr('Online'), cls: 'bg-green-900/40 text-green-400 border border-green-700/50', dot: 'bg-green-400' };

@@ -111,6 +111,8 @@ export function ChatWindowModals(props: ChatWindowModalsProps) {
           msg={contextMenu.msg}
           mediaMsg={contextMenu.mediaMsg}
           albumMsgs={contextMenu.msg ? groupedFirstMsgs[contextMenu.msg.msg_id] : null}
+          selectionText={contextMenu.selectionText}
+          imageSrc={contextMenu.imageSrc}
           isSent={contextMenu.isSent}
           isGroupAdmin={contextMenu.isGroupAdmin}
           recalled={contextMenu.recalled}

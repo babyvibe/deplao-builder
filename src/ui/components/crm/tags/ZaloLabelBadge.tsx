@@ -16,7 +16,6 @@ export default function ZaloLabelBadge({ label, onRemove, size = 'sm' }: ZaloLab
       }`}
       style={{ backgroundColor: color + '28', color, border: `1px solid ${color}55` }}
     >
-      {label.emoji && <span>{label.emoji}</span>}
       <span>{label.text}</span>
       {onRemove && (
         <button

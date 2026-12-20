@@ -8,7 +8,7 @@ import { CHANNEL, isFacebook, isTelegramBot, isTelegramUser } from '@/lib/channe
 import { CHANNEL_CONFIG, type Channel } from '../../../../configs/channels/channelConfig';
 import { BrandLogo } from '@/components/common/brand/BrandLogo';
 import { Spinner } from '@/components/common/PageLoading';
-import { AlertIcon, CheckIcon, ClockIcon, CloseIcon, KeyIcon, LockIcon, PinIcon, PluginIcon, RefreshIcon, SmartphoneIcon, StarIcon, SunIcon, WrenchIcon } from '@/components/common/icons';
+import { AlertIcon, CheckIcon, ClockIcon, CloseIcon, KeyIcon, LockIcon, PinIcon, PluginIcon, RefreshIcon, SmartphoneIcon, StarIcon, SunIcon, TimerIcon, WrenchIcon } from '@/components/common/icons';
 import TelegramBotLoginStep from './TelegramBotLoginStep';
 import PhoneLoginTab from './PhoneLoginTab';
 import WhatsAppLoginTab from './WhatsAppLoginTab';
@@ -628,7 +628,7 @@ function QRLoginTab({ onSuccess, proxyId }: { onSuccess: () => void; proxyId?: n
       if (data.status === 'success') {
         clearTimer();
         setStatus('success');
-        showNotification(tr('Đăng nhập thành công! 🎉 Đang hoàn tất thiết lập tài khoản...'), 'success');
+        showNotification(tr('Đăng nhập thành công! Đang hoàn tất thiết lập tài khoản...'), 'success');
         const existingIds = new Set(existingAccounts.map(a => a.zalo_id));
 
         const loadAccounts = async () => {
@@ -637,7 +637,7 @@ function QRLoginTab({ onSuccess, proxyId }: { onSuccess: () => void; proxyId?: n
             setAccounts(res.accounts);
             const newAccounts = res.accounts.filter((acc: any) => !existingIds.has(acc.zalo_id));
             if (newAccounts.length > 0) {
-              showNotification(tr('✅ Tài khoản đã được thêm vào ứng dụng!'), 'success');
+              showNotification(tr('Tài khoản đã được thêm vào ứng dụng!'), 'success');
             }
             return true;
           }
@@ -702,7 +702,7 @@ function QRLoginTab({ onSuccess, proxyId }: { onSuccess: () => void; proxyId?: n
           </div>
           <p className="text-foreground/80 text-sm">{tr('Mở Zalo → Quét mã QR')}</p>
           <div className={`text-sm font-mono font-medium ${timeLeft <= 10 ? 'text-red-400' : 'text-muted-foreground'}`}>
-            ⏱ {String(Math.floor(timeLeft / 60)).padStart(2, '0')}:{String(timeLeft % 60).padStart(2, '0')}
+            <TimerIcon className="size-3.5 inline-block align-[-0.125em] mr-1" />{String(Math.floor(timeLeft / 60)).padStart(2, '0')}:{String(timeLeft % 60).padStart(2, '0')}
           </div>
         </div>
       )}
@@ -904,11 +904,11 @@ function CookieLoginTab({ onSuccess, proxyId }: { onSuccess: () => void; proxyId
     try {
       const result = await ipc.login?.loginAuth(authJson.trim(), proxyId ?? null);
       if (result?.success) {
-        showNotification(tr('Đăng nhập thành công! 🎉 Đang hoàn tất thiết lập tài khoản...'), 'success');
+        showNotification(tr('Đăng nhập thành công! Đang hoàn tất thiết lập tài khoản...'), 'success');
         const res = await ipc.login?.getAccounts();
         if (res?.accounts) setAccounts(res.accounts);
         if (result.zaloId) {
-          showNotification(tr('✅ Tài khoản đã được thêm vào ứng dụng!'), 'success');
+          showNotification(tr('Tài khoản đã được thêm vào ứng dụng!'), 'success');
         }
         onSuccess();
       } else {
@@ -939,7 +939,7 @@ function CookieLoginTab({ onSuccess, proxyId }: { onSuccess: () => void; proxyId
         />
         {/* Inline JSON validation hint */}
         {jsonError && authJson && (
-          <p className="text-yellow-400 text-xs mt-1">⚠ {jsonError}</p>
+          <p className="text-yellow-400 text-xs mt-1"><AlertIcon className="size-3 inline-block align-[-0.125em] mr-1" />{jsonError}</p>
         )}
       </div>
 

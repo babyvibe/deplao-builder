@@ -447,8 +447,8 @@ export default function CRMPage() {
       return;
     }
     showNotification(
-      status === 'active' ? tr('▶ Chiến dịch đang chạy')
-        : status === 'paused' ? tr('⏸ Đã tạm dừng')
+      status === 'active' ? tr('Chiến dịch đang chạy')
+        : status === 'paused' ? tr('Đã tạm dừng')
         : tr('Đã cập nhật'),
       'info'
     );

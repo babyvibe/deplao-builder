@@ -144,6 +144,24 @@ Deplao is built from many npm packages, listed in `package.json` and `package-lo
 mostly MIT, ISC, Apache-2.0 or BSD, and its license file is in its folder under `node_modules`. Of note: sharp
 (Apache-2.0) uses libvips (LGPL-3.0-or-later), which ships as a separate shared library in the `@img/sharp-*` packages.
 
+## MCP server libraries
+
+The AI connection (MCP server, `src/services/mcp`) is built on these npm packages, shipped in the app's `node_modules`:
+
+- `@modelcontextprotocol/server` and `@modelcontextprotocol/core` (https://github.com/modelcontextprotocol/typescript-sdk),
+  the official MCP TypeScript SDK, Apache License 2.0. Some of its contributions are still under the MIT License,
+  Copyright (c) 2024-2025 Model Context Protocol a Series of LF Projects, LLC. Both license texts are in the `LICENSE`
+  file of each package;
+- `@opentelemetry/api` (https://github.com/open-telemetry/opentelemetry-js), by the OpenTelemetry Authors, Apache License
+  2.0, used by the SDK;
+- zod (https://github.com/colinhacks/zod), Copyright (c) 2025 Colin McDonnell, MIT License;
+- jsonc-parser (https://github.com/microsoft/node-jsonc-parser), Copyright (c) Microsoft, MIT License, used to add or
+  remove Deplao in the config files of AI agents on this computer without disturbing their comments and formatting.
+
+The Apache License 2.0 text is at https://www.apache.org/licenses/LICENSE-2.0 and in the `LICENSE` files named above.
+Deplao uses these packages unmodified. The MCP client package (`@modelcontextprotocol/client`, Apache License 2.0) is a
+development dependency used by tests only and is not part of the installers.
+
 ## Brand logos and icons
 
 Names and logos of other services are trademarks of their owners and are shown only to name those services. Where they

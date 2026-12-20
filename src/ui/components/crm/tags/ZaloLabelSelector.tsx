@@ -11,7 +11,7 @@ interface ZaloLabelSelectorProps {
   singleSelect?: boolean;
 }
 
-/** Zalo label picker: a single-choice Select, or a MultiSelect with colour dots and emoji. */
+/** Zalo label picker: a single-choice Select, or a MultiSelect with colour dots. */
 export default function ZaloLabelSelector({ allLabels, selectedIds, onChange, singleSelect = false }: ZaloLabelSelectorProps) {
   if (singleSelect) {
     return (
@@ -31,12 +31,7 @@ export default function ZaloLabelSelector({ allLabels, selectedIds, onChange, si
   const items: MultiSelectItem<string>[] = allLabels.map(label => ({
     value: String(label.id),
     label: label.text,
-    icon: (
-      <span className="flex items-center gap-1">
-        <span className="size-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: label.color || '#3b82f6' }} />
-        {label.emoji && <span>{label.emoji}</span>}
-      </span>
-    ),
+    icon: <span className="size-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: label.color || '#3b82f6' }} />,
   }));
 
   return (

@@ -10,6 +10,7 @@ import React from 'react';
 import ipc from '@/lib/ipc';
 import { openChatLink } from '@/lib/chat/links/chatLinks';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
+import { CheckSquareIcon, FileIcon, MusicIcon, SquareIcon } from '@/components/common/icons';
 import type { MediaViewerImage } from '../../media/MediaViewer';
 import { TextWithMentions } from '../../messages/ChatWindowBubbles';
 import { tr } from '../../../../../shared/i18n';
@@ -187,7 +188,7 @@ export default function TelegramRichMessageBody({ msg, onOpenImages, highlight, 
             {block.items.map((item, itemIndex) => (
               <div key={itemIndex} className="flex gap-1.5">
                 <span className={`shrink-0 select-none ${item.check !== undefined ? '' : 'min-w-[1rem] text-right text-muted-foreground'}`}>
-                  {item.check === 1 ? '☑' : item.check === 0 ? '☐' : item.marker}
+                  {item.check === 1 ? <CheckSquareIcon className="size-4 mt-0.5" /> : item.check === 0 ? <SquareIcon className="size-4 mt-0.5" /> : item.marker}
                 </span>
                 <span className={`min-w-0 flex-1 whitespace-pre-wrap break-words${item.check === 1 ? ' text-muted-foreground line-through' : ''}`}>
                   <TextWithMentions text={item.text} channel={msg?.channel} allContacts={allContacts} groupMembersList={groupMembersList} highlight={highlight} />
@@ -275,7 +276,7 @@ export default function TelegramRichMessageBody({ msg, onOpenImages, highlight, 
               }}
               className="flex w-full items-center gap-2 rounded-md bg-foreground/[0.05] px-2 py-1.5 text-left hover:bg-foreground/[0.08]">
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
-                {block.t === 'audio' ? '♪' : '📄'}
+                {block.t === 'audio' ? <MusicIcon className="size-4" /> : <FileIcon className="size-4" />}
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm">{label}</span>

@@ -11,7 +11,7 @@ import PageLoading from '../common/PageLoading';
 import { MessengerLogo, ZaloIcon, TelegramIcon, ChannelLogo } from '../common/avatars/ChannelBadge';
 import type { Channel } from '../../../configs/channels/channelConfig';
 import { normalizeChannel, getChannelLabel, getAvailableChannels } from '../../../configs/channels/channelConfig';
-import { ChatIcon, HomeIcon, LightningIcon, PackageIcon, PlayIcon, SearchIcon, SmartphoneIcon, TagIcon, UsersIcon } from '@/components/common/icons';
+import { AlertIcon, ChatIcon, HomeIcon, LightningIcon, PackageIcon, PlayIcon, SearchIcon, SmartphoneIcon, TagIcon, UsersIcon } from '@/components/common/icons';
 import { CHANNEL } from '@/lib/channels/channelHelper';
 import { tr, appLocale } from '../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
@@ -247,7 +247,7 @@ function CloneAllModal({ sourceZaloId, accounts, onClose, onDone }: {
       <DialogBody className="space-y-4">
         <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-3">
           <p className="text-amber-300 text-xs leading-relaxed">
-            {tr('⚠ Tất cả workflows của tài khoản nguồn sẽ được sao chép sang tài khoản đích. Các workflows đã tồn tại ở tài khoản đích sẽ không bị thay thế.')}
+            <AlertIcon className="size-3 inline-block align-[-0.125em] mr-1" />{tr('Tất cả workflows của tài khoản nguồn sẽ được sao chép sang tài khoản đích. Các workflows đã tồn tại ở tài khoản đích sẽ không bị thay thế.')}
           </p>
         </div>
         {available.length === 0 ? (
@@ -802,7 +802,7 @@ export default function WorkflowList({ onEdit, onOpenStore }: Props) {
                 <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>
                 </svg>
-                {tr('Kho mẫu 🔥')}
+                {tr('Kho mẫu')}
               </button>
             )}
             <button

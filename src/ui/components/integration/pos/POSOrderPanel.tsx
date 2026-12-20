@@ -12,7 +12,7 @@ import { Spinner } from '@/components/common/PageLoading';
 import PanelBackButton from '../PanelBackButton';
 import NumberInput from '@/components/ui/number-input';
 import SearchSelect from '@/components/ui/search-select';
-import { CheckIcon, CloseIcon, CreditCardIcon, DollarIcon, EditIcon, PackageIcon, SettingsIcon, ShoppingCartIcon, TagIcon, TruckIcon, UserIcon } from '@/components/common/icons';
+import { CheckIcon, CloseIcon, CreditCardIcon, DollarIcon, EditIcon, MapPinIcon, PackageIcon, SettingsIcon, ShoppingCartIcon, TagIcon, TruckIcon, UserIcon } from '@/components/common/icons';
 import { tr, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { Input, Select, Textarea } from '@/components/ui';
@@ -73,6 +73,14 @@ function normalizePhoneDisplay(phone: string | undefined | null): string {
 
 function formatVND(n: number): string {
   return tr('{{v1}}đ', { v1: (n.toLocaleString(appLocale())) });
+}
+
+/** Product thumbnail: the image, or a package icon when the product has none or the image fails to load. */
+function ProductThumb({ src, alt = '', iconClassName = 'size-4' }: { src?: string; alt?: string; iconClassName?: string }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { setFailed(false); }, [src]);
+  if (!src || failed) return <PackageIcon className={`${iconClassName} text-muted-foreground`} />;
+  return <img src={src} alt={alt} className="w-full h-full object-cover" onError={() => setFailed(true)} />;
 }
 
 function firstNonEmptyString(...values: any[]): string {
@@ -661,7 +669,7 @@ export default function POSOrderPanel({
 
           {displayAddress && (
             <div className="bg-card rounded-lg px-3 py-2 border border-border/40">
-              <p className="text-[0.625rem] text-muted-foreground mb-0.5">{tr('📍 Địa chỉ đầy đủ:')}</p>
+              <p className="text-[0.625rem] text-muted-foreground mb-0.5">{tr('Địa chỉ đầy đủ:')}</p>
               <p className="text-xs text-blue-400">{displayAddress}</p>
             </div>
           )}
@@ -710,10 +718,7 @@ export default function POSOrderPanel({
                   className={`flex items-center gap-2.5 p-2 rounded-xl border transition-colors cursor-pointer group ${
                     inCart ? 'bg-blue-600/10 border-blue-500/30' : 'bg-background border-border/60 hover:border-blue-500/40'}`}>
                   <div className="w-10 h-10 rounded-lg bg-muted flex items-center justify-center text-base flex-shrink-0 overflow-hidden border border-input/40">
-                    {product.image
-                      ? <img src={product.image} alt={product.name} className="w-full h-full object-cover"
-                          onError={e => { (e.target as HTMLImageElement).style.display = 'none'; (e.target as HTMLImageElement).parentElement!.textContent = '📦'; }} />
-                      : <span><PackageIcon className="w-4 h-4" /></span>}
+                    <ProductThumb src={product.image} alt={product.name} />
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-xs font-medium text-foreground truncate group-hover:text-blue-400">{product.name}</p>
@@ -764,9 +769,7 @@ export default function POSOrderPanel({
                 {cart.map(item => (
                   <div key={item.product.id} className="flex items-center gap-2 px-3 py-2">
                     <div className="w-8 h-8 rounded bg-muted flex items-center justify-center text-xs flex-shrink-0 overflow-hidden border border-input/30">
-                      {item.product.image
-                        ? <img src={item.product.image} alt="" className="w-full h-full object-cover" onError={e => { (e.target as HTMLImageElement).style.display='none'; }} />
-                        : '📦'}
+                      <ProductThumb src={item.product.image} iconClassName="size-3.5" />
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="text-xs text-foreground truncate">{item.product.name}</p>
@@ -836,7 +839,7 @@ export default function POSOrderPanel({
           </div>
           <div className="text-xs text-muted-foreground space-y-1">
             <p><UserIcon className="w-4 h-4 inline" /> {custName || '-'} {custPhone ? `· ${custPhone}` : ''}</p>
-            <p>📍 {displayAddress || tr('Chưa có địa chỉ đầy đủ')}</p>
+            <p><MapPinIcon className="w-4 h-4 inline" /> {displayAddress || tr('Chưa có địa chỉ đầy đủ')}</p>
             <p>{trx('<0/> {{totalItems}} sản phẩm trong giỏ', { 0: <PackageIcon className="w-4 h-4 inline" />, totalItems })}</p>
           </div>
           <div className="space-y-1 border-t border-border/40 pt-2">

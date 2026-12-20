@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { tr, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { TimerIcon } from '@/components/common/icons';
 
 interface QueueStatus {
   running: boolean;
@@ -75,7 +76,7 @@ export default function QueueStatusBar({ status, maxTokens: maxTokensProp = 60 }
       {/* Elapsed since last send */}
       {status.lastSentAt > 0 && elapsedSec > 0 && (
         <span className="text-muted-foreground flex-shrink-0">
-          {trx('⏱ Gửi lần cuối: <0>{{v1}}</0> trước', { 0: <span className="text-blue-400 font-medium" />, v1: fmtElapsed(elapsedSec) })}
+          <TimerIcon className="size-3 inline-block align-[-0.125em] mr-1" />{trx('Gửi lần cuối: <0>{{v1}}</0> trước', { 0: <span className="text-blue-400 font-medium" />, v1: fmtElapsed(elapsedSec) })}
         </span>
       )}
 

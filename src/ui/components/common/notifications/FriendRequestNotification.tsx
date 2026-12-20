@@ -74,7 +74,7 @@ export default function FriendRequestNotification({ data, onAccept, onReject, on
       className={`fixed top-5 right-5 z-[9998] w-[23.75rem] max-w-[calc(100vw-2.5rem)] rounded-2xl shadow-2xl overflow-hidden
         transition-[color,background-color,border-color,opacity,transform,box-shadow] duration-350 transform ${show ? 'translate-x-0 opacity-100' : 'translate-x-full opacity-0'}
         ${isLight
-          ? 'bg-white border border-gray-200 shadow-gray-200/60'
+          ? 'bg-popover border border-gray-200 shadow-gray-200/60'
           : 'bg-gradient-to-br from-card to-background border border-border'
         }`}
     >

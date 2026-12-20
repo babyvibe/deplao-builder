@@ -41,12 +41,13 @@ export function TelegramUserProfilePopup({
   const username = profile?.username ? `@${profile.username}` : '';
   const bio = profile?.bio || '';
   const presence = useChatStore.getState().getPresence(activeAccountId, userId);
-  const presenceText = presence?.status === 'online' ? tr('🟢 Trực tuyến')
+  const presenceOnline = presence?.status === 'online';
+  const presenceText = presenceOnline ? tr('Trực tuyến')
     : presence?.status === 'offline' && presence?.lastSeen
-      ? tr('⚫ Hoạt động {{v1}}', { v1: new Date(presence.lastSeen * 1000).toLocaleString(appLocale()) })
-    : presence?.status === 'recently' ? tr('⚫ Hoạt động gần đây')
-    : presence?.status === 'last_week' ? tr('⚫ Hoạt động tuần trước')
-    : presence?.status === 'last_month' ? tr('⚫ Hoạt động tháng trước')
+      ? tr('Hoạt động {{v1}}', { v1: new Date(presence.lastSeen * 1000).toLocaleString(appLocale()) })
+    : presence?.status === 'recently' ? tr('Hoạt động gần đây')
+    : presence?.status === 'last_week' ? tr('Hoạt động tuần trước')
+    : presence?.status === 'last_month' ? tr('Hoạt động tháng trước')
     : '';
   const flags = [
     profile?.isVerified ? tr('Đã xác minh') : '',
@@ -116,7 +117,12 @@ export function TelegramUserProfilePopup({
           </div>
           <div className="min-w-0 pl-20 pt-2">
             <p className="truncate text-base font-semibold text-foreground">{displayName}</p>
-            {presenceText && <p className="mt-0.5 text-11 text-muted-foreground">{presenceText}</p>}
+            {presenceText && (
+              <p className="mt-0.5 flex items-center gap-1.5 text-11 text-muted-foreground">
+                <span aria-hidden="true" className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${presenceOnline ? 'bg-green-500' : 'bg-muted-foreground/50'}`} />
+                {presenceText}
+              </p>
+            )}
           </div>
 
           <div className="mt-5 overflow-hidden rounded-xl border border-border/70 text-sm">

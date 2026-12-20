@@ -3,10 +3,11 @@ import { useAppStore } from '@/store/app/appStore';
 import { cn } from '@/lib/cn';
 import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui';
 import { BookIcon, ChevronDownIcon } from '@/components/common/icons';
+import ipc from '@/lib/ipc';
+import { USER_GUIDE_URL } from '@/lib/app/appLinks';
 import { tr } from '../../../../shared/i18n';
 import NavIcon from './NavIcon';
 import { useMainNav, type MainNavEntry } from './useMainNav';
-import { ToolsGuideModal } from '../sidebar/Sidebar';
 
 const TAB_CLASS = 'press relative flex shrink-0 items-center gap-2 whitespace-nowrap rounded-t-lg px-3.5 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring';
 const TAB_ACTIVE = 'bg-selected text-primary';
@@ -34,7 +35,6 @@ const Underline = () => (
 export default function MainNavBar() {
   const entries = useMainNav();
   const toggleSidebarExpanded = useAppStore(s => s.toggleSidebarExpanded);
-  const [showGuide, setShowGuide] = useState(false);
   const [compact, setCompact] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const probeRef = useRef<HTMLDivElement>(null);
@@ -105,7 +105,7 @@ export default function MainNavBar() {
                 </DropdownMenuItem>
               ))}
               <DropdownMenuSeparator />
-              <DropdownMenuItem icon={<BookIcon className="size-4" />} onSelect={() => setShowGuide(true)}>
+              <DropdownMenuItem icon={<BookIcon className="size-4" />} onSelect={() => ipc.shell?.openExternal(USER_GUIDE_URL)}>
                 {tr('Hướng dẫn sử dụng')}
               </DropdownMenuItem>
             </DropdownMenu>
@@ -120,8 +120,6 @@ export default function MainNavBar() {
           ))}
         </div>
       </div>
-
-      {showGuide && <ToolsGuideModal onClose={() => setShowGuide(false)} />}
     </nav>
   );
 }

@@ -23,6 +23,8 @@ import {
   MESSAGE_SEARCH_DEBOUNCE_MS, MESSAGE_SEARCH_MIN_LENGTH,
 } from '@/lib/chat/conversations/conversationSearch';
 import { highlightParts, isSearchableResult, resultKind, resultText } from '@/lib/chat/conversations/messageSearchResults';
+import { splitPreviewEmoji } from '@/lib/chat/messages/previewEmoji';
+import { PreviewKindIcon } from '@/components/chat/messages/PreviewText';
 import { tr, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 
@@ -186,6 +188,9 @@ function MessageResultItem({ msg, query, contacts, onClick, groupInfoCache }: {
   const kind = resultKind(msg);
   const kindLabel = kind === 'file' ? tr('Tệp:') : kind === 'photo' ? tr('[Hình ảnh]') : kind === 'video' ? tr('[Video]') : kind === 'link' ? tr('Link:') : '';
   const preview = matched === null ? parsePreview(msg.content) : matched;
+  // A kind mark kept in the text ("🎬 Video", "📎 file.pdf" saved by a platform sync) is drawn as a line icon; the rest keeps its highlight
+  const previewMark = splitPreviewEmoji(preview);
+  const previewBody = previewMark.kind ? previewMark.text : preview;
   const isGroup = contact?.contact_type === 'group';
   const zaloId = msg.owner_zalo_id;
   const groupInfo = isGroup && zaloId && groupInfoCache?.[zaloId]?.[msg.thread_id];
@@ -223,7 +228,8 @@ function MessageResultItem({ msg, query, contacts, onClick, groupInfoCache }: {
         <p className="pv-preview text-xs text-muted-foreground truncate mt-0.5">
           {!!msg.is_sent && <span className="text-muted-foreground">{tr('Bạn:')} </span>}
           {kindLabel && matched !== null && <span className="text-muted-foreground">{kindLabel} </span>}
-          {highlightParts(preview, query).map((part, i) => (part.match
+          {previewMark.kind && <>{previewMark.prefix}<PreviewKindIcon kind={previewMark.kind} className="mr-1" /></>}
+          {highlightParts(previewBody, query).map((part, i) => (part.match
             ? <span key={i} className="text-blue-400 font-semibold">{part.text}</span>
             : <span key={i}>{part.text}</span>))}
         </p>

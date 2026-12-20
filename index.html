@@ -8,7 +8,7 @@
       /* Pre-paint the window before index.css loads (no white flash). Mirrors --background
          in src/ui/index.css; the data-theme rule keeps it from fighting the light theme. */
       html { background-color: #131518; }
-      html[data-theme="light"] { background-color: #eceef3; }
+      html[data-theme="light"] { background-color: #e6e9ee; }
       /* Boot screen until React's first render replaces #root: a reload (the dev server reconnecting after the laptop
          sleeps, F5) or a cold start on a busy machine used to show an empty dark window that looked frozen. The preload
          applies the saved theme and the translated text as soon as this HTML is parsed. Only transform / opacity are

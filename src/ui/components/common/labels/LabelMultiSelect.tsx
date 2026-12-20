@@ -6,7 +6,7 @@
  *
  * ```tsx
  * <LabelMultiSelect
- *   deplaoLabels={localLabels.map((l) => ({ id: l.id, name: l.name, color: l.color, emoji: l.emoji }))}
+ *   deplaoLabels={localLabels.map((l) => ({ id: l.id, name: l.name, color: l.color }))}
  *   zaloLabels={zaloLabels}
  *   value={{ deplao: localIds, zalo: zaloIds }}
  *   onChange={(next) => { setLocalIds(next.deplao); setZaloIds(next.zalo); }}
@@ -42,21 +42,15 @@ type Tab = 'all' | 'deplao' | 'zalo';
 
 const NO_LABELS: LabelLike[] = [];
 
-/** Colour dot + emoji before a label name. */
-function LabelDot({ color, emoji }: { color?: string; emoji?: string }) {
-  return (
-    <span className="flex items-center gap-1">
-      <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: color || '#3b82f6' }} />
-      {emoji ? <span className="text-11">{emoji}</span> : null}
-    </span>
-  );
+/** Colour dot before a label name (a label is name + colour, no emoji). */
+function LabelDot({ color }: { color?: string }) {
+  return <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: color || '#3b82f6' }} />;
 }
 
 interface Row {
   key: string;
   name: string;
   color?: string;
-  emoji?: string;
   deplaoIds: number[];
   zaloIds: number[];
 }
@@ -82,9 +76,9 @@ export default function LabelMultiSelect({
   const rows = useMemo<Row[]>(() => {
     if (activeTab === 'all') return merged.map((m) => ({ ...m, key: `n:${m.key}` }));
     if (activeTab === 'deplao') {
-      return deplaoLabels.map((l) => ({ key: `l:${l.id}`, name: l.name, color: l.color, emoji: l.emoji, deplaoIds: [l.id], zaloIds: [] }));
+      return deplaoLabels.map((l) => ({ key: `l:${l.id}`, name: l.name, color: l.color, deplaoIds: [l.id], zaloIds: [] }));
     }
-    return zaloLabels.map((l) => ({ key: `z:${l.id}`, name: l.name, color: l.color, emoji: l.emoji, deplaoIds: [], zaloIds: [l.id] }));
+    return zaloLabels.map((l) => ({ key: `z:${l.id}`, name: l.name, color: l.color, deplaoIds: [], zaloIds: [l.id] }));
   }, [activeTab, merged, deplaoLabels, zaloLabels]);
 
   const deplaoSet = useMemo(() => new Set(value.deplao), [value.deplao]);
@@ -105,7 +99,7 @@ export default function LabelMultiSelect({
     return {
       value: row.key,
       label: row.name || tr('Nhãn không tên'),
-      icon: <LabelDot color={row.color} emoji={row.emoji} />,
+      icon: <LabelDot color={row.color} />,
       mixed: state === 'some',
       meta,
     };
@@ -120,7 +114,7 @@ export default function LabelMultiSelect({
       return {
         key: group.key,
         label: group.name || tr('Nhãn không tên'),
-        icon: <LabelDot color={info?.color} emoji={info?.emoji} />,
+        icon: <LabelDot color={info?.color} />,
       };
     });
   }, [value, deplaoLabels, zaloLabels, merged]);

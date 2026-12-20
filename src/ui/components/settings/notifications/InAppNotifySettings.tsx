@@ -1,7 +1,7 @@
 /**
  * Setting "Thông báo tin nhắn trong app" (in-app message notifications, store/chat/inAppNotifyStore): the "Tất cả tài khoản" toggle (also applies to accounts added
  * later) and one toggle per account. Used by the notification bell in the title bar (click ⚙) and Settings → Notifications; Settings → Accounts
- * has its own line under each account (InAppNotifyAccountLine).
+ * has its own switch on each account's page (AccountSettings).
  */
 import React from 'react';
 import { Switch } from '@/components/ui';
@@ -76,23 +76,6 @@ export default function InAppNotifySettings({ showHint = true }: { showHint?: bo
           {trx('Hiện {{v1}} giây, tối đa {{IN_APP_TOAST_MAX}} thẻ. Không hiện với hội thoại đang mở, đã tắt thông báo hoặc ở thư mục Khác. Đang dùng app thì thay cho popup của Windows / macOS.', { v1: IN_APP_TOAST_MS / 1000, IN_APP_TOAST_MAX })}
         </p>
       )}
-    </div>
-  );
-}
-
-/** Line under each account in Settings → Accounts. */
-export function InAppNotifyAccountLine({ accountId }: { accountId: string }) {
-  const on = useInAppNotifyStore((s) => isInAppNotifyEnabled(s.prefs, accountId));
-  const setAccount = useInAppNotifyStore((s) => s.setAccount);
-  return (
-    <div className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5">
-      <span className="flex-shrink-0 text-muted-foreground"><BellIcon className="h-4 w-4" /></span>
-      <span className="flex-shrink-0 text-13 text-foreground">{tr('Thông báo trong app')}</span>
-      <span className="ml-auto min-w-0 truncate text-right text-xs text-muted-foreground">
-        {on ? tr('Hiện tin nhắn mới ở góc trên') : tr('Tắt')}
-      </span>
-      <Switch size="sm" checked={on} onCheckedChange={(next) => setAccount(accountId, next)}
-        aria-label={tr('Thông báo tin nhắn trong app')} />
     </div>
   );
 }

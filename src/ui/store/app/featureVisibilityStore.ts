@@ -9,6 +9,7 @@ export type FeatureVisibilityKey =
   | 'analytics'
   | 'erp'
   | 'plugins'
+  | 'mcp'
   | 'settings';
 
 const STORAGE_KEY = 'deplao:sidebar-feature-visibility';
@@ -22,6 +23,7 @@ const DEFAULT_VISIBILITY: Record<FeatureVisibilityKey, boolean> = {
   analytics: true,
   erp: true,
   plugins: true,
+  mcp: true,
   settings: true,
 };
 

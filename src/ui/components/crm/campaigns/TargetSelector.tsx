@@ -244,11 +244,11 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
 
   // Chosen labels grouped by name (same name on Deplao and Zalo = one label)
   const labelPickerZalo = useMemo(
-    () => (supportsZaloLabels ? allLabels : []).map(l => ({ id: l.id, name: l.text, color: l.color, emoji: l.emoji })),
+    () => (supportsZaloLabels ? allLabels : []).map(l => ({ id: l.id, name: l.text, color: l.color })),
     [allLabels, supportsZaloLabels],
   );
   const labelPickerDeplao = useMemo(
-    () => effectiveLocalLabels.map(l => ({ id: l.id, name: l.name, color: l.color, emoji: l.emoji })),
+    () => effectiveLocalLabels.map(l => ({ id: l.id, name: l.name, color: l.color })),
     [effectiveLocalLabels],
   );
   const labelPickerValue = useMemo(
@@ -1024,7 +1024,7 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
                           <div className="flex gap-1 mt-0.5 flex-wrap">
                             {contactLocalLabels.slice(0, 2).map(l => (
                               <span key={`ll-${l.id}`} className="text-9 px-1.5 py-0.5 rounded-full" style={{ backgroundColor: (l.color || '#3b82f6') + '30', color: l.text_color || l.color || '#3b82f6' }}>
-                                {l.emoji && <span className="mr-0.5">{l.emoji}</span>}{l.name}
+                                {l.name}
                               </span>
                             ))}
                             {contactLabels.slice(0, 2).map(l => <ZaloLabelBadge key={l.id} label={l} size="xs" />)}

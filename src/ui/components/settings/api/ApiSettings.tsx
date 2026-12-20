@@ -6,6 +6,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import ipc, { ApiStatusResult } from '@/lib/ipc';
 import { Spinner } from '@/components/common/PageLoading';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui';
+import { useAppStore } from '@/store/app/appStore';
+import { trx } from '@/lib/i18n/trx';
 import { ErrorBox } from './apiUi';
 import ApiOverviewPanel from './ApiOverviewPanel';
 import ApiKeysPanel from './ApiKeysPanel';
@@ -65,6 +67,14 @@ export default function ApiSettings() {
           {TABS.map(t => <TabsTrigger key={t.id} value={t.id}>{t.label}</TabsTrigger>)}
         </TabsList>
       </Tabs>
+
+      {ipc.mcp && (
+        <p className="text-13 text-muted-foreground">
+          {trx('AI agent dùng MCP thay vì API key: xem <0>Kết nối AI Agent (MCP)</0>.', {
+            0: <button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => useAppStore.getState().setView('mcp')} />,
+          })}
+        </p>
+      )}
 
       <ErrorBox message={error} />
       {loading || !status ? (

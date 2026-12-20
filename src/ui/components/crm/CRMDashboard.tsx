@@ -13,7 +13,8 @@ import { useEmployeeResync } from '@/hooks/accounts/useEmployeeResync';
 import { readOutcome } from '@/lib/crm/loadFailure';
 import LoadFailedNotice from './LoadFailedNotice';
 import ipc from '@/lib/ipc';
-import { CampaignIcon, ChartIcon, ChatIcon, CheckIcon, CloudIcon, EditIcon, GhostIcon, HardDriveIcon, InboxIcon, PlayIcon, SendIcon, ShuffleIcon, TagIcon, UserCheckIcon, UserIcon, UsersIcon } from '@/components/common/icons';
+import { CampaignIcon, ChartIcon, ChatIcon, CheckIcon, CloudIcon, EditIcon, GhostIcon, HardDriveIcon, InboxIcon, PauseIcon, PlayIcon, SendIcon, ShuffleIcon, TagIcon, UserCheckIcon, UserIcon, UserPlusIcon, UsersIcon } from '@/components/common/icons';
+import { CAMPAIGN_TYPE_LABEL, type CampaignType } from '@/lib/crm/campaignView';
 import { CHANNEL } from '@/lib/channels/channelHelper';
 import { tr, appLocale } from '../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
@@ -72,12 +73,20 @@ interface CampaignStat {
   sent_count: number; failed_count: number; pending_count: number; replied_count: number;
 }
 
-const TYPE_LABEL: Record<string, string> = { message: '💬', friend_request: '🤝', mixed: '🔀', invite_to_group: '👥' };
+const TYPE_ICON: Record<string, React.ComponentType<{ className?: string }>> = {
+  message: ChatIcon, friend_request: UserPlusIcon, mixed: ShuffleIcon, invite_to_group: UsersIcon,
+};
 const ST_STYLE: Record<string, string> = {
   active: 'bg-green-500/20 text-green-400', paused: 'bg-yellow-500/20 text-yellow-400',
   done: 'bg-blue-500/20 text-blue-400', draft: 'bg-muted text-muted-foreground',
 };
-const ST_LABEL: Record<string, string> = { active: tr('▶ Chạy'), paused: tr('⏸ Dừng'), done: '✓ Xong', draft: tr('Nháp') };
+const ST_LABEL: Record<string, string> = { active: tr('Chạy'), paused: tr('Dừng'), done: tr('Xong'), draft: tr('Nháp') };
+const ST_ICON: Record<string, React.ComponentType<{ className?: string }>> = { active: PlayIcon, paused: PauseIcon, done: CheckIcon };
+/** Line icon before a campaign status (draft has none). */
+function CampaignStatusIcon({ status }: { status: string }) {
+  const Icon = ST_ICON[status];
+  return Icon ? <Icon className="size-3 shrink-0" /> : null;
+}
 
 const DonutTooltip = ({ active, payload }: any) => {
   if (!active || !payload?.length) return null;
@@ -86,7 +95,6 @@ const DonutTooltip = ({ active, payload }: any) => {
     <div className="bg-card border border-input rounded-xl px-3 py-2 text-xs shadow-xl">
       <div className="flex items-center gap-1.5 mb-0.5">
         <span className="w-2 h-2 rounded-full" style={{ backgroundColor: d.color }} />
-        {d.emoji && <span>{d.emoji}</span>}
         <span className="text-foreground font-medium">{d.name}</span>
       </div>
       <span className="text-blue-300 font-bold">{d.value}</span>
@@ -295,7 +303,7 @@ export default function CRMDashboard() {
           </div>
           {customApplied ? (
             <div className="grid grid-cols-4 gap-2">
-              <MiniStat icon="🗨️" label={tr('Hội thoại')} value={customStats.conversationCount}
+              <MiniStat icon={<ChatIcon className="w-4 h-4" />} label={tr('Hội thoại')} value={customStats.conversationCount}
                 sub={`${customApplied.from} → ${customApplied.to}`} color="blue" />
               <MiniStat icon={<SendIcon className="w-4 h-4" />} label={tr('Tổng tin nhắn')} value={customStats.messageCount} color="purple" />
               <MiniStat icon={<SendIcon className="w-4 h-4" />} label={tr('Đã gửi')} value={customStats.sentCount}
@@ -336,7 +344,7 @@ export default function CRMDashboard() {
       prev === 0 ? '' : cur > prev ? '▲' : cur < prev ? '▼' : '→';
 
     const METRICS = [
-      { key: 'conversationCount' as const, icon: '🗨️', label: tr('Hội thoại') },
+      { key: 'conversationCount' as const, icon: <ChatIcon className="w-4 h-4" />, label: tr('Hội thoại') },
       { key: 'messageCount'      as const, icon: <SendIcon className="w-4 h-4" />, label: tr('Tin nhắn') },
       { key: 'sentCount'         as const, icon: <SendIcon className="w-4 h-4" />, label: tr('Đã gửi') },
       { key: 'receivedCount'     as const, icon: <InboxIcon className="w-4 h-4" />, label: tr('Đã nhận') },
@@ -523,7 +531,7 @@ export default function CRMDashboard() {
   const totalPending = campaigns.reduce((s, c) => s + (c.pending_count || 0), 0);
 
   const labelData = zaloLabels
-    .map(l => ({ id: l.id, name: l.text, emoji: l.emoji || '', color: l.color || '#3b82f6', value: l.conversations?.length || 0 }))
+    .map(l => ({ id: l.id, name: l.text, color: l.color || '#3b82f6', value: l.conversations?.length || 0 }))
     .filter(l => l.value > 0)
     .sort((a, b) => b.value - a.value);
   const totalLabelConvs = labelData.reduce((s, l) => s + l.value, 0);
@@ -599,9 +607,9 @@ export default function CRMDashboard() {
           </h3>
           <div className="grid grid-cols-2 gap-2">
             <MiniStat icon={<PlayIcon className="w-4 h-4" />} label={tr('Đang chạy')}   value={activeCamps}  color="green" />
-            <MiniStat icon="⏸"  label={tr('Tạm dừng')}    value={pausedCamps}  color="yellow" />
+            <MiniStat icon={<PauseIcon className="w-4 h-4" />} label={tr('Tạm dừng')}    value={pausedCamps}  color="yellow" />
             <MiniStat icon={<CheckIcon className="w-4 h-4" />} label={tr('Hoàn thành')}  value={doneCamps}    color="purple" />
-            <MiniStat icon="✉️" label={tr('Tổng tin đã gửi')} value={totalSent}
+            <MiniStat icon={<SendIcon className="w-4 h-4" />} label={tr('Tổng tin đã gửi')} value={totalSent}
               sub={[totalFailed > 0 ? tr('{{totalFailed}} lỗi', { totalFailed }) : '', totalPending > 0 ? tr('{{totalPending}} chờ', { totalPending }) : ''].filter(Boolean).join(' · ') || tr('không lỗi')}
               color="blue" />
           </div>
@@ -655,7 +663,7 @@ export default function CRMDashboard() {
 
           {labelSubTab === 'local' ? (() => {
             const localLabelData = localLabels
-              .map(l => ({ id: l.id, name: l.name, emoji: l.emoji || '', color: l.color || '#3b82f6', value: localLabelCounts[l.id] || 0 }))
+              .map(l => ({ id: l.id, name: l.name, color: l.color || '#3b82f6', value: localLabelCounts[l.id] || 0 }))
               .sort((a, b) => b.value - a.value);
             const totalLocalConvs = localLabelData.reduce((s, l) => s + l.value, 0);
 
@@ -701,7 +709,6 @@ export default function CRMDashboard() {
                         title={tr('Click để lọc liên hệ theo nhãn')}
                         className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg bg-muted/40 hover:bg-muted transition-colors text-left group w-full min-w-0">
                         <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: l.color }} />
-                        {l.emoji && <span className="text-xs flex-shrink-0">{l.emoji}</span>}
                         <span className="flex-1 text-xs text-foreground/80 truncate">{l.name}</span>
                         <span className="text-xs font-bold text-blue-400 group-hover:text-blue-300 flex-shrink-0 group-hover:underline">{l.value}</span>
                         {totalLocalConvs > 0 && <span className="text-11 text-muted-foreground flex-shrink-0">{pct}%</span>}
@@ -739,7 +746,6 @@ export default function CRMDashboard() {
                         title={tr('Click để lọc liên hệ theo nhãn')}
                         className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg bg-muted/40 hover:bg-muted transition-colors text-left group w-full min-w-0">
                         <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: l.color }} />
-                        {l.emoji && <span className="text-xs flex-shrink-0">{l.emoji}</span>}
                         <span className="flex-1 text-xs text-foreground/80 truncate">{l.name}</span>
                         <span className="text-xs font-bold text-blue-400 group-hover:text-blue-300 flex-shrink-0 group-hover:underline">
                           {l.value}
@@ -806,6 +812,7 @@ export default function CRMDashboard() {
                     const sentPct  = c.total_contacts > 0 ? Math.round(c.sent_count    / c.total_contacts * 100) : 0;
                     const failPct  = c.total_contacts > 0 ? Math.round(c.failed_count  / c.total_contacts * 100) : 0;
                     const replyPct = c.sent_count     > 0 ? Math.round(c.replied_count / c.sent_count     * 100) : 0;
+                    const TypeIcon = TYPE_ICON[c.campaign_type] || ChatIcon;
                     return (
                       <tr key={c.id} className="border-t border-border/50 hover:bg-card/40 transition-colors">
                         <td className="py-2.5 px-3">
@@ -815,11 +822,11 @@ export default function CRMDashboard() {
                           </p>
                         </td>
                         <td className="py-2.5 px-2 text-center">
-                          <span className={`text-11 px-1.5 py-0.5 rounded-full border ${
+                          <span title={CAMPAIGN_TYPE_LABEL[c.campaign_type as CampaignType]} className={`inline-flex items-center text-11 px-1.5 py-0.5 rounded-full border ${
                             c.campaign_type === 'friend_request' ? 'bg-purple-500/20 text-purple-400 border-purple-500/30' :
                             c.campaign_type === 'mixed'          ? 'bg-indigo-500/20 text-indigo-400 border-indigo-500/30' :
                                                                    'bg-blue-500/20 text-blue-400 border-blue-500/30'
-                          }`}>{TYPE_LABEL[c.campaign_type] || '💬'}</span>
+                          }`}><TypeIcon className="size-3.5" /></span>
                         </td>
                         <td className="py-2.5 px-2 text-right text-foreground/80 font-semibold">{c.total_contacts}</td>
                         <td className="py-2.5 px-2 text-right">
@@ -842,8 +849,8 @@ export default function CRMDashboard() {
                           <ProgressBar value={replyPct} color="#3b82f6" />
                         </td>
                         <td className="py-2.5 px-3 text-right">
-                          <span className={`text-11 px-2 py-0.5 rounded-full ${ST_STYLE[c.status] || ST_STYLE.draft}`}>
-                            {ST_LABEL[c.status] || c.status}
+                          <span className={`inline-flex items-center gap-1 text-11 px-2 py-0.5 rounded-full ${ST_STYLE[c.status] || ST_STYLE.draft}`}>
+                            <CampaignStatusIcon status={c.status} />{ST_LABEL[c.status] || c.status}
                           </span>
                         </td>
                       </tr>

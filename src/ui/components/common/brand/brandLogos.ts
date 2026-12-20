@@ -26,6 +26,16 @@ import logo_google_sheets from '../../../../assets/brands/google-sheets.svg';
 import logo_google_maps from '../../../../assets/brands/google-maps.svg';
 import logo_notion from '../../../../assets/brands/notion.svg';
 import logo_discord from '../../../../assets/brands/discord.svg';
+import logo_cursor from '../../../../assets/brands/cursor.svg';
+import logo_vscode from '../../../../assets/brands/vscode.svg';
+import logo_github_copilot from '../../../../assets/brands/github-copilot.svg';
+import logo_windsurf from '../../../../assets/brands/windsurf.svg';
+import logo_cline from '../../../../assets/brands/cline.svg';
+import logo_zed from '../../../../assets/brands/zed.svg';
+import logo_n8n from '../../../../assets/brands/n8n.svg';
+import logo_lm_studio from '../../../../assets/brands/lm-studio.svg';
+import logo_jetbrains from '../../../../assets/brands/jetbrains.svg';
+import logo_goose from '../../../../assets/brands/goose.svg';
 
 export type BrandKey =
   | 'kiotviet'
@@ -53,7 +63,17 @@ export type BrandKey =
   | 'google-sheets'
   | 'google-maps'
   | 'notion'
-  | 'discord';
+  | 'discord'
+  | 'cursor'
+  | 'vscode'
+  | 'github-copilot'
+  | 'windsurf'
+  | 'cline'
+  | 'zed'
+  | 'n8n'
+  | 'lm-studio'
+  | 'jetbrains'
+  | 'goose';
 
 /** `full`: the file is an app icon that fills the tile; otherwise a mark drawn on a white tile. */
 export const BRAND_LOGOS: Record<BrandKey, { src: string; name: string; full: boolean }> = {
@@ -85,6 +105,17 @@ export const BRAND_LOGOS: Record<BrandKey, { src: string; name: string; full: bo
   'google-maps': { src: logo_google_maps, name: 'Google Maps', full: false },
   'notion': { src: logo_notion, name: 'Notion', full: false },
   'discord': { src: logo_discord, name: 'Discord', full: false },
+  // AI agents and editors that connect to Deplao over MCP (the MCP connection page).
+  'cursor': { src: logo_cursor, name: 'Cursor', full: false },
+  'vscode': { src: logo_vscode, name: 'Visual Studio Code', full: false },
+  'github-copilot': { src: logo_github_copilot, name: 'GitHub Copilot', full: false },
+  'windsurf': { src: logo_windsurf, name: 'Windsurf', full: false },
+  'cline': { src: logo_cline, name: 'Cline', full: false },
+  'zed': { src: logo_zed, name: 'Zed', full: false },
+  'n8n': { src: logo_n8n, name: 'n8n', full: false },
+  'lm-studio': { src: logo_lm_studio, name: 'LM Studio', full: false },
+  'jetbrains': { src: logo_jetbrains, name: 'JetBrains', full: false },
+  'goose': { src: logo_goose, name: 'Goose', full: false },
 };
 
 const INTEGRATION_BRANDS: readonly string[] = ['kiotviet', 'haravan', 'sapo', 'nhanh', 'pancake', 'casso', 'sepay'];

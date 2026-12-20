@@ -9,6 +9,7 @@ import { tr, appLocale } from '../../../../shared/i18n';
 import { ContactAvatar, StyledLogText } from './CampaignParts';
 import SendLogDetailDialog, { sendTypeText, type SendLogEntry } from '../queue/SendLogDetailDialog';
 import { formatPhone } from '@/lib/contacts/phoneUtils';
+import { csvLine } from '@/lib/app/csvExport';
 
 /** Rows loaded per request ("Tải thêm" adds one more step). */
 const LOG_PAGE = 300;
@@ -32,14 +33,6 @@ interface CampaignSendLogProps {
 }
 
 const sendTypeLabel = sendTypeText;
-
-function escapeCSV(val: unknown): string {
-  const s = String(val ?? '');
-  // Keep long digit strings (phones, UIDs) as text in Excel
-  if (/^\d+$/.test(s) && s.length >= 5) return '="' + s + '"';
-  if (s.includes(',') || s.includes('"') || s.includes('\n') || s.includes('\r')) return '"' + s.replace(/"/g, '""') + '"';
-  return s;
-}
 
 const LogRow = React.memo(function LogRow({ log, avatar, showType, onOpen }: { log: SendLogRow; avatar?: string; showType: boolean; onOpen: (log: SendLogRow) => void }) {
   const failed = log.status === 'failed';
@@ -179,19 +172,19 @@ export default function CampaignSendLog({ campaignId, zaloId, contacts }: Campai
       const fmtTime = (ts: number) => ts
         ? new Date(ts).toLocaleString(appLocale(), { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })
         : '';
-      const lines = rows.map(log => [
+      const lines = rows.map(log => csvLine([
         log.id,
-        escapeCSV(log.display_name || log.contact_id),
-        escapeCSV(log.phone ? formatPhone(log.phone) : ''),
-        escapeCSV(log.contact_id),
+        log.display_name || log.contact_id,
+        log.phone ? formatPhone(log.phone) : '',
+        log.contact_id,
         log.contact_type === 'group' ? tr('Nhóm') : tr('Người dùng'),
-        escapeCSV(log.message),
+        log.message,
         sendTypeLabel(log.send_type),
         log.status === 'sent' ? tr('Đã gửi') : tr('Lỗi'),
-        escapeCSV(log.error || ''),
-        escapeCSV(fmtTime(log.sent_at)),
-      ].join(','));
-      const csv = [headers.join(','), ...lines].join('\r\n');
+        log.error || '',
+        fmtTime(log.sent_at),
+      ]));
+      const csv = [csvLine(headers), ...lines].join('\r\n');
       const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' }));
       const a = document.createElement('a');
       a.href = url;

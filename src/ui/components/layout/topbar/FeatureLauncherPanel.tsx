@@ -51,11 +51,12 @@ import { usePluginStore } from '@/store/plugins/pluginStore';
 import { FeatureVisibilityKey, useFeatureVisibilityStore } from '@/store/app/featureVisibilityStore';
 import PluginAvatar from '@/components/plugins/hub/PluginAvatar';
 import { pluginLauncherItems } from '@/components/plugins/contributions/pluginLauncher';
+import { McpIcon } from '@/components/mcp/McpIcon';
 import { tr } from '../../../../shared/i18n';
 import { Input, Switch } from '@/components/ui';
 import { useOverlayMotion } from '@/components/ui/dialog';
 
-type FeatureSection = 'Truy cập chính' | 'CRM' | 'Workflow' | 'Tích hợp' | 'Báo cáo' | 'Quản lý công việc' | 'Ứng dụng, API & Webhook' | 'Cài đặt';
+type FeatureSection = 'Truy cập chính' | 'CRM' | 'Workflow' | 'Tích hợp' | 'Báo cáo' | 'Quản lý công việc' | 'Ứng dụng, API & Webhook' | 'Kết nối AI Agent (MCP)' | 'Cài đặt';
 
 // Section ids stay Vietnamese (compared in code); this is the name shown in the UI language
 const SECTION_LABEL: Record<FeatureSection, string> = {
@@ -66,6 +67,7 @@ const SECTION_LABEL: Record<FeatureSection, string> = {
   'Báo cáo': tr('Báo cáo'),
   'Quản lý công việc': tr('Quản lý công việc'),
   'Ứng dụng, API & Webhook': tr('Ứng dụng, API & Webhook'),
+  'Kết nối AI Agent (MCP)': tr('Kết nối AI Agent (MCP)'),
   'Cài đặt': tr('Cài đặt'),
 };
 
@@ -209,18 +211,31 @@ export default function FeatureLauncherPanel({ onClose }: FeatureLauncherPanelPr
     }));
   }, [plugins, pluginPages, isEmployee, onClose]);
 
+  // Kết nối AI Agent (MCP): one tile that opens its page (not offered to employees).
+  const mcpNodes = useMemo<FeatureNode[]>(() => {
+    if (!ipc.mcp || isEmployee) return [];
+    return [{
+      id: 'mcp',
+      section: 'Kết nối AI Agent (MCP)' as const,
+      label: tr('Kết nối AI Agent (MCP)'),
+      description: tr('Cho Claude, ChatGPT, Gemini CLI, Cursor, VS Code… đọc tin, tra khách và soạn sẵn câu trả lời'),
+      icon: <McpIcon />,
+      onClick: () => openView('mcp'),
+    }];
+  }, [isEmployee, onClose]);
+
   const filteredNodes = useMemo(() => {
     const normalized = query.trim().toLocaleLowerCase();
-    return [...nodes, ...pluginNodes].filter(node => !normalized || `${node.label} ${node.description} ${SECTION_LABEL[node.section]}`.toLocaleLowerCase().includes(normalized));
-  }, [nodes, pluginNodes, query]);
+    return [...nodes, ...pluginNodes, ...mcpNodes].filter(node => !normalized || `${node.label} ${node.description} ${SECTION_LABEL[node.section]}`.toLocaleLowerCase().includes(normalized));
+  }, [nodes, pluginNodes, mcpNodes, query]);
 
   const sections = useMemo(() => {
-    const order: FeatureSection[] = ['Truy cập chính', 'CRM', 'Workflow', 'Tích hợp', 'Báo cáo', 'Quản lý công việc', 'Ứng dụng, API & Webhook', 'Cài đặt'];
-    const toggleable: FeatureSection[] = ['CRM', 'Workflow', 'Tích hợp', 'Báo cáo', 'Quản lý công việc', ...(pluginNodes.length ? ['Ứng dụng, API & Webhook' as const] : []), 'Cài đặt'];
+    const order: FeatureSection[] = ['Truy cập chính', 'CRM', 'Workflow', 'Tích hợp', 'Báo cáo', 'Quản lý công việc', 'Ứng dụng, API & Webhook', 'Kết nối AI Agent (MCP)', 'Cài đặt'];
+    const toggleable: FeatureSection[] = ['CRM', 'Workflow', 'Tích hợp', 'Báo cáo', 'Quản lý công việc', ...(pluginNodes.length ? ['Ứng dụng, API & Webhook' as const] : []), ...(mcpNodes.length ? ['Kết nối AI Agent (MCP)' as const] : []), 'Cài đặt'];
     return order
       .map(section => ({ section, nodes: filteredNodes.filter(node => node.section === section) }))
       .filter(group => group.nodes.length > 0 || (!query.trim() && toggleable.includes(group.section)));
-  }, [filteredNodes, query, pluginNodes.length]);
+  }, [filteredNodes, query, pluginNodes.length, mcpNodes.length]);
 
   const shell = isDark ? 'bg-background border-border text-foreground' : 'bg-background border-border text-gray-900';
   const muted = isDark ? 'text-muted-foreground' : 'text-subtle-foreground';
@@ -237,6 +252,7 @@ export default function FeatureLauncherPanel({ onClose }: FeatureLauncherPanelPr
     'Báo cáo': 'analytics',
     'Quản lý công việc': 'erp',
     'Ứng dụng, API & Webhook': 'plugins',
+    'Kết nối AI Agent (MCP)': 'mcp',
     'Cài đặt': 'settings',
   };
   return (

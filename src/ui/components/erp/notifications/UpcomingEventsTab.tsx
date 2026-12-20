@@ -8,11 +8,12 @@ import { useChatStore } from '@/store/chat/chatStore';
 import { useEmployeeStore } from '@/store/employee/employeeStore';
 import { useErpUpcomingStore } from '@/store/erp/erpUpcomingStore';
 import { hasLinkedConversation, openLinkedConversation } from '@/lib/erp/erpLinkedConversation';
-import { ERP_EVENT_EMOJI } from '@/lib/erp/erpReminder';
+import { erpEventTitle } from '@/lib/erp/erpReminder';
 import {
   groupUpcomingByDay, myUpcomingEvents, upcomingReminderText, upcomingStatus, upcomingTimeText, type UpcomingTone,
 } from '@/lib/erp/upcomingEvents';
-import type { ErpCalendarEvent } from '../../../../models/erp';
+import { BellIcon, CalendarIcon, ChatIcon, CheckSquareIcon, SunIcon, UsersIcon } from '@/components/common/icons';
+import type { ErpCalendarEvent, ErpEventType } from '../../../../models/erp';
 import { tr } from '../../../../shared/i18n';
 import { Button, EmptyState } from '@/components/ui';
 
@@ -20,6 +21,15 @@ const TONE_CLASS: Record<UpcomingTone, string> = {
   live: 'text-green-500',
   soon: 'text-amber-500',
   later: 'text-muted-foreground',
+};
+
+/** Line icon per event type, in the slot in front of each row. */
+const EVENT_TYPE_ICON: Record<ErpEventType, (props: { className?: string }) => React.ReactElement> = {
+  appointment: CalendarIcon,
+  meeting: UsersIcon,
+  reminder: BellIcon,
+  task: CheckSquareIcon,
+  leave: SunIcon,
 };
 
 export function openErpCalendarPage(): void {
@@ -89,6 +99,7 @@ export default function UpcomingEventsTab({ onClose }: { onClose?: () => void })
               const status = upcomingStatus(event, now);
               const conversation = linkedConversationName(event);
               const details = [upcomingTimeText(event), event.location].filter(Boolean).join(' · ');
+              const TypeIcon = EVENT_TYPE_ICON[event.type] || CalendarIcon;
               return (
                 <button
                   key={event.id}
@@ -97,15 +108,20 @@ export default function UpcomingEventsTab({ onClose }: { onClose?: () => void })
                   title={hasLinkedConversation(event) ? tr('Mở hội thoại gắn với lịch') : tr('Mở trang Lịch')}
                   className="flex w-full items-start gap-2.5 border-b border-border/40 px-3 py-2 text-left hover:bg-muted/60"
                 >
-                  <span className="mt-0.5 text-sm leading-none" aria-hidden>{ERP_EVENT_EMOJI[event.type] || '📅'}</span>
+                  <span className="mt-0.5 shrink-0 text-muted-foreground" aria-hidden><TypeIcon className="size-4" /></span>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
-                      <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">{event.title}</span>
+                      <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">{erpEventTitle(event.title)}</span>
                       {status.text && <span className={`shrink-0 text-10 font-semibold ${TONE_CLASS[status.tone]}`}>{status.text}</span>}
                     </div>
                     <div className="truncate text-11 text-muted-foreground">{details}</div>
-                    {conversation && <div className="truncate text-11 text-muted-foreground">💬 {conversation}</div>}
-                    <div className="truncate text-10 text-subtle-foreground">⏰ {upcomingReminderText(event)}</div>
+                    {conversation && (
+                      <div className="flex min-w-0 items-center gap-1 text-11 text-muted-foreground">
+                        <ChatIcon className="size-3 shrink-0" />
+                        <span className="truncate">{conversation}</span>
+                      </div>
+                    )}
+                    <div className="truncate text-10 text-subtle-foreground">{upcomingReminderText(event)}</div>
                   </div>
                 </button>
               );

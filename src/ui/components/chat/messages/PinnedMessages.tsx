@@ -7,6 +7,7 @@ import { useEmployeeResync } from '@/hooks/accounts/useEmployeeResync';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import { useAppStore } from '@/store/app/appStore';
 import { ChartIcon, EditIcon, PinIcon } from '@/components/common/icons';
+import { PreviewText } from './PreviewText';
 import { isZalo } from '@/lib/channels/channelHelper';
 import { tr, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
@@ -92,7 +93,7 @@ export default function PinnedBar({ zaloId, threadId, pins, onPinsChange, onScro
             <p className="text-11 font-semibold text-blue-400 leading-tight">{tr('Tin nhắn đã ghim')}</p>
             <p className="pv-message text-xs text-foreground/80 truncate leading-tight mt-0.5">
               {pins[0].sender_name ? <span className="pv-name text-muted-foreground">{pins[0].sender_name}: </span> : null}
-              {renderPreviewLabel(pins[0])}
+              <PreviewText text={renderPreviewLabel(pins[0])} />
             </p>
           </button>
         ) : effectiveTab === 'note' && pinnedNotes.length > 0 ? (
@@ -325,7 +326,7 @@ function PinnedListModal({ pins, notes, zaloId, threadId, onClose, onScrollToMsg
                 <p className="text-sm font-semibold text-foreground">{tr('Tin nhắn')}</p>
                 <p className="pv-message text-xs text-muted-foreground truncate mt-0.5">
                   {pin.sender_name ? <span className="pv-name text-muted-foreground">{pin.sender_name}: </span> : null}
-                  {renderPreviewLabel(pin)}
+                  <PreviewText text={renderPreviewLabel(pin)} />
                 </p>
                 <p className="text-11 text-subtle-foreground mt-1">
                   {trx('Gửi lúc {{v1}}', { v1: formatPinnedMessageTime(pin.timestamp) })}

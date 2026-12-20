@@ -35,11 +35,13 @@ import { groupAdminRole, groupOwnerRole } from '../../../shared/chat/groupMember
 import { zaloReactionIconToEmoji } from '../../../shared/zalo/zaloReactions';
 import { replyStateForIncoming } from '../../../shared/chat/replyState';
 import { zinstantPreviewText } from '../../../shared/zalo/zaloZinstant';
+import { stripPreviewEmoji } from '@/lib/chat/messages/previewEmoji';
 import { useMessageTranscriptStore } from '@/store/chat/messageTranscriptStore';
 import { botDisconnectMessage } from '../../../shared/telegram/telegramBotStatus';
 import { tr } from '../../../shared/i18n';
 import { accountProfileChanges } from '@/lib/accounts/accountProfileEvent';
 import { bumpAccountOnMessage } from '@/lib/accounts/bumpAccountOnMessage';
+import { applyDraftChanged } from '@/lib/chat/composer/externalDraft';
 
 // ─── Contact fetch cache (7 days) ────────────────────────────────────────────
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -935,7 +937,7 @@ export function useZaloEvents() {
         if (notifSettings.desktopEnabled && notifAllowed) {
           const accName = getAccountDisplayName(zaloId);
           showDesktopNotification(
-            tr('[{{accName}}] 🤝 Lời mời kết bạn', { accName }),
+            tr('[{{accName}}] Lời mời kết bạn', { accName }),
             `${displayName}${msg ? `: "${msg}"` : tr(' muốn kết bạn với bạn')}`,
             avatar || undefined,
             { zaloId, threadId: '__friend_requests__', threadType: 0 }
@@ -993,7 +995,7 @@ export function useZaloEvents() {
       if (notifForAccount.desktopEnabled) {
         const accName = getAccountDisplayName(zaloId);
         showDesktopNotification(
-          tr('[{{accName}}] ✅ Đã chấp nhận kết bạn', { accName }),
+          tr('[{{accName}}] Đã chấp nhận kết bạn', { accName }),
           tr('{{displayName}} đã chấp nhận lời mời kết bạn của bạn', { displayName }),
           avatar || undefined,
           { zaloId, threadId: userId, threadType: 0 }
@@ -1561,7 +1563,8 @@ export function useZaloEvents() {
               const contactName = nameOverride || ctact?.alias || ctact?.display_name || alias || realName || threadId;
               const contactAvatar = avatarOverride || ctact?.avatar_url || undefined;
               const fullPreview = buildMessagePreview(contentRaw, rawMsgType, isImage, content);
-              const msgPreview = fullPreview.slice(0, 120);
+              // The OS popup takes plain text only: no kind mark (the in-app card above draws it as an icon)
+              const msgPreview = stripPreviewEmoji(fullPreview).slice(0, 120);
               if (showToast) {
                 // Group sender: the nickname you gave them, the name in the message, the name in the member list
                 const memberName = isGroup
@@ -2174,7 +2177,7 @@ export function useZaloEvents() {
       updateAccountStatus(zaloId, false, false);
       updateListenerActive(zaloId, false);
       const reasonText = reason === 'max_retries' ? tr('Không thể tự kết nối lại') : tr('Lỗi: {{reason}}', { reason });
-      showNotification(tr('⚠️ Tài khoản {{zaloId}} mất kết nối. {{reasonText}}. Vui lòng kết nối lại thủ công.', { zaloId, reasonText }), 'error');
+      showNotification(tr('Tài khoản {{zaloId}} mất kết nối. {{reasonText}}. Vui lòng kết nối lại thủ công.', { zaloId, reasonText }), 'error');
     });
 
     // ─── Typing events ────────────────────────────────────────────────────
@@ -2649,6 +2652,10 @@ export function useZaloEvents() {
         useChatStore.getState().updateContact(zaloId, { contact_id: contactId, alias });
       }
     }));
+    // A draft written from outside the renderer (public API saveDraft / deleteDraft, MCP draft_reply): mirrored into the store and shown
+    // in the open composer (lib/chat/composer/externalDraft). Main never sends the composer's own saves, and drafts stay on this machine
+    // (Boss-only channel: not relayed to employees).
+    unsubs.push(ipc.on('db:draftChanged', applyDraftChanged));
     // A contact profile edited on another machine (REST update-profile call) → name / photo / phone of the existing conversation
     // Also a batch ({ contacts: [...] }): Zalo names / pictures refreshed in the background (zaloProfileRefresh)
     unsubs.push(ipc.on('db:contactProfileUpdated', (data: any) => {

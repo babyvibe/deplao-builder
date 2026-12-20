@@ -21,7 +21,7 @@ import AIQuickPanel from './components/integration/ai/AIQuickPanel';
 import ConversationNotesPanel from './components/chat/notes/ConversationNotesPanel';
 import ReminderNotification, { type ReminderData } from './components/chat/reminders/ReminderNotification';
 import {
-  ERP_EVENT_EMOJI, erpReminderHeading, erpReminderNote, erpReminderWhen, isErpReminderForMe, isMissedErpReminder,
+  ERP_EVENT_EMOJI, erpEventTitle, erpReminderHeading, erpReminderNote, erpReminderWhen, isErpReminderForMe, isMissedErpReminder,
 } from './lib/erp/erpReminder';
 import { playNotificationSound, showDesktopNotification } from './lib/notifications/NotificationService';
 import { openLinkedConversation } from './lib/erp/erpLinkedConversation';
@@ -29,6 +29,7 @@ import { useErpReminderAttention } from './store/erp/erpReminderAttentionStore';
 import { erpReminderLeadText } from '../shared/erp/erpReminderText';
 import FriendRequestNotification, { FriendRequestNotifData } from './components/common/notifications/FriendRequestNotification';
 import InAppMessageToasts from './components/common/notifications/InAppMessageToasts';
+import McpApprovalCards from './components/mcp/approval/McpApprovalCards';
 import GlobalNotificationToast from './components/common/notifications/GlobalNotificationToast';
 import { useInAppNotifyStore } from './store/chat/inAppNotifyStore';
 import QuickChatModal from './components/chat/quick/QuickChatModal';
@@ -89,6 +90,7 @@ const WorkflowPage = React.lazy(() => import('./components/workflow/WorkflowPage
 const IntegrationPage = React.lazy(() => import('./components/integration/IntegrationPage'));
 const AnalyticsPage = React.lazy(() => import('./components/analytics/AnalyticsPage'));
 const ErpPage = React.lazy(() => import('./components/erp/ErpPage'));
+const McpPage = React.lazy(() => import('./components/mcp/McpPage'));
 
 const HEALTH_CHECK_INTERVAL_MS = 60 * 1000; // 1 minute
 const NETWORK_RECONNECT_COOLDOWN_MS = 15 * 1000; // 15 seconds
@@ -722,7 +724,7 @@ export default function App() {
     if (!candidates.length) return;
 
     useAppStore.getState().showNotification(
-      tr('🌐 Mạng đã khôi phục - đang kết nối lại {{count}} tài khoản', { count: candidates.length }),
+      tr('Mạng đã khôi phục - đang kết nối lại {{count}} tài khoản', { count: candidates.length }),
       'info',
     );
 
@@ -1420,24 +1422,26 @@ export default function App() {
       if (!isErpReminderForMe(event, myId)) return;
       const now = Date.now();
       const when = erpReminderWhen(event, new Date(now));
+      // Task events saved by older versions start with a clipboard emoji in the title
+      const eventTitle = erpEventTitle(event.title);
       if ((Number(payload?.minutesBefore) || 0) > 0) {
         const startAt = Number(event.start_at) || 0;
         if (startAt <= now) return;
-        useErpReminderAttention.getState().raise({ eventId: String(event.id), title: String(event.title || ''), startAt });
+        useErpReminderAttention.getState().raise({ eventId: String(event.id), title: eventTitle, startAt });
         const { notifSettings } = useAppStore.getState();
         if (notifSettings.soundEnabled) playNotificationSound(notifSettings.volume);
         // Window in the background: OS popup + taskbar flash
         if (!isWindowFocusedRef.current) {
           if (notifSettings.desktopEnabled) {
             showDesktopNotification(
-              `${ERP_EVENT_EMOJI[event.type as keyof typeof ERP_EVENT_EMOJI] || '📅'} ${event.title}`,
+              eventTitle,
               `${erpReminderLeadText(startAt - now)} · ${when}`,
             );
           }
           window.electronAPI?.app?.flashFrame?.(true);
         } else {
           // App in use: floating notification so it is not missed (the bell in the title bar shakes + countdown to the appointment time)
-          useAppStore.getState().showNotification(`⏰ ${erpReminderLeadText(startAt - now)}: ${event.title}`, 'info');
+          useAppStore.getState().showNotification(`${erpReminderLeadText(startAt - now)}: ${eventTitle}`, 'info');
         }
         return;
       }
@@ -1445,7 +1449,7 @@ export default function App() {
       useErpReminderAttention.getState().dismiss([String(event.id)]);
       if (isMissedErpReminder(event, now)) {
         // Machine was off at the time, reopened later → catch-up reminder: a quiet notice, no popup with sound
-        useAppStore.getState().showNotification(tr('Đã lỡ lịch "{{title}}" ({{when}})', { title: event.title, when }), 'info');
+        useAppStore.getState().showNotification(tr('Đã lỡ lịch "{{title}}" ({{when}})', { title: eventTitle, when }), 'info');
         return;
       }
       const accountId = String(event.linked_account_id || '');
@@ -1460,7 +1464,7 @@ export default function App() {
         kind: 'erp',
         emoji: ERP_EVENT_EMOJI[event.type as keyof typeof ERP_EVENT_EMOJI] || '📅',
         heading,
-        title: event.title,
+        title: eventTitle,
         description: [when, event.location].filter(Boolean).join(' · '),
         note: erpReminderNote(event.description, 6, !!(account && threadId)),
         color: -1,
@@ -1486,7 +1490,7 @@ export default function App() {
       if (!isWindowFocusedRef.current) {
         if (useAppStore.getState().notifSettings.desktopEnabled) {
           showDesktopNotification(
-            `${ERP_EVENT_EMOJI[event.type as keyof typeof ERP_EVENT_EMOJI] || '📅'} ${event.title}`,
+            eventTitle,
             `${heading} · ${when}`,
             undefined,
             account && threadId ? { zaloId: accountId, threadId, threadType: contact?.contact_type === 'group' ? 1 : 0 } : undefined,
@@ -1780,7 +1784,7 @@ export default function App() {
   useEffect(() => {
     const handleOffline = () => {
       useAppStore.getState().showNotification(
-        tr('🌐 Mất kết nối internet - ứng dụng sẽ thử kết nối lại khi mạng trở lại'),
+        tr('Mất kết nối internet - ứng dụng sẽ thử kết nối lại khi mạng trở lại'),
         'warning',
       );
     };
@@ -2018,6 +2022,7 @@ export default function App() {
               {view === 'integration' && <div className="flex-1 h-full overflow-hidden"><IntegrationPage /></div>}
               {view === 'analytics' && <div className="flex-1 h-full overflow-hidden"><AnalyticsPage /></div>}
               {view === 'erp' && <div className="flex-1 h-full overflow-hidden"><ErpPage /></div>}
+              {view === 'mcp' && <div className="flex-1 h-full overflow-hidden"><McpPage /></div>}
               {view === 'dashboard' && <Dashboard />}
               {/* Plugin page: keep the opened iframe when switching views (hidden with CSS) */}
               <PluginPagesHost />
@@ -2039,7 +2044,7 @@ export default function App() {
           open
           onOpenChange={(next) => { if (!next) hideErpPermissionDialog(); }}
           size="sm"
-          className={theme === 'light' ? 'border-red-200 bg-white shadow-gray-400/30' : 'border-border bg-popover shadow-black/60'}
+          className={theme === 'light' ? 'border-red-200 bg-popover shadow-gray-400/30' : 'border-border bg-popover shadow-black/60'}
         >
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <div className={`px-5 py-4 border-b ${theme === 'light' ? 'border-red-100 bg-red-50/80' : 'border-border bg-red-500/10'}`}>
@@ -2106,6 +2111,9 @@ export default function App() {
 
       {/* New message notification inside the app (top right corner, below the title bar) */}
       <InAppMessageToasts belowFriendRequest={friendRequestQueue.length > 0} />
+
+      {/* AI agent (MCP) send approvals: cards at the top right of every page (nothing on employee machines or old builds) */}
+      <McpApprovalCards belowFriendRequest={friendRequestQueue.length > 0} />
 
       {/* Ship Nhanh center popup (top-bar button, chat card "Chi tiết") */}
       <ShipCenterPopup />

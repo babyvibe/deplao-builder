@@ -47,8 +47,24 @@ function cameraErrorText(name: string): string {
     return tr('Không mở được camera');
 }
 
+/** A call that could not start: the Boss machine's own failures (employee) first, then what Zalo answered. */
+function refusedText(view: ZaloCallView): string | null {
+    switch (view.refusal) {
+        case 'host_offline': return tr('Tài khoản Zalo này đang mất kết nối trên máy Boss');
+        case 'host_unreachable': return tr('Không kết nối tới máy Boss để gọi');
+        case 'host_refused': return tr('Máy Boss không nhận lệnh gọi');
+        case 'no_response': return tr('Zalo không phản hồi. Kiểm tra mạng rồi gọi lại');
+        case 'no_relay': return tr('Zalo chưa mở được cuộc gọi tới người này. Thử gọi lại sau');
+        default: return null;
+    }
+}
+
 function endText(view: ZaloCallView, micError: string | null): string {
     const reason: ZaloCallEndReason | null = view.endReason;
+    if (reason === 'call_refused' || reason === 'request_refused') {
+        const text = refusedText(view);
+        if (text) return text;
+    }
     switch (reason) {
         case 'hangup': return tr('Đã kết thúc cuộc gọi');
         case 'peer_hangup': return tr('Bên kia đã kết thúc cuộc gọi');

@@ -1,6 +1,6 @@
 {
   "name": "Deplao",
-  "version": "26.12.4",
+  "version": "26.12.5",
   "description": "Phần mềm desktop quản lý Zalo, Facebook & Telegram cá nhân Đa tài khoản tích hợp CRM, ERP, POS, Workflow và AI Assistant giúp đội nhóm bán hàng, chăm sóc khách hàng và marketing trên Zalo vận hành tập trung trong một ứng dụng duy nhất.",
   "main": "dist-electron/electron/bootstrap.js",
   "scripts": {
@@ -18,6 +18,7 @@
   "homepage": "https://deplaoapp.com",
   "license": "SEE LICENSE IN LICENSE",
   "dependencies": {
+    "@modelcontextprotocol/server": "2.6.0",
     "@ngrok/ngrok": "^1.7.0",
     "axios": "^1.7.8",
     "axios-cookiejar-support": "^5.0.3",
@@ -33,6 +34,7 @@
     "googleapis": "^171.4.0",
     "https-proxy-agent": "^9.0.0",
     "image-size": "^2.0.2",
+    "jsonc-parser": "^3.3.1",
     "jsonwebtoken": "^9.0.3",
     "localtunnel": "^2.0.2",
     "lottie-web": "^5.13.0",
@@ -58,9 +60,11 @@
     "uuid": "^13.0.0",
     "xlsx": "^0.18.5",
     "xz-decompress": "^0.2.3",
-    "zca-js": "^2.4.0"
+    "zca-js": "^2.4.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "2.6.0",
     "@types/bcryptjs": "^2.4.6",
     "@types/better-sqlite3": "^7.6.13",
     "@types/jest": "^29.5.14",
@@ -125,6 +129,13 @@
         "filter": [
           "deplao-instagram-bridge",
           "deplao-instagram-bridge.exe"
+        ]
+      },
+      {
+        "from": "resources/mcp/",
+        "to": "mcp/",
+        "filter": [
+          "deplao-mcp.cjs"
         ]
       },
       {

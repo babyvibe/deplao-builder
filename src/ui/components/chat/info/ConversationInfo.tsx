@@ -21,7 +21,7 @@ import { getCapability, channelSupports, type Channel } from '../../../../config
 import { CHANNEL, isZalo as isZaloCh, isNonZalo, isFacebook, isTelegram as isTelegramCh, resolveChannel } from '@/lib/channels/channelHelper';
 import { syncFacebookMute } from '@/lib/chat/facebook/facebookThreadSync';
 import { fetchContactInfo } from '@/hooks/chat/useZaloEvents';
-import { BellIcon, BellOffIcon, CloudIcon, GiftIcon, PhoneIcon, PushPinIcon, UserIcon, UsersIcon } from '@/components/common/icons';
+import { BellIcon, BellOffIcon, CloudIcon, GiftIcon, MarsIcon, PhoneIcon, PushPinIcon, UserIcon, UsersIcon, VenusIcon } from '@/components/common/icons';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
 import ZaloPresenceLine from '../zalo/presence/ZaloPresenceLine';
 import ZaloAutoDeleteSection from '../zalo/ZaloAutoDeleteSection';
@@ -948,8 +948,8 @@ function ContactInfoRow({ icon, label, value, placeholder, editing, editValue, o
             >
               {value ? (
                 <span className={`pv-name text-sm ${isClickable ? 'text-blue-400 hover:text-blue-300 cursor-pointer' : 'text-foreground'}`}>
-                  {isClickable && value === 'Nam' && '♂ '}
-                  {isClickable && value === 'Nữ' && '♀ '}
+                  {isClickable && value === 'Nam' && <MarsIcon className="size-3.5 inline-block align-[-0.125em] mr-1" />}
+                  {isClickable && value === 'Nữ' && <VenusIcon className="size-3.5 inline-block align-[-0.125em] mr-1" />}
                   {value}
                 </span>
               ) : (
@@ -998,8 +998,8 @@ function GenderPickerPopup({ current, onSelect, onClose }: {
 
   const OPTIONS = [
     { value: null, label: tr('Không xác định') },
-    { value: 0, label: tr('♂ Nam') },
-    { value: 1, label: tr('♀ Nữ') },
+    { value: 0, label: tr('Nam') },
+    { value: 1, label: tr('Nữ') },
   ];
 
   return (

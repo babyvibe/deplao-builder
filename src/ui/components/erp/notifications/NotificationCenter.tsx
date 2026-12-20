@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useErpNotificationStore } from '@/store/erp/erpNotificationStore';
 import { useErpReminderAttention } from '@/store/erp/erpReminderAttentionStore';
 import { hasLinkedConversation, openLinkedConversation } from '@/lib/erp/erpLinkedConversation';
+import { erpEventTitle } from '@/lib/erp/erpReminder';
 import type { ErpNotification } from '../../../../models/erp';
 import { useCurrentEmployeeId, useErpPermissions } from '@/hooks/erp/useErpContext';
 import { useUpdateStore } from '@/store/app/updateStore';
@@ -230,9 +231,9 @@ function NotificationList({ onClose, onOpenSettings, tab, onTabChange }: Pick<Pr
                     {!!n.read && <span className="mt-1 w-1.5 h-1.5 flex-shrink-0" />}
                     <div className="flex-1 min-w-0">
                       <div className={`text-xs font-medium truncate ${n.type === 'event_reminder' && !n.read ? 'text-amber-500' : 'text-foreground'}`}>
-                        {n.type === 'event_reminder' ? `⏰ ${n.title}` : n.title}
+                        {n.title}
                       </div>
-                      {n.body && <div className="text-11 text-muted-foreground truncate">{n.body}</div>}
+                      {n.body && <div className="text-11 text-muted-foreground truncate">{n.type === 'event_reminder' ? erpEventTitle(n.body) : n.body}</div>}
                       <div className="text-10 text-muted-foreground mt-0.5">{formatTime(n.created_at)}</div>
                     </div>
                     <div className="flex items-center gap-0.5 flex-shrink-0">

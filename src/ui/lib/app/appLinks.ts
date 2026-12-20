@@ -22,6 +22,9 @@ export const SUPPORT_TELEGRAM_URL = 'https://t.me/babyvibe9';
 /** Deplao user community on Telegram (questions, help when something goes wrong). */
 export const COMMUNITY_TELEGRAM_URL = 'https://t.me/DeplaoCommunity';
 
+/** User guide on the Deplao website ("Hướng dẫn sử dụng" in the Tools menu and in the top bar ⋯ menu). */
+export const USER_GUIDE_URL = 'https://deplaoapp.com/docs';
+
 /** One GitHub issue (a known problem a guide points to). */
 export function githubIssueUrl(issue: number): string {
   return `${GITHUB_ISSUES_URL}/${issue}`;

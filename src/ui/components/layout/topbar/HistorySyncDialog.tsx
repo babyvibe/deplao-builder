@@ -13,7 +13,7 @@ import { useAppStore } from '@/store/app/appStore';
 import { useHistorySyncStore } from '@/store/chat/historySyncStore';
 import type { AccountInfo } from '@/store/accounts/accountStore';
 import { Spinner } from '@/components/common/PageLoading';
-import { AlertIcon, HistoryIcon } from '@/components/common/icons';
+import { AlertIcon, HistoryIcon, PauseIcon } from '@/components/common/icons';
 import AccountSelect from '@/components/common/accounts/AccountSelect';
 import {
   type RangePreset, SyncRangePicker, WEEK_DAYS, describeRange, resolveRange, startOfDaysAgo, toDateInput,
@@ -269,7 +269,7 @@ export default function HistorySyncDialog({ accountId, accounts, onAccountChange
               )}
               {pausedMs > 0 && (
                 <p className="mt-1 text-13 text-muted-foreground">
-                  {trx('⏸ {{v1}} · còn {{v2}}', { v1: pauseText(status.pauseReason, copy.slowdown), v2: fmtCountdown(pausedMs) })}
+                  <PauseIcon className="size-3.5 inline-block align-[-0.125em] mr-1" />{trx('{{v1}} · còn {{v2}}', { v1: pauseText(status.pauseReason, copy.slowdown), v2: fmtCountdown(pausedMs) })}
                 </p>
               )}
             </div>
