@@ -2,6 +2,7 @@ import EventBroadcaster from '../event/EventBroadcaster';
 import DatabaseService from '../database/DatabaseService';
 import ConnectionManager from '../../utils/connection/ConnectionManager';
 import AccountSendQueue from './AccountSendQueue';
+import { sendInChatOrder } from './botSendQueue';
 import { recipientGapRangeMs } from './recipientPacing';
 import { FacebookService } from '../facebook/FacebookService';
 import { FacebookSendService } from '../facebook/send/FacebookSendService';
@@ -10,6 +11,7 @@ import Logger from '../../utils/Logger';
 import IntegrationRegistry from '../integrations/IntegrationRegistry';
 import * as TelegramUser from '../telegram/TelegramUserListener';
 import * as TelegramBot from '../telegram/bot/TelegramBotChannelService';
+import * as TelegramBotGroups from '../telegram/bot/telegramBotGroups';
 import axios from 'axios';
 import { v4 as uuidv4 } from 'uuid';
 import * as cron from 'node-cron';
@@ -31,6 +33,7 @@ import {
 import { posLookupNode, posLookupQuery, refusedPosLookup, vietnamLocalPhone } from './posLookupGuard';
 import { retiredIntegrationOfNode, retiredStepMessage } from '../../shared/integrations/retiredIntegrations';
 import { evaluateCondition, isBotCommandText, looseText, matchCategory, parseBotCommand, sheetRowsFromConfig, workflowLocale } from './workflowText';
+import { botTriggerCommands, matchesBotKeywords, messageTriggerTakesCommands } from '../../shared/workflow/botCommands';
 import { MAX_LOOP_ITERATIONS_PER_RUN, forEachBodyNodeIds, forEachItemLimit, forEachVariableName, parseForEachList } from './forEachLoop';
 import { paymentFromEvent } from '../integrations/paymentWebhook';
 import { markConversationUnread } from '../chat/unread/markedUnread';
@@ -38,6 +41,30 @@ import { matchesPosWebhookTrigger } from '../integrations/posWebhook';
 import { sameZaloReactionMeaning, zaloReactionEventFields } from '../../shared/zalo/zaloReactions';
 import { tr } from '../../shared/i18n';
 import { isLocalMediaUrl, localMediaUrlToPath } from '../../shared/media/localMediaUrl';
+import { forwardFileType } from '../../shared/chat/forwardFileType';
+import {
+  forwardFileIndexes, forwardFileKind, forwardFiles, forwardWords, isPinOrContact, isViewOnce, zaloStickerId,
+  type ForwardFile, type ForwardFileKind, type ForwardRow,
+} from './forwardSource';
+
+// Loaded on first use: only the forward step sends to these two channels from here (their own steps live in ./families)
+const whatsAppSend = () => require('../whatsapp/send') as typeof import('../whatsapp/send');
+const instagramSend = () => require('../instagram/send') as typeof import('../instagram/send');
+
+/** Channels that can forward a message themselves, inside one account. */
+const NATIVE_FORWARD_CHANNELS = new Set<string>([CHANNEL.FACEBOOK, CHANNEL.TELEGRAM_USER, CHANNEL.TELEGRAM_BOT, CHANNEL.WHATSAPP]);
+
+/** The message a forward step sends again. */
+interface ForwardSource {
+  /** Stored row (or what the trigger carries); null = not found. */
+  row: ForwardRow | null;
+  /** Kind of file it holds; '' = words only. */
+  kind: ForwardFileKind | '';
+  /** Its files on this machine: all of them, or none. */
+  files: ForwardFile[];
+  /** Why there is no row or no file, when the reason is known. */
+  error: string;
+}
 
 // Workflow versions before reaction keys were introduced stored the six picker
 // options as numbers. Keep those workflows executable while sending the icon
@@ -149,6 +176,8 @@ export interface WorkflowNodeFamily {
   matchesTrigger?: (triggerType: string, cfg: Record<string, any>, data: any) => boolean;
   /** $trigger.* of the family's trigger events; absent = the event as it is. */
   flattenTrigger?: (triggerType: string, data: any) => Record<string, any>;
+  /** Phone number the channel itself knows for a sender ('' = unknown): $trigger.fromPhone when the contact has none saved. */
+  senderPhone?: (accountId: string, senderId: string) => string;
   /** Runs the family's nodes; absent = handled by the built-in switch of WorkflowEngineService. */
   execute?: (node: WorkflowNode, cfg: Record<string, any>, ctx: WorkflowExecutionContext, wf: Workflow) => Promise<Record<string, any>>;
 }
@@ -363,20 +392,6 @@ function outboundText(cfg: Record<string, any>): string {
 type SendTally = { sent: number; failed: number; lastMsgId: string; lastError: string };
 const newSendTally = (): SendTally => ({ sent: 0, failed: 0, lastMsgId: '', lastError: '' });
 
-/** Zalo message types that carry a downloadable file (forwarding re-sends the local copy). */
-function isZaloMediaType(msgType: string): boolean {
-  return /^(chat\.(photo|video\.msg|video|voice|gif|doodle)|share\.file)$/i.test(String(msgType || '').trim());
-}
-
-/** Readable text of a Zalo link card ({ title, href, … }): its address, so forwarding never sends attachment JSON. */
-function zaloLinkText(raw: unknown): string {
-  let obj: any = raw;
-  if (typeof raw === 'string') {
-    try { obj = JSON.parse(raw); } catch { return ''; }
-  }
-  return obj && typeof obj === 'object' ? String(obj.href || '').trim() : '';
-}
-
 class WorkflowEngineService {
   private static instance: WorkflowEngineService;
   private workflows: Map<string, Workflow> = new Map();
@@ -393,6 +408,8 @@ class WorkflowEngineService {
   private recentMessages: Map<string, number> = new Map();
   /** senderRole - looked-up Zalo group role, key = zaloId:groupId (failed = error, short-lived memory) */
   private groupRoleCache: Map<string, ZaloGroupRoles & { at: number; failed?: boolean }> = new Map();
+  /** How long a forward step waits for the file of a message that has just arrived. */
+  private forwardWaitMs = 30_000;
   /** senderRole - getGroupInfo in progress, merges lookups with the same key */
   private groupRoleInflight: Map<string, Promise<ZaloGroupRoles | null>> = new Map();
 
@@ -799,6 +816,8 @@ class WorkflowEngineService {
   private triggerMessageOnce(triggerType: string, data: any): void {
     // Flagged by the ingress: already stored, so the workflows had it when it was first stored (maybe before a restart)
     if (data?.message?._repeat === true) return;
+    // Forwarded by a workflow: one that also takes the account's own messages would forward its own copy again and again
+    if (data?.message?._fromWorkflow === true) return;
     this.triggerWorkflows(triggerType, data, undefined, this.messageEventRef(triggerType, data));
   }
 
@@ -1481,8 +1500,7 @@ class WorkflowEngineService {
       if (!isThreadAllowed(cfg.includeThreadIds, cfg.excludeThreadIds, envelope.threadId || data.threadId || msg.idTo)) return false;
       if (triggerNode.type === 'tgbot.trigger.command') {
         const command = content.trim().split(/\s+/)[0].replace(/@[^\s]+$/, '').replace(/^\//, '').toLowerCase();
-        const commands = [cfg.command, ...String(cfg.aliases || '').split(',')]
-          .map((item: string) => item.trim().replace(/^\//, '').toLowerCase()).filter(Boolean);
+        const commands = botTriggerCommands(cfg);
         if (commands.length && !commands.includes(command)) return false;
         if (cfg.argumentContains && !content.trim().split(/\s+/).slice(1).join(' ').toLowerCase().includes(String(cfg.argumentContains).toLowerCase())) return false;
         const allowed = String(cfg.authorizedUsers || '').split(',').map((item: string) => item.trim()).filter(Boolean);
@@ -1491,19 +1509,8 @@ class WorkflowEngineService {
       if (triggerNode.type === 'tgbot.trigger.message') {
         if (cfg.fromId && String(cfg.fromId) !== String(msg.uidFrom || data.fromId || '')) return false;
         if (cfg.messageTypes && cfg.messageTypes !== 'all' && String(msg.msgType || data.msgType || 'text') !== cfg.messageTypes) return false;
-        const keywords = String(cfg.keyword ?? '').split(',').map((item: string) => item.trim().toLowerCase()).filter(Boolean);
-        // /commands belong to "Khi user gửi lệnh cho Bot": answering them here too gave customers two replies. A keyword
-        // that itself starts with "/" (or the option turned off) still lets this trigger take commands.
-        if (isBotCommandText(content) && cfg.ignoreCommands !== false && !keywords.some((item: string) => item.startsWith('/'))) return false;
-        if (keywords.length) {
-          const normalized = content.toLowerCase();
-          const mode = cfg.keywordMode || 'contains_any';
-          const matched = mode === 'contains_all' ? keywords.every((item: string) => normalized.includes(item))
-            : mode === 'exact' ? keywords.some((item: string) => normalized === item)
-            : mode === 'starts_with' ? keywords.some((item: string) => normalized.startsWith(item))
-            : keywords.some((item: string) => normalized.includes(item));
-          if (!matched) return false;
-        }
+        if (isBotCommandText(content) && !messageTriggerTakesCommands(cfg)) return false;
+        if (!matchesBotKeywords(cfg, content)) return false;
       }
     }
 
@@ -2014,7 +2021,10 @@ class WorkflowEngineService {
   private flattenTriggerData(data: any, triggerType: string): Record<string, any> {
     if (!data) return {};
     const triggerFamily = workflowNodeFamilyOf(triggerType);
-    if (triggerFamily?.flattenTrigger) return triggerFamily.flattenTrigger(triggerType, data);
+    if (triggerFamily?.flattenTrigger) {
+      const flat = triggerFamily.flattenTrigger(triggerType, data);
+      return { ...flat, fromPhone: flat.fromPhone || this.getSavedContactPhone(flat.accountId, flat.fromId, triggerFamily.senderPhone) };
+    }
     if (triggerType === 'trigger.message' || triggerType.startsWith('event:message')) {
       // data = { zaloId, message } where message is zca-js UserMessage | GroupMessage:
       //   { type: 0|1 (ThreadType), data: TMessage, threadId: string, isSelf: boolean }
@@ -2219,6 +2229,7 @@ class WorkflowEngineService {
         fromId: fbFromId,
         // Facebook events carry no sender name: the saved contact name (alias first), as shown in the chat list
         fromName: data.fromName || msg.senderName || this.getSavedContactName(data.fbAccountId, fbFromId),
+        fromPhone: data.fromPhone || msg.fromPhone || this.getSavedContactPhone(data.fbAccountId, fbFromId),
         content: msg.body || '',
         body: msg.body || '',
         attachments: msg.attachments || null,
@@ -2251,6 +2262,7 @@ class WorkflowEngineService {
         threadId: data.chatId || envelope.threadId || data.threadId || msg.idTo || '',
         fromId: data.fromId || msg.uidFrom || '',
         fromName: data.fromName || msg.dName || '',
+        fromPhone: data.fromPhone || msg.fromPhone || this.getSavedContactPhone(data.accountId || data.zaloId, data.fromId || msg.uidFrom),
         content,
         body: content,
         messageId: data.messageId || msg.msgId || '',
@@ -2302,7 +2314,8 @@ class WorkflowEngineService {
         fromId,
         fromName:   msg.fromName || msg.senderName || msg.dName || data.fromName || '',
         ...(triggerType === 'tg.trigger.message'
-          ? { fromPhone: data.fromPhone || msg.fromPhone || this.getSavedContactPhone(accountId, fromId, true) }
+          ? { fromPhone: data.fromPhone || msg.fromPhone || this.getSavedContactPhone(accountId, fromId,
+            (owner, id) => DatabaseService.getInstance().getTelegramPeer(owner, id)?.phone) }
           : {}),
         content,
         body:       content,
@@ -2321,11 +2334,6 @@ class WorkflowEngineService {
     return { ...data };
   }
 
-  /**
-   * {{ $trigger.fromPhone }}: the sender's saved phone number, contacts.phone (Zalo friends with a number, numbers entered in Conversation info /
-   * CRM); Telegram adds the number from telegram_peers (contacts that shared their number). Missing → '' and POS lookup nodes
-   * that use this variable will not look up (posLookupGuard).
-   */
   /** {{ $trigger.fromName }} for channels whose events carry no name (Facebook): the contact's alias, else its display name. */
   private getSavedContactName(accountId: unknown, contactId: unknown): string {
     const owner = String(accountId ?? '').trim();
@@ -2339,15 +2347,17 @@ class WorkflowEngineService {
     }
   }
 
-  private getSavedContactPhone(accountId: unknown, contactId: unknown, telegram = false): string {
+  /**
+   * {{ $trigger.fromPhone }}: the sender's saved phone number, contacts.phone (numbers entered in Conversation info / CRM, Zalo friends with a
+   * number, WhatsApp), else the one the channel knows by itself (`knownByChannel`: Telegram contacts that shared their number, the WhatsApp
+   * number behind a hidden id). Missing → '' and POS lookup nodes that use this variable will not look up (posLookupGuard).
+   */
+  private getSavedContactPhone(accountId: unknown, contactId: unknown, knownByChannel?: (accountId: string, contactId: string) => unknown): string {
     const owner = String(accountId ?? '').trim();
     const id = String(contactId ?? '').trim();
     if (!owner || !id) return '';
     try {
-      const db = DatabaseService.getInstance();
-      const saved = vietnamLocalPhone(db.getContactById(owner, id)?.phone);
-      if (saved || !telegram) return saved;
-      return vietnamLocalPhone(db.getTelegramPeer(owner, id)?.phone);
+      return vietnamLocalPhone(DatabaseService.getInstance().getContactById(owner, id)?.phone) || vietnamLocalPhone(knownByChannel?.(owner, id));
     } catch {
       return '';
     }
@@ -2437,46 +2447,50 @@ class WorkflowEngineService {
         if (!sourceAccountId || !sourceChannel) throw new Error('[action.forwardCrossChannel] source account/channel required');
         if (!targetAccountId || !targetChannel || !targetChatId) throw new Error('[action.forwardCrossChannel] target channel, account and chat required');
 
-        let sourceMessage: any = null;
-        if (messageId) {
-          try { sourceMessage = DatabaseService.getInstance().getMessageById(sourceAccountId, messageId); } catch {}
-        }
-        // Media is persisted first, but its local download completes asynchronously.
-        // Do not silently downgrade a just-arrived image/video/file to its caption.
-        if (messageId && !this.getForwardMediaPath(sourceMessage) && this.isForwardMedia(sourceMessage, ctx.trigger)) {
-          sourceMessage = await this.waitForForwardMedia(sourceAccountId, messageId, sourceMessage);
-        }
-
-        const text = this.getForwardText(sourceMessage?.content ?? ctx.trigger?.content ?? '');
-        const mediaPath = this.getForwardMediaPath(sourceMessage);
-        const mediaType = String(sourceMessage?.msg_type || sourceMessage?.type || ctx.trigger?.msgType || '');
+        const sourceChatId = String(cfg.sourceChatId || ctx.trigger?.chatId || ctx.trigger?.threadId || '');
+        const source = await this.loadForwardSource({
+          channel: sourceChannel, accountId: sourceAccountId, chatId: sourceChatId, messageId, trigger: ctx.trigger,
+        });
+        const { files, kind } = source;
+        const text = forwardWords(source.row, targetChannel);
+        const stickerId = zaloStickerId(source.row);
         const targetThreadType = this.resolveForwardTargetThreadType(targetChannel, cfg);
-        const sourceIsMedia = this.isForwardMedia(sourceMessage, ctx.trigger);
-        let nativeForwarded = false;
-
-        if (mediaPath) {
-          const mediaResult = await this.sendForwardMedia(targetChannel, targetAccountId, targetChatId, mediaPath, mediaType, targetThreadType);
-          if (!mediaResult.success) throw new Error(mediaResult.error || tr('Không gửi được media chuyển tiếp'));
-        } else if (messageId && sourceChannel === targetChannel && sourceAccountId === targetAccountId && (sourceIsMedia || !text)) {
-          const sourceChatId = String(cfg.sourceChatId || ctx.trigger?.chatId || ctx.trigger?.threadId || sourceMessage?.thread_id || '');
-          if (!sourceChatId) throw new Error('[action.forwardCrossChannel] sourceChatId required for native forward');
-          const nativeResult = await this.forwardNativeMessage(sourceChannel, sourceAccountId, sourceChatId, targetChatId, messageId, sourceMessage);
-          if (!nativeResult.success) throw new Error(nativeResult.error || tr('Không thể chuyển tiếp tin gốc'));
-          nativeForwarded = true;
-        } else if (sourceIsMedia) {
-          throw new Error(tr('Tệp nguồn chưa tải xong trong 30 giây; không thể chuyển sang kênh hoặc tài khoản khác'));
-        } else if (!text) {
-          throw new Error(tr('Tin nguồn không có nội dung để chuyển tiếp'));
-        }
+        const sameAccount = !!messageId && sourceChannel === targetChannel && sourceAccountId === targetAccountId;
+        // Inside one account the channel forwards what cannot be sent again: a file that is not here, a message without words,
+        // a WhatsApp map pin or contact card (as text only its words would arrive)
+        const native = sameAccount && !files.length && NATIVE_FORWARD_CHANNELS.has(sourceChannel)
+          && (!!kind || !text || (sourceChannel === CHANNEL.WHATSAPP && isPinOrContact(source.row)));
 
         // Captions and the optional compose text deliberately travel as separate
         // messages, matching the chat forward modal and never replacing media.
-        const texts = [nativeForwarded ? '' : text, String(cfg.companionText || '')].map(value => value.trim()).filter(Boolean);
+        const texts = [native ? '' : text, String(cfg.companionText || '')].map(value => value.trim()).filter(Boolean);
+        // Checked before anything goes out: a text Instagram refuses (too long) must not leave the photo sent alone
+        if (targetChannel === CHANNEL.INSTAGRAM) texts.forEach(item => instagramSend().checkText(item));
+
+        if (files.length) {
+          const mediaResult = await this.sendForwardFiles(targetChannel, targetAccountId, targetChatId, files, targetThreadType);
+          if (!mediaResult.success) throw new Error(mediaResult.error || tr('Không gửi được media chuyển tiếp'));
+        } else if (stickerId) {
+          if (targetChannel !== CHANNEL.ZALO) throw new Error(tr('Sticker Zalo chỉ chuyển tiếp được sang Zalo'));
+          await this.sendForwardSticker(targetAccountId, targetChatId, stickerId, targetThreadType ?? 0);
+        } else if (native) {
+          if (!sourceChatId) throw new Error('[action.forwardCrossChannel] sourceChatId required for native forward');
+          const nativeResult = await this.forwardNativeMessage(sourceChannel, sourceAccountId, sourceChatId, targetChatId, messageId);
+          if (!nativeResult.success) throw new Error(nativeResult.error || tr('Không thể chuyển tiếp tin gốc'));
+        } else if (kind) {
+          throw new Error(source.error || tr('Tệp nguồn chưa tải xong trong 30 giây; không thể chuyển sang kênh hoặc tài khoản khác'));
+        } else if (!text) {
+          throw new Error(source.error || tr('Tin nguồn không có nội dung để chuyển tiếp'));
+        }
+
         for (const item of texts) {
           const result = await this.sendForwardText(targetChannel, targetAccountId, targetChatId, item, targetThreadType);
           if (!result.success) throw new Error(result.error || tr('Không gửi được nội dung chuyển tiếp'));
         }
-        return { success: true, sourceAccountId, targetAccountId, targetChannel, mediaSent: !!mediaPath || nativeForwarded, textMessagesSent: texts.length };
+        return {
+          success: true, sourceAccountId, targetAccountId, targetChannel,
+          mediaSent: files.length > 0 || stickerId > 0 || native, textMessagesSent: texts.length,
+        };
       }
 
       // ── Zalo Actions ─────────────────────────────────────────────────────
@@ -2829,33 +2843,27 @@ class WorkflowEngineService {
         const msgId = String(cfg.msgId || ctx.trigger?.msgId || '');
         const accountId = ctx.trigger?.zaloId || ctx.pageId;
 
-        // The original message from the DB (same source as "Chuyển tiếp đa kênh"): media is downloaded asynchronously, so a
-        // just-received photo / video / file waits for its local copy instead of going out as the raw attachment JSON.
-        let stored: any = null;
-        if (msgId && accountId) {
-          try { stored = DatabaseService.getInstance().getMessageById(accountId, msgId); } catch {}
-        }
-        const storedType = String(stored?.msg_type || ctx.trigger?.msgType || '');
-        const isMedia = this.isForwardMedia(stored, ctx.trigger) || isZaloMediaType(storedType);
-        if (msgId && isMedia && !this.getForwardMediaPath(stored)) stored = await this.waitForForwardMedia(accountId, msgId, stored);
-        const mediaPath = this.getForwardMediaPath(stored);
+        // The original message, read like "Chuyển tiếp đa kênh": its files from this machine (a just-received one is waited for)
+        // and its words, never the raw JSON of an attachment
+        const source = await this.loadForwardSource({ channel: CHANNEL.ZALO, accountId, chatId: '', messageId: msgId, trigger: ctx.trigger });
+        const message = String(cfg.message || '').trim() || forwardWords(source.row, CHANNEL.ZALO);
+        const stickerId = zaloStickerId(source.row);
 
-        // Text: what the node sets, otherwise the readable text of the message (link card → its address, never raw JSON)
-        const rawContent = stored?.content ?? ctx.trigger?.content ?? '';
-        const message = String(cfg.message || '').trim() || this.getForwardText(rawContent) || zaloLinkText(rawContent);
-
-        if (mediaPath) {
+        if (source.files.length) {
           // Media + text (caption) in one call, as in chat forwarding
-          await api.sendMessage({ msg: message, attachments: [mediaPath] }, threadId, threadType);
-        } else if (isMedia) {
-          throw new Error(tr('Tệp nguồn chưa tải xong trong 30 giây; không thể chuyển tiếp'));
+          await api.sendMessage({ msg: message, attachments: source.files.map(file => file.path) }, threadId, threadType);
+        } else if (source.kind) {
+          throw new Error(source.error || tr('Tệp nguồn chưa tải xong trong 30 giây; không thể chuyển tiếp'));
+        } else if (stickerId) {
+          await this.sendForwardSticker(ctx.pageId, threadId, stickerId, threadType);
+          if (message) await api.sendMessage({ msg: message, attachments: [] }, threadId, threadType);
         } else if (message) {
           await api.sendMessage({ msg: message, attachments: [] }, threadId, threadType);
         } else {
-          throw new Error(tr('Tin nguồn không có nội dung để chuyển tiếp'));
+          throw new Error(source.error || tr('Tin nguồn không có nội dung để chuyển tiếp'));
         }
 
-        return { success: true, msgId, mediaSent: !!mediaPath };
+        return { success: true, msgId, mediaSent: source.files.length > 0 || stickerId > 0 };
       }
 
       case 'zalo.createPoll': {
@@ -3790,33 +3798,33 @@ class WorkflowEngineService {
         const accountId = this.resolveFBAccountId(rawAccountId);
         const threadId = String(cfg.targetThreadId || '').trim();
         if (!threadId) throw new Error(tr('[fb.action.forward] Chưa chọn hội thoại nhận'));
-        // The message picked in the node (or the trigger message), read from the DB like "Chuyển tiếp đa kênh": its media is
-        // re-sent from the local copy and its text is the readable caption, never attachment JSON
+        // The message picked in the node (or the trigger message), read like "Chuyển tiếp đa kênh": its files are sent again from
+        // this machine and its text is what the person wrote, never attachment JSON or the label of a file
         const messageId = String(cfg.messageId || ctx.trigger?.messageId || '').trim();
-        let stored: any = null;
-        if (messageId) {
-          try { stored = DatabaseService.getInstance().getMessageById(accountId, messageId); } catch {}
-        }
-        const sameAsTrigger = !messageId || messageId === String(ctx.trigger?.messageId || '');
-        const triggerForMedia = sameAsTrigger ? ctx.trigger : undefined;
-        const isMedia = this.isForwardMedia(stored, triggerForMedia);
-        if (messageId && isMedia && !this.getForwardMediaPath(stored)) stored = await this.waitForForwardMedia(accountId, messageId, stored);
-        const mediaPath = this.getForwardMediaPath(stored);
-        const text = String(cfg.message || '').trim()
-          || this.getForwardText(stored?.content ?? (sameAsTrigger ? ctx.trigger?.content : '') ?? '');
+        const source = await this.loadForwardSource({
+          channel: CHANNEL.FACEBOOK, accountId, chatId: String(ctx.trigger?.threadId || ''), messageId, trigger: ctx.trigger,
+        });
+        const text = String(cfg.message || '').trim() || forwardWords(source.row, CHANNEL.FACEBOOK);
 
-        const result = mediaPath
-          ? await FacebookSendService.sendAttachment({ accountId, threadId, filePath: mediaPath, body: text || undefined })
-          : isMedia
-            ? { success: false, error: tr('Tệp nguồn chưa tải xong trong 30 giây; không thể chuyển tiếp') }
-            : text
-              ? await FacebookSendService.sendTextMessage({ accountId, threadId, body: text })
-              : { success: false, error: tr('Tin nguồn không có nội dung để chuyển tiếp') };
+        let result: any;
+        if (source.files.length) {
+          // The text goes with the first file; a Messenger message can hold several photos
+          for (const [index, file] of source.files.entries()) {
+            result = await FacebookSendService.sendAttachment({ accountId, threadId, filePath: file.path, body: index === 0 ? text || undefined : undefined });
+            if (!result?.success) break;
+          }
+        } else if (source.kind) {
+          result = { success: false, error: source.error || tr('Tệp nguồn chưa tải xong trong 30 giây; không thể chuyển tiếp') };
+        } else if (text) {
+          result = await FacebookSendService.sendTextMessage({ accountId, threadId, body: text });
+        } else {
+          result = { success: false, error: source.error || tr('Tin nguồn không có nội dung để chuyển tiếp') };
+        }
         this.assertFacebookActionSucceeded(tr('gửi lại nội dung'), result);
         return {
           success: result.success,
-          messageId: (result as any).messageId,
-          mediaSent: !!mediaPath,
+          messageId: result.messageId,
+          mediaSent: source.files.length > 0,
         };
       }
 
@@ -4233,12 +4241,12 @@ class WorkflowEngineService {
 
         const TelegramBotChannel = require('../telegram/bot/TelegramBotChannelService');
         const replyMarkup = this.buildTelegramBotReplyMarkup(cfg.keyboard);
-        const result = await TelegramBotChannel.sendMessage({
+        const result: any = await sendInChatOrder(botAccountId, chatId, () => TelegramBotChannel.sendMessage({
           accountId: botAccountId,
           chatId,
           text,
           replyMarkup,
-        });
+        }));
         return { success: result?.success, messageId: result?.messageId, error: result?.error, contentSource: resolvedMessage.source };
       }
 
@@ -4250,7 +4258,7 @@ class WorkflowEngineService {
         const photoPath = cfg.photoPath || cfg.url;
         if (!photoPath) throw new Error('[tgbot.action.sendPhoto] photoPath required');
 
-        const result = await TelegramBot.sendPhoto(botAccountId, chatId, photoPath, cfg.caption || '');
+        const result = await sendInChatOrder(botAccountId, chatId, () => TelegramBot.sendPhoto(botAccountId, chatId, photoPath, cfg.caption || ''));
         return { success: result?.success, messageId: result?.messageId };
       }
 
@@ -4259,7 +4267,7 @@ class WorkflowEngineService {
         const chatId = cfg.chatId || ctx.trigger?.chatId;
         const videoPath = cfg.videoPath || cfg.url;
         if (!botAccountId || !chatId || !videoPath) throw new Error('[tgbot.action.sendVideo] accountId, chatId and videoPath required');
-        const result = await TelegramBot.sendVideo(botAccountId, chatId, videoPath, cfg.caption || '');
+        const result = await sendInChatOrder(botAccountId, chatId, () => TelegramBot.sendVideo(botAccountId, chatId, videoPath, cfg.caption || ''));
         return { success: result.success, messageId: result.messageId, error: result.error };
       }
 
@@ -4267,7 +4275,7 @@ class WorkflowEngineService {
         const botAccountId = cfg.accountId || ctx.trigger?.accountId || ctx.pageId;
         const chatId = cfg.chatId || ctx.trigger?.chatId;
         if (!botAccountId || !chatId || !cfg.filePath) throw new Error('[tgbot.action.sendFile] accountId, chatId and filePath required');
-        const result = await TelegramBot.sendDocument(botAccountId, chatId, cfg.filePath, cfg.caption || '');
+        const result = await sendInChatOrder(botAccountId, chatId, () => TelegramBot.sendDocument(botAccountId, chatId, cfg.filePath, cfg.caption || ''));
         return { success: result.success, messageId: result.messageId, error: result.error };
       }
 
@@ -4275,7 +4283,7 @@ class WorkflowEngineService {
         const botAccountId = cfg.accountId || ctx.trigger?.accountId || ctx.pageId;
         const chatId = cfg.chatId || ctx.trigger?.chatId;
         if (!botAccountId || !chatId || !cfg.stickerPath) throw new Error('[tgbot.action.sendSticker] accountId, chatId and stickerPath required');
-        const result = await TelegramBot.sendSticker(botAccountId, chatId, cfg.stickerPath);
+        const result = await sendInChatOrder(botAccountId, chatId, () => TelegramBot.sendSticker(botAccountId, chatId, cfg.stickerPath));
         return { success: result.success, messageId: result.messageId, error: result.error };
       }
 
@@ -4283,7 +4291,7 @@ class WorkflowEngineService {
         const botAccountId = cfg.accountId || ctx.trigger?.accountId || ctx.pageId;
         const chatId = cfg.chatId || ctx.trigger?.chatId;
         if (!botAccountId || !chatId || !cfg.audioPath) throw new Error('[tgbot.action.sendAudio] accountId, chatId and audioPath required');
-        const result = await TelegramBot.sendAudio(botAccountId, chatId, cfg.audioPath, cfg.caption || '');
+        const result = await sendInChatOrder(botAccountId, chatId, () => TelegramBot.sendAudio(botAccountId, chatId, cfg.audioPath, cfg.caption || ''));
         return { success: result.success, messageId: result.messageId, error: result.error };
       }
 
@@ -4291,7 +4299,7 @@ class WorkflowEngineService {
         const botAccountId = cfg.accountId || ctx.trigger?.accountId || ctx.pageId;
         const chatId = cfg.chatId || ctx.trigger?.chatId;
         if (!botAccountId || !chatId || !cfg.voicePath) throw new Error('[tgbot.action.sendVoice] accountId, chatId and voicePath required');
-        const result = await TelegramBot.sendVoice(botAccountId, chatId, cfg.voicePath, cfg.caption || '');
+        const result = await sendInChatOrder(botAccountId, chatId, () => TelegramBot.sendVoice(botAccountId, chatId, cfg.voicePath, cfg.caption || ''));
         return { success: result.success, messageId: result.messageId, error: result.error };
       }
 
@@ -4323,12 +4331,12 @@ class WorkflowEngineService {
         });
 
         const TelegramBotChannel = require('../telegram/bot/TelegramBotChannelService');
-        const result = await TelegramBotChannel.sendMessage({
+        const result: any = await sendInChatOrder(botAccountId, chatId, () => TelegramBotChannel.sendMessage({
           accountId: botAccountId,
           chatId,
           text,
           replyMarkup: { inline_keyboard },
-        });
+        }));
         return { success: result?.success, messageId: result?.messageId };
       }
 
@@ -4347,11 +4355,11 @@ class WorkflowEngineService {
         });
 
         const TelegramBotChannel = require('../telegram/bot/TelegramBotChannelService');
-        const result = await TelegramBotChannel.sendMessage({
+        const result: any = await sendInChatOrder(botAccountId, chatId, () => TelegramBotChannel.sendMessage({
           accountId: botAccountId,
           chatId,
           text: formContent,
-        });
+        }));
 
         // Store form state in context for follow-up messages
         return {
@@ -4371,7 +4379,8 @@ class WorkflowEngineService {
         const messageId = cfg.messageId || ctx.trigger?.messageId;
         if (!fromChatId || !messageId) throw new Error('[tgbot.action.forward] fromChatId and messageId required');
 
-        const result = await TelegramBot.forwardMessage(botAccountId, targetChatId, fromChatId, String(messageId));
+        const result = await sendInChatOrder(botAccountId, targetChatId,
+          () => TelegramBot.forwardMessage(botAccountId, targetChatId, fromChatId, String(messageId), { fromWorkflow: true }));
         return { success: result.success, messageId: result.messageId, error: result.error };
       }
 
@@ -4432,7 +4441,7 @@ class WorkflowEngineService {
         const chatId = cfg.chatId || ctx.trigger?.chatId;
         const options = String(cfg.options || '').split(/\r?\n/).map((item: string) => item.trim()).filter(Boolean);
         if (!botAccountId || !chatId || !cfg.question || options.length < 2) throw new Error('[tgbot.action.sendPoll] accountId, chatId, question and at least two options required');
-        const result = await TelegramBot.sendPoll(botAccountId, chatId, cfg.question, options);
+        const result = await sendInChatOrder(botAccountId, chatId, () => TelegramBot.sendPoll(botAccountId, chatId, cfg.question, options));
         return { success: result.success, messageId: result.messageId, error: result.error };
       }
 
@@ -4614,61 +4623,96 @@ class WorkflowEngineService {
     }
   }
 
-  private getForwardText(raw: any): string {
-    if (raw === null || raw === undefined || raw === 'null') return '';
-    if (typeof raw !== 'string') return String(raw || '').trim();
-    try {
-      const parsed = JSON.parse(raw);
-      if (typeof parsed === 'string') return parsed.trim();
-      if (parsed?.msg) return String(parsed.msg).trim();
-      if (parsed?.text) return String(parsed.text).trim();
-      // Attachment-shaped JSON is not a human-readable caption.
-      if (parsed?.href || parsed?.thumb || parsed?.title) return '';
-    } catch {}
-    return raw.trim();
-  }
-
   /** A returned { success: false } must fail the node, not produce a green run. */
   private assertFacebookActionSucceeded(action: string, result: any): void {
     const success = typeof result === 'boolean' ? result : result?.success;
     if (!success) throw new Error(result?.error || tr('Facebook không thể {{action}}', { action }));
   }
 
-  private getForwardMediaPath(message: any): string {
-    if (!message) return '';
+  /**
+   * The message a forward step sends again, its files included once they are on this machine. Without a stored row only the
+   * trigger's own message can be used: sending the trigger's words for another message id would forward the wrong one.
+   */
+  private async loadForwardSource(ref: { channel: string; accountId: string; chatId: string; messageId: string; trigger: any }): Promise<ForwardSource> {
+    const ofTrigger = !ref.messageId || ref.messageId === String(ref.trigger?.messageId || ref.trigger?.msgId || '');
+    const row = this.readForwardRow(ref) || (ofTrigger ? this.forwardRowOfTrigger(ref.channel, ref.trigger) : null);
+    if (!row) return { row: null, kind: '', files: [], error: tr('Không tìm thấy tin nhắn') };
+    if (isViewOnce(row)) throw new Error(tr('{{v1}} không chuyển tiếp được', { v1: tr('Ảnh / video xem một lần') }));
+    const kind = forwardFileKind(row);
+    if (!kind) return { row, kind, files: [], error: '' };
+    return { kind, ...(await this.loadForwardFiles(ref, row)) };
+  }
+
+  /** Message ids repeat from one Telegram chat to another: the source chat is looked in first. */
+  private readForwardRow(ref: { channel: string; accountId: string; chatId: string; messageId: string }): ForwardRow | null {
+    if (!ref.messageId) return null;
     try {
-      const paths = typeof message.local_paths === 'string' ? JSON.parse(message.local_paths || '{}') : (message.local_paths || {});
-      const candidate = paths.file || paths.video || paths.voice || paths.main || paths.hd
-        || Object.values(paths).find((value: any) => typeof value === 'string' && value) || '';
-      if (!candidate || typeof candidate !== 'string') return '';
-      const normalized = isLocalMediaUrl(candidate)
-        ? localMediaUrlToPath(candidate, { windows: process.platform === 'win32' })
-        : candidate;
-      return fs.existsSync(normalized) ? normalized : '';
+      const db = DatabaseService.getInstance();
+      // Messenger rows are stored under the numeric Facebook id, a step may hold Deplao's own id of the account
+      const owner = ref.channel === CHANNEL.FACEBOOK && !/^\d+$/.test(ref.accountId)
+        ? String(db.getFBAccount(ref.accountId)?.facebook_id || ref.accountId)
+        : ref.accountId;
+      const row = (ref.chatId ? db.getMessageById(owner, ref.messageId, ref.chatId) : undefined) || db.getMessageById(owner, ref.messageId);
+      return (row as ForwardRow | undefined) || null;
+    } catch {
+      return null;
+    }
+  }
+
+  private forwardRowOfTrigger(channel: string, trigger: any): ForwardRow {
+    const attachment = Array.isArray(trigger?.attachments) ? trigger.attachments[0] : trigger?.attachments;
+    // Messenger triggers carry the kind of conversation ('user', 'group') as msgType: the attachment tells what was sent
+    const type = [trigger?.msgType, attachment?.attachmentType, attachment?.type].find(value => forwardFileKind({ msg_type: value }));
+    return { channel, msg_type: String(type || trigger?.msgType || ''), content: trigger?.content ?? '', attachments: trigger?.attachments ?? null };
+  }
+
+  private async loadForwardFiles(
+    ref: { channel: string; accountId: string; chatId: string; messageId: string }, first: ForwardRow,
+  ): Promise<{ row: ForwardRow; files: ForwardFile[]; error: string }> {
+    let row = first;
+    let error = '';
+    let found = forwardFiles(row, stored => this.locateMediaFile(stored));
+    const readAgain = () => {
+      row = this.readForwardRow(ref) || row;
+      found = forwardFiles(row, stored => this.locateMediaFile(stored));
+    };
+    if (!found.complete && ref.messageId) {
+      if (ref.channel === CHANNEL.WHATSAPP || ref.channel === CHANNEL.INSTAGRAM) {
+        error = await this.fetchForwardFiles(ref, row);
+        readAgain();
+      } else {
+        // The other channels save every file on their own right after the message arrives
+        const deadline = Date.now() + this.forwardWaitMs;
+        while (!found.complete && Date.now() < deadline) {
+          await new Promise(resolve => setTimeout(resolve, 400));
+          readAgain();
+        }
+      }
+    }
+    return { row, files: found.complete ? found.files : [], error };
+  }
+
+  /** WhatsApp and Instagram fetch a video, a document or a large photo only when asked. Returns why it failed, '' = done. */
+  private async fetchForwardFiles(ref: { channel: string; accountId: string; chatId: string; messageId: string }, row: ForwardRow): Promise<string> {
+    const args = { accountId: ref.accountId, threadId: String((row as any).thread_id || ref.chatId || ''), msgId: ref.messageId };
+    try {
+      if (ref.channel === CHANNEL.WHATSAPP) await whatsAppSend().downloadMedia(args);
+      else for (const index of forwardFileIndexes(row)) await instagramSend().downloadMedia({ ...args, index });
+      return '';
+    } catch (err: any) {
+      return err?.message || String(err);
+    }
+  }
+
+  /** Absolute path of a stored media path ("media/<account>/…" is relative to the data folder); '' when the file is not here. */
+  private locateMediaFile(stored: string): string {
+    try {
+      const plain = isLocalMediaUrl(stored) ? localMediaUrlToPath(stored, { windows: process.platform === 'win32' }) : stored;
+      const file: string = require('../file/FileStorageService').default.resolveAbsolutePath(plain);
+      return file && fs.existsSync(file) ? file : '';
     } catch {
       return '';
     }
-  }
-
-  private isForwardMedia(message: any, trigger: any): boolean {
-    const attachment = Array.isArray(trigger?.attachments) ? trigger.attachments[0] : trigger?.attachments;
-    const type = String(
-      message?.msg_type || message?.type || trigger?.msgType ||
-      attachment?.attachmentType || attachment?.type || '',
-    ).toLowerCase();
-    return ['image', 'photo', 'picture', 'video', 'video_note', 'audio', 'voice', 'file', 'document', 'sticker'].includes(type);
-  }
-
-  /** Wait only for the downloader of the message currently being forwarded. */
-  private async waitForForwardMedia(accountId: string, messageId: string, initialMessage: any): Promise<any> {
-    const deadline = Date.now() + 30_000;
-    let message = initialMessage;
-    while (Date.now() < deadline) {
-      if (this.getForwardMediaPath(message)) return message;
-      await new Promise(resolve => setTimeout(resolve, 400));
-      try { message = DatabaseService.getInstance().getMessageById(accountId, messageId) || message; } catch {}
-    }
-    return message;
   }
 
   /** targetThreadType is a Zalo-only knob. Facebook resolves the target from its DB. */
@@ -4691,19 +4735,41 @@ class WorkflowEngineService {
     }
     if (channel === 'telegram_bot') return TelegramBot.sendMessage(accountId, chatId, text);
     if (channel === 'telegram_user') return TelegramUser.sendMessage(accountId, chatId, text);
+    if (channel === CHANNEL.WHATSAPP || channel === CHANNEL.INSTAGRAM) {
+      try {
+        const payload = { accountId, threadId: chatId, text };
+        const sent = channel === CHANNEL.WHATSAPP ? await whatsAppSend().sendText(payload) : await instagramSend().sendText(payload);
+        return { success: true, messageId: sent.messageId };
+      } catch (err: any) { return { success: false, error: err?.message || String(err) }; }
+    }
     return { success: false, error: tr('Kênh đích không hỗ trợ: {{channel}}', { channel }) };
   }
 
-  private async sendForwardMedia(channel: string, accountId: string, chatId: string, filePath: string, mediaType: string, threadType?: number): Promise<{ success: boolean; messageId?: string; error?: string }> {
-    const kind = mediaType.toLowerCase();
-    const isImage = ['photo', 'image', 'picture'].includes(kind);
-    const isVideo = ['video', 'video_note'].includes(kind);
+  private async sendForwardSticker(accountId: string, chatId: string, stickerId: number, threadType: number): Promise<void> {
+    const api = this.getApi(accountId);
+    const details = await api.getStickersDetail(stickerId);
+    if (!details?.length) throw new Error(tr('Không tìm thấy sticker'));
+    await api.sendSticker(details[0], chatId, threadType);
+  }
+
+  /** Zalo gets the files of one message in one call (several photos = one album), the other channels one after another. */
+  private async sendForwardFiles(channel: string, accountId: string, chatId: string, files: ForwardFile[], threadType?: number): Promise<{ success: boolean; messageId?: string; error?: string }> {
     if (channel === 'zalo') {
       try {
-        const result = await this.getApi(accountId).sendMessage({ msg: '', attachments: [filePath] }, chatId, threadType ?? 0);
+        const result = await this.getApi(accountId).sendMessage({ msg: '', attachments: files.map(file => file.path) }, chatId, threadType ?? 0);
         return { success: result?.success !== false, messageId: result?.msgId || result?.messageId };
       } catch (err: any) { return { success: false, error: err.message }; }
     }
+    let last: { success: boolean; messageId?: string; error?: string } = { success: false };
+    for (const file of files) {
+      last = await this.sendForwardFile(channel, accountId, chatId, file, threadType);
+      if (!last.success) return last;
+    }
+    return last;
+  }
+
+  private async sendForwardFile(channel: string, accountId: string, chatId: string, file: ForwardFile, threadType?: number): Promise<{ success: boolean; messageId?: string; error?: string }> {
+    const filePath = file.path;
     if (channel === 'facebook') {
       // DEPLAO_ADAPTER: Delegate to FacebookSendService.sendAttachment().
       const typeChat = threadType === 0 ? 'user' : threadType === 1 ? null : undefined;
@@ -4715,15 +4781,24 @@ class WorkflowEngineService {
       });
     }
     if (channel === 'telegram_bot') {
-      if (isImage) return TelegramBot.sendPhoto(accountId, chatId, filePath);
-      if (isVideo) return TelegramBot.sendVideo(accountId, chatId, filePath);
+      if (file.kind === 'image') return TelegramBot.sendPhoto(accountId, chatId, filePath);
+      if (file.kind === 'video') return TelegramBot.sendVideo(accountId, chatId, filePath);
       return TelegramBot.sendDocument(accountId, chatId, filePath);
     }
     if (channel === 'telegram_user') return TelegramUser.sendFile(accountId, chatId, filePath, '');
+    if (channel === CHANNEL.WHATSAPP || channel === CHANNEL.INSTAGRAM) {
+      try {
+        const payload = { accountId, threadId: chatId, filePath, kind: forwardFileType(file.kind, filePath, channel) };
+        const sent = channel === CHANNEL.WHATSAPP ? await whatsAppSend().sendMedia(payload)
+          : payload.kind === 'voice' ? await instagramSend().sendVoice(payload)
+            : await instagramSend().sendMedia(payload);
+        return { success: true, messageId: sent.messageId };
+      } catch (err: any) { return { success: false, error: err?.message || String(err) }; }
+    }
     return { success: false, error: tr('Kênh đích không hỗ trợ: {{channel}}', { channel }) };
   }
 
-  private async forwardNativeMessage(channel: string, accountId: string, sourceChatId: string, targetChatId: string, messageId: string, sourceMessage: any): Promise<{ success: boolean; error?: string }> {
+  private async forwardNativeMessage(channel: string, accountId: string, sourceChatId: string, targetChatId: string, messageId: string): Promise<{ success: boolean; error?: string }> {
     if (channel === 'telegram_user' || channel === 'telegram_bot') {
       return this.forwardTelegramMessage(accountId, sourceChatId, targetChatId, messageId);
     }
@@ -4738,13 +4813,11 @@ class WorkflowEngineService {
         return { success: !!result.success, error: result.error };
       } catch (err: any) { return { success: false, error: err.message }; }
     }
-    if (channel === 'zalo') {
+    if (channel === CHANNEL.WHATSAPP) {
       try {
-        const result = await this.getApi(accountId).forwardMessage({
-          message: '', reference: { id: messageId, ts: sourceMessage?.timestamp || Date.now(), logSrcType: 0, fwLvl: 0 },
-        }, [targetChatId], Number(sourceMessage?.thread_type || 0));
-        return { success: result?.success !== false, error: result?.error };
-      } catch (err: any) { return { success: false, error: err.message }; }
+        await whatsAppSend().forwardMessage({ accountId, threadId: sourceChatId, msgId: messageId, targetThreadIds: [targetChatId] });
+        return { success: true };
+      } catch (err: any) { return { success: false, error: err?.message || String(err) }; }
     }
     return { success: false, error: tr('Kênh nguồn không hỗ trợ: {{channel}}', { channel }) };
   }
@@ -4843,9 +4916,9 @@ class WorkflowEngineService {
   private async forwardTelegramMessage(accountId: string, fromChatId: string, toChatId: string, messageId: string): Promise<{ success: boolean; error?: string }> {
     try {
       if (this.isTelegramBotAccount(accountId)) {
-        return await TelegramBot.forwardMessage(accountId, toChatId, fromChatId, messageId);
+        return await TelegramBot.forwardMessage(accountId, toChatId, fromChatId, messageId, { fromWorkflow: true });
       }
-      return await TelegramUser.forwardMessages(accountId, fromChatId, toChatId, [messageId]);
+      return await TelegramUser.forwardMessages(accountId, fromChatId, toChatId, [messageId], { fromWorkflow: true });
     } catch (err: any) {
       return { success: false, error: err.message };
     }
@@ -4921,7 +4994,8 @@ class WorkflowEngineService {
   private async promoteTelegramMember(accountId: string, chatId: string, userId: string, isAdmin: boolean): Promise<{ success: boolean; error?: string }> {
     try {
       if (this.isTelegramBotAccount(accountId)) {
-        return await TelegramBot.promoteChatMember(accountId, chatId, userId);
+        const result = await TelegramBotGroups.setAdminRights(accountId, chatId, userId, isAdmin ? 'default' : null);
+        return { success: result.success, error: result.error };
       }
       return await TelegramUser.editChatAdmin(accountId, chatId, userId, isAdmin);
     } catch (err: any) {

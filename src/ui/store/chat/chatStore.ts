@@ -172,6 +172,7 @@ export interface MessageItem {
   /** Telegram forum root message ID. Null for a normal chat timeline. */
   topic_id?: string | null;
   handled_by_employee?: string | null;  // employee_id of employee who sent/handled this message
+  sent_by_agent?: string | null;  // name of the AI agent connection (MCP) that sent this message
   channel?: Channel;
 
   // ── Optimistic message fields (MessageQueue) ───────────────────────────
@@ -216,6 +217,8 @@ export interface ContactItem {
   isFr?: number; // 1 = friend, 0 = not a friend, used to show the friend icon in the list
   /** 1 = the last message was sent by me (replied), used to show the "đã trả lời" (replied) icon in the list */
   is_replied?: number;
+  /** '<timestamp ms>:<msg_id>' of the latest real message when it is mine, shared/chat/lastOutgoing */
+  last_outgoing?: string | null;
   /** Manually / bulk marked as replied: the newest message time when it was marked (ms), shared/chat/replyState. */
   reply_marked_at?: number;
   /** 1 = has unread messages with an @mention (name tag or @all) */

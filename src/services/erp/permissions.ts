@@ -6,7 +6,7 @@
  * breaking existing imports.
  */
 
-import { tr } from '../../shared/i18n';
+import { tr, trc } from '../../shared/i18n';
 
 export type ErpRole = 'owner' | 'admin' | 'manager' | 'member' | 'guest';
 
@@ -92,7 +92,7 @@ export const ERP_PERMISSION_GROUPS: Array<{ id: string; label: string; actions: 
   { id: 'projects', label: tr('Dự án'), actions: ['project.create', 'project.update', 'project.delete', 'project.archive'] },
   { id: 'tasks', label: tr('Công việc'), actions: ['task.create', 'task.update', 'task.assign_self', 'task.assign_others', 'task.edit_any', 'task.delete', 'task.comment'] },
   { id: 'calendar', label: tr('Lịch'), actions: ['calendar.view', 'calendar.create_personal', 'calendar.create_meeting', 'calendar.update', 'calendar.delete', 'calendar.view_team'] },
-  { id: 'notes', label: tr('Ghi chú'), actions: ['note.create', 'note.update', 'note.delete', 'note.share', 'note.edit_workspace'] },
+  { id: 'notes', label: trc('tên mục', 'Ghi chú'), actions: ['note.create', 'note.update', 'note.delete', 'note.share', 'note.edit_workspace'] },
   { id: 'hrm', label: tr('Nhân sự'), actions: ['department.manage', 'position.manage', 'employee.edit_self', 'employee.edit_others', 'employee.view_others'] },
   { id: 'attendance', label: tr('Chấm công'), actions: ['attendance.checkin', 'attendance.view_others'] },
   { id: 'leave', label: tr('Nghỉ phép'), actions: ['leave.create', 'leave.approve'] },

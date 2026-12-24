@@ -7,7 +7,7 @@
  * 3. (If 2FA is on) Enter the cloud password
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import ipc from '@/lib/ipc';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { useAppStore } from '@/store/app/appStore';
@@ -16,6 +16,7 @@ import { Spinner } from '@/components/common/PageLoading';
 import { CheckIcon, AlertIcon, LockIcon, MailIcon, SmartphoneIcon } from '@/components/common/icons';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { isLoginCodeReady, loginCodeDigits } from '@/lib/telegram/loginCode';
 import { Select, Input } from '@/components/ui';
 
 interface Props {
@@ -32,10 +33,17 @@ export default function PhoneLoginTab({ onSuccess, onBack }: Props) {
   const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
   const [phoneCodeHash, setPhoneCodeHash] = useState('');
+  const [codeLength, setCodeLength] = useState(0); // digits of the code as Telegram tells it, 0 = not told
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const codeInputRef = useRef<HTMLInputElement>(null);
   const { showNotification } = useAppStore();
   const addAccount = useAccountStore(s => s.addAccount);
+
+  // The code field is disabled while the code is checked, which takes the caret away: give it back after a wrong code.
+  useEffect(() => {
+    if (step === 'code' && error && !loading) codeInputRef.current?.focus();
+  }, [step, error, loading]);
 
   // Step 1: Send the OTP code
   const handleSendCode = async () => {
@@ -53,6 +61,8 @@ export default function PhoneLoginTab({ onSuccess, onBack }: Props) {
       const res = await ipc.telegramUser?.sendCode(phone);
       if (res?.success && res.phoneCodeHash) {
         setPhoneCodeHash(res.phoneCodeHash);
+        setCodeLength(res.codeLength || 0);
+        setCode('');
         setStep('code');
       } else {
         setError(res?.error || tr('Không thể gửi mã OTP'));
@@ -105,7 +115,7 @@ export default function PhoneLoginTab({ onSuccess, onBack }: Props) {
     setError('');
 
     try {
-      const res = await ipc.telegramUser?.signIn2FA(password.trim());
+      const res = await ipc.telegramUser?.signIn2FA(password);
 
       if (res?.success && res.stringSession && res.accountId) {
         await handleLoginSuccess(res.accountId, res.stringSession, res.userInfo);
@@ -216,11 +226,12 @@ export default function PhoneLoginTab({ onSuccess, onBack }: Props) {
 
           <div>
             <label className="text-foreground/80 text-xs font-medium mb-1.5 block">{tr('Số điện thoại')}</label>
-            <div className="relative">
+            <div className="flex gap-2">
               <Select
+                wrapperClassName="w-24 shrink-0"
                 value={countryCode}
                 onChange={e => setCountryCode(e.target.value)}
-
+                disabled={loading}
               >
                 <option value="+84">+84</option>
                 <option value="+1">+1</option>
@@ -230,11 +241,12 @@ export default function PhoneLoginTab({ onSuccess, onBack }: Props) {
                 <option value="+82">+82</option>
               </Select>
               <Input
+                wrapperClassName="min-w-0 flex-1"
                 type="tel"
                 value={phoneNumber}
                 onChange={e => setPhoneNumber(e.target.value.replace(/[^0-9]/g, ''))}
                 placeholder="901234567"
-                className="w-full pl-16 pr-3"
+                className="w-full"
                 disabled={loading}
               />
             </div>
@@ -248,20 +260,23 @@ export default function PhoneLoginTab({ onSuccess, onBack }: Props) {
           <div className="bg-green-900/20 border border-green-700/30 rounded-xl p-4">
             <p className="text-green-300 text-xs font-semibold mb-2 flex items-center gap-1.5"><MailIcon className="size-3.5 shrink-0" />{tr('Kiểm tra Telegram')}</p>
             <p className="text-green-400 text-11 leading-relaxed">
-              {tr('Mã OTP đã được gửi đến ứng dụng Telegram của bạn. Nhập mã gồm 5 chữ số bên dưới.')}
+              {codeLength
+                ? tr('Mã OTP đã được gửi đến ứng dụng Telegram của bạn. Nhập mã gồm {{digits}} chữ số bên dưới.', { digits: codeLength })
+                : tr('Mã OTP đã được gửi đến ứng dụng Telegram của bạn. Nhập mã gồm 5 hoặc 6 chữ số bên dưới.')}
             </p>
           </div>
 
           <div>
             <label className="text-foreground/80 text-xs font-medium mb-1.5 block">{tr('Mã OTP')}</label>
-            {/* Fixed-length OTP: maxLength stays on purpose. */}
+            {/* No maxLength: it would cut a pasted "123 456" before the digits are picked out. */}
             <Input controlSize="lg"
+              ref={codeInputRef}
               type="text"
+              inputMode="numeric"
               value={code}
-              onChange={e => setCode(e.target.value.replace(/[^0-9]/g, '').slice(0, 5))}
-              placeholder="12345"
-              maxLength={5}
-              className="w-full text-center tracking-widest"
+              onChange={e => { setCode(loginCodeDigits(e.target.value, codeLength)); setError(''); }}
+              placeholder={'1234567'.slice(0, codeLength || 6)}
+              className="w-full text-center tracking-widest tabular-nums"
               disabled={loading}
               autoFocus
             />
@@ -301,14 +316,14 @@ export default function PhoneLoginTab({ onSuccess, onBack }: Props) {
             <CheckIcon className="w-8 h-8 text-green-400" />
           </div>
           <p className="text-green-300 text-sm font-semibold">{tr('Đăng nhập thành công!')}</p>
-          <p className="text-muted-foreground text-xs">{tr('Đang khởi động listener...')}</p>
+          <p className="text-muted-foreground text-xs">{tr('Đang bắt đầu nhận tin…')}</p>
         </div>
       )}
 
       {/* Error */}
       {error && (
-        <div className="flex items-center gap-2 text-red-400 text-xs">
-          <AlertIcon className="w-4 h-4 flex-shrink-0" />
+        <div className="flex items-start gap-2 text-red-400 text-13">
+          <AlertIcon className="w-4 h-4 mt-0.5 flex-shrink-0" />
           <span>{error}</span>
         </div>
       )}
@@ -335,7 +350,7 @@ export default function PhoneLoginTab({ onSuccess, onBack }: Props) {
         {step === 'code' && (
           <button
             onClick={handleSignIn}
-            disabled={code.length < 5 || loading}
+            disabled={!isLoginCodeReady(code, codeLength) || loading}
             className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white text-sm rounded-lg transition-colors disabled:opacity-50 press"
           >
             {loading ? <>{trx('<0/> Đang xác nhận...', { 0: <Spinner size={4} /> })}</> : tr('Xác nhận')}

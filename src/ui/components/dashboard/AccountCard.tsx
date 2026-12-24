@@ -255,10 +255,10 @@ export default function AccountCard({ account: acc, onReconnect, employeeChatOnl
     }
   };
 
-  // Badge status
+  // Badge status. Only "connecting" pulses: the others last for hours, and an endless animation keeps a CPU core busy
   const statusBadge = (() => {
     if (listenerDead) {
-      return { label: tr('Listener chết'), cls: 'bg-red-900/40 text-red-400 border border-red-700/50', dot: 'bg-red-400 animate-pulse' };
+      return { label: tr('Mất kết nối nhận tin'), cls: 'bg-red-900/40 text-red-400 border border-red-700/50', dot: 'bg-red-400' };
     }
     if (acc.isOnline) {
       return { label: tr('Online'), cls: 'bg-green-900/40 text-green-400 border border-green-700/50', dot: 'bg-green-400' };
@@ -295,7 +295,7 @@ export default function AccountCard({ account: acc, onReconnect, employeeChatOnl
                   <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
                 </svg>
                 <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1 px-2 py-1 bg-card border border-input rounded-lg text-10 text-red-300 whitespace-nowrap z-50 hidden group-hover:block shadow-lg">
-                  {tr('Listener bị ngắt - Thử kết nối lại hoặc quét QR mới')}
+                  {tr('Mất kết nối nhận tin. Kết nối lại hoặc đăng nhập lại.')}
                 </span>
               </span>
             )}

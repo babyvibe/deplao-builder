@@ -56,8 +56,9 @@ export interface FormFieldProps extends Omit<React.HTMLAttributes<HTMLDivElement
 export const FormField = React.forwardRef<HTMLDivElement, FormFieldProps>(
   ({ label, hint, error, required = false, htmlFor, className, children, ...props }, ref) => {
     const messageId = useId();
-    const hasError = error != null && error !== false;
-    const hasHint = !hasError && hint != null && hint !== false;
+    // Callers pass '' when there is no message: an empty string is neither an error (red border, alert) nor a hint line.
+    const hasError = error != null && error !== false && error !== '';
+    const hasHint = !hasError && hint != null && hint !== false && hint !== '';
 
     return (
       <div ref={ref} className={cn('flex flex-col gap-2', className)} {...props}>

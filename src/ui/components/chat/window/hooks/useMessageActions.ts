@@ -12,6 +12,7 @@ import * as channelIpc from '../../../../lib/channels/channelIpc';
 import { CHANNEL, isFacebook, isInstagram, isNonZalo, isWhatsApp, isZalo } from '@/lib/channels/channelHelper';
 import { EMOJI_TO_REACTION } from '@/lib/chat/messages/emojiUtils';
 import { markLocalReaction } from '@/lib/chat/reactions/localReactionRegistry';
+import { changeTelegramPin } from '@/lib/chat/telegram/telegramPins';
 import DataAccessor from '@/lib/data/DataAccessor';
 import ipc, { buildZaloAuth } from '@/lib/ipc';
 import { runForwardJob, type ForwardJobLabels, type ForwardJobTarget } from '@/lib/chat/forward/forwardSend';
@@ -355,12 +356,10 @@ export function useMessageActions(deps: {
 
     try {
       // Server-side pin for Telegram
-      if (ch === 'telegram_user') {
-        const res = await ipc.telegramUser?.pinMessage({ accountId: activeAccountId, chatId: activeThreadId, messageId: String(msg.msg_id) });
-        if (!res?.success) {
-          showNotification(tr('Ghim trên Telegram thất bại: {{v1}}', { v1: (res?.error || 'Unknown') }), 'error');
-          return;
-        }
+      const onTelegram = await changeTelegramPin(ch, { accountId: activeAccountId, chatId: activeThreadId, messageId: String(msg.msg_id) }, 'pin');
+      if (onTelegram.stopped) {
+        showNotification(tr('Ghim trên Telegram thất bại: {{v1}}', { v1: onTelegram.stopped }), 'error');
+        return;
       }
 
       // Zalo: the main process pins on Zalo too (the phone sees it); over Zalo's limit the pin stays in the app only
@@ -379,6 +378,8 @@ export function useMessageActions(deps: {
         showNotification(tr('Đã ghim (chỉ áp dụng trong app - Zalo giới hạn 3 tin ghim)'), 'success');
       } else if (facebookLocalOnly) {
         showNotification(tr('Đã ghim trong Deplao (Messenger chưa nhận ghim từ Deplao)'), 'success');
+      } else if (onTelegram.deplaoOnly) {
+        showNotification(tr('Đã ghim trong Deplao, chưa ghim được trên Telegram: {{reason}}', { reason: onTelegram.deplaoOnly }), 'warning');
       } else {
         showNotification(tr('Đã ghim tin nhắn'), 'success');
       }

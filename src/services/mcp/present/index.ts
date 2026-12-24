@@ -14,10 +14,13 @@ export * from './cursor';
 export * from './truncate';
 export * from './untrusted';
 export * from './paths';
+export * from './cards';
 export * from './messages';
 export * from './conversations';
 export * from './contacts';
 export * from './snippet';
+export * from './passages';
+export * from './longText';
 
 /** The result of a tool, cleaned of machine paths in its text and its data. Extra blocks (images) pass through. */
 export function finish<R extends McpToolReturn<any>>(result: R): R {

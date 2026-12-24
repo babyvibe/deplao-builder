@@ -8,7 +8,7 @@
 import React from 'react';
 import { groupRankLabel, peerColorIndex, telegramRankLabel } from '@/lib/chat/messages/peerStyle';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
-import { BubbleTime, formatBubbleTime, formatFullDateTime, inlineTimeSpacerClass, MessageStatusContext, MessageTimeElsewhereContext, MessageTtlChannelContext, MessageTtlContext, StatusTicks, TtlMark } from '../../messages/MessageTime';
+import { AgentMark, BubbleTime, formatBubbleTime, formatFullDateTime, inlineTimeSpacerClass, MessageStatusContext, MessageTimeElsewhereContext, MessageTtlChannelContext, MessageTtlContext, StatusTicks, TtlMark } from '../../messages/MessageTime';
 import { outgoingMessageStatus } from '@/lib/chat/messages/messageStatus';
 import { MESSAGE_ROW_SELECTOR, messageListSelectionText } from '@/lib/chat/messages/messageSelectionCopy';
 import SharedMessageContent from '../../messages/SharedMessageContent';
@@ -39,6 +39,7 @@ import { CallRecordingRow, isCallRecordingMessage } from './CallRecordingRow';
 import { renderRecalledRow } from './RecalledRow';
 import { SenderAvatar } from './SenderAvatar';
 import { HandledByEmployeeAvatar } from './HandledByEmployeeAvatar';
+import { MessageAgentProvider } from './MessageAgentProvider';
 import { QuotePreview } from './QuotePreview';
 import { VideoMessageBody } from './VideoMessageBody';
 import { TextMessageBody } from './TextMessageBody';
@@ -121,7 +122,7 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
   // Older Telegram history rows accidentally stored pin events as
   // `deleted`. They have sender_id=system and must stay an emote-like
   // centered notice, not fall through to a user message bubble.
-  const isTelegramPinnedNotice = msg.channel === 'telegram_user'
+  const isTelegramPinnedNotice = isTelegramCh(msg.channel)
     && String(msg.sender_id || '') === 'system'
     && /tin nhắn\s+đã được ghim/i.test(String(msg.content || ''));
   if (msg.msg_type === 'system' || isTelegramPinnedNotice) {
@@ -372,6 +373,7 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
               <TelegramForwardHeader name={forwardName} sourceId={telegramForward.fromId} avatarUrl={forwardAvatar}
                 postAuthor={telegramForward.postAuthor} className="mb-0.5 px-1" />
             )}
+            <MessageAgentProvider msg={msg} isSent={isSent} accountId={activeAccountId || ''}>
             <MessageTtlContext.Provider value={Number((msg as any).ttl) || 0}>
             <MessageTtlChannelContext.Provider value={String(msg.channel || '')}>
             <MessageStatusContext.Provider value={outgoingStatus}>
@@ -521,6 +523,7 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
             {!telegramPostMeta && (inlineTime || timeOnReactionRow) ? (
               <span className="absolute bottom-1.5 right-2.5 inline-flex items-center gap-0.5 text-11 leading-none text-subtle-foreground select-none cursor-default"
                 title={formatFullDateTime(msg.timestamp)}>
+                <AgentMark />
                 <TtlMark ttl={(msg as any).ttl} sentAt={msg.timestamp} />
                 {formatBubbleTime(msg.timestamp)}
                 <StatusTicks status={outgoingStatus} />
@@ -538,6 +541,7 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
           </MessageStatusContext.Provider>
           </MessageTtlChannelContext.Provider>
           </MessageTtlContext.Provider>
+          </MessageAgentProvider>
 
 
           {/* Reactions per channel (MessageReactions): Zalo and Telegram: the button at the outermost bottom-right corner, right after the

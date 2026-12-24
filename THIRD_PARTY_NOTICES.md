@@ -162,6 +162,17 @@ The Apache License 2.0 text is at https://www.apache.org/licenses/LICENSE-2.0 an
 Deplao uses these packages unmodified. The MCP client package (`@modelcontextprotocol/client`, Apache License 2.0) is a
 development dependency used by tests only and is not part of the installers.
 
+## Reading PDF and Excel files
+
+- unpdf (https://github.com/unjs/unpdf), Copyright (c) 2023-PRESENT Johann Schopplich, MIT License. It contains PDF.js
+  (https://github.com/mozilla/pdf.js), Copyright Mozilla Foundation, Apache License 2.0, with the image decoders PDF.js
+  ships: OpenJPEG (BSD 2-Clause License), the JBIG2 decoder of PDFium (BSD 3-Clause License), qcms and Brotli (MIT
+  License). Their license texts are in `node_modules/unpdf/dist/licenses/` (in the app under
+  `resources/app.asar.unpacked/`);
+- SheetJS Community Edition (npm `xlsx`, https://sheetjs.com), Copyright (C) 2012-present SheetJS LLC, Apache License 2.0.
+
+Deplao uses these packages unmodified.
+
 ## Brand logos and icons
 
 Names and logos of other services are trademarks of their owners and are shown only to name those services. Where they

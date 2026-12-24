@@ -14,6 +14,7 @@ import logo_whatsapp from '../../../../assets/brands/whatsapp.svg';
 import logo_instagram from '../../../../assets/brands/instagram.svg';
 import logo_openai from '../../../../assets/brands/openai.svg';
 import logo_gemini from '../../../../assets/brands/gemini.svg';
+import logo_antigravity from '../../../../assets/brands/antigravity.svg';
 import logo_claude from '../../../../assets/brands/claude.svg';
 import logo_deepseek from '../../../../assets/brands/deepseek.svg';
 import logo_grok from '../../../../assets/brands/grok.svg';
@@ -52,6 +53,7 @@ export type BrandKey =
   | 'instagram'
   | 'openai'
   | 'gemini'
+  | 'antigravity'
   | 'claude'
   | 'deepseek'
   | 'grok'
@@ -93,6 +95,7 @@ export const BRAND_LOGOS: Record<BrandKey, { src: string; name: string; full: bo
   'instagram': { src: logo_instagram, name: 'Instagram', full: false },
   'openai': { src: logo_openai, name: 'OpenAI', full: false },
   'gemini': { src: logo_gemini, name: 'Gemini', full: false },
+  'antigravity': { src: logo_antigravity, name: 'Antigravity', full: false },
   'claude': { src: logo_claude, name: 'Claude', full: false },
   'deepseek': { src: logo_deepseek, name: 'DeepSeek', full: false },
   'grok': { src: logo_grok, name: 'Grok', full: false },

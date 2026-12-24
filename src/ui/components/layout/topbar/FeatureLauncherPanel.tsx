@@ -52,7 +52,7 @@ import { FeatureVisibilityKey, useFeatureVisibilityStore } from '@/store/app/fea
 import PluginAvatar from '@/components/plugins/hub/PluginAvatar';
 import { pluginLauncherItems } from '@/components/plugins/contributions/pluginLauncher';
 import { McpIcon } from '@/components/mcp/McpIcon';
-import { tr } from '../../../../shared/i18n';
+import { tr, trc } from '../../../../shared/i18n';
 import { Input, Switch } from '@/components/ui';
 import { useOverlayMotion } from '@/components/ui/dialog';
 
@@ -138,7 +138,7 @@ export default function FeatureLauncherPanel({ onClose }: FeatureLauncherPanelPr
     // CRM tabs from CRMPage — each is a real tab, not a placeholder.
     { id: 'crm-search', section: 'CRM', label: tr('Tìm kiếm'), description: tr('Tìm liên hệ theo tên, số điện thoại hoặc UID'), icon: <SearchIcon />, onClick: () => openCRM('search') },
     { id: 'crm-contacts', section: 'CRM', label: tr('Liên hệ'), description: tr('Xem, lọc, gắn nhãn và quản lý danh sách khách hàng'), icon: <UserIcon />, onClick: () => openCRM('contacts') },
-    { id: 'crm-groups', section: 'CRM', label: tr('Nhóm'), description: tr('Quản lý nhóm và truy cập các công cụ thành viên'), icon: <UsersIcon />, onClick: () => openCRM('groups') },
+    { id: 'crm-groups', section: 'CRM', label: trc('tên mục', 'Nhóm'), description: tr('Quản lý nhóm và truy cập các công cụ thành viên'), icon: <UsersIcon />, onClick: () => openCRM('groups') },
     { id: 'crm-requests', section: 'CRM', label: tr('Lời mời'), description: tr('Xem và xử lý các lời mời kết bạn đang chờ'), icon: <UserPlusIcon />, onClick: () => openCRM('requests') },
     { id: 'crm-campaigns', section: 'CRM', label: tr('Chiến dịch'), description: tr('Tạo, cấu hình và theo dõi các chiến dịch gửi tin'), icon: <CampaignIcon />, onClick: () => openCRM('campaigns') },
     { id: 'crm-history', section: 'CRM', label: tr('Lịch sử'), description: tr('Kiểm tra lịch sử gửi và kết quả của chiến dịch'), icon: <ClipboardListIcon />, onClick: () => openCRM('history') },
@@ -152,24 +152,24 @@ export default function FeatureLauncherPanel({ onClose }: FeatureLauncherPanelPr
     { id: 'integration-pos', section: 'Tích hợp', label: tr('POS / Bán hàng'), description: tr('Kết nối KiotViet, Haravan, Sapo, Nhanh.vn và Pancake'), icon: <ShoppingCartIcon />, onClick: () => openView('integration', 'nav:integration', { tab: 'pos' }) },
     { id: 'integration-payment', section: 'Tích hợp', label: tr('Thanh toán'), description: tr('Cấu hình Casso và SePay để nhận giao dịch tự động'), icon: <CreditCardIcon />, onClick: () => openView('integration', 'nav:integration', { tab: 'payment' }) },
     { id: 'integration-shipping', section: 'Tích hợp', label: tr('Vận chuyển'), description: tr('Ship Nhanh: so cước nhiều hãng, tạo vận đơn trong chat'), icon: <TruckIcon />, onClick: () => openView('integration', 'nav:integration', { tab: 'shipping' }) },
-    { id: 'integration-messaging', section: 'Tích hợp', label: tr('Tin nhắn'), description: tr('Cấu hình kết nối Telegram Bot và dịch vụ nhắn tin'), icon: <MessageIcon />, onClick: () => openView('integration', 'nav:integration', { tab: 'messaging' }) },
+    { id: 'integration-messaging', section: 'Tích hợp', label: trc('tên mục', 'Tin nhắn'), description: tr('Cấu hình kết nối Telegram Bot và dịch vụ nhắn tin'), icon: <MessageIcon />, onClick: () => openView('integration', 'nav:integration', { tab: 'messaging' }) },
     { id: 'integration-ai', section: 'Tích hợp', label: tr('Trợ lý AI'), description: tr('Kết nối OpenAI, Gemini, Claude, DeepSeek, Grok và OpenRouter'), icon: <BotIcon />, onClick: () => openView('integration', 'nav:integration', { tab: 'ai' }) },
 
     // Analytics tabs from AnalyticsPage.
     { id: 'analytics-overview', section: 'Báo cáo', label: tr('Tổng quan'), description: tr('Tổng hợp các chỉ số hoạt động quan trọng của workspace'), icon: <BarChartIcon />, onClick: () => openAnalytics('overview') },
-    { id: 'analytics-messages', section: 'Báo cáo', label: tr('Tin nhắn'), description: tr('Sản lượng gửi, tỷ lệ thành công và thời gian phản hồi'), icon: <MessageIcon />, onClick: () => openAnalytics('messages') },
+    { id: 'analytics-messages', section: 'Báo cáo', label: trc('tên mục', 'Tin nhắn'), description: tr('Sản lượng gửi, tỷ lệ thành công và thời gian phản hồi'), icon: <MessageIcon />, onClick: () => openAnalytics('messages') },
     { id: 'analytics-contacts', section: 'Báo cáo', label: tr('Liên hệ'), description: tr('Theo dõi tăng trưởng và phân loại liên hệ'), icon: <UserCheckIcon />, onClick: () => openAnalytics('contacts') },
-    { id: 'analytics-labels', section: 'Báo cáo', label: tr('Nhãn'), description: tr('Phân tích mức độ sử dụng và phân bổ nhãn'), icon: <TagIcon />, onClick: () => openAnalytics('labels') },
-    { id: 'analytics-employees', section: 'Báo cáo', label: tr('Nhân viên'), description: tr('Báo cáo hiệu suất và hoạt động của nhân viên'), icon: <UsersIcon />, onClick: () => openAnalytics('employees') },
+    { id: 'analytics-labels', section: 'Báo cáo', label: trc('tên mục', 'Nhãn'), description: tr('Phân tích mức độ sử dụng và phân bổ nhãn'), icon: <TagIcon />, onClick: () => openAnalytics('labels') },
+    { id: 'analytics-employees', section: 'Báo cáo', label: trc('tên mục', 'Nhân viên'), description: tr('Báo cáo hiệu suất và hoạt động của nhân viên'), icon: <UsersIcon />, onClick: () => openAnalytics('employees') },
     { id: 'analytics-campaigns', section: 'Báo cáo', label: tr('Chiến dịch'), description: tr('Đánh giá hiệu quả các chiến dịch gửi tin'), icon: <TargetIcon />, onClick: () => openAnalytics('campaigns') },
     { id: 'analytics-workflows', section: 'Báo cáo', label: 'Workflow', description: tr('Theo dõi số lượt chạy, lỗi và tỷ lệ thành công'), icon: <ActivityIcon />, onClick: () => openAnalytics('workflow') },
     { id: 'analytics-ai', section: 'Báo cáo', label: 'AI', description: tr('Theo dõi lượt dùng, token và model AI'), icon: <SparklesIcon />, onClick: () => openAnalytics('ai') },
 
     // ERP navigation from ErpPage.
     { id: 'erp-inbox', section: 'Quản lý công việc', label: tr('Của tôi'), description: tr('Danh sách việc cần xử lý và nhắc việc cá nhân'), icon: <InboxIcon />, onClick: () => openView('erp', 'nav:erp', { subView: 'inbox' }) },
-    { id: 'erp-tasks', section: 'Quản lý công việc', label: tr('Task'), description: tr('Bảng công việc, trạng thái và người được giao'), icon: <ClipboardIcon />, onClick: () => openView('erp', 'nav:erp', { subView: 'tasks' }) },
+    { id: 'erp-tasks', section: 'Quản lý công việc', label: trc('tên mục', 'Task'), description: tr('Bảng công việc, trạng thái và người được giao'), icon: <ClipboardIcon />, onClick: () => openView('erp', 'nav:erp', { subView: 'tasks' }) },
     { id: 'erp-calendar', section: 'Quản lý công việc', label: tr('Lịch'), description: tr('Lịch làm việc, lịch hẹn và các mốc quan trọng'), icon: <CalendarIcon />, onClick: () => openView('erp', 'nav:erp', { subView: 'calendar' }) },
-    { id: 'erp-notes', section: 'Quản lý công việc', label: tr('Note'), description: tr('Ghi chú nội bộ, tài liệu và nội dung chia sẻ'), icon: <FileTextIcon />, onClick: () => openView('erp', 'nav:erp', { subView: 'notes' }) },
+    { id: 'erp-notes', section: 'Quản lý công việc', label: trc('tên mục', 'Note'), description: tr('Ghi chú nội bộ, tài liệu và nội dung chia sẻ'), icon: <FileTextIcon />, onClick: () => openView('erp', 'nav:erp', { subView: 'notes' }) },
     { id: 'erp-hrm', section: 'Quản lý công việc', label: tr('Nhân sự'), description: tr('Hồ sơ nhân sự, phân quyền và thông tin nhân viên'), icon: <BriefcaseIcon />, onClick: () => openView('erp', 'nav:erp', { subView: 'hrm' }) },
     { id: 'erp-reports', section: 'Quản lý công việc', label: tr('Báo cáo công việc'), description: tr('Theo dõi tiến độ, khối lượng và kết quả công việc'), icon: <ChartIcon />, onClick: () => openView('erp', 'nav:erp', { subView: 'reports' }) },
     { id: 'erp-settings', section: 'Quản lý công việc', label: tr('Cài đặt công việc'), description: tr('Gửi thông báo công việc qua Zalo cho nhân viên'), icon: <SettingsIcon />, onClick: () => openView('erp', 'nav:erp', { subView: 'settings' }) },
@@ -179,10 +179,10 @@ export default function FeatureLauncherPanel({ onClose }: FeatureLauncherPanelPr
     { id: 'settings-conversation', section: 'Cài đặt', label: tr('Tin nhắn nhanh/Nhãn'), description: tr('Mẫu tin nhắn nhanh và nhãn hội thoại'), icon: <ChatIcon />, onClick: () => openSettings('conversation') },
     { id: 'settings-appearance', section: 'Cài đặt', label: tr('Giao diện'), description: tr('Theme, cỡ chữ và các tùy chỉnh hiển thị'), icon: <PaletteIcon />, onClick: () => openSettings('appearance') },
     { id: 'settings-notifications', section: 'Cài đặt', label: tr('Thông báo'), description: tr('Cấu hình âm thanh và thông báo desktop'), icon: <BellIcon />, onClick: () => openSettings('notifications') },
-    { id: 'settings-account', section: 'Cài đặt', label: tr('Tài khoản'), description: tr('Quản lý tài khoản, phiên đăng nhập và kết nối'), icon: <KeyIcon />, onClick: () => openSettings('accounts') },
+    { id: 'settings-account', section: 'Cài đặt', label: trc('tên mục', 'Tài khoản'), description: tr('Quản lý tài khoản, phiên đăng nhập và kết nối'), icon: <KeyIcon />, onClick: () => openSettings('accounts') },
     { id: 'settings-proxy', section: 'Cài đặt', label: tr('Proxy'), description: tr('Cấu hình proxy cho các kết nối mạng'), icon: <GlobeIcon />, onClick: () => openSettings('proxy') },
     { id: 'settings-security', section: 'Cài đặt', label: tr('Bảo mật'), description: tr('Khóa ứng dụng và thiết lập bảo vệ dữ liệu'), icon: <ShieldIcon />, onClick: () => openSettings('security') },
-    { id: 'settings-employees', section: 'Cài đặt', label: tr('Nhân viên'), description: tr('Quản lý nhân viên, vai trò và quyền truy cập'), icon: <UsersIcon />, onClick: () => openSettings('employees') },
+    { id: 'settings-employees', section: 'Cài đặt', label: trc('tên mục', 'Nhân viên'), description: tr('Quản lý nhân viên, vai trò và quyền truy cập'), icon: <UsersIcon />, onClick: () => openSettings('employees') },
     { id: 'settings-workspace', section: 'Cài đặt', label: tr('Workspace'), description: tr('Thiết lập không gian làm việc hiện tại'), icon: <ServerIcon />, onClick: () => openSettings('workspace') },
     { id: 'settings-storage', section: 'Cài đặt', label: tr('Lưu trữ'), description: tr('Quản lý thư mục dữ liệu, media và bộ nhớ'), icon: <HardDriveIcon />, onClick: () => openSettings('storage') },
     { id: 'settings-introduction', section: 'Cài đặt', label: tr('Giới thiệu'), description: tr('Hướng dẫn sử dụng và thông tin về Deplao'), icon: <BookIcon />, onClick: () => openSettings('introduction', 'overview') },
@@ -326,7 +326,7 @@ export default function FeatureLauncherPanel({ onClose }: FeatureLauncherPanelPr
                         ))}
                       </div>
                     ) : (
-                      <p className={`px-1 text-xs ${muted}`}>{tr('Đã ẩn khỏi thanh bên.')}</p>
+                      <p className={`px-1 text-xs ${muted}`}>{tr('Đã ẩn khỏi menu chính.')}</p>
                     )}
                   </>
                 );

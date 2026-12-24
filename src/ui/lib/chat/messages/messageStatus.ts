@@ -8,6 +8,7 @@
  */
 
 import { tr } from '../../../../shared/i18n';
+import { parseLastOutgoing, showsListReceipt } from '../../../../shared/chat/lastOutgoing';
 
 export type OutgoingStatus = 'sending' | 'failed' | 'sent' | 'delivered' | 'read';
 
@@ -96,6 +97,31 @@ export function outgoingMessageStatus(msg: StatusMsg, channel: string | null | u
   if (ts > 0 && ts <= mark.readTs) return 'read';
   if (support.delivered && ts > 0 && ts <= mark.deliveredTs) return 'delivered';
   return 'sent';
+}
+
+/** Tick status for the bottom-right slot of a conversation list row; null falls back to the replied arrow or nothing. */
+export function conversationListStatus(
+  contact: {
+    channel?: string | null;
+    telegram_peer_type?: string | null;
+    is_replied?: number | null;
+    last_outgoing?: string | null;
+    peer_delivered_ts?: number | null;
+    peer_read_ts?: number | null;
+    peer_read_max_id?: number | null;
+  },
+  live?: PeerReceipt | null,
+): 'sent' | 'delivered' | 'read' | null {
+  if (!showsListReceipt(contact.channel) || contact.is_replied !== 1) return null;
+  if (contact.channel === 'telegram_user' && contact.telegram_peer_type === 'channel') return null;
+  const last = parseLastOutgoing(contact.last_outgoing);
+  if (!last) return null;
+  const receipt = mergePeerReceipts(
+    { deliveredTs: contact.peer_delivered_ts, readTs: contact.peer_read_ts, readMaxId: contact.peer_read_max_id },
+    live,
+  );
+  const status = outgoingMessageStatus({ msg_id: last.msgId, is_sent: 1, timestamp: last.ts }, contact.channel, receipt);
+  return status === 'sent' || status === 'delivered' || status === 'read' ? status : null;
 }
 
 /** Text for the tooltip / screen reader. */

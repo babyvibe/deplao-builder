@@ -5,6 +5,7 @@
  */
 
 import { Channel } from '../../../../configs/channels/channelConfig';
+import type { TelegramForwardResult } from '../../../../shared/telegram/telegramForward';
 
 // ─── Common Result Types ──────────────────────────────────────────────────────
 
@@ -17,6 +18,9 @@ export interface ActionResult {
   /** Facebook E2EE: unacknowledged send that may have been delivered (see MessageQueue). */
   uncertain?: boolean;
 }
+
+/** Telegram also tells what became of each message (shared/telegram/telegramForward). */
+export type ForwardResult = ActionResult & Omit<TelegramForwardResult, 'success'>;
 
 export interface ThreadsResult {
   success: boolean;
@@ -174,6 +178,8 @@ export interface BlockParams {
 export interface ForwardParams {
   accountId: string;
   messageId: string;
+  /** Telegram: several messages of one chat in one forward (an album stays an album); `messageId` is then the first of them. */
+  messageIds?: string[];
   targetThreadId: string;
   threadType?: number;
   sourceThreadId?: string; // needed for Telegram native forward
@@ -215,7 +221,7 @@ export interface ChannelAdapter {
   changeGroupName(params: GroupNameParams): Promise<ActionResult>;
   blockUser(params: BlockParams): Promise<ActionResult>;
   unblockUser(params: BlockParams): Promise<ActionResult>;
-  forwardMessage(params: ForwardParams): Promise<ActionResult>;
+  forwardMessage(params: ForwardParams): Promise<ForwardResult>;
   editMessage(params: EditParams): Promise<ActionResult>;
   createPoll(params: PollParams): Promise<ActionResult>;
 }

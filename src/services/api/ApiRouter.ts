@@ -16,6 +16,7 @@ import {
 import { CORS_HEADERS, parseQuery, readJsonBody, sendJson } from './http/http';
 import { clientIp, ipAllowed, isLocalRequest } from './http/ip';
 import { extractToken, requireAccount, requireScope } from './auth/ApiAuth';
+import { requireVisibleConversation } from './auth/hiddenConversations';
 import { IpcInvoker, unwrapIpcResult } from './IpcInvoker';
 import { AccountDirectory } from './AccountDirectory';
 import { RequestLog } from './http/RequestLog';
@@ -373,6 +374,7 @@ export class ApiRouter {
             const body = def.body ? parseOrThrow(def.body, input.body, false, 'body') : undefined;
 
             const ctx = this.buildContext(principal, params, query, body, requestId, input.ip, input.raw, input.binary);
+            await requireVisibleConversation(ctx);
             const result = await def.handler(ctx);
             if (result === RESPONSE_HANDLED) {
                 return { status: input.raw?.res.statusCode || 200, payload: null, handled: true };

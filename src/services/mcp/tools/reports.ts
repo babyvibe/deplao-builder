@@ -5,7 +5,8 @@
  *
  * The route answers with the raw shapes the Reports page uses (camelCase, "14/10" day labels, Vietnamese labels in a few
  * places). This file turns them into a short English summary plus compact snake_case data, adds the ISO date to every day of a
- * timeline, and sums the counts of several accounts where a sum means something. It never returns ids of customers or
+ * timeline, and sums the counts of several accounts where a sum means something. Days and accounts with nothing are left out
+ * (and said so): a month of zeros for ten accounts is a few hundred lines that hide the numbers. It never returns ids of customers or
  * conversations: the reports carry none except "label-usage" (recentAssignments), which is dropped. "employee-response-time"
  * names employees (with their ids, which the task tools take) and "orders" names who created them: never a customer.
  */
@@ -152,6 +153,23 @@ const sumKeys = (items: ReadonlyArray<Sum | undefined>): Sum => {
 
 const top = <T>(rows: unknown, limit: number = MAX_LIST_ITEMS): T[] => (Array.isArray(rows) ? (rows.slice(0, limit) as T[]) : []);
 
+type DayRow = { date: string } & Record<string, string | number>;
+
+/** `daily` of a report: only the days that had something. Nothing at all when every day was 0. */
+function dailyData(days: DayRow[]): { daily?: DayRow[]; days_left_out?: number } {
+    const active = days.filter(day => Object.values(day).some(value => typeof value === 'number' && value !== 0));
+    if (active.length === 0) return {};
+    return { daily: active, ...(active.length < days.length ? { days_left_out: days.length - active.length } : {}) };
+}
+
+/** True when a report holds no number other than 0, at any depth. */
+function isAllZero(value: unknown): boolean {
+    if (typeof value === 'number') return value === 0;
+    if (Array.isArray(value)) return value.every(isAllZero);
+    if (value && typeof value === 'object') return Object.values(value).every(isAllZero);
+    return true;
+}
+
 // dashboard
 
 const dashboardLine = (s: Sum): string =>
@@ -199,10 +217,10 @@ const messageVolume: ReportSpec = {
             sum.messages_total += num(row?.total);
             if (num(row?.total) > (busiest ? busiest.messages : 0)) busiest = { date, messages: num(row?.total) };
         }
-        const data: Record<string, any> = { ...sum, days: rows.length };
+        const data: Record<string, any> = { ...sum };
         if (busiest) data.busiest_day = busiest;
         if (rows.length <= MAX_DAILY_ENTRIES) {
-            data.daily = days.map(({ date, row }) => ({ date, sent: num(row?.sent), received: num(row?.received), total: num(row?.total) }));
+            Object.assign(data, dailyData(days.map(({ date, row }) => ({ date, sent: num(row?.sent), received: num(row?.received), total: num(row?.total) }))));
         }
         const lines = [volumeLine(sum)];
         if (busiest) lines.push(`Busiest day: ${busiest.date} with ${fmt(busiest.messages)} messages.`);
@@ -272,7 +290,7 @@ const contactGrowth: ReportSpec = {
         }
         const data: Record<string, any> = { ...sum };
         if (rows.length <= MAX_DAILY_ENTRIES) {
-            data.daily = days.map(({ date, row }) => ({ date, new_contacts: num(row?.newContacts), new_friends: num(row?.newFriends) }));
+            Object.assign(data, dailyData(days.map(({ date, row }) => ({ date, new_contacts: num(row?.newContacts), new_friends: num(row?.newFriends) }))));
         }
         return { data, lines: [growthLine(sum)], sum };
     },
@@ -645,9 +663,9 @@ const orders: ReportSpec = {
         const dailyRows: any[] = Array.isArray(raw?.daily) ? raw.daily : [];
         const data: Record<string, any> = { ...sum, currency: 'VND', by_status: byStatus, by_creator: byCreator };
         if (dailyRows.length > 0 && dailyRows.length <= MAX_DAILY_ENTRIES && range.days <= MAX_DAILY_ENTRIES) {
-            data.daily = dailyRows.map(row => ({
+            Object.assign(data, dailyData(dailyRows.map(row => ({
                 date: shortName(row?.day), orders: num(row?.orders), cod_amount: num(row?.cod), delivered: num(row?.delivered), cod_collected: num(row?.codDelivered),
-            }));
+            }))));
         }
 
         const lines = [ordersLine(sum)];
@@ -810,18 +828,25 @@ export const getReportTool = defineTool({
         if (spec.combine && results.length > 1 && results.every(item => item.built.sum)) {
             combined = spec.combine(sumKeys(results.map(item => item.built.sum)));
         }
+        // One account asked for always gets its answer, also when that is 0
+        const shown = results.length > 1 ? results.filter(item => !isAllZero(item.built.data)) : results;
+        const quiet = results.filter(item => !shown.includes(item));
+        if (quiet.length > 0) {
+            notes.push(`Nothing to report for ${plural(quiet.length, 'account')}: ${quiet.map(item => item.ref?.name || item.accountId).join(', ')}.`);
+        }
+        if (shown.some(item => item.built.data.days_left_out)) notes.push('daily lists only the days with activity: a day that is not listed had 0.');
         if (spec.note && results.length > 0) notes.push(spec.note);
 
         const period = spec.ranged
             ? `${formatLocalDate(range.from)} to ${formatLocalDate(range.to)} (${plural(range.days, 'local day')})`
             : 'a snapshot of now';
-        const body = results
+        const body = shown
             .map(item => (item.label ? [`${item.label}:`, ...item.built.lines.map(line => `  ${line}`)] : item.built.lines).join('\n'))
             .join('\n');
         const textOut = renderSections([
             nowLine(now),
             `Report ${name} (${spec.label}), ${period}.`,
-            results.length > 0 ? block('report', body) : undefined,
+            shown.length > 0 ? block('report', body) : undefined,
             combined ? `All ${results.length} accounts together: ${combined.line}` : undefined,
             ...notes,
             skipped,
@@ -834,7 +859,7 @@ export const getReportTool = defineTool({
                 report: name,
                 label: spec.label,
                 ...(spec.ranged ? { from: formatLocalTime(range.from), to: formatLocalTime(range.to), period_days: range.days } : {}),
-                results: results.map(item => ({
+                results: shown.map(item => ({
                     ...(item.accountId ? { account_id: item.accountId, account_name: item.ref?.name, channel: item.ref?.channel || undefined } : {}),
                     data: item.built.data,
                 })),

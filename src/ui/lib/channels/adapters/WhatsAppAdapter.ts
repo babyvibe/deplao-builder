@@ -58,7 +58,8 @@ export class WhatsAppAdapter extends BaseChannelAdapter {
     return guard(async () => outcome(await waIpc.sendMedia({
       accountId: params.accountId, threadId: params.threadId, filePath: params.filePath,
       kind: params.fileType === 'video_note' ? 'video' : params.fileType, caption: params.body || undefined,
-      replyTo: replyOf(params.quote, params.replyToMsgId), libraryUuid: params.libraryUuid,
+      replyTo: replyOf(params.quote, params.replyToMsgId),
+      ...(params.libraryUuid ? { _libraryUuid: params.libraryUuid } : {}),
     })));
   }
 
@@ -79,7 +80,8 @@ export class WhatsAppAdapter extends BaseChannelAdapter {
       accountId: params.accountId, threadId: params.threadId, filePath: params.filePath, kind: 'video',
       caption: params.body || undefined, durationSec: params.duration ? Math.round(params.duration / (params.duration > 1000 ? 1000 : 1)) : undefined,
       width: params.width, height: params.height, thumbPath: params.thumbPath,
-      replyTo: replyOf(params.quote, params.replyToMsgId), libraryUuid: params.libraryUuid,
+      replyTo: replyOf(params.quote, params.replyToMsgId),
+      ...(params.libraryUuid ? { _libraryUuid: params.libraryUuid } : {}),
     })));
   }
 

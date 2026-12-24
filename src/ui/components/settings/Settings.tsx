@@ -41,7 +41,7 @@ import { loadSeenTabs, markTabSeen, SETTINGS_WATCHLIST, hasUnseenChangelog, mark
 import { Button, Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle, Select, Switch } from '@/components/ui';
 import { DesignSystemPage } from '@/components/ui/DesignSystemPage';
 import { Notice, PathText, SettingsPage, SettingsRow, SettingsSection } from './settingsUi';
-import { tr } from '../../../shared/i18n';
+import { tr, trc } from '../../../shared/i18n';
 import { useUiLanguages } from '@/hooks/i18n/useUiLanguages';
 import { trx } from '@/lib/i18n/trx';
 
@@ -65,8 +65,8 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: tr('Tài khoản & nhóm'),
     items: [
-      { id: 'accounts',  icon: <UserIcon className="w-4 h-4" />, label: tr('Tài khoản'), requiredPerm: 'settings_accounts' },
-      { id: 'employees', icon: <UsersIcon className="w-4 h-4" />, label: tr('Nhân viên'), requiredPerm: 'settings_employees' },
+      { id: 'accounts',  icon: <UserIcon className="w-4 h-4" />, label: trc('tên mục', 'Tài khoản'), requiredPerm: 'settings_accounts' },
+      { id: 'employees', icon: <UsersIcon className="w-4 h-4" />, label: trc('tên mục', 'Nhân viên'), requiredPerm: 'settings_employees' },
       { id: 'workspace', icon: <BriefcaseIcon className="w-4 h-4" />, label: tr('Workspace') },
     ],
   },
@@ -561,8 +561,8 @@ function AppearancePage() {
         </SettingsSection>
       )}
 
-      <SettingsSection title={tr('Chủ đề')} flush bodyClassName="p-4">
-        <div role="radiogroup" aria-label={tr('Chủ đề')} className="flex flex-wrap gap-3">
+      <SettingsSection title={trc('giao diện', 'Chủ đề')} flush bodyClassName="p-4">
+        <div role="radiogroup" aria-label={trc('giao diện', 'Chủ đề')} className="flex flex-wrap gap-3">
           <ThemeCard label={tr('Sáng')} icon={<SunIcon className="h-4 w-4" />} preview={THEME_PREVIEW.light}
             active={themeMode === 'light'} onSelect={() => setTheme('light')} />
           <ThemeCard label={tr('Tối')} icon={<MoonIcon className="h-4 w-4" />} preview={THEME_PREVIEW.dark}

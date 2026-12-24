@@ -194,7 +194,7 @@ export default function AutoMarkReadModal({ accountIds, scopeLabel, onClose }: P
                 checked={syncPlatform}
                 onCheckedChange={setSyncPlatform}
                 label={tr('Đồng bộ "đã đọc" lên nền tảng')}
-                description={tr('Zalo, Facebook, Telegram. Telegram Bot không có trạng thái đã đọc - chỉ đánh dấu trong app.')}
+                description={tr('Zalo, Facebook, Telegram, WhatsApp, Instagram. Telegram Bot không có trạng thái đã đọc, chỉ đánh dấu trong app.')}
               />
             </div>
 

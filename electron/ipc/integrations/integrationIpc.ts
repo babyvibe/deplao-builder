@@ -108,19 +108,20 @@ export function registerIntegrationIpc(): void {
     });
 
     // ─── Execute action ───────────────────────────────────────────────────────
-    ipcMain.handle('integration:execute', async (_e, args: { id: string; action: string; params: any; _fromRelay?: boolean }) => {
+    ipcMain.handle('integration:execute', async (_e, args: { id: string; action: string; params: any; logResult?: boolean; _fromRelay?: boolean }) => {
         if (runsOnBoss(args)) {
             return proxyToBossWithResult('integration:execute', { id: args?.id, action: args?.action, params: args?.params || {} }, { timeoutMs: BOSS_ACTION_TIMEOUT_MS });
         }
         const { id, action, params } = args || ({} as any);
         try {
             const data = await IntegrationRegistry.executeAction(id, action, params || {});
-            // Ship Nhanh results carry customer names / phones: log the action only, never the response.
-            const isShip = IntegrationRegistry.getConfig(id)?.type === 'nhanhship';
-            if (!isShip) Logger.info(`[IntegrationIpc] execute ${action} response: ${JSON.stringify(data)?.slice(0, 1200)}`);
+            // Ship Nhanh results and the shop lookups of the API / AI agents (logResult false) carry customer names, phones and
+            // payments: log the action only, never the response.
+            const quiet = args.logResult === false || IntegrationRegistry.getConfig(id)?.type === 'nhanhship';
+            if (!quiet) Logger.info(`[IntegrationIpc] execute ${action} response: ${JSON.stringify(data)?.slice(0, 1200)}`);
             const nestedError = extractActionError(data);
             if (nestedError) {
-                Logger.warn(`[IntegrationIpc] execute ${action} (nested error)${isShip ? '' : `: ${nestedError}`}`);
+                Logger.warn(`[IntegrationIpc] execute ${action} (nested error)${quiet ? '' : `: ${nestedError}`}`);
                 return { success: false, error: nestedError, data };
             }
             return { success: true, data };

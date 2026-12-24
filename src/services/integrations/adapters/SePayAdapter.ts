@@ -60,6 +60,10 @@ export class SePayAdapter extends IntegrationAdapter implements WebhookCapableAd
           params: {
             limit: params.limit || 20,
             reference_number: params.reference,
+            // Optional filters (https://developer.sepay.vn/vi/sepay-api/api-giao-dich); dates are "YYYY-MM-DD[ HH:mm:ss]", Vietnam time
+            transaction_date_min: params.fromDate,
+            transaction_date_max: params.toDate,
+            amount_in: params.amountIn,
           },
           timeout: 10000,
         });

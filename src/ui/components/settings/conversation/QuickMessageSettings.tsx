@@ -15,7 +15,7 @@ import {
 } from '@/lib/chat/composer/quickMessageAccounts';
 import PhoneDisplay from '@/components/common/inputs/PhoneDisplay';
 import { AlertIcon, ArrowDownIcon, ChartIcon, ClipboardListIcon, CloudIcon, HardDriveIcon, ImageIcon, InboxIcon, LightningIcon, MenuIcon, PluginIcon, PlusIcon, RefreshIcon, UsersIcon, VideoIcon } from '@/components/common/icons';
-import { tr } from '../../../../shared/i18n';
+import { tr, trc } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { Dialog, DialogBody, DialogClose, DialogFooter, DialogHeader, DialogSize, DialogTitle, Input, RadioGroup, Textarea } from '@/components/ui';
 
@@ -166,7 +166,7 @@ function LocalMsgRow({
         </div>
         {/* Actions */}
         <div className="flex items-center gap-0.5 shrink-0">
-          <button onClick={onToggleActive} title={isActive ? tr('Tắt') : tr('Bật')}
+          <button onClick={onToggleActive} title={isActive ? trc('nút', 'Tắt') : tr('Bật')}
             className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${isActive ? 'text-green-400 hover:bg-green-500/10' : 'text-muted-foreground hover:bg-muted hover:text-muted-foreground'} press-sm`}>
             {isActive
               ? <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="12" cy="12" r="10"/><polyline points="9 12 11 14 15 10"/></svg>

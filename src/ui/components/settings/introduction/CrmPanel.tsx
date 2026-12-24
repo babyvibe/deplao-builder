@@ -5,7 +5,7 @@ import {
   UsersIcon,
 } from '@/components/common/icons';
 import { BulletList, Card, Paragraph, SectionTitle, StepList } from './introUi';
-import { tr } from '../../../../shared/i18n';
+import { tr, trc } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 
 /** Small tile in the 2-column grid: icon + title + short description. */
@@ -39,13 +39,13 @@ export function CrmPanel() {
           {trx('CRM gom khách hàng của từng tài khoản (bạn bè, người chưa kết bạn và các nhóm) vào một nơi để<0> lọc, gắn nhãn, ghi chú, chăm sóc theo dịp</0> và<1> gửi chiến dịch hàng loạt</1> có giãn cách.', { 0: <strong className="text-foreground" />, 1: <strong className="text-foreground" /> })}
         </Paragraph>
         <Note title={<>{trx('<0/> Cách mở', { 0: <InfoIcon className="w-3.5 h-3.5" /> })}</>}>
-          {trx('Thanh bên trái → <0>CRM</0>, hoặc nút <1>Tất cả tính năng</1> trên thanh trên cùng → nhóm CRM. Chọn tài khoản cần làm việc ở góc phải phía trên; biểu tượng biểu đồ bên cạnh mở trang Báo cáo.', { 0: <strong className="text-foreground" />, 1: <strong className="text-foreground" /> })}
+          {trx('Menu chính → <0>CRM</0>, hoặc nút <1>Tất cả tính năng</1> trên thanh trên cùng → nhóm CRM. Chọn tài khoản cần làm việc ở góc phải phía trên; biểu tượng biểu đồ bên cạnh mở trang Báo cáo.', { 0: <strong className="text-foreground" />, 1: <strong className="text-foreground" /> })}
         </Note>
         <BulletList items={[
           tr('<strong class="text-foreground">Zalo:</strong> Tìm kiếm · Liên hệ · Nhóm · Lời mời · Chiến dịch · Lịch sử'),
           tr('<strong class="text-foreground">WhatsApp, Instagram:</strong> Liên hệ · Nhóm · Chiến dịch · Lịch sử'),
           tr('<strong class="text-foreground">Telegram (tài khoản cá nhân và Bot):</strong> Liên hệ · Nhóm · Chiến dịch · Lịch sử'),
-          tr('<strong class="text-foreground">Facebook:</strong> Liên hệ'),
+          tr('<strong class="text-foreground">Facebook:</strong> Liên hệ · Chiến dịch · Lịch sử'),
           tr('<strong class="text-foreground">Tìm kiếm</strong> (Zalo): nhập số điện thoại để tìm người dùng và gửi kết bạn; bên dưới có danh sách Gợi ý kết bạn'),
           tr('<strong class="text-foreground">Lời mời</strong> (Zalo): lời mời kết bạn Nhận được / Đã gửi - chấp nhận, từ chối hoặc huỷ; chấm đỏ báo có lời mời mới'),
         ]} />
@@ -63,7 +63,7 @@ export function CrmPanel() {
           tr('<strong class="text-foreground">Giới tính</strong> và <strong class="text-foreground">Sinh nhật</strong> (Zalo): Nam · Nữ · Không xác định; Hôm nay · Tuần này · Tháng này · Có ngày sinh · Chưa có'),
           tr('<strong class="text-foreground">Sắp xếp:</strong> Tên A → Z, Tên Z → A, Tin nhắn gần nhất'),
           tr('Mọi bộ lọc áp dụng trên <strong class="text-foreground">toàn bộ danh sách</strong> (không chỉ trang đang xem): số liên hệ và phân trang tính theo kết quả lọc'),
-          tr('<strong class="text-foreground">Thao tác:</strong> Xuất CSV toàn bộ liên hệ khớp bộ lọc và tìm kiếm đang chọn (mở được bằng Excel); Thêm liên hệ theo SĐT (Zalo)'),
+          tr('<strong class="text-foreground">Thao tác:</strong> Xuất CSV toàn bộ liên hệ khớp bộ lọc và tìm kiếm đang chọn (mở được bằng Excel); Thêm liên hệ theo SĐT (Zalo, WhatsApp)'),
           tr('<strong class="text-foreground">Chọn nhiều:</strong> tick từng dòng hoặc nút Trang này → thanh thao tác: Thêm vào chiến dịch · Nhãn Local · Khác → Nhãn Zalo, Rời nhóm đã chọn (Zalo)'),
           tr('Bấm một dòng để mở hồ sơ, bấm ảnh đại diện để xem nhanh, biểu tượng tin nhắn để chat ngay'),
         ]} />
@@ -80,7 +80,7 @@ export function CrmPanel() {
           tr('<strong class="text-foreground">Nhãn:</strong> chọn Nhãn Local (gắn được nhiều nhãn) và Nhãn Zalo (1 nhãn, bấm Lưu nhãn)'),
           tr('<strong class="text-foreground">Lịch sử gửi tin:</strong> các lần chiến dịch đã gửi cho khách, trạng thái Đã gửi / Thất bại kèm lỗi'),
           tr('<strong class="text-foreground">Đồng bộ:</strong> khi thêm tài khoản Zalo, app tự tải danh sách bạn bè, nhãn, tin nhắn nhanh và nhóm (bảng Đang khởi tạo tài khoản); tên và ảnh đại diện Zalo bị cũ hoặc lỗi được tự làm mới khi mở CRM'),
-          tr('<strong class="text-foreground">Thêm liên hệ theo SĐT</strong> (Zalo, menu Thao tác): dán danh sách số (mỗi dòng 1 số) → Tra cứu → gắn nhãn tuỳ chọn → Thêm vào liên hệ'),
+          tr('<strong class="text-foreground">Thêm liên hệ theo SĐT</strong> (Zalo, WhatsApp; menu Thao tác): dán danh sách số (mỗi dòng 1 số) → Tra cứu → gắn nhãn tuỳ chọn → Thêm vào liên hệ'),
         ]} />
         <Note tone="warning" title={<>{trx('<0/> Giới hạn tra cứu số điện thoại', { 0: <AlertIcon className="w-3.5 h-3.5" /> })}</>}>
           {tr('Zalo hạn chế tìm kiếm số điện thoại theo ngày: nên tra tối đa 30 số mỗi giờ và không quá 100–200 số mỗi ngày.')}
@@ -182,7 +182,7 @@ export function CrmPanel() {
         </Paragraph>
         <div className="grid grid-cols-2 gap-2">
           <Tile icon={<ChatIcon className="w-3.5 h-3.5" />} title={tr('Tin nhắn')}
-            desc={tr('Chữ, ảnh, nhiều biến thể nội dung; gửi cho từng người hoặc vào nhóm.')} />
+            desc={tr('Chữ, ảnh, video, tệp, nhiều biến thể nội dung; gửi cho từng người hoặc vào nhóm.')} />
           <Tile icon={<UserPlusIcon className="w-3.5 h-3.5" />} title={tr('Kết bạn')}
             desc={tr('Lời mời kết bạn kèm lời nhắn, chèn được {name}.')} />
           <Tile icon={<UsersIcon className="w-3.5 h-3.5" />} title={tr('Mời vào nhóm')}
@@ -195,13 +195,13 @@ export function CrmPanel() {
           tr('<strong class="text-foreground">WhatsApp:</strong> loại Tin nhắn; gửi chữ rồi ảnh, chọn gộp thì chữ thành chú thích ảnh đầu tiên (tối đa 1024 ký tự). Theo SĐT: app kiểm tra số có dùng WhatsApp không, số không có chỉ bị bỏ qua. Bị WhatsApp khoá tạm thì chiến dịch tự dừng.'),
           tr('<strong class="text-foreground">Instagram:</strong> loại Tin nhắn; ảnh gửi trước, chữ gửi thành tin riêng, không gửi được file. Instagram yêu cầu xác minh hoặc giới hạn tốc độ thì chiến dịch tự dừng.'),
           tr('<strong class="text-foreground">Telegram và Telegram Bot:</strong> loại Tin nhắn (không có định dạng chữ kiểu Zalo); chọn người nhận từ danh bạ, nhãn Local, UID hoặc thành viên nhóm (không có Theo SĐT và nhãn Zalo); Bot chỉ gửi được tới chat bot đã biết hoặc nhóm bot đang tham gia'),
-          tr('<strong class="text-foreground">Facebook:</strong> chưa hỗ trợ chiến dịch'),
+          tr('<strong class="text-foreground">Facebook:</strong> loại Tin nhắn; gửi được chữ, ảnh, video, tệp. Chữ gộp được với ảnh khi chỉ có 1 ảnh, nhiều ảnh thì chữ thành tin riêng. Không có kết bạn, mời nhóm và Theo SĐT'),
         ]} />
         <StepList steps={[
           { title: tr('Tạo chiến dịch'), desc: tr('Chiến dịch → <strong class="text-foreground">Tạo mới</strong>: đặt Tên, chọn Loại (Hỗn hợp: tick các Hành động).') },
-          { title: tr('Soạn nội dung'), desc: tr('Nội dung 1, 2… (nút +) là các biến thể: <strong class="text-foreground">Random</strong> = mỗi người nhận ngẫu nhiên 1 biến thể, <strong class="text-foreground">Tất cả</strong> = nhận lần lượt mọi nội dung. Chèn biến {name} (tên người nhận), {userId}; Zalo có thanh định dạng (đậm, nghiêng, gạch chân, gạch ngang, 4 màu, cỡ chữ) và tuỳ chọn Tag toàn nhóm khi gửi vào nhóm; đính kèm ảnh tuỳ chọn.') },
+          { title: tr('Soạn nội dung'), desc: tr('Nội dung 1, 2… (nút +) là các biến thể: <strong class="text-foreground">Random</strong> = mỗi người nhận ngẫu nhiên 1 biến thể, <strong class="text-foreground">Tất cả</strong> = nhận lần lượt mọi nội dung. Chèn biến {name} (tên người nhận), {phone}, {gender}, {userId} (nút ? cho biết kênh nào có giá trị); Zalo có thanh định dạng (đậm, nghiêng, gạch chân, gạch ngang, 4 màu, cỡ chữ) và tuỳ chọn Tag toàn nhóm khi gửi vào nhóm; đính kèm ảnh, video, tệp tuỳ chọn. <strong class="text-foreground">Gắn nhãn khi gửi xong</strong>: tích nhãn để tự gắn cho người đã gửi thành công.') },
           { title: tr('Giãn cách & lịch chạy'), desc: tr('Delay giữa các liên hệ (2-3m, 3-5m, 5-10m, 10-15m hoặc Tùy chỉnh khoảng - tối thiểu 30 giây), Delay giữa các tin nhắn (khi 1 người nhận nhiều tin), Giới hạn/ngày, Giờ bắt đầu chạy (mặc định 08:00) và Tự dừng khi lỗi (mặc định Tắt).') },
-          { title: tr('Thêm liên hệ'), desc: tr('Bước Thêm liên hệ: Thủ công · Theo nhãn · Theo SĐT (chỉ Zalo - tra số ra tài khoản lúc gửi) · Theo UID · Bạn bè · Nhóm · Theo thành viên nhóm. Có thể thêm sau bằng nút Thêm liên hệ, hoặc từ tab Liên hệ / Nhóm qua nút Thêm vào chiến dịch.') },
+          { title: trc('chiến dịch', 'Thêm liên hệ'), desc: tr('Bước Thêm liên hệ: Thủ công · Theo nhãn · Theo SĐT (Zalo, WhatsApp - tra số ra tài khoản lúc gửi) · Theo UID · Bạn bè · Nhóm · Theo thành viên nhóm. Có thể thêm sau bằng nút Thêm liên hệ, hoặc từ tab Liên hệ / Nhóm qua nút Thêm vào chiến dịch.') },
           { title: tr('Chạy'), desc: tr('Mở chiến dịch → <strong class="text-foreground">Bắt đầu</strong>. Tạm dừng / Tiếp tục bất cứ lúc nào; nút Sửa và Thêm liên hệ trong màn chi tiết chỉ hiện khi chiến dịch đang Nháp hoặc Tạm dừng.') },
         ]} />
       </Card>
@@ -222,7 +222,7 @@ export function CrmPanel() {
         <BulletList items={[
           tr('<strong class="text-foreground">Danh sách chiến dịch:</strong> tìm theo tên, lọc Nháp · Đang chạy · Tạm dừng · Hoàn thành; mỗi thẻ có thanh tiến độ đã gửi / tổng và số lỗi'),
           tr('<strong class="text-foreground">Menu ⋯</strong> trên thẻ: Bắt đầu / Tạm dừng / Tiếp tục, Nhân bản (Chỉ clone template hoặc Clone giống hệt kèm danh sách khách), Xóa chiến dịch'),
-          tr('<strong class="text-foreground">Nhân bản sang nhiều tài khoản:</strong> ở ô Tài khoản nhận bản sao chọn một hay nhiều tài khoản cùng kênh (tìm theo tên, SĐT), mỗi tài khoản nhận một bản nháp. Mã người nhận và nhóm chỉ dùng được ở tài khoản gốc, nên tài khoản khác chỉ nhận người nhận có SĐT (Zalo) và cần chọn lại nhóm mời'),
+          tr('<strong class="text-foreground">Nhân bản sang nhiều tài khoản:</strong> ở ô Tài khoản nhận bản sao chọn một hay nhiều tài khoản cùng kênh (tìm theo tên, SĐT), mỗi tài khoản nhận một bản nháp. Mã người nhận và nhóm chỉ dùng được ở tài khoản gốc, nên tài khoản khác chỉ nhận người nhận có SĐT (Zalo, WhatsApp) và cần chọn lại nhóm mời'),
           tr('<strong class="text-foreground">Màn chi tiết</strong> có 4 tab. <strong class="text-foreground">Tổng quan</strong>: 4 ô Tổng liên hệ · Đã gửi · Đang chờ · Lỗi, thanh Đã xử lý x/y (kèm Hôm nay a/b khi có giới hạn) và Hiệu quả tin đã gửi, cập nhật ngay khi gửi'),
           tr('<strong class="text-foreground">Danh sách gửi</strong>: tìm tên / UID / SĐT, lọc Tất cả · Chờ gửi · Đã gửi · Lỗi, xem lỗi và giờ gửi từng người, xuất CSV. <strong class="text-foreground">Nội dung gửi</strong>: xem trước và Ảnh kèm chữ. <strong class="text-foreground">Log gửi tin</strong>: từng lần gửi của chiến dịch, gồm giờ, nội dung, lỗi'),
           tr('<strong class="text-foreground">Nội dung riêng từng người</strong> (đưa vào qua API hoặc AI agent, ví dụ từ file Excel): người có nội dung riêng nhận nội dung đó thay cho chữ của chiến dịch, ảnh, video, tệp vẫn gửi kèm, giãn cách và giới hạn vẫn theo chiến dịch. Danh sách gửi hiện nội dung riêng dưới tên người nhận, file CSV có thêm cột Nội dung riêng'),

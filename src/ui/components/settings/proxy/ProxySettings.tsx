@@ -16,7 +16,7 @@ import { Button, Dialog, DialogBody, DialogClose, DialogHeader, DialogTitle, Inp
 import AccountMultiDropdown from '@/components/common/accounts/AccountMultiDropdown';
 import { supportsAccountProxy } from '../../../../shared/accounts/accountProxy';
 import { SettingLine, SettingsPage, SettingsSection } from '../settingsUi';
-import { tr } from '../../../../shared/i18n';
+import { tr, trc } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 
 
@@ -232,7 +232,7 @@ export function ProxyAccountsLine({ proxy, proxies, accounts }: {
 
   return (
     <div className="-mx-2 mt-1.5">
-      <SettingLine panelId={panelId} icon={<UsersIcon className="h-4 w-4" />} title={tr('Tài khoản')} summary={summary}
+      <SettingLine panelId={panelId} icon={<UsersIcon className="h-4 w-4" />} title={trc('tên mục', 'Tài khoản')} summary={summary}
         open={open} onToggle={() => setOpen((v) => !v)}>
         {accounts.length === 0 ? (
           <p className="text-xs text-muted-foreground">{tr('Chưa có tài khoản Zalo, Facebook nào.')}</p>

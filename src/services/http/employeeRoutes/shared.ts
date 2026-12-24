@@ -13,7 +13,7 @@ export interface EmployeeChannelSpec {
   modules?: readonly string[];
   /** Proxy channels: how long to wait for Boss to reply (ms). If not set → PROXY_DEFAULT_TIMEOUT_MS. */
   timeoutMs?: number;
-  /** A proxy channel that sends ONE new message into a conversation → Boss records "nhân viên nào đã gửi" (which employee sent it) (relay:messageSentByEmployee). */
+  /** A proxy channel that sends a new message into a conversation (a Telegram forward: several) → Boss records "nhân viên nào đã gửi" (which employee sent it) (relay:messageSentByEmployee). */
   send?: boolean;
 }
 

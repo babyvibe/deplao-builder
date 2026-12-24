@@ -1,9 +1,9 @@
 /**
  * TelegramBotLoginStep.ts - Telegram Bot login component
- * Enter botToken → validate getMe → create account + start polling
+ * Enter botToken → validate getMe → create account + start polling → its menu is synced (TelegramBotConnected)
  */
 
-import React, { useState } from 'react';
+import React, { Suspense, useState } from 'react';
 import ipc from '@/lib/ipc';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { useAppStore } from '@/store/app/appStore';
@@ -13,6 +13,10 @@ import { CheckIcon, CheckCircleIcon, AlertIcon, BotIcon } from '@/components/com
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { Input } from '@/components/ui';
+import type { ConnectedBot } from './TelegramBotConnected';
+
+/** Loaded once a bot is added: the menu needs the workflow rules, which the first screen of the app does without. */
+const TelegramBotConnected = React.lazy(() => import('./TelegramBotConnected'));
 
 interface Props {
   onSuccess: () => void;
@@ -25,6 +29,7 @@ export default function TelegramBotLoginStep({ onSuccess, onBack }: Props) {
   const [botInfo, setBotInfo] = useState<any>(null);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [connected, setConnected] = useState<ConnectedBot | null>(null);
   const { showNotification } = useAppStore();
   const addAccount = useAccountStore(s => s.addAccount);
 
@@ -108,14 +113,25 @@ export default function TelegramBotLoginStep({ onSuccess, onBack }: Props) {
       // Create default labels for new Telegram bot account
       await createDefaultLabels(accountId);
 
-      showNotification(tr('Đã kết nối Bot @{{v1}}!', { v1: botInfo.username || botInfo.first_name }), 'success');
-      onSuccess();
+      setConnected({
+        accountId,
+        name: botInfo.username ? `@${botInfo.username}` : botInfo.first_name || 'Telegram Bot',
+        ...(startRes?.success ? {} : { problem: startRes?.error || tr('Bot chưa nhận được tin nhắn. Bấm kết nối lại ở danh sách tài khoản.') }),
+      });
     } catch (err: any) {
       showNotification(tr('Lỗi: {{v1}}', { v1: (err.message || tr('Không thể lưu')) }), 'error');
     } finally {
       setSaving(false);
     }
   };
+
+  if (connected) {
+    return (
+      <Suspense fallback={<div className="flex justify-center p-10"><Spinner /></div>}>
+        <TelegramBotConnected bot={connected} onDone={onSuccess} />
+      </Suspense>
+    );
+  }
 
   return (
     <div className="p-6 space-y-4">

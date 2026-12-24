@@ -114,13 +114,19 @@ export function startOfLocalDay(ms: number, opts?: TimeFormat): number {
     return localWallClockToMs(p.year, p.month, p.day, 0, 0, 0, opts);
 }
 
+/** The zone as the tools print it: `2026-12-19 09:12 (+07:00)`. */
+const PRINTED_ZONE = /\s*\(([+-]\d{2}:\d{2})\)$/;
+const EPOCH_MS = /^\d{13}$/;
+
 /**
  * `since` of the conversation list: `24h`, `7d`, `2w` (counted back from now), `today`, `yesterday`, an ISO date
- * (`2026-12-01` = start of that day, local time) or an ISO date-time. null when the text is none of these.
+ * (`2026-12-01` = start of that day, local time) or an ISO date-time. A time copied from a tool result works too, as
+ * printed (`2026-12-19 09:12 (+07:00)`) or as its epoch milliseconds. null when the text is none of these.
  */
 export function parseSince(input: string, nowMs: number, opts?: TimeFormat): number | null {
-    const text = String(input ?? '').trim();
+    const text = String(input ?? '').trim().replace(PRINTED_ZONE, '$1');
     if (!text) return null;
+    if (EPOCH_MS.test(text)) return Number(text);
     const lower = text.toLowerCase();
     if (lower === 'today') return startOfLocalDay(nowMs, opts);
     if (lower === 'yesterday') return startOfLocalDay(startOfLocalDay(nowMs, opts) - 12 * HOUR_MS, opts);

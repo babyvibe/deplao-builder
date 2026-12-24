@@ -36,13 +36,16 @@ export const EMPTY_POS_LOOKUP_REASON: Record<PosLookupKind, string> = {
   order: tr('Không tra cứu: số điện thoại và mã đơn đều trống (khách chưa lưu SĐT hoặc biến không có giá trị). Tra cứu không điều kiện sẽ trả về đơn của khách khác.'),
 };
 
+/** Shorter than this is not a customer's number: WhatsApp's own account has "0", and a lookup by it could match other customers. */
+const MIN_PHONE_DIGITS = 6;
+
 /**
  * Sender's phone number in the format Vietnamese sales software usually stores: remove spaces / dots / dashes, "+84…" / "84…" (Telegram
- * stores numbers without the + sign) → "0…". Foreign numbers keep their digits; empty → ''.
+ * and WhatsApp store numbers without the + sign) → "0…". Foreign numbers keep their digits; empty or too short → ''.
  */
 export function vietnamLocalPhone(raw: unknown): string {
   const cleaned = String(raw ?? '').trim().replace(/[\s().-]/g, '');
-  if (!cleaned) return '';
+  if (cleaned.replace(/\D/g, '').length < MIN_PHONE_DIGITS) return '';
   const vn = /^\+?84(\d{9,10})$/.exec(cleaned);
   if (vn) return `0${vn[1].replace(/^0+/, '')}`;
   return cleaned;

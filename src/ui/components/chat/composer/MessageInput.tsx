@@ -26,6 +26,9 @@ import { openTelegramMiniApp } from '@/lib/chat/telegram/telegramMiniApp';
 import DataAccessor, { isReadFailure, readFailureMessage } from '@/lib/data/DataAccessor';
 import { useEmployeeResync } from '@/hooks/accounts/useEmployeeResync';
 import { useMentionMembers } from '@/hooks/chat/useMentionMembers';
+import { botListKey, useBotCommandStore, type BotCommandItem } from '@/store/telegram/botCommandStore';
+import { botCommandKeyAction, suggestBotCommands, typedBotCommand } from '@/lib/chat/telegram/botCommandSuggest';
+import { listKeyAction, matchQuickMessages } from '@/lib/chat/composer/composerLists';
 import { useAiReplySuggestions } from '@/hooks/chat/useAiReplySuggestions';
 import { aiSuggestKindOf } from '@/lib/chat/composer/aiReplySuggestions';
 import {
@@ -34,6 +37,7 @@ import {
 } from '@/lib/chat/chatLoadFailures';
 import { relayEventAccount, THREAD_LABELS_CHANGED_EVENT, threadLabelsEventTouches } from '@/lib/chat/realtime/relayUiEvents';
 import { messageQueue, generateTempId, extractMsgIdFromResponse } from '@/lib/chat/send/MessageQueue';
+import { sendTextNow } from '@/lib/chat/send/sendTextNow';
 import { Spinner } from '@/components/common/PageLoading';
 import AccountAssignmentPopup from './AccountAssignmentPopup';
 import AiSuggestionMenu from './AiSuggestionMenu';
@@ -93,7 +97,9 @@ import { ComposerTargetContext } from './composerTarget';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { rem, scalePx } from '@/lib/app/uiScale';
-import { Input } from '@/components/ui';
+import { Input, isInLayerAbove } from '@/components/ui';
+
+const NO_BOT_COMMANDS: BotCommandItem[] = [];
 
 /** How long a just-picked Zalo sticker waits for its details to be cached before it shows in the chat. */
 const STICKER_CACHE_WAIT_MS = 300;
@@ -163,8 +169,6 @@ export default function MessageInput() {
   const [showReminderPopup, setShowReminderPopup] = useState(false);
   // Bot commands menu state
   const [showBotMenu, setShowBotMenu] = useState(false);
-  const [botCommands, setBotCommands] = useState<Array<{ command: string; description: string }>>([]);
-  const [botCommandsLoading, setBotCommandsLoading] = useState(false);
   const [botCmdSelectedIdx, setBotCmdSelectedIdx] = useState(0);
   const botMenuRef = useRef<HTMLDivElement>(null);
   // Voice recording states
@@ -253,6 +257,21 @@ export default function MessageInput() {
   const activeTopicId = composerTarget ? composerTarget.topicId : storeTopicId;
   // Notes saved for this conversation: their number shows on the composer's note button
   const conversationNotes = useConversationNoteCount(commentMode ? null : activeAccountId, commentMode ? null : activeThreadId);
+  // Commands of the bot in this chat: the Menu button and the "/" suggestions
+  const botKey = botListKey(activeAccountId, activeThreadId);
+  const botCommands = useBotCommandStore((s) => s.lists[botKey]);
+  const botCommandsLoading = useBotCommandStore((s) => !!s.reading[botKey]) && !botCommands;
+  // The text of a message being edited is not a command being typed
+  const commandText = editingMsg ? '' : text;
+  const botSuggestions = showBotMenu ? suggestBotCommands(botCommands ?? NO_BOT_COMMANDS, commandText) : NO_BOT_COMMANDS;
+  // While a command is typed the list goes away once nothing starts with it
+  const botListShown = showBotMenu && (botSuggestions.length > 0 || botCommandsLoading || !commandText.startsWith('/'));
+  // The lit row of a list is the one Enter takes, also after the list got shorter
+  const botLitIdx = Math.min(botCmdSelectedIdx, botSuggestions.length - 1);
+  const quickMatches = React.useMemo(
+    () => (showQuickDropdown ? matchQuickMessages(quickMessages, quickFilter) : []), [showQuickDropdown, quickMessages, quickFilter],
+  );
+  const quickLitIdx = Math.min(quickSelectedIdx, quickMatches.length - 1);
   const showNotesPanel = useAppStore(s => s.showNotesPanel);
   const { showNotification, setGroupInfo, mergedInboxMode, toggleIntegrationQuickPanel, pinnedIntegrationShortcuts, unpinIntegrationShortcut, editPinnedShortcutIcon, openIntegrationPanelTo, isAiSuggestDisabled, aiSuggestKinds, aiSuggestCount } = useAppStore(useShallow(s => ({
     showNotification: s.showNotification, setGroupInfo: s.setGroupInfo, mergedInboxMode: s.mergedInboxMode,
@@ -478,13 +497,22 @@ export default function MessageInput() {
         ...mentionList.members.filter(member => String(member.userId) !== String(activeAccountId || '')),
       ]
     : [];
+  const mentionListShown = showMentionDropdown && mentionEnabled && (filteredMentions.length > 0 || mentionList.syncing || mentionList.searching);
+  const mentionLitIdx = Math.min(mentionSelectedIdx, filteredMentions.length - 1);
 
   // ↑ / ↓ in the @ list: keep the selected row in view (below the sticky header row)
   useEffect(() => {
     if (!showMentionDropdown) return;
-    const item = mentionListRef.current?.querySelector<HTMLElement>(`[data-mention-idx="${mentionSelectedIdx}"]`);
+    const item = mentionListRef.current?.querySelector<HTMLElement>(`[data-mention-idx="${mentionLitIdx}"]`);
     item?.scrollIntoView({ block: 'nearest' });
-  }, [mentionSelectedIdx, showMentionDropdown]);
+  }, [mentionLitIdx, showMentionDropdown]);
+
+  // Both lists belong to the "/…" or "@…" being typed: once it left the box (sent, cleared, replaced) they must not come back over
+  // another text, for example when a member search on Telegram answers late
+  useLayoutEffect(() => {
+    if (!text.startsWith('/')) setShowQuickDropdown(false);
+    if (!text.includes('@')) setShowMentionDropdown(false);
+  }, [text]);
 
   useEffect(() => {
     if (replyTo) textareaRef.current?.focus();
@@ -995,8 +1023,7 @@ export default function MessageInput() {
               if (isNonZalo(ch)) {
                 const fileRes = await channelIpc.sendAttachment(ch as any, {
                   accountId: activeAccountId!, threadId: activeThreadId, topicRootMessageId: activeTopicId || undefined, filePath: tempPath, threadType: activeThreadType,
-                  // Forum topic / comment thread: reply to exactly the message being quoted
-                  ...(activeTopicId && quotePayload ? { quote: quotePayload } : {}),
+                  ...(quotePayload ? { quote: quotePayload } : {}),
                 });
                 if (!fileRes?.success) return { success: false, error: fileRes?.error || tr('Gửi file thất bại') };
                 return { success: true, msgId: (fileRes as any)?.messageId };
@@ -1839,7 +1866,13 @@ export default function MessageInput() {
         const rawMsgId = editingMsg.msg_id?.replace(/^tg_/, '') || editingMsg.msg_id;
         console.log(`[MessageInput] Edit msg: channel=${activeContact?.channel} msgId=${rawMsgId} chatId=${activeThreadId}`);
         if (isTelegramBot(activeContact?.channel)) {
-          await ipc.telegram?.editMessage({ accountId: activeAccountId, chatId: activeThreadId, messageId: rawMsgId, text: msgText });
+          const res = await ipc.telegram?.editMessage({ accountId: activeAccountId, chatId: activeThreadId, messageId: rawMsgId, text: msgText });
+          // The text was sent back unchanged: Telegram has nothing to edit, and neither does the user need an error
+          if (/message is not modified/i.test(res?.error || '')) return;
+          if (!res?.success) {
+            showNotification(tr('Sửa tin nhắn thất bại: {{v1}}', { v1: (res?.error || 'Unknown error') }), 'error');
+            return;
+          }
         } else if (isTelegramUser(activeContact?.channel)) {
           const res = await (ipc as any).telegramUser?.editMessage({ accountId: activeAccountId, chatId: activeThreadId, messageId: rawMsgId, text: msgText });
           console.log(`[MessageInput] Telegram editMessage result:`, JSON.stringify(res));
@@ -1961,8 +1994,8 @@ export default function MessageInput() {
                   const batch = await channelIpc.sendAttachments(ch, {
                     accountId: activeAccountId!, threadId: activeThreadId, threadType: activeThreadType,
                     topicRootMessageId: activeTopicId || undefined, filePaths: tempPaths, fileType: 'image',
-                    // Forum topic / comment thread: reply to exactly the message being quoted
-                    ...(activeTopicId && quotePayload ? { quote: quotePayload } : {}),
+                    // With text, the text message carries the quote (as on Zalo); in a forum topic / comment thread both do
+                    ...((activeTopicId || !hasText) && quotePayload ? { quote: quotePayload } : {}),
                   });
                   if (!batch?.success) return { success: false, error: batch?.error || tr('Gửi ảnh Telegram thất bại') };
                   return { success: true, msgId: batch.messageId };
@@ -2295,7 +2328,7 @@ export default function MessageInput() {
             const batch = await channelIpc.sendAttachments(ch, {
               accountId: activeAccountId!, threadId: activeThreadId, threadType: activeThreadType,
               topicRootMessageId: activeTopicId || undefined, filePaths, fileType: 'image',
-              ...(activeTopicId && quotePayload ? { quote: quotePayload } : {}),
+              ...(quotePayload ? { quote: quotePayload } : {}),
             });
             if (!batch?.success) return { success: false, error: batch?.error || tr('Gửi ảnh Telegram thất bại') };
             return { success: true, msgId: batch.messageId };
@@ -2303,6 +2336,7 @@ export default function MessageInput() {
             const batchRes = await ipc.fb?.sendAttachments({
               accountId: activeAccountId!, threadId: activeThreadId,
               filePaths, typeChat: activeThreadType === 0 ? 'user' : null,
+              ...(quotePayload ? { replyToMessageId: JSON.parse(quotePayload).msgId } : {}),
             });
             if (!batchRes?.success) return { success: false, error: batchRes?.error || tr('Gửi ảnh Facebook thất bại') };
             return { success: true, msgId: (batchRes as any)?.messageId };
@@ -2359,7 +2393,7 @@ export default function MessageInput() {
           if (isNonZalo(ch)) {
             const fileRes = await channelIpc.sendAttachment(ch, {
               accountId: activeAccountId!, threadId: activeThreadId, topicRootMessageId: activeTopicId || undefined, filePath, threadType: activeThreadType,
-              ...(activeTopicId && quotePayload ? { quote: quotePayload } : {}),
+              ...(quotePayload ? { quote: quotePayload } : {}),
             });
             if (!fileRes?.success) return { success: false, error: fileRes?.error || tr('Gửi file Facebook thất bại') };
             return { success: true, msgId: (fileRes as any)?.messageId };
@@ -2554,8 +2588,8 @@ export default function MessageInput() {
           const quotePayload = buildQuotePayload(replyTo);
           const voiceTempId = generateTempId();
           const voiceChannel = activeContact?.channel || CHANNEL.ZALO;
-          // Telegram: a real voice message (OGG/Opus + duration). Previously Telegram recordings went through the Zalo path, so they always failed
-          const telegramVoice = isTelegramUser(voiceChannel);
+          // Telegram (personal, bot): a real voice message (OGG/Opus + duration). Previously Telegram recordings went through the Zalo path, so they always failed
+          const telegramVoice = isTelegram(voiceChannel);
           // Facebook: same story; sent as an audio attachment (the upload turns .webm into audio/webm)
           const facebookVoice = isFacebook(voiceChannel) || isWhatsApp(voiceChannel) || isInstagram(voiceChannel);
           addMessage(activeAccountId!, activeThreadId, {
@@ -2641,7 +2675,8 @@ export default function MessageInput() {
     if (!showAiMenu) return;
 
     const handlePointerDownOutside = (e: MouseEvent) => {
-      if (aiMenuRef.current && !aiMenuRef.current.contains(e.target as Node)) {
+      // The list of assistants opens on top of the menu
+      if (aiMenuRef.current && !aiMenuRef.current.contains(e.target as Node) && !isInLayerAbove(e.target, aiMenuRef.current)) {
         setShowAiMenu(false);
       }
     };
@@ -2657,6 +2692,9 @@ export default function MessageInput() {
       document.removeEventListener('keydown', handleEscape);
     };
   }, [showAiMenu]);
+
+  // An open list belongs to the conversation it was opened in, and to the text typed there: not to a message being edited
+  useEffect(() => { setShowBotMenu(false); setShowQuickDropdown(false); }, [activeAccountId, activeThreadId, editingMsg?.msg_id]);
 
   // Close bot menu when clicking outside
   useEffect(() => {
@@ -2674,8 +2712,8 @@ export default function MessageInput() {
   useEffect(() => {
     if (!showBotMenu || !botMenuRef.current) return;
     const items = botMenuRef.current.querySelectorAll('[data-bot-cmd]');
-    items[botCmdSelectedIdx]?.scrollIntoView({ block: 'nearest' });
-  }, [botCmdSelectedIdx, showBotMenu]);
+    items[botLitIdx]?.scrollIntoView({ block: 'nearest' });
+  }, [botLitIdx, showBotMenu]);
 
   const handleSendSticker = () => {
     setShowEmojiPicker(false);
@@ -2735,21 +2773,36 @@ export default function MessageInput() {
     </div>
   );
 
-  const handleToggleBotMenu = async () => {
-    if (showBotMenu) { setShowBotMenu(false); return; }
-    setShowBotMenu(true);
+  const openBotMenu = () => {
     setBotCmdSelectedIdx(0);
-    if (botCommands.length > 0) return;
-    if (!activeAccountId || !activeThreadId) return;
-    setBotCommandsLoading(true);
-    try {
-      const res = await (ipc as any).telegramUser?.getBotCommands({ accountId: activeAccountId, botId: activeThreadId });
-      if (res?.success && res.commands) setBotCommands(res.commands);
-    } catch {}
-    setBotCommandsLoading(false);
+    if (showBotMenu) return;
+    setShowBotMenu(true);
+    if (activeAccountId && activeThreadId) void useBotCommandStore.getState().refresh(activeAccountId, activeThreadId);
+  };
+  const handleToggleBotMenu = () => {
+    if (showBotMenu) setShowBotMenu(false);
+    else openBotMenu();
   };
 
-  const handleSelectBotCommand = (command: string) => {
+  /**
+   * A command picked from the list (click, Enter) goes out at once, as in Telegram, and answers the message being replied to.
+   * Only the command being typed leaves the box: another text, or a message being edited, stays.
+   */
+  const handleSendBotCommand = (command: string) => {
+    if (!activeAccountId || !activeThreadId) return;
+    setShowBotMenu(false);
+    const quote = buildQuotePayload(replyTo);
+    sendTextNow({
+      channel: CHANNEL.TELEGRAM_USER, accountId: activeAccountId, threadId: activeThreadId, threadType: activeThreadType,
+      text: `/${command}`, quote,
+    });
+    if (quote) finishReply(replyTo);
+    if (typedBotCommand(commandText) !== null) clearComposerText();
+    refocusComposer();
+  };
+
+  /** Tab in the list: the command goes into the box, to be sent with words after it. */
+  const fillBotCommand = (command: string) => {
     const el = textareaRef.current;
     if (!el) return;
     const cmdText = `/${command} `;
@@ -3096,18 +3149,8 @@ export default function MessageInput() {
     const isBotChat = isTelegramUser(activeContact?.channel) && activeContact?.is_cov_bot === 1;
     if (isSlashAtStart) {
       if (isBotChat) {
-        // Auto-load bot commands and show menu
-        if (!showBotMenu) setShowBotMenu(true);
-        if (botCommands.length === 0 && !botCommandsLoading && activeAccountId && activeThreadId) {
-          setBotCommandsLoading(true);
-          (async () => {
-            try {
-              const res = await (ipc as any).telegramUser?.getBotCommands({ accountId: activeAccountId, botId: activeThreadId });
-              if (res?.success && res.commands) setBotCommands(res.commands);
-            } catch {}
-            setBotCommandsLoading(false);
-          })();
-        }
+        if (editingMsg) setShowBotMenu(false); // the edited text is saved, never sent as a command
+        else openBotMenu();
         setShowQuickDropdown(false);
       } else {
         setShowQuickDropdown(true);
@@ -3119,9 +3162,7 @@ export default function MessageInput() {
       setShowQuickDropdown(false);
       setQuickFilter('');
       setQuickTriggerPos(-1);
-      if (isBotChat && !textBeforeCursor.startsWith('/')) {
-        setShowBotMenu(false);
-      }
+      if (isBotChat) setShowBotMenu(false);
     }
 
     updateActiveFmtsAtPos(realCursor, activeRanges);
@@ -3136,7 +3177,24 @@ export default function MessageInput() {
     updateActiveFmtsAtPos(rawStart - zwspBefore, fmtRanges);
   };
 
+  /** Keys of a list opened from the box (quick messages, @ mentions). true = the key was for the list. */
+  const handleListKey = (
+    e: React.KeyboardEvent<HTMLDivElement>, composing: boolean,
+    list: { count: number; lit: number; light: (idx: number) => void; take: (idx: number) => void; close: () => void },
+  ): boolean => {
+    const action = listKeyAction(e, { count: list.count, composing });
+    if (!action) return false;
+    if (action === 'close') { list.close(); return true; }
+    e.preventDefault();
+    if (action === 'next') list.light(Math.min(list.lit + 1, list.count - 1));
+    else if (action === 'previous') list.light(Math.max(list.lit - 1, 0));
+    else if (action === 'take' && !overlayOpen()) list.take(list.lit); // the same rule as the Enter below: pictures go out at once
+    return true;
+  };
+
   const handleEditorKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    // While a word is being composed (IME) a key confirms that word first: nothing is sent or taken from a list
+    const composing = e.nativeEvent.isComposing || isComposingRef.current;
     // Keyboard shortcuts for formatting (like Zalo)
     if (e.ctrlKey || e.metaKey) {
       switch (e.key.toLowerCase()) {
@@ -3147,46 +3205,50 @@ export default function MessageInput() {
     }
 
     // Handle bot commands menu navigation
-    if (showBotMenu && botCommands.length > 0) {
-      const filtered = text.startsWith('/')
-        ? botCommands.filter(cmd => cmd.command.toLowerCase().includes(text.slice(1).toLowerCase()))
-        : botCommands;
-      if (e.key === 'ArrowDown') { e.preventDefault(); setBotCmdSelectedIdx(i => Math.min(i + 1, filtered.length - 1)); return; }
-      if (e.key === 'ArrowUp') { e.preventDefault(); setBotCmdSelectedIdx(i => Math.max(i - 1, 0)); return; }
-      if (e.key === 'Enter' && !e.shiftKey && filtered[botCmdSelectedIdx]) {
-        e.preventDefault(); handleSelectBotCommand(filtered[botCmdSelectedIdx].command); return;
+    if (showBotMenu) {
+      if (botListShown) {
+        if (e.key === 'Escape') { setShowBotMenu(false); return; }
+        const last = botSuggestions.length - 1;
+        if (last >= 0 && !composing) {
+          if (e.key === 'ArrowDown') { e.preventDefault(); setBotCmdSelectedIdx(Math.min(botLitIdx + 1, last)); return; }
+          if (e.key === 'ArrowUp') { e.preventDefault(); setBotCmdSelectedIdx(Math.max(botLitIdx - 1, 0)); return; }
+        }
+        const picked = last >= 0 ? botSuggestions[botLitIdx].command : undefined;
+        const newLine = e.key === 'Enter' && e.shiftKey;
+        const action = newLine ? null : botCommandKeyAction(e.key, picked, { text, editing: !!editingMsg });
+        if (action) {
+          if (!composing || e.key === 'Tab') e.preventDefault(); // a Tab must not open the next conversation, composing or not
+          if (composing || !picked) return;
+          if (action === 'fill') fillBotCommand(picked);
+          else if (action === 'send' && !e.repeat && !overlayOpen()) handleSendBotCommand(picked); // the same rules as the Enter below
+          return;
+        }
       }
-      if (e.key === 'Escape') { setShowBotMenu(false); return; }
+      // This Enter sends the box: the list must not come back over the empty box
+      if (e.key === 'Enter' && !e.shiftKey) setShowBotMenu(false);
     }
     // Handle quick message dropdown navigation
-    const quickFiltered = quickFilter
-      ? quickMessages.filter(i =>
-          i.keyword.toLowerCase().includes(quickFilter.toLowerCase()) ||
-          i.message.title.toLowerCase().includes(quickFilter.toLowerCase())
-        )
-      : quickMessages;
-    if (showQuickDropdown && quickFiltered.length > 0) {
-      if (e.key === 'ArrowDown') { e.preventDefault(); setQuickSelectedIdx(i => Math.min(i + 1, quickFiltered.length - 1)); return; }
-      if (e.key === 'ArrowUp') { e.preventDefault(); setQuickSelectedIdx(i => Math.max(i - 1, 0)); return; }
-      if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); handleSelectQuickMessage(quickFiltered[quickSelectedIdx]); return; }
-      if (e.key === 'Escape') { setShowQuickDropdown(false); return; }
-    }
+    if (showQuickDropdown && handleListKey(e, composing, {
+      count: quickMatches.length, lit: quickLitIdx, light: setQuickSelectedIdx,
+      take: (idx) => handleSelectQuickMessage(quickMatches[idx]),
+      close: () => setShowQuickDropdown(false),
+    })) return;
     // Handle mention dropdown navigation
-    if (showMentionDropdown && filteredMentions.length > 0) {
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        if (mentionSelectedIdx >= filteredMentions.length - 6) mentionList.loadMore();
-        setMentionSelectedIdx(i => Math.min(i + 1, filteredMentions.length - 1));
-        return;
-      }
-      if (e.key === 'ArrowUp') { e.preventDefault(); setMentionSelectedIdx(i => Math.max(i - 1, 0)); return; }
-      if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); handleSelectMention(filteredMentions[mentionSelectedIdx]); return; }
-      if (e.key === 'Escape') { setShowMentionDropdown(false); return; }
-    }
+    if (mentionListShown && handleListKey(e, composing, {
+      count: filteredMentions.length, lit: mentionLitIdx,
+      light: (idx) => {
+        if (idx >= filteredMentions.length - 6) mentionList.loadMore();
+        setMentionSelectedIdx(idx);
+      },
+      take: (idx) => handleSelectMention(filteredMentions[idx]),
+      close: () => setShowMentionDropdown(false),
+    })) return;
     if (e.key === 'Enter' && !e.shiftKey) {
       // Skip send while IME is composing (Vietnamese/Chinese input on macOS)
-      if (e.nativeEvent.isComposing || isComposingRef.current) return;
+      if (composing) return;
       e.preventDefault();
+      // A held key sends once: the draft must not follow the command or the quick message that this press just took from a list
+      if (e.repeat) return;
       // A dialog / the image viewer is on top: that Enter was meant for it, never send the draft behind it
       if (overlayOpen()) return;
       handleSend(); return;
@@ -3727,10 +3789,10 @@ export default function MessageInput() {
             <button
               key={i}
               onClick={() => { setText(s); if (textareaRef.current) textareaRef.current.innerText = s; aiSuggest.dismiss(); }}
-              className={`ai-suggestion-chip group${aiSuggest.refreshing ? ' opacity-60' : ''}`}
+              className={`ai-suggestion-chip pv-reveal group${aiSuggest.refreshing ? ' opacity-60' : ''}`}
               title={s}
             >
-              <span className="ai-suggestion-chip-text line-clamp-2 break-words">{s}</span>
+              <span className="ai-suggestion-chip-text pv-message line-clamp-2 break-words">{s}</span>
             </button>
           ))}
           <button
@@ -3783,7 +3845,7 @@ export default function MessageInput() {
         <div className="flex items-center gap-2 px-3 py-2 border-b border-border">
           <div className="flex-1 border-l-2 border-amber-500 pl-2 min-w-0">
             <p className="text-xs text-amber-400 font-medium">{tr('Đang sửa tin nhắn')}</p>
-            <p className="text-xs text-muted-foreground truncate">{editingMsg.content || ''}</p>
+            <p className="pv-message text-xs text-muted-foreground truncate">{editingMsg.content || ''}</p>
           </div>
           <button onClick={() => { setEditingMsg(null); }} className="text-muted-foreground hover:text-foreground flex-shrink-0 text-lg leading-none">✕</button>
         </div>
@@ -4213,7 +4275,7 @@ export default function MessageInput() {
             } catch {}
           }
           return (<>
-          <div className="relative flex-shrink-0 mb-0.5">
+          <div ref={botMenuRef} className="relative flex-shrink-0 mb-0.5">
             <button
               onClick={() => {
                 // Mini App opens inside the app like Telegram (lib/chat/telegram/telegramMiniApp): main app / bot menu button
@@ -4232,28 +4294,27 @@ export default function MessageInput() {
             >
               {menuBtnLabel}
             </button>
-            {showBotMenu && (
-              <div ref={botMenuRef} className="absolute bottom-full left-0 mb-2 w-80 bg-card border border-border rounded-xl shadow-2xl z-50 max-h-72 overflow-y-auto">
+            {botListShown && (
+              <div className="absolute bottom-full left-0 mb-2 w-80 bg-card border border-border rounded-xl shadow-2xl z-50 max-h-72 overflow-y-auto">
                 {botCommandsLoading ? (
                   <div className="flex items-center justify-center py-6 text-muted-foreground text-xs">
                     <div className="w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin mr-2" />
                     {tr('Đang tải lệnh...')}
                   </div>
-                ) : botCommands.length === 0 ? (
+                ) : botSuggestions.length === 0 ? (
                   <div className="py-6 text-center text-subtle-foreground text-xs">
                     {tr('Bot này chưa có lệnh nào')}
                   </div>
                 ) : (
                   <div className="py-1">
-                    {botCommands
-                      .filter(cmd => !text.startsWith('/') || cmd.command.toLowerCase().includes(text.slice(1).toLowerCase()))
-                      .map((cmd, idx) => (
+                    {botSuggestions.map((cmd, idx) => (
                       <button
                         key={cmd.command}
                         data-bot-cmd
-                        onClick={() => handleSelectBotCommand(cmd.command)}
-                        onMouseEnter={() => setBotCmdSelectedIdx(idx)}
-                        className={`w-full flex items-start gap-3 px-4 py-2.5 transition-colors text-left ${idx === botCmdSelectedIdx ? 'bg-muted' : 'hover:bg-muted'}`}
+                        onClick={() => handleSendBotCommand(cmd.command)}
+                        // Not mouseenter: a pointer that only rests where the list opens must not change what Enter sends
+                        onMouseMove={() => setBotCmdSelectedIdx(idx)}
+                        className={`w-full flex items-start gap-3 px-4 py-2.5 text-left ${idx === botLitIdx ? 'bg-accent' : ''}`}
                       >
                         <span className="text-blue-400 font-medium text-sm flex-shrink-0">/{cmd.command}</span>
                         <span className="text-muted-foreground text-xs mt-0.5 leading-relaxed">{cmd.description}</span>
@@ -4270,9 +4331,9 @@ export default function MessageInput() {
         {showQuickDropdown && (
           <div className="absolute bottom-full left-3 right-3 mb-1 z-30">
             <QuickMessageDropdown
-              items={quickMessages}
-              filter={quickFilter}
-              selectedIdx={quickSelectedIdx}
+              items={quickMatches}
+              selectedIdx={quickLitIdx}
+              onHover={setQuickSelectedIdx}
               onSelect={handleSelectQuickMessage}
               onManage={() => { setShowQuickDropdown(false); setShowQuickManager(true); }}
             />
@@ -4280,7 +4341,7 @@ export default function MessageInput() {
         )}
 
         {/* @ Mention dropdown: groups only; the list is read from the DB by page (scroll near the end → next page) */}
-        {showMentionDropdown && mentionEnabled && (filteredMentions.length > 0 || mentionList.syncing || mentionList.searching) && (
+        {mentionListShown && (
           <div
             ref={mentionListRef}
             className="absolute bottom-full left-3 right-3 mb-1 bg-card border border-input rounded-xl shadow-2xl z-30 overflow-hidden"
@@ -4305,7 +4366,8 @@ export default function MessageInput() {
                 data-mention-idx={idx}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => handleSelectMention(member)}
-                className={`w-full flex items-center gap-3 px-3 py-2 text-left transition-colors scroll-mt-8 ${idx === mentionSelectedIdx ? 'bg-muted' : 'hover:bg-muted'}`}
+                onMouseMove={() => setMentionSelectedIdx(idx)}
+                className={`w-full flex items-center gap-3 px-3 py-2 text-left scroll-mt-8 ${idx === mentionLitIdx ? 'bg-accent' : ''}`}
               >
                 {member.avatar ? (
                   <img src={toLocalMediaUrl(member.avatar)} alt="" className="w-7 h-7 rounded-full object-cover flex-shrink-0" />

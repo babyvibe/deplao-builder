@@ -14,6 +14,7 @@ white tile.
 | deepseek.svg | DeepSeek | mark | LobeHub Icons (@lobehub/icons-static-svg 1.107.0, MIT) (https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@1.107.0/icons/deepseek-color.svg) |
 | discord.svg | Discord | mark | Simple Icons (simple-icons 16.40.0, CC0-1.0) (https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/discord.svg) |
 | gemini.svg | Google Gemini | mark | LobeHub Icons (@lobehub/icons-static-svg 1.107.0, MIT) (https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@1.107.0/icons/gemini-color.svg) |
+| antigravity.svg | Google Antigravity | mark | LobeHub Icons (@lobehub/icons-static-svg 1.107.0, MIT) (https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@1.107.0/icons/antigravity-color.svg) |
 | google-drive.svg | Google Drive | mark | Wikimedia Commons (Google Drive icon 2020) |
 | google-sheets.svg | Google Sheets | mark | Wikimedia Commons (Google Sheets 2020 logo) |
 | google-maps.svg | Google Maps | mark | Wikimedia Commons, Google Maps icon (2020), public domain, unchanged (https://commons.wikimedia.org/wiki/File:Google_Maps_icon_(2020).svg) |

@@ -11,7 +11,7 @@ import { rem } from '@/lib/app/uiScale';
 import { PlayIcon, StickerIcon } from '@/components/common/icons';
 import {useEmployeeStore} from '@/store/employee/employeeStore';
 import ipc, { buildZaloAuth } from '@/lib/ipc';
-import { getFileMetadata, getLocalMediaPath, getStatusDisplay, extractAttachments, getTelegramStickerMedia, getTelegramPostMeta, usesBridgeAttachments } from '@/lib/media/mediaResolver';
+import { getFileMetadata, getFirstAttachment, getLocalMediaPath, getStatusDisplay, extractAttachments, getTelegramStickerMedia, getTelegramPostMeta, usesBridgeAttachments } from '@/lib/media/mediaResolver';
 import { isFacebook, isInstagram, isTelegram, isTelegramUser, isNonZalo, isWhatsApp, isZalo } from '@/lib/channels/channelHelper';
 import DataAccessor from '@/lib/data/DataAccessor';
 import {appendUrlParam, toLocalMediaUrl, withCloudWaitHint} from '@/lib/media/localMedia';
@@ -424,6 +424,41 @@ export function FileBubble({msg, isSent, onOpenImage}: { msg: any; isSent: boole
         } catch {}
     }
 
+    // Treat fallback 'File' / whole extensionless title as empty ext
+    if (fileExt === 'file' || (fileTitle && !fileTitle.includes('.') && fileExt === fileTitle.toLowerCase())) {
+        fileExt = '';
+    }
+
+    // Pending / optimistic rows (e.g. library send) keep name & localPath in attachments before JSON content arrives
+    if (!fileTitle || fileTitle === 'File' || !fileExt) {
+        let fileAtt: any = getFirstAttachment(msg, 'file');
+        // extractAttachments() returns [] for Zalo, but optimistic Zalo sends still store attachments JSON
+        if (!fileAtt && msg.attachments) {
+            try {
+                const atts = typeof msg.attachments === 'string' ? JSON.parse(msg.attachments || '[]') : msg.attachments;
+                fileAtt = Array.isArray(atts) ? atts.find((a: any) => a?.type === 'file') : null;
+            } catch {}
+        }
+        if (fileAtt) {
+            const attName = String(fileAtt.name || (fileAtt as any).file_name || '');
+            if ((!fileTitle || fileTitle === 'File') && attName) fileTitle = attName;
+            if (!fileExt) {
+                const nameDot = attName.lastIndexOf('.');
+                if (nameDot >= 0 && nameDot < attName.length - 1) {
+                    fileExt = attName.slice(nameDot + 1).toLowerCase();
+                } else if (fileAtt.localPath) {
+                    const lp = String(fileAtt.localPath);
+                    const lpDot = lp.lastIndexOf('.');
+                    const lpSlash = Math.max(lp.lastIndexOf('/'), lp.lastIndexOf('\\'));
+                    if (lpDot > lpSlash && lpDot < lp.length - 1) {
+                        fileExt = lp.slice(lpDot + 1).toLowerCase();
+                    }
+                }
+            }
+        }
+    }
+    if (!fileTitle) fileTitle = 'File';
+
     let localFilePath = '';
     try {
         const lp = typeof msg.local_paths === 'string' ? JSON.parse(msg.local_paths || '{}') : (msg.local_paths || {});
@@ -540,6 +575,12 @@ export function FileBubble({msg, isSent, onOpenImage}: { msg: any; isSent: boole
     const caption = telegramFileCaption(msg, fileTitle);
     const fileTime = ownTimestamp(msg);
 
+    const sendStatusText = isSent && msg.send_status === 'failed'
+        ? tr('Gửi thất bại')
+        : isSent && (msg.status === 'sending' || msg.send_status === 'pending' || msg.send_status === 'sending')
+            ? tr('Đang gửi...')
+            : '';
+
     const fileCard = (
         <div className={`flex flex-col px-3 py-2.5 rounded-lg min-w-[12.5rem] max-w-xs ${surface}`}>
             <div className="flex items-center gap-3">
@@ -588,9 +629,10 @@ export function FileBubble({msg, isSent, onOpenImage}: { msg: any; isSent: boole
                                         <polyline points="20 6 9 17 4 12"/>
                                     </svg>
                                     <span>{tr('Đã có trên máy')}</span></>
-                                : (fileHref || localFilePath) ? <span>{tr('Nhấn để tải')}</span>
-                                    : (isFacebook(msg.channel) && isSent) ? <span>{getStatusDisplay(msg, true).text}</span>
-                                        : <span>{tr('Đang tải về...')}</span>}
+                                : sendStatusText ? <span>{sendStatusText}</span>
+                                    : (fileHref || localFilePath) ? <span>{tr('Nhấn để tải')}</span>
+                                        : (isFacebook(msg.channel) && isSent) ? <span>{getStatusDisplay(msg, true).text}</span>
+                                            : <span>{tr('Đang tải về...')}</span>}
                     </p>
                 </button>
 

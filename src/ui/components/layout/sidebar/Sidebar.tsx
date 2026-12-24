@@ -209,7 +209,7 @@ export default function Sidebar({ onAddAccount }: SidebarProps) {
             const tooltipLines = [
               account.full_name || account.zalo_id,
               account.is_business ? tr('Tài khoản Zalo Business') : null,
-              listenerDead ? tr('Listener chết') : null,
+              listenerDead ? tr('Mất kết nối nhận tin') : null,
               !account.isConnected ? tr('Chưa kết nối') : null,
             ].filter(Boolean).join('\n');
 

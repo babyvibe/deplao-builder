@@ -11,6 +11,7 @@ import ConnectionManager from '../../src/utils/connection/ConnectionManager';
 import FacebookConnectionManager from '../../src/utils/connection/FacebookConnectionManager';
 import * as TelegramUserListener from '../../src/services/telegram/TelegramUserListener';
 import * as TelegramBotChannelService from '../../src/services/telegram/bot/TelegramBotChannelService';
+import { syncBotOnStart } from '../../src/services/telegram/bot/telegramBotMenu';
 import { isUndecryptedCredential } from '../../src/shared/accounts/storedCredential';
 import { listChannelRuntimes, registerChannelRuntime, type ChannelRuntime } from '../../src/services/accounts/channelRuntime';
 import {
@@ -122,6 +123,7 @@ async function reconnectAllTelegramAccounts(): Promise<void> {
             botUsername: (acc as any).username || '',
             botFirstName: acc.full_name || '',
           });
+          syncBotOnStart(acc.zalo_id);
           console.log(`[main] Telegram Bot ${acc.zalo_id} polling started`);
         } else if (channel === 'telegram_user') {
           const stringSession = acc.cookies || '';
@@ -224,6 +226,7 @@ export function registerDefaultChannelRuntimes(): void {
 export const CHANNEL_IPC_REGISTRARS: ReadonlyArray<() => void> = [
   () => registerFacebookIpc(),
   () => (require('../ipc/telegram/telegramIpc') as typeof import('../ipc/telegram/telegramIpc')).registerTelegramIpc(),
+  () => (require('../ipc/telegram/telegramBotGroupIpc') as typeof import('../ipc/telegram/telegramBotGroupIpc')).registerTelegramBotGroupIpc(),
   () => (require('../ipc/telegram/telegramUserIpc') as typeof import('../ipc/telegram/telegramUserIpc')).registerTelegramUserIpc(),
   () => (require('../ipc/whatsapp/whatsappIpc') as typeof import('../ipc/whatsapp/whatsappIpc')).registerWhatsAppIpc(),
   () => (require('../ipc/instagram/instagramIpc') as typeof import('../ipc/instagram/instagramIpc')).registerInstagramIpc(),

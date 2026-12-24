@@ -14,7 +14,7 @@ import { CallTones } from '@/lib/calls/callTones';
 import { CallRecordingPolicyDialog } from './CallRecordingPolicyDialog';
 import { ZALO_CALL_RINGTONE_PATTERNS, type ZaloCallRingtoneId } from '../../../../shared/zalo/zaloCallRingtones';
 import type { ZaloCallEmployeeRingMode, ZaloCallSettings, ZaloCallSettingsPatch } from '../../../../shared/zalo/zaloCallSettings';
-import { tr } from '../../../../shared/i18n';
+import { tr, trc } from '../../../../shared/i18n';
 
 const RINGTONE_NAMES: Record<string, string> = {
     default: tr('Mặc định – Ode to Joy (Beethoven)'),
@@ -197,7 +197,7 @@ export default function CallSettings() {
                 label: String(e.display_name || e.username || e.employee_id),
                 description: e.username ? `@${e.username}` : undefined,
                 disabled,
-                disabledReason: !hasChat ? tr('Chưa có quyền dùng Chat') : !hasAccount ? tr('Chưa được phân quyền tài khoản') : undefined,
+                disabledReason: !hasChat ? tr('Chưa có quyền Tin nhắn') : !hasAccount ? tr('Chưa được phân quyền tài khoản') : undefined,
             };
         }), [employees]);
 
@@ -339,8 +339,8 @@ export default function CallSettings() {
                 </SettingsSection>
 
                 <SettingsSection
-                    title={tr('Cuộc gọi đến')}
-                    footer={tr('Nhân viên chỉ nhận cuộc gọi khi được phân quyền tài khoản và có quyền dùng Chat.')}
+                    title={trc('tên mục', 'Cuộc gọi đến')}
+                    footer={tr('Nhân viên chỉ nhận cuộc gọi khi được phân quyền tài khoản và có quyền Tin nhắn.')}
                 >
                     <SettingsRow
                         title={tr('Đổ chuông trên máy Boss')}
@@ -372,7 +372,7 @@ export default function CallSettings() {
                     {settings.employeeRingMode === 'selected' && !employeeMode && (
                         <SettingsRow
                             title={tr('Nhân viên nhận cuộc gọi')}
-                            description={employeeItems.length ? tr('Chọn nhân viên sẽ được đổ chuông khi có cuộc gọi đến.') : tr('Chưa có nhân viên nào có quyền Chat và được phân quyền tài khoản.')}
+                            description={employeeItems.length ? tr('Chọn nhân viên sẽ được đổ chuông khi có cuộc gọi đến.') : tr('Chưa có nhân viên nào có quyền Tin nhắn và được phân quyền tài khoản.')}
                         >
                             <MultiSelect
                                 aria-label={tr('Nhân viên nhận cuộc gọi')}
@@ -393,13 +393,13 @@ export default function CallSettings() {
                                     ? tr('Hiện không máy nào đổ chuông cho cuộc gọi đến.')
                                     : noSelected
                                         ? tr('Chưa chọn nhân viên nào nhận cuộc gọi.')
-                                        : tr('Chưa có nhân viên nào có quyền Chat và được phân quyền tài khoản.')}
+                                        : tr('Chưa có nhân viên nào có quyền Tin nhắn và được phân quyền tài khoản.')}
                             </Notice>
                         </div>
                     )}
                 </SettingsSection>
 
-                <SettingsSection title={tr('Cuộc gọi đi')}>
+                <SettingsSection title={trc('tên mục', 'Cuộc gọi đi')}>
                     <SettingsRow
                         title={tr('Cho phép nhân viên gọi đi')}
                         description={tr('Nhân viên dùng phiên Zalo của Boss để gọi thoại/video; tắt để chặn nhân viên gọi đi.')}

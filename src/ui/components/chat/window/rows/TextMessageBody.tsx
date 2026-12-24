@@ -3,7 +3,7 @@
  * the old content, an expired self-deleting appointment, the translation (MessageTranslationBlock), space for the send time on the same
  * line + a "Tạo lịch hẹn" (Create appointment) button when the message has a date / time.
  */
-import { inlineTimeSpacerClass, TtlExpiredNote } from '../../messages/MessageTime';
+import { InlineTimeSpacer, inlineTimeSpacerClass, TtlExpiredNote } from '../../messages/MessageTime';
 import ScheduleChip from './ScheduleChip';
 import { getMentionRanges, parseContent } from '@/lib/chat/messages/messageParser';
 import { TextWithMentions } from '../../messages/ChatWindowBubbles';
@@ -80,7 +80,7 @@ export function TextMessageBody({ ctx, msg, isSent, content, richBlocks, telegra
           A message with an upcoming date / time ("mai 9h", "20 phút nữa"): the "Tạo lịch hẹn" (Create appointment) button right below, on the same line as the send time */}
       {(() => {
         const spacer = inlineTime
-          ? <span aria-hidden="true" className={`inline-block ${inlineTimeSpacerClass(!!outgoingStatus, (msg as any).ttl)} select-none`} />
+          ? <InlineTimeSpacer widthClass={inlineTimeSpacerClass(!!outgoingStatus, (msg as any).ttl)} />
           : null;
         return erpAccess.event && !isSelecting && !richBlocks && !telegramPostMeta && content ? (
           <ScheduleChip msgId={msg.msg_id} timestamp={msg.timestamp} text={content}

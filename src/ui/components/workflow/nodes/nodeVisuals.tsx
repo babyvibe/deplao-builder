@@ -16,7 +16,7 @@ import {
   WebhookIcon,
 } from '@/components/common/icons';
 import { FacebookIcon, TelegramIcon, ZaloIcon, WhatsAppIcon, InstagramIcon, MESSENGER_GRADIENT, INSTAGRAM_GRADIENT } from '@/components/common/avatars/ChannelBadge';
-import { tr } from '../../../../shared/i18n';
+import { tr, trc } from '../../../../shared/i18n';
 import { retiredIntegrationOfNode } from '../../../../shared/integrations/retiredIntegrations';
 import { getChannelLabel } from '../../../../configs/channels/channelConfig';
 import { BrandLogo } from '@/components/common/brand/BrandLogo';
@@ -81,7 +81,7 @@ export type NodeFamily =
   | 'pos' | 'payment' | 'shipping';
 
 export const FAMILY_META: Record<NodeFamily, { label: string; accent: string }> = {
-  trigger:  { label: tr('Kích hoạt'),     accent: '#7c3aed' },
+  trigger:  { label: trc('nhóm node', 'Kích hoạt'), accent: '#7c3aed' },
   action:   { label: tr('Hành động'),     accent: '#2563eb' },
   logic:    { label: tr('Logic'),         accent: '#d97706' },
   data:     { label: tr('Dữ liệu'),       accent: '#0d9488' },
@@ -99,7 +99,7 @@ export const FAMILY_META: Record<NodeFamily, { label: string; accent: string }> 
  * NODE_GROUPS[].label in workflowConfig.ts, so the lookup works in every UI language.
  */
 export const PALETTE_GROUP_FAMILY: Record<string, NodeFamily> = {
-  [tr('Kích hoạt')]: 'trigger',
+  [trc('nhóm node', 'Kích hoạt')]: 'trigger',
   [tr('Hành động')]: 'action',
   [tr('Điều kiện & Logic')]: 'logic',
   [tr('Xử lý dữ liệu')]: 'data',

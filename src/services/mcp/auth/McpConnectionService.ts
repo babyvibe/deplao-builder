@@ -9,7 +9,7 @@
  * crypto.timingSafeEqual and returns the connection plus its principal (auth/scopes.ts). touch() records use.
  */
 import * as crypto from 'crypto';
-import { mcpDb } from '../mcpDb';
+import { TOOLSETS_VERSION, mcpDb } from '../mcpDb';
 import type { McpAuthenticator, McpRequestAuth } from '../contracts';
 import { buildMcpPrincipal } from './scopes';
 import { ApiError } from '../../api/types';
@@ -38,7 +38,7 @@ const CLIENT_ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 /** Fallback names for the default connection name (the agent catalog of phase C has the authoritative list). */
 const CLIENT_NAMES: Record<string, string> = {
     'claude-desktop': 'Claude Desktop', 'claude-code': 'Claude Code', chatgpt: 'ChatGPT web', cursor: 'Cursor',
-    vscode: 'VS Code Copilot', 'gemini-cli': 'Gemini CLI', codex: 'ChatGPT',
+    vscode: 'VS Code Copilot', 'gemini-cli': 'Gemini CLI', antigravity: 'Antigravity', codex: 'ChatGPT',
     windsurf: 'Windsurf', cline: 'Cline', zed: 'Zed', 'lm-studio': 'LM Studio', n8n: 'n8n', jetbrains: 'JetBrains',
     'claude-web': 'Claude web',
 };
@@ -318,11 +318,12 @@ class McpConnectionService implements McpAuthenticator {
         const id = crypto.randomUUID();
         mcpDb().run(
             `INSERT INTO mcp_connections (id, name, client_id, token_prefix, token_hash, toolsets_json, write_json, send_mode,
-               account_ids_json, erp_role, rate_limit_per_min, source, oauth_client_id, created_at, expires_at)
-             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+               account_ids_json, erp_role, rate_limit_per_min, source, oauth_client_id, created_at, expires_at, toolsets_version)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
             [
                 id, name, clientId, body.slice(0, LOOKUP_PREFIX_LENGTH), sha256(token), JSON.stringify(toolsets), JSON.stringify(write), sendMode,
                 accountIds ? JSON.stringify(accountIds) : null, erpRole, rateLimit, source, opts.oauthClientId || null, Date.now(), expiresAt,
+                TOOLSETS_VERSION,
             ],
         );
         this.verifyCache.clear();

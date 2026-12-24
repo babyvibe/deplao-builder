@@ -46,16 +46,19 @@ export function isAppOrderId(value: unknown): boolean {
   return typeof value === 'string' && APP_ORDER_ID_RE.test(value);
 }
 
+export type ShipPageChannel = 'zalo' | 'facebook' | 'telegram' | 'whatsapp' | 'instagram';
+
 /** Page channel of an account channel (`accounts.channel`). */
-export function shipChannelOf(accountChannel: unknown): 'zalo' | 'facebook' | 'telegram' {
+export function shipChannelOf(accountChannel: unknown): ShipPageChannel {
   const channel = String(accountChannel ?? '').trim().toLowerCase();
   if (channel.startsWith('facebook')) return 'facebook';
   if (channel.startsWith('telegram')) return 'telegram';
+  if (channel === 'whatsapp' || channel === 'instagram') return channel;
   return 'zalo';
 }
 
 /**
- * Page id sent to the Deplao server. Zalo / Facebook use the account id; Telegram pages carry the
+ * Page id sent to the Deplao server. Every channel uses the account id; Telegram pages carry the
  * `telegram:` prefix (same shape as TrackingService.trackedPageIds).
  */
 export function pageIdOf(accountId: string, accountChannel?: unknown): string {

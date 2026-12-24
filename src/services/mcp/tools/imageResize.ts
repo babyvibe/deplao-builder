@@ -11,8 +11,13 @@ export const MAX_IMAGE_SIDE = 1568;
 export const JPEG_QUALITY = 80;
 /** Without a resizer the original goes out only when it is at most this big. */
 export const FALLBACK_MAX_BYTES = 5 * 1024 * 1024;
-/** A picture already within the size limit stays as it is up to this many bytes (no needless re-encoding). */
-const KEEP_AS_IS_BYTES = 1_000_000;
+/**
+ * The pictures of one result, together. Claude Desktop refuses a result of more than 1,048,576 characters, and base64 takes 4 of
+ * them for 3 bytes. A picture within the size limit that is not bigger than this stays as it is.
+ */
+export const MAX_PICTURES_BYTES = 700_000;
+/** Tried one after the other when a picture is still bigger than that. */
+const LOWER_QUALITIES = [60, 40];
 
 /** Image formats an MCP client can show. */
 export const SHOWABLE_IMAGE_TYPES: ReadonlySet<string> = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
@@ -53,7 +58,7 @@ export const nativeImageResizer: ImageResizer = async ({ data, mimeType, maxSide
     if (!width || !height) return null;
 
     const longest = Math.max(width, height);
-    if (longest <= maxSide && SHOWABLE_IMAGE_TYPES.has(mimeType) && data.length <= KEEP_AS_IS_BYTES) {
+    if (longest <= maxSide && SHOWABLE_IMAGE_TYPES.has(mimeType) && data.length <= MAX_PICTURES_BYTES) {
         return { data, mimeType, width, height, resized: false };
     }
     const scale = Math.min(1, maxSide / longest);
@@ -61,5 +66,9 @@ export const nativeImageResizer: ImageResizer = async ({ data, mimeType, maxSide
         ? image.resize({ width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)), quality: 'good' })
         : image;
     const size = target.getSize();
-    return { data: target.toJPEG(quality), mimeType: 'image/jpeg', width: size.width, height: size.height, resized: scale < 1 };
+    let encoded: Buffer = target.toJPEG(quality);
+    for (const lower of LOWER_QUALITIES) {
+        if (encoded.length > MAX_PICTURES_BYTES && lower < quality) encoded = target.toJPEG(lower);
+    }
+    return { data: encoded, mimeType: 'image/jpeg', width: size.width, height: size.height, resized: scale < 1 };
 };

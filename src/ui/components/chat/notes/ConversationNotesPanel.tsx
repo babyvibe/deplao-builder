@@ -33,7 +33,7 @@ import { parseNoteAttachments, type NoteImageAttachment } from '../../../../shar
 import { NoteViewModal } from '../groups/NoteViewModal';
 import NoteCard from './NoteCard';
 import NoteEditor, { addImagesToDraft } from './NoteEditor';
-import { tr } from '../../../../shared/i18n';
+import { tr, trc } from '../../../../shared/i18n';
 import { Input, Button, Dialog, DialogHeader, DialogTitle, DialogBody } from '@/components/ui';
 
 const FRESH_MS = 2500;
@@ -334,7 +334,7 @@ export default function ConversationNotesPanel({ accountId, threadId, onClose }:
       <header className="flex shrink-0 items-center gap-1 border-b border-border py-2 pl-4 pr-2">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <h2 className="text-sm font-semibold text-foreground">{tr('Ghi chú')}</h2>
+            <h2 className="text-sm font-semibold text-foreground">{trc('tên mục', 'Ghi chú')}</h2>
             {notes.length > 0 && (
               <span className="rounded-full bg-muted px-1.5 text-11 font-semibold tabular-nums leading-5 text-muted-foreground">{notes.length}</span>
             )}

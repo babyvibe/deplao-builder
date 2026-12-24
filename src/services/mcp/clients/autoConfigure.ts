@@ -161,6 +161,8 @@ interface AgentSpec {
     rootKey: string;
     /** Folders whose presence means the agent is on this computer. */
     detect(env: AutoConfigureEnv): string[];
+    /** Optional override when folder presence alone can match another tool (Gemini CLI vs Antigravity sharing ~/.gemini). */
+    installed?(env: AutoConfigureEnv): boolean;
     /** Config files, best first. */
     candidates(env: AutoConfigureEnv): Candidate[];
 }
@@ -208,6 +210,33 @@ function copilotDir(env: AutoConfigureEnv): string {
 /** Windsurf is now Devin Desktop: a config folder of its own. Older builds read ~/.codeium/windsurf. */
 function devinDir(env: AutoConfigureEnv): string {
     return path.join(env.platform === 'win32' ? settingsDir(env) : xdgConfigDir(env), 'devin');
+}
+
+/** Antigravity shares ~/.gemini with Gemini CLI; these subfolders mark an Antigravity install. */
+function antigravityDirs(env: AutoConfigureEnv): string[] {
+    return [
+        homeDot(env, '.gemini', 'config'),
+        homeDot(env, '.gemini', 'antigravity'),
+        homeDot(env, '.gemini', 'antigravity-cli'),
+    ];
+}
+
+/** Entries Gemini CLI leaves directly in ~/.gemini (Antigravity puts its own installation_id inside ~/.gemini/antigravity). */
+const GEMINI_CLI_MARKERS: readonly string[] = [
+    'installation_id', 'oauth_creds.json', 'google_accounts.json', 'tmp', 'extensions', 'commands',
+];
+
+function isGeminiCliInstalled(env: AutoConfigureEnv): boolean {
+    const geminiDir = homeDot(env, '.gemini');
+    if (!isDirectory(geminiDir)) return false;
+    if (!antigravityDirs(env).some(isDirectory)) return true;
+    if (GEMINI_CLI_MARKERS.some(name => pathExists(path.join(geminiDir, name)))) return true;
+    // Keep Gemini CLI visible when a previous Deplao build already wrote deplao into ~/.gemini/settings.json so the user can remove it.
+    try {
+        return loadDocument(path.join(geminiDir, 'settings.json'), 'mcpServers').entryExists;
+    } catch {
+        return false;
+    }
 }
 
 /** ChatGPT / Codex: CODEX_HOME (absolute) or ~/.codex. One config.toml there serves the ChatGPT app, the CLI and the IDE extension. */
@@ -277,7 +306,23 @@ const SPECS: readonly AgentSpec[] = [
         detect: env => [...vscodeDataDirs(env), copilotDir(env)],
         candidates: env => [{ file: path.join(copilotDir(env), 'mcp-config.json'), root: path.dirname(copilotDir(env)) }],
     },
-    folderAgent('gemini-cli', env => homeDot(env, '.gemini'), 'settings.json'),
+    {
+        ...folderAgent('gemini-cli', env => homeDot(env, '.gemini'), 'settings.json'),
+        installed: isGeminiCliInstalled,
+    },
+    {
+        // Google Antigravity (App, IDE and agy CLI share ~/.gemini/config/mcp_config.json). Older builds read ~/.gemini/antigravity/mcp_config.json.
+        id: 'antigravity',
+        format: 'json',
+        rootKey: rootKeyOf('antigravity'),
+        detect: antigravityDirs,
+        candidates: env => {
+            if (isDirectory(homeDot(env, '.gemini', 'config')) || isDirectory(homeDot(env, '.gemini', 'antigravity-cli'))) {
+                return [{ file: homeDot(env, '.gemini', 'config', 'mcp_config.json'), root: homeDot(env, '.gemini') }];
+            }
+            return [{ file: homeDot(env, '.gemini', 'antigravity', 'mcp_config.json'), root: homeDot(env, '.gemini', 'antigravity') }];
+        },
+    },
     {
         // ChatGPT (Codex): TOML, the [mcp_servers.deplao] table. The ChatGPT app and `codex` make the folder on first use.
         id: 'codex',
@@ -377,7 +422,7 @@ function hasContent(file: string): boolean {
 function resolveTarget(spec: AgentSpec, env: AutoConfigureEnv): Candidate | null {
     // A relative home folder would put every path below the working folder of the app.
     if (!path.isAbsolute(env.homeDir)) return null;
-    if (!spec.detect(env).some(isDirectory)) return null;
+    if (!(spec.installed ? spec.installed(env) : spec.detect(env).some(isDirectory))) return null;
     const candidates = spec.candidates(env);
     const inUse = (c: Candidate) => (c.legacy ? hasContent(c.file) : pathExists(c.file));
     return candidates.find(inUse) || candidates.find(c => !c.legacy && isDirectory(c.root)) || null;

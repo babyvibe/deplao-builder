@@ -19,7 +19,7 @@ import {
 } from '@/store/chat/chatDisplayStore';
 import { TRANSLATE_LANGUAGES } from '@/lib/chat/translate/messageTranslation';
 import { SettingsPage, SettingsRow, SettingsSection } from '../settingsUi';
-import { tr } from '../../../../shared/i18n';
+import { tr, trc } from '../../../../shared/i18n';
 
 const PRIVACY_ROWS: { key: PrivacyKey; title: string; description: string }[] = [
   { key: 'hidePreview', title: tr('Ẩn tin nhắn gần nhất'), description: tr('Dòng tin cuối trong danh sách hội thoại và kết quả tìm kiếm.') },
@@ -213,7 +213,7 @@ export default function ChatSettings() {
         />
       </SettingsSection>
 
-      <SettingsSection title={tr('Tin nhắn')}>
+      <SettingsSection title={trc('tên mục', 'Tin nhắn')}>
         <SettingsRow
           title={tr('Cỡ chữ tin nhắn')}
           description={tr('Chỉ chữ trong khung chat. Cỡ chữ cả ứng dụng ở Giao diện.')}

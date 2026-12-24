@@ -148,6 +148,8 @@ export interface McpLogQuery {
   limit: number;
   /** How far back to look (sent as an epoch-ms lower bound). */
   range: McpLogRange;
+  /** Only the messages that went out. */
+  sent?: boolean;
 }
 
 /** Epoch-ms lower bound of a log range. */
@@ -180,6 +182,7 @@ export function useMcpLogs(query: McpLogQuery, enabled: boolean) {
         connectionId: q.connectionId,
         limit: q.limit,
         sinceMs: logRangeSince(q.range),
+        ...(q.sent ? { sent: true } : {}),
       });
       if (!alive.current || id !== sequence.current) return;
       if (isMcpFail(res)) {
@@ -195,7 +198,7 @@ export function useMcpLogs(query: McpLogQuery, enabled: boolean) {
     }
   }, [alive]);
 
-  useEffect(() => { if (enabled) refresh(); }, [enabled, query.connectionId, query.limit, query.range, refresh]);
+  useEffect(() => { if (enabled) refresh(); }, [enabled, query.connectionId, query.limit, query.range, query.sent, refresh]);
   usePolling(refresh, 10_000, enabled);
 
   return { logs, loaded, error, refresh };

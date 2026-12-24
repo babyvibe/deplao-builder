@@ -2,10 +2,13 @@
  * ChannelActions: per-channel chat action flows, MIRRORING what the UI does
  * (src/ui/components/chat/window/, src/ui/lib/chat/forward/forwardSend.ts, MessageInput.tsx, src/ui/lib/channels/adapters/*).
  *
- * Only calls IPC channels through ctx.call, never the service / DB directly. When the UI changes its flow,
- * update this file too (the test chatAdapters.test.ts locks the channel names + parameters).
+ * Only calls IPC channels through ctx.call (ctx.ipc when a refusal still has to be read), never the service / DB directly.
+ * When the UI changes its flow, update this file too (the test chatAdapters.test.ts locks the channel names + parameters).
  */
+import { unwrapIpcResult } from '../IpcInvoker';
 import { AccountInfo, ApiContext, ApiError } from '../types';
+import { CALL_ANSWERED_ACTION, CALL_MISSED_ACTION } from '../../../shared/chat/callCard';
+import { botMessageWords } from '../../../shared/telegram/botMediaLabel';
 import { tr } from '../../../shared/i18n';
 import { isBuiltInActionChannel, registeredChannelAction, type ChannelActionFn, type ChannelActionName } from './registry';
 
@@ -120,6 +123,32 @@ export function extractSentId(res: any): { msg_id: string | null; cli_msg_id: st
         ?? (Array.isArray(r?.attachment) ? r.attachment[0]?.msgId : undefined) ?? null;
     const cli = r?.message?.cliMsgId ?? r?.cliMsgId ?? null;
     return { msg_id: msgId !== null && msgId !== undefined ? String(msgId) : null, cli_msg_id: cli !== null && cli !== undefined ? String(cli) : null };
+}
+
+/** Every message id of a send result: an album or a batch goes out as several messages. */
+export function sentMessageIds(res: any): string[] {
+    const r = res?.response ?? res;
+    const ids: unknown[] = [
+        extractSentId(res).msg_id,
+        ...(Array.isArray(res?.messageIds) ? res.messageIds : []),
+        ...(Array.isArray(r?.attachment) ? r.attachment.map((a: any) => a?.msgId) : []),
+    ];
+    return [...new Set(ids.filter(id => id !== null && id !== undefined && id !== '').map(String))];
+}
+
+/**
+ * Keeps the agent's name on what an AI agent (MCP) just sent: "AI gửi" in the chat, `sent_by_agent` here. Other callers: nothing.
+ * The message is already out, so a failure here never fails the send.
+ */
+export async function markSentByAgent(ctx: ApiContext, acc: AccountInfo, threadId: string, res: any): Promise<void> {
+    if (ctx.principal.kind !== 'mcp') return;
+    const msgIds = sentMessageIds(res);
+    if (msgIds.length === 0) return;
+    try {
+        await ctx.call('db:markMessagesSentByAgent', { zaloId: acc.id, threadId, msgIds, agent: ctx.principal.name });
+    } catch {
+        // Secondary
+    }
 }
 
 // ─── Send ─────────────────────────────────────────────────────────────────────
@@ -627,17 +656,50 @@ function localMediaPath(row: any): string {
     }
 }
 
+const isTelegramAccount = (acc: AccountInfo): boolean => acc.channel === CHANNELS.TELEGRAM_USER || acc.channel === CHANNELS.TELEGRAM_BOT;
+
+/** Telegram forwards inside one account itself: the new message shows who it came from, and every kind of message can go. */
+function forwardOnTelegram(ctx: ApiContext, acc: AccountInfo, row: any, target: ForwardTarget): Promise<any> {
+    const fromChatId = String(row.thread_id);
+    const messageId = String(row.msg_id).replace(/^tg_/, '');
+    return acc.channel === CHANNELS.TELEGRAM_USER
+        ? ctx.ipc('telegramUser:forwardMessages', { accountId: acc.id, fromChatId, toChatId: target.thread_id, messageIds: [messageId] })
+        : ctx.ipc('telegram:forwardMessage', { accountId: acc.id, chatId: target.thread_id, fromChatId, messageId });
+}
+
 /**
- * Forward: mirrors sendOneForward (src/ui/lib/chat/forward/forwardSend.ts) in its main branches:
- *  - text → resend the text (zca-js forwardMessage only supports text),
- *  - image/video/file → resend from the local file (downloaded first via file:downloadMessageMedia if not yet on the machine),
- *  - no file: Facebook/Telegram use the channel's own forward.
+ * Forward: mirrors runForwardJob (src/ui/lib/chat/forward/forwardSend.ts). Telegram forwards the message itself; its content goes out as
+ * a new message only when Telegram can no longer forward the original (deleted there, protected chat). Other channels: forwardContent.
  */
 export async function forward(ctx: ApiContext, acc: AccountInfo, row: any, targets: ForwardTarget[]): Promise<any[]> {
     requireOnline(acc);
     const own = channelModuleAction(acc, 'forward', 'chuyển tiếp tin nhắn');
     if (own) return own(ctx, acc, row, targets);
-    const kind = forwardKind(row);
+    if (!isTelegramAccount(acc)) return forwardContent(ctx, acc, row, targets);
+    const results: any[] = [];
+    for (const target of targets) {
+        const res = await forwardOnTelegram(ctx, acc, row, target);
+        // A sticker, a poll… cannot be sent again from here: the caller gets Telegram's own reason
+        if (res?.success === false && res.sendAsCopy && forwardKind(row) !== 'unsupported') {
+            results.push(...await forwardContent(ctx, acc, row, [target]));
+        } else {
+            results.push(unwrapIpcResult(res));
+        }
+    }
+    return results;
+}
+
+/**
+ * Sends the content of a message again, like sendOneForward of the UI in its main branches:
+ *  - text → resend the text (zca-js forwardMessage only supports text),
+ *  - image/video/file → resend from the local file (downloaded first if not yet on the machine),
+ *  - no file: Facebook uses its own forward.
+ */
+async function forwardContent(ctx: ApiContext, acc: AccountInfo, row: any, targets: ForwardTarget[]): Promise<any[]> {
+    const telegram = isTelegramAccount(acc);
+    let kind = forwardKind(row);
+    // A song or a round video is no kind of its own here: the file goes out, not only the words next to it
+    if (telegram && kind === 'text' && hasTelegramMedia(row)) kind = 'file';
     if (kind === 'unsupported') {
         throw new ApiError(422, 'CHANNEL_UNSUPPORTED', tr('Loại tin này chưa chuyển tiếp được qua API (chỉ văn bản, ảnh, video, file)'));
     }
@@ -649,7 +711,7 @@ export async function forward(ctx: ApiContext, acc: AccountInfo, row: any, targe
         }
         return results;
     }
-    let filePath = localMediaPath(row);
+    let filePath = telegram ? storedMediaPath(row.local_paths) || await downloadTelegramMedia(ctx, acc, row) : localMediaPath(row);
     if (!filePath && acc.channel === CHANNELS.ZALO) {
         const dl = await ctx.call('file:downloadMessageMedia', {
             zaloId: acc.id, msgId: String(row.msg_id), threadId: String(row.thread_id), kind,
@@ -657,8 +719,11 @@ export async function forward(ctx: ApiContext, acc: AccountInfo, row: any, targe
         filePath = String(dl?.localPath || '');
     }
     if (filePath) {
+        const caption = telegram ? botMessageWords(String(row.msg_type || ''), messageText(row)) : '';
         for (const t of targets) {
-            results.push(await sendFile(ctx, acc, { threadId: t.thread_id, threadType: t.thread_type, filePath, kind }));
+            results.push(await sendFile(ctx, acc, {
+                threadId: t.thread_id, threadType: t.thread_type, filePath, kind, ...(caption ? { caption } : {}),
+            }));
         }
         return results;
     }
@@ -667,13 +732,6 @@ export async function forward(ctx: ApiContext, acc: AccountInfo, row: any, targe
             for (const t of targets) {
                 results.push(await ctx.call('fb:forwardMessage', {
                     accountId: acc.id, messageId: String(row.msg_id), targetThreadId: t.thread_id, isGroup: t.thread_type === 'group',
-                }));
-            }
-            return results;
-        case CHANNELS.TELEGRAM_USER:
-            for (const t of targets) {
-                results.push(await ctx.call('telegramUser:forwardMessages', {
-                    accountId: acc.id, fromChatId: String(row.thread_id), toChatId: t.thread_id, messageIds: [String(row.msg_id).replace(/^tg_/, '')],
                 }));
             }
             return results;
@@ -735,15 +793,28 @@ export async function editMessage(ctx: ApiContext, acc: AccountInfo, row: any, t
     }
 }
 
-/** Plain text of a message (content may be a JSON object with msg/title). */
+/** Types that hold what a person typed. */
+const TYPED_TYPES = new Set(['', 'text', 'webchat']);
+
+/**
+ * Plain text of a message. Zalo wraps some content in a JSON object (msg / title...): the text inside is given. A call and the
+ * articles of an Official Account have no words of their own: '' (shared/chat/messageCard says what they are).
+ */
 export function messageText(row: any): string {
     const raw = row?.content;
     if (typeof raw !== 'string') return '';
+    const type = String(row?.msg_type || '');
+    if (type === 'chat.list.action') return '';
     const trimmed = raw.trim();
     if (!trimmed.startsWith('{')) return raw;
+    // Only Zalo wraps what people type: on the other channels a text that looks like JSON is the text itself.
+    if (type === 'text' && row?.channel && row.channel !== CHANNELS.ZALO) return raw;
     try {
         const obj = JSON.parse(trimmed);
-        return String(obj?.msg || obj?.title || obj?.description || obj?.text || '');
+        if (obj?.action === CALL_ANSWERED_ACTION || obj?.action === CALL_MISSED_ACTION) return '';
+        const text = String(obj?.msg || obj?.title || obj?.description || obj?.text || '');
+        // JSON somebody pasted into the chat, not a wrapper of the platform.
+        return text || (TYPED_TYPES.has(type) && !obj?.action ? raw : '');
     } catch {
         return raw;
     }

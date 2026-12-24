@@ -25,7 +25,7 @@ import {
 import { highlightParts, isSearchableResult, resultKind, resultText } from '@/lib/chat/conversations/messageSearchResults';
 import { splitPreviewEmoji } from '@/lib/chat/messages/previewEmoji';
 import { PreviewKindIcon } from '@/components/chat/messages/PreviewText';
-import { tr, appLocale } from '../../../../shared/i18n';
+import { tr, trc, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 
 // Contact / friend matching (accent-insensitive, d-stroke counts as d, key precomputed): lib/chat/conversations/conversationSearch.
@@ -787,7 +787,7 @@ export default function GlobalSearchPanel({
   const TABS: { key: SearchTab; label: string }[] = [
     { key: 'all', label: tr('Tất cả') },
     { key: 'contacts', label: tr('Liên hệ') },
-    { key: 'messages', label: tr('Tin nhắn') },
+    { key: 'messages', label: trc('tên mục', 'Tin nhắn') },
   ];
 
   const handleOpenPhone = (result: any) => {

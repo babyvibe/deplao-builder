@@ -76,6 +76,8 @@ export function flattenChannelMessage(data: any, channel: string): Record<string
     threadId,
     fromId,
     fromName: String(msg.dName || msg.fromName || data?.fromName || ''),
+    // Message events carry no number: the engine fills it from the contact or the channel
+    fromPhone: String(data?.fromPhone || msg.fromPhone || ''),
     content,
     body: content,
     preview: String(msg.preview || content),

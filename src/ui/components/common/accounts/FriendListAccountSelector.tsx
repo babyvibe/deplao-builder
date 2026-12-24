@@ -1,6 +1,6 @@
 import React from 'react';
 import AccountSelectorDropdown, { AccountOption } from './AccountSelectorDropdown';import { HomeIcon, MailIcon, SearchIcon, UsersIcon } from '@/components/common/icons';
-import { tr } from '../../../../shared/i18n';
+import { tr, trc } from '../../../../shared/i18n';
 
 
 export type FriendTab = 'search' | 'friends' | 'groups' | 'requests';
@@ -26,7 +26,7 @@ interface Props {
 const TABS: { key: FriendTab; label: string; icon: React.ReactNode }[] = [
   { key: 'search',   label: tr('Tìm kiếm'), icon: <SearchIcon className="w-4 h-4" /> },
   { key: 'friends',  label: tr('Bạn bè'),   icon: <UsersIcon className="w-4 h-4" /> },
-  { key: 'groups',   label: tr('Nhóm'),     icon: <HomeIcon className="w-4 h-4" /> },
+  { key: 'groups',   label: trc('tên mục', 'Nhóm'),     icon: <HomeIcon className="w-4 h-4" /> },
   { key: 'requests', label: tr('Lời mời'),  icon: <MailIcon className="w-4 h-4" /> },
 ];
 

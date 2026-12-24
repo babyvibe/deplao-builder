@@ -67,7 +67,7 @@ const STATUS_OPTS: Array<{ value: ErpTaskStatus; label: string }> = [
   { value: 'doing', label: tr('Đang làm') },
   { value: 'review', label: tr('Xem xét') },
   { value: 'done', label: tr('Hoàn thành') },
-  { value: 'cancelled', label: tr('Huỷ') },
+  { value: 'cancelled', label: tr('Đã huỷ') },
 ];
 
 const PRIORITY_OPTS: Array<{ value: ErpTaskPriority; label: string }> = [

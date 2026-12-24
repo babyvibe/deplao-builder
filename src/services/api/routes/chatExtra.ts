@@ -40,6 +40,9 @@ async function trySync(fn: () => Promise<any>): Promise<boolean> {
     try { await fn(); return true; } catch { return false; }
 }
 
+/** IPC prefix of the channels with their own pin / mute handlers: these accounts never go through the Zalo flow. */
+const BRIDGE_PREFIX: Record<string, 'wa' | 'ig' | undefined> = { whatsapp: 'wa', instagram: 'ig' };
+
 const fileInput = s.object({
     upload_id: s.string().optional().describe(tr('ID từ POST /media/uploads')),
     library_uuid: s.string().optional().describe(tr('UUID item trong thư viện media')),
@@ -126,7 +129,7 @@ export function chatExtraRoutes(deps: ChatRouteDeps): RouteDef[] {
             method: pin ? 'POST' : 'DELETE', path: '/accounts/:accountId/conversations/:threadId/pin', scope: 'chat:manage', tags,
             operationId: pin ? 'pinConversation' : 'unpinConversation',
             summary: pin ? tr('Ghim hội thoại (trên kênh nếu kênh hỗ trợ)') : tr('Bỏ ghim hội thoại'),
-            description: tr('Như menu "Ghim hội thoại": Zalo/Telegram ghim trên server (hiện ở mọi thiết bị); kênh không hỗ trợ thì ghim trong Deplao. `where` cho biết đã ghim ở đâu.'),
+            description: tr('Như menu "Ghim hội thoại": Zalo, Telegram cá nhân, WhatsApp, Instagram ghim trên kênh (hiện ở mọi thiết bị); kênh khác thì ghim trong Deplao. `where` cho biết đã ghim ở đâu.'),
             params: threadParams,
             handler: async (ctx: ApiContext) => {
                 const acc = await ctx.account(ctx.params.accountId);
@@ -136,8 +139,11 @@ export function chatExtraRoutes(deps: ChatRouteDeps): RouteDef[] {
                     return { pinned: pin, where: 'app' };
                 }
                 requireOnline(acc);
+                const bridge = BRIDGE_PREFIX[acc.channel];
                 if (acc.channel === CHANNELS.TELEGRAM_USER) {
                     await ctx.call('telegramUser:setDialogPin', { accountId: acc.id, chatId: threadId, pinned: pin });
+                } else if (bridge) {
+                    await ctx.call(`${bridge}:pinChat`, { accountId: acc.id, threadId, pin });
                 } else {
                     const { auth, type } = await zaloThread(ctx, acc, threadId);
                     await ctx.call('zalo:setPinConversation', { auth, conversations: [{ threadId, type }], isPin: pin });
@@ -147,7 +153,7 @@ export function chatExtraRoutes(deps: ChatRouteDeps): RouteDef[] {
         })),
         route({
             method: 'POST', path: '/accounts/:accountId/conversations/:threadId/mute', scope: 'chat:manage', tags, operationId: 'muteConversation',
-            summary: tr('Tắt thông báo (lưu trong Deplao + đồng bộ lên Zalo/Telegram)'),
+            summary: tr('Tắt thông báo (lưu trong Deplao và đồng bộ lên kênh, trừ Telegram Bot)'),
             description: tr('`until` = epoch ms hết hạn; bỏ trống hoặc 0 = vô thời hạn. `synced` = đã đồng bộ lên kênh hay chưa (kênh không hỗ trợ / lỗi mạng vẫn tắt trong Deplao).'),
             params: threadParams,
             body: s.object({ until: s.timestamp().default(0) }).optional(),
@@ -162,6 +168,8 @@ export function chatExtraRoutes(deps: ChatRouteDeps): RouteDef[] {
                     synced = await trySync(() => ctx.call('telegramUser:setDialogMute', { accountId: acc.id, chatId: threadId, muteUntil: until === 0 ? TG_MUTE_FOREVER : Math.floor(until / 1000) }));
                 } else if (acc.online && acc.channel === CHANNELS.FACEBOOK) {
                     synced = await trySync(() => ctx.call('fb:setThreadMute', { accountId: acc.id, threadId, muteUntilMs: until === 0 ? -1 : until }));
+                } else if (acc.online && BRIDGE_PREFIX[acc.channel]) {
+                    synced = await trySync(() => ctx.call(`${BRIDGE_PREFIX[acc.channel]}:muteChat`, { accountId: acc.id, threadId, mute: true, ...(until ? { until } : {}) }));
                 } else if (acc.online && getCapability(acc.channel as any)?.supportsMuteSync) {
                     synced = await trySync(async () => {
                         const { auth, type } = await zaloThread(ctx, acc, threadId);
@@ -184,6 +192,8 @@ export function chatExtraRoutes(deps: ChatRouteDeps): RouteDef[] {
                     synced = await trySync(() => ctx.call('telegramUser:setDialogMute', { accountId: acc.id, chatId: threadId, muteUntil: 0 }));
                 } else if (acc.online && acc.channel === CHANNELS.FACEBOOK) {
                     synced = await trySync(() => ctx.call('fb:setThreadMute', { accountId: acc.id, threadId, muteUntilMs: 0 }));
+                } else if (acc.online && BRIDGE_PREFIX[acc.channel]) {
+                    synced = await trySync(() => ctx.call(`${BRIDGE_PREFIX[acc.channel]}:muteChat`, { accountId: acc.id, threadId, mute: false }));
                 } else if (acc.online && getCapability(acc.channel as any)?.supportsMuteSync) {
                     synced = await trySync(async () => {
                         const { auth, type } = await zaloThread(ctx, acc, threadId);
@@ -196,7 +206,7 @@ export function chatExtraRoutes(deps: ChatRouteDeps): RouteDef[] {
         ...([true, false] as const).map(into => route({
             method: into ? 'POST' : 'DELETE', path: '/accounts/:accountId/conversations/:threadId/others', scope: 'chat:manage', tags,
             operationId: into ? 'moveConversationToOthers' : 'moveConversationToMain',
-            summary: into ? tr('Chuyển vào "Khác (lưu trữ)" (tắt thông báo, Telegram: lưu trữ)') : tr('Đưa về danh sách chính (bật thông báo)'),
+            summary: into ? tr('Chuyển vào "Khác (lưu trữ)" (tắt thông báo; Telegram, WhatsApp: lưu trữ trên kênh)') : tr('Đưa về danh sách chính (bật thông báo)'),
             params: threadParams,
             handler: async (ctx: ApiContext) => {
                 const acc = await ctx.account(ctx.params.accountId);
@@ -213,6 +223,15 @@ export function chatExtraRoutes(deps: ChatRouteDeps): RouteDef[] {
                     });
                 } else if (acc.online && acc.channel === CHANNELS.FACEBOOK) {
                     synced = await trySync(() => ctx.call('fb:setThreadMute', { accountId: acc.id, threadId, muteUntilMs: into ? -1 : 0 }));
+                } else if (BRIDGE_PREFIX[acc.channel] === 'ig') {
+                    // Instagram has no archive: the folder only exists in Deplao
+                    synced = false;
+                } else if (acc.online && BRIDGE_PREFIX[acc.channel] === 'wa') {
+                    // "Khác" is WhatsApp's own archive (an archived chat is silent there)
+                    synced = await trySync(async () => {
+                        await ctx.call('wa:archiveChat', { accountId: acc.id, threadId, archive: into });
+                        if (!into) await ctx.call('wa:muteChat', { accountId: acc.id, threadId, mute: false });
+                    });
                 } else if (acc.online && getCapability(acc.channel as any)?.supportsMuteSync) {
                     synced = await trySync(async () => {
                         const { auth, type } = await zaloThread(ctx, acc, threadId);

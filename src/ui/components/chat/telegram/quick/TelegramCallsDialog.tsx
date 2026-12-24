@@ -15,7 +15,7 @@ import {
 } from '../../../../../shared/telegram/telegramQuickModel';
 import { accountLabel, type OpenQuickConversation } from '../../quick/quickActions';
 import { Notice, TelegramAvatar } from './TelegramUi';
-import { tr } from '../../../../../shared/i18n';
+import { tr, trc } from '../../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 
 const PAGE = 50;
@@ -117,7 +117,7 @@ export default function TelegramCallsDialog({ account, onClose, onOpenConversati
           <Tabs value={tab} onValueChange={value => setTab(value as 'all' | 'missed')} variant="pills">
             <TabsList>
               <TabsTrigger value="all">{tr('Tất cả')}</TabsTrigger>
-              <TabsTrigger value="missed">{tr('Gọi nhỡ')}</TabsTrigger>
+              <TabsTrigger value="missed">{trc('tên mục', 'Gọi nhỡ')}</TabsTrigger>
             </TabsList>
           </Tabs>
           <Button size="icon" variant="ghost" onClick={() => void load(false, 0)} title={tr('Tải lại')} aria-label={tr('Tải lại lịch sử cuộc gọi')}>

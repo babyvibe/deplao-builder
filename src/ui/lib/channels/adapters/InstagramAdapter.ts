@@ -62,13 +62,15 @@ export class InstagramAdapter extends BaseChannelAdapter {
       if (params.fileType === 'voice') {
         return outcome(await igIpc.sendVoice({
           accountId: params.accountId, threadId: params.threadId, filePath: params.filePath,
-          replyTo: replyOf(params.quote, params.replyToMsgId), libraryUuid: params.libraryUuid,
+          replyTo: replyOf(params.quote, params.replyToMsgId),
+          ...(params.libraryUuid ? { _libraryUuid: params.libraryUuid } : {}),
         }));
       }
       return outcome(await igIpc.sendMedia({
         accountId: params.accountId, threadId: params.threadId, filePath: params.filePath,
         kind: params.fileType, caption: params.body || undefined,
-        replyTo: replyOf(params.quote, params.replyToMsgId), libraryUuid: params.libraryUuid,
+        replyTo: replyOf(params.quote, params.replyToMsgId),
+        ...(params.libraryUuid ? { _libraryUuid: params.libraryUuid } : {}),
       }));
     });
   }
@@ -89,7 +91,8 @@ export class InstagramAdapter extends BaseChannelAdapter {
     return guard(async () => outcome(await igIpc.sendMedia({
       accountId: params.accountId, threadId: params.threadId, filePath: params.filePath, kind: 'video',
       caption: params.body || undefined, width: params.width, height: params.height,
-      replyTo: replyOf(params.quote, params.replyToMsgId), libraryUuid: params.libraryUuid,
+      replyTo: replyOf(params.quote, params.replyToMsgId),
+      ...(params.libraryUuid ? { _libraryUuid: params.libraryUuid } : {}),
     })));
   }
 

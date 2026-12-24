@@ -9,6 +9,7 @@ import {
 import { Badge, BulletList, Card, SectionTitle } from './introUi';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
+import { McpIcon } from '@/components/mcp/McpIcon';
 import { GITHUB_RELEASES_URL } from '@/lib/app/appLinks';
 
 
@@ -16,9 +17,9 @@ type InfoItem = { icon: React.ReactNode; title: string; desc: string };
 
 // From the README "🎯 Phù hợp với ai?" (Who is it for?)
 const TARGET_USERS: InfoItem[] = [
-  { icon: <HomeIcon className="w-5 h-5" />, title: tr('Doanh nghiệp vừa và nhỏ (SME)'), desc: tr('Nhiều nhân viên cùng xử lý inbox của nhiều tài khoản Zalo, Facebook, Telegram; giao tài khoản cho từng người và theo dõi hiệu suất qua báo cáo.') },
+  { icon: <HomeIcon className="w-5 h-5" />, title: tr('Doanh nghiệp vừa và nhỏ (SME)'), desc: tr('Nhiều nhân viên cùng xử lý inbox của nhiều tài khoản Zalo, Messenger, WhatsApp, Instagram, Telegram; giao tài khoản cho từng người và theo dõi hiệu suất qua báo cáo.') },
   { icon: <MegaphoneIcon className="w-5 h-5" />, title: tr('Marketing Agency / Freelancer Marketing'), desc: tr('Quản lý tài khoản của nhiều khách hàng (tách riêng bằng workspace), chạy chiến dịch gửi tin, quét thành viên nhóm để tìm khách mới, tự động chăm sóc khách tiềm năng.') },
-  { icon: <ShoppingCartIcon className="w-5 h-5" />, title: tr('Shop online / Thương mại điện tử'), desc: tr('Chốt đơn, chăm sóc khách qua Zalo, Facebook, Telegram; tra cứu và tạo đơn POS ngay khi đang chat, tạo vận đơn Ship Nhanh và nhận thanh toán SePay, Casso.') },
+  { icon: <ShoppingCartIcon className="w-5 h-5" />, title: tr('Shop online / Thương mại điện tử'), desc: tr('Chốt đơn, chăm sóc khách qua Zalo, Messenger, WhatsApp, Instagram, Telegram; tra cứu và tạo đơn POS ngay khi đang chat, tạo vận đơn Ship Nhanh và nhận thanh toán SePay, Casso.') },
   { icon: <PhoneIcon className="w-5 h-5" />, title: tr('Sales & Telesales'), desc: tr('Theo dõi khách bằng nhãn, ghi chú nội bộ, lịch hẹn; lọc và sắp xếp theo tin nhắn gần nhất; dùng workflow để tự gửi tin nhắc lại (follow-up).') },
   { icon: <AwardIcon className="w-5 h-5" />, title: tr('Trung tâm đào tạo / Giáo dục'), desc: tr('Gửi thông báo lịch học, nhắc học viên, chăm sóc phụ huynh hàng loạt; phân nhóm theo lớp / khoá học bằng nhãn.') },
   { icon: <HeartIcon className="w-5 h-5" />, title: tr('Phòng khám / Spa / Làm đẹp'), desc: tr('Nhắc lịch hẹn và chăm sóc sau dịch vụ bằng workflow; lọc khách có sinh nhật hôm nay / tuần này trong CRM để gửi lời chúc, kéo khách quay lại.') },
@@ -26,24 +27,25 @@ const TARGET_USERS: InfoItem[] = [
   { icon: <UsersIcon className="w-5 h-5" />, title: tr('Đội nhóm bán hàng nhiều người'), desc: tr('Boss cấp tài khoản nhân viên, giao từng tài khoản chat và phân quyền từng module; nhân viên kết nối qua mạng LAN hoặc Internet, Boss theo dõi hiệu suất từng người.') },
   { icon: <BriefcaseIcon className="w-5 h-5" />, title: tr('Đại lý / Nhà phân phối'), desc: tr('Gửi bảng giá, sản phẩm mới cho mạng lưới đại lý bằng chiến dịch hoặc workflow; phân nhóm đại lý theo khu vực bằng nhãn.') },
   { icon: <SmartphoneIcon className="w-5 h-5" />, title: tr('Content Creator / KOC / KOL'), desc: tr('Gom tin nhắn từ người theo dõi về một chỗ, dùng AI trả lời câu hỏi thường gặp 24/7, chăm sóc người theo dõi thành khách mua hàng.') },
-  { icon: <TerminalIcon className="w-5 h-5" />, title: tr('Đội kỹ thuật / Tích hợp hệ thống'), desc: tr('Nối Zalo, Facebook, Telegram vào website, n8n hay phần mềm riêng qua Public API, webhook hoặc ứng dụng tự viết chạy ngay trong Deplao.') },
+  { icon: <TerminalIcon className="w-5 h-5" />, title: tr('Đội kỹ thuật / Tích hợp hệ thống'), desc: tr('Nối Zalo, Messenger, WhatsApp, Instagram, Telegram vào website, n8n hay phần mềm riêng qua Public API, webhook hoặc ứng dụng tự viết chạy ngay trong Deplao.') },
 ];
 
 // From the README "✨ Điểm nổi bật" (Highlights)
 const HIGHLIGHTS: InfoItem[] = [
   { icon: <UsersIcon className="w-4 h-4" />, title: tr('Đa tài khoản, đa kênh'), desc: tr('Zalo, Messenger, WhatsApp, Instagram, Telegram, Telegram Bot - không giới hạn tài khoản') },
   { icon: <InboxIcon className="w-4 h-4" />, title: tr('Hộp thư tập trung'), desc: tr('Gộp hội thoại của nhiều tài khoản vào một danh sách') },
-  { icon: <RefreshIcon className="w-4 h-4" />, title: tr('Đồng bộ tin nhắn cũ'), desc: tr('Zalo từ điện thoại, Facebook Messenger theo khoảng thời gian') },
+  { icon: <RefreshIcon className="w-4 h-4" />, title: tr('Đồng bộ tin nhắn cũ'), desc: tr('Theo khoảng thời gian: Zalo, WhatsApp từ điện thoại; Messenger, Instagram, Telegram cá nhân từ máy chủ') },
   { icon: <CampaignIcon className="w-4 h-4" />, title: tr('CRM & Chiến dịch'), desc: tr('Liên hệ, nhãn, ghi chú, quét thành viên nhóm, gửi tin hàng loạt') },
   { icon: <LightningIcon className="w-4 h-4" />, title: tr('Workflow tự động hoá'), desc: tr('Kéo-thả hoặc nhờ AI copilot, chạy thử ở chế độ Mô phỏng') },
   { icon: <BotIcon className="w-4 h-4" />, title: tr('Trợ lý AI'), desc: tr('Gợi ý trả lời, hỏi đáp trong khung chat, trả lời khách 24/7') },
   { icon: <StoreIcon className="w-4 h-4" />, title: tr('Tích hợp bán hàng'), desc: tr('POS, vận chuyển, thanh toán, Google Sheets, Email, HTTP…') },
-  { icon: <PluginIcon className="w-4 h-4" />, title: tr('Ứng dụng & Public API'), desc: tr('Gần 300 API, webhook, ứng dụng tự phát triển') },
+  { icon: <PluginIcon className="w-4 h-4" />, title: tr('Ứng dụng & Public API'), desc: tr('Hơn 300 API, webhook, ứng dụng tự phát triển') },
+  { icon: <McpIcon className="w-4 h-4" />, title: tr('Kết nối AI Agent (MCP)'), desc: tr('Claude, ChatGPT, Cursor… đọc chat, tra khách và đơn hàng, soạn trả lời giúp bạn') },
   { icon: <CloudIcon className="w-4 h-4" />, title: tr('Internet & Cloud'), desc: tr('Địa chỉ cố định qua Cloudflare, sao lưu lên R2 / Google Drive') },
   { icon: <ChartIcon className="w-4 h-4" />, title: tr('Báo cáo & phân tích'), desc: tr('Tin nhắn, liên hệ, nhãn, nhân viên, chiến dịch, workflow, AI') },
   { icon: <ClipboardListIcon className="w-4 h-4" />, title: tr('Quản lý công việc (ERP)'), desc: tr('Công việc, lịch làm việc, ghi chú nội bộ') },
   { icon: <BriefcaseIcon className="w-4 h-4" />, title: tr('Workspace Boss ↔ nhân viên'), desc: tr('Kết nối LAN / Internet, phân quyền, theo dõi hiệu suất') },
-  { icon: <PaletteIcon className="w-4 h-4" />, title: tr('Giao diện Sáng / Tối'), desc: tr('Đổi trên thanh trên cùng hoặc Cài đặt → Giao diện') },
+  { icon: <PaletteIcon className="w-4 h-4" />, title: tr('Giao diện theo ý bạn'), desc: tr('Sáng, Tối hoặc theo hệ thống; cỡ chữ 75-200 %, phông chữ; tiếng Việt, Anh, Trung') },
   { icon: <GlobeIcon className="w-4 h-4" />, title: tr('Proxy riêng từng tài khoản'), desc: tr('Chọn khi đăng nhập, đổi lúc nào cũng được') },
   { icon: <LockIcon className="w-4 h-4" />, title: tr('Dữ liệu lưu trên máy bạn'), desc: tr('Tin nhắn, danh bạ, CRM, ảnh / video nằm trên máy') },
 ];
@@ -105,10 +107,11 @@ export function OverviewPanel() {
       <Card>
         <SectionTitle>{trx('<0/> Các khu vực chính trong app', { 0: <LayoutIcon className="w-4 h-4 inline" /> })}</SectionTitle>
         <BulletList items={[
-          tr('<strong class="text-foreground">Thanh bên trái:</strong> avatar các tài khoản (bấm để chuyển tài khoản, nút <strong class="text-foreground">+</strong> để thêm) và các mục Dashboard · Chat · CRM · Báo cáo · Công cụ · Cài đặt.'),
+          tr('<strong class="text-foreground">Menu chính:</strong> Dashboard · Chat · CRM · Báo cáo · Công cụ · Cài đặt, nằm ngang phía trên. Nút <em>Thoát chế độ xem đầy đủ</em> ở đầu menu đưa các mục này về thanh bên trái.'),
+          tr('<strong class="text-foreground">Thanh bên trái:</strong> avatar các tài khoản, bấm để chuyển tài khoản, nút <strong class="text-foreground">+</strong> để thêm.'),
           tr('<strong class="text-foreground">Công cụ:</strong> Workflow, Tích hợp, Quản lý công việc (ERP), Ứng dụng, API &amp; Webhook và Kết nối AI Agent (MCP).'),
-          tr('<strong class="text-foreground">Thanh trên cùng:</strong> nút <em>Tất cả tính năng</em> để tìm và mở nhanh mọi trang (có thể ẩn / hiện từng mục trên thanh bên), đồng bộ tin nhắn cũ (Zalo từ điện thoại, kênh khác chọn khoảng thời gian), đổi giao diện Sáng / Tối.'),
-          tr('<strong class="text-foreground">Cài đặt:</strong> Hội thoại, Tin nhắn nhanh/Nhãn, Giao diện, Thông báo, Tài khoản, Proxy, Bảo mật, Nhân viên, Workspace, Lưu trữ, Internet &amp; Cloud, Giới thiệu, Log phiên bản, Nhật ký.'),
+          tr('<strong class="text-foreground">Thanh trên cùng:</strong> nút <em>Tất cả tính năng</em> để tìm và mở nhanh mọi trang (có thể ẩn / hiện từng mục trên menu chính), đồng bộ tin nhắn cũ (Zalo từ điện thoại, kênh khác chọn khoảng thời gian), đổi giao diện Sáng / Tối.'),
+          tr('<strong class="text-foreground">Cài đặt:</strong> Hội thoại, Cuộc gọi, Tin nhắn nhanh/Nhãn, Giao diện, Thông báo, Tài khoản, Proxy, Bảo mật, Nhân viên, Workspace, Lưu trữ, Internet &amp; Cloud, Giới thiệu, Log phiên bản, Nhật ký.'),
         ]} />
       </Card>
 

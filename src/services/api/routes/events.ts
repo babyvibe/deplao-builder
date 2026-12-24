@@ -41,7 +41,7 @@ export function eventRoutes(deps: EventRouteDeps): RouteDef[] {
         route({
             method: 'GET', path: '/events', scope: 'events:subscribe', tags, operationId: 'pollEvents',
             summary: tr('Lấy sự kiện sau một mốc seq (polling)'),
-            description: tr('Gọi lặp lại với `since = pagination.next_since`. Sự kiện được giữ 7 ngày / 50.000 bản ghi (đổi trong Cài đặt).'),
+            description: tr('Gọi lặp lại với `since = pagination.next_since`. Sự kiện được giữ 7 ngày / 50.000 bản ghi (đổi trong Công cụ → Ứng dụng, API & Webhook → API → Nâng cao).'),
             query: s.object({
                 since: s.int().min(0).default(0).describe(tr('seq cuối cùng đã nhận')),
                 limit: s.int().min(1).max(1000).default(200),

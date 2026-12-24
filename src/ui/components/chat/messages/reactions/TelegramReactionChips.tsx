@@ -8,6 +8,7 @@
 import React from 'react';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
 import { displayReactionEmoji } from './ReactionComponents';
+import { InlineTimeSpacer } from '../MessageTime';
 import { formatTelegramPostCount } from '../../telegram/posts/telegramPostLayout';
 import { sameReaction } from '@/lib/chat/reactions/reactionChoices';
 import { tr } from '../../../../../shared/i18n';
@@ -98,7 +99,7 @@ export function TelegramReactionChips({ chips, peerOf, onToggle, className = '',
           )}
         </button>
       ))}
-      {trailingSpacerClass && <span aria-hidden="true" className={`inline-block h-4 ${trailingSpacerClass} select-none`} />}
+      {trailingSpacerClass && <InlineTimeSpacer className="h-4" widthClass={trailingSpacerClass} />}
     </div>
   );
 }

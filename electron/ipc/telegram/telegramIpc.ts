@@ -8,12 +8,22 @@
  * - telegram:sendMessage    - Send a message
  * - telegram:sendPhoto      - Send a photo
  * - telegram:getActiveBots  - Get the list of active bots
+ * - telegram:getBotMenu     - Read the bot's command menu (cached: the last read, without calling Telegram)
+ * - telegram:saveBotMenu    - Write the command menu and the Menu button
+ *
+ * Employee mode: `ipcMain` below sends the calls to Boss, where the bot runs (src/services/http/employeeRoutes/telegramBot.ts);
+ * a new handler must be listed there.
  */
 
-import { ipcMain } from 'electron';
+import { ipcMain as electronIpcMain } from 'electron';
 import * as TelegramBotChannel from '../../../src/services/telegram/bot/TelegramBotChannelService';
+import * as BotGroups from '../../../src/services/telegram/bot/telegramBotGroups';
+import { getBotMenu, saveBotMenu, syncBotOnStart, type SaveBotMenuParams } from '../../../src/services/telegram/bot/telegramBotMenu';
 import Logger from '../../../src/utils/Logger';
 import { BOT_DISCONNECT_REASON, botDisconnectMessage } from '../../../src/shared/telegram/telegramBotStatus';
+import { employeeRoutedIpcMain } from '../network/proxyHelper';
+
+const ipcMain = employeeRoutedIpcMain(electronIpcMain);
 
 export function registerTelegramIpc(): void {
   // ── Validate bot token ──────────────────────────────────────────────────
@@ -30,6 +40,8 @@ export function registerTelegramIpc(): void {
   ipcMain.handle('telegram:startBot', async (_event, account: TelegramBotChannel.TelegramBotAccount) => {
     try {
       TelegramBotChannel.startBot(account);
+      // Name, picture and menu come along with every (re)connection; they do not need the bot to receive messages
+      syncBotOnStart(account.accountId);
       // This token is receiving messages somewhere else (its poller is paused because of a 409): report it truthfully, do not report "đã kết nối" (connected)
       const state = TelegramBotChannel.getBotPollState(account.accountId);
       if (state === 'conflict') {
@@ -122,6 +134,11 @@ export function registerTelegramIpc(): void {
     }
   });
 
+  // ── Command menu ────────────────────────────────────────────────────────
+  ipcMain.handle('telegram:getBotMenu', async (_event, params: { accountId: string; cached?: boolean }) => getBotMenu(params));
+
+  ipcMain.handle('telegram:saveBotMenu', async (_event, params: SaveBotMenuParams) => saveBotMenu(params));
+
   // ── Get active bots ─────────────────────────────────────────────────────
   ipcMain.handle('telegram:getActiveBots', async () => {
     try {
@@ -169,10 +186,10 @@ export function registerTelegramIpc(): void {
 
   // ── Send audio ─────────────────────────────────────────────────────────
   ipcMain.handle('telegram:sendAudio', async (_event, params: {
-    accountId: string; chatId: string; audioPath: string; caption?: string;
+    accountId: string; chatId: string; audioPath: string; caption?: string; replyToMessageId?: string;
   }) => {
     try {
-      return await TelegramBotChannel.sendAudio(params.accountId, params.chatId, params.audioPath, params.caption);
+      return await TelegramBotChannel.sendAudio(params.accountId, params.chatId, params.audioPath, params.caption, params.replyToMessageId);
     } catch (err: any) {
       Logger.error(`[telegram:sendAudio] ${err.message}`);
       return { success: false, error: err.message };
@@ -180,11 +197,13 @@ export function registerTelegramIpc(): void {
   });
 
   // ── Forward message ────────────────────────────────────────────────────
+  // `messageIds`: the messages of one album, forwarded together so they stay an album
   ipcMain.handle('telegram:forwardMessage', async (_event, params: {
-    accountId: string; chatId: string; fromChatId: string; messageId: string;
+    accountId: string; chatId: string; fromChatId: string; messageId: string; messageIds?: string[];
   }) => {
     try {
-      return await TelegramBotChannel.forwardMessage(params.accountId, params.chatId, params.fromChatId, params.messageId);
+      const messageIds = params.messageIds?.length ? params.messageIds : [params.messageId];
+      return await TelegramBotChannel.forwardMessages(params.accountId, params.chatId, params.fromChatId, messageIds);
     } catch (err: any) {
       Logger.error(`[telegram:forwardMessage] ${err.message}`);
       return { success: false, error: err.message };
@@ -215,17 +234,13 @@ export function registerTelegramIpc(): void {
     }
   });
 
-  // ── Pin message ────────────────────────────────────────────────────────
-  ipcMain.handle('telegram:pinMessage', async (_event, params: {
-    accountId: string; chatId: string; messageId: string;
-  }) => {
-    try {
-      return await TelegramBotChannel.pinMessage(params.accountId, params.chatId, params.messageId);
-    } catch (err: any) {
-      Logger.error(`[telegram:pinMessage] ${err.message}`);
-      return { success: false, error: err.message };
-    }
-  });
+  // ── Pin / unpin message ────────────────────────────────────────────────
+  ipcMain.handle('telegram:pinMessage', (_event, params: { accountId: string; chatId: string; messageId: string }) => (
+    BotGroups.pinMessage(params.accountId, params.chatId, params.messageId)
+  ));
+  ipcMain.handle('telegram:unpinChatMessage', (_event, params: { accountId: string; chatId: string; messageId?: string }) => (
+    BotGroups.unpinMessage(params.accountId, params.chatId, params.messageId)
+  ));
 
   // ── Send poll ──────────────────────────────────────────────────────────
   ipcMain.handle('telegram:sendPoll', async (_event, params: {
@@ -263,95 +278,7 @@ export function registerTelegramIpc(): void {
     }
   });
 
-  // ─── Group Management ────────────────────────────────────────────────────
-
-  ipcMain.handle('telegram:getChat', async (_event, params: { accountId: string; chatId: string }) => {
-    try {
-      return await TelegramBotChannel.getChat(params.accountId, params.chatId);
-    } catch (err: any) {
-      return { success: false, error: err.message };
-    }
-  });
-
-  ipcMain.handle('telegram:getChatAdministrators', async (_event, params: { accountId: string; chatId: string }) => {
-    try {
-      return await TelegramBotChannel.getChatAdministrators(params.accountId, params.chatId);
-    } catch (err: any) {
-      return { success: false, error: err.message };
-    }
-  });
-
-  ipcMain.handle('telegram:getChatMember', async (_event, params: { accountId: string; chatId: string; userId: string }) => {
-    try {
-      return await TelegramBotChannel.getChatMember(params.accountId, params.chatId, params.userId);
-    } catch (err: any) {
-      return { success: false, error: err.message };
-    }
-  });
-
-  ipcMain.handle('telegram:banChatMember', async (_event, params: { accountId: string; chatId: string; userId: string; untilDate?: number }) => {
-    try {
-      return await TelegramBotChannel.banChatMember(params.accountId, params.chatId, params.userId, params.untilDate);
-    } catch (err: any) {
-      return { success: false, error: err.message };
-    }
-  });
-
-  ipcMain.handle('telegram:unbanChatMember', async (_event, params: { accountId: string; chatId: string; userId: string }) => {
-    try {
-      return await TelegramBotChannel.unbanChatMember(params.accountId, params.chatId, params.userId);
-    } catch (err: any) {
-      return { success: false, error: err.message };
-    }
-  });
-
-  ipcMain.handle('telegram:promoteChatMember', async (_event, params: { accountId: string; chatId: string; userId: string; perms?: any }) => {
-    try {
-      return await TelegramBotChannel.promoteChatMember(params.accountId, params.chatId, params.userId, params.perms);
-    } catch (err: any) {
-      return { success: false, error: err.message };
-    }
-  });
-
-  ipcMain.handle('telegram:leaveChat', async (_event, params: { accountId: string; chatId: string }) => {
-    try {
-      return await TelegramBotChannel.leaveChat(params.accountId, params.chatId);
-    } catch (err: any) {
-      return { success: false, error: err.message };
-    }
-  });
-
-  ipcMain.handle('telegram:setChatPhoto', async (_event, params: { accountId: string; chatId: string; photoPath: string }) => {
-    try {
-      return await TelegramBotChannel.setChatPhoto(params.accountId, params.chatId, params.photoPath);
-    } catch (err: any) {
-      return { success: false, error: err.message };
-    }
-  });
-
-  ipcMain.handle('telegram:exportChatInviteLink', async (_event, params: { accountId: string; chatId: string }) => {
-    try {
-      return await TelegramBotChannel.exportChatInviteLink(params.accountId, params.chatId);
-    } catch (err: any) {
-      return { success: false, error: err.message };
-    }
-  });
-
-  ipcMain.handle('telegram:deleteChatPhoto', async (_event, params: { accountId: string; chatId: string }) => {
-    try {
-      return await TelegramBotChannel.deleteChatPhoto(params.accountId, params.chatId);
-    } catch (err: any) {
-      return { success: false, error: err.message };
-    }
-  });
-
-  ipcMain.handle('telegram:setChatDescription', async (_event, params: { accountId: string; chatId: string; description: string }) => {
-    try {
-      return await TelegramBotChannel.setChatDescription(params.accountId, params.chatId, params.description);
-    } catch (err: any) {
-      return { success: false, error: err.message };
-    }
-  });
+  // Groups and channels (settings, admins, members, links): telegramBotGroupIpc.ts
 
   // ─── New: Sending media types ────────────────────────────────────────────
 
@@ -360,8 +287,10 @@ export function registerTelegramIpc(): void {
     catch (err: any) { return { success: false, error: err.message }; }
   });
 
-  ipcMain.handle('telegram:sendVoice', async (_event, params: { accountId: string; chatId: string; voicePath: string; caption?: string }) => {
-    try { return await TelegramBotChannel.sendVoice(params.accountId, params.chatId, params.voicePath, params.caption); }
+  ipcMain.handle('telegram:sendVoice', async (_event, params: {
+    accountId: string; chatId: string; voicePath: string; caption?: string; replyToMessageId?: string;
+  }) => {
+    try { return await TelegramBotChannel.sendVoice(params.accountId, params.chatId, params.voicePath, params.caption, params.replyToMessageId); }
     catch (err: any) { return { success: false, error: err.message }; }
   });
 
@@ -390,11 +319,6 @@ export function registerTelegramIpc(): void {
     catch (err: any) { return { success: false, error: err.message }; }
   });
 
-  ipcMain.handle('telegram:unpinChatMessage', async (_event, params: { accountId: string; chatId: string; messageId?: string }) => {
-    try { return await TelegramBotChannel.unpinChatMessage(params.accountId, params.chatId, params.messageId); }
-    catch (err: any) { return { success: false, error: err.message }; }
-  });
-
   ipcMain.handle('telegram:getChatMemberCount', async (_event, params: { accountId: string; chatId: string }) => {
     try { return await TelegramBotChannel.getChatMemberCount(params.accountId, params.chatId); }
     catch (err: any) { return { success: false, error: err.message }; }
@@ -410,5 +334,5 @@ export function registerTelegramIpc(): void {
     catch (err: any) { return { success: false, error: err.message }; }
   });
 
-  Logger.log('[telegramIpc] Registered 37 Telegram IPC channels');
+  Logger.log('[telegramIpc] Registered Telegram bot IPC channels');
 }

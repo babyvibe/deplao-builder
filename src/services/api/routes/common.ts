@@ -7,6 +7,7 @@
  */
 import { s } from '../schema';
 import { messageText, threadTypeName } from '../channels/ChannelActions';
+import { messageCard } from '../../../shared/chat/messageCard';
 import { ApiContext, ApiError, Pagination, paged } from '../types';
 import { isLocalRequest } from '../http/ip';
 import { getApiSettingBool } from '../settings';
@@ -125,6 +126,7 @@ export function mapMessage(row: any): any {
         msg_type: row.msg_type || 'text',
         content: row.content ?? '',
         text: messageText(row),
+        card: messageCard(row),
         timestamp: Number(row.timestamp) || 0,
         status: row.status || null,
         is_recalled: !!row.is_recalled,
@@ -136,6 +138,7 @@ export function mapMessage(row: any): any {
         reactions: parseJson<Record<string, any>>(row.reactions, {}),
         has_local_media: hasLocalMedia(row.local_paths),
         handled_by_employee: row.handled_by_employee ?? null,
+        sent_by_agent: row.sent_by_agent ?? null,
     });
 }
 

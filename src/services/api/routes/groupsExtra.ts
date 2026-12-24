@@ -4,12 +4,18 @@
  * CreatePollDialog.tsx / PollView.tsx, NoteViewModal.tsx, adapters/*.promoteMember|blockUser|setGroupAvatar,
  * ChatHeader.tsx (nickname), ConversationInfo.tsx (mutual groups), FriendRequestBar.tsx, CRMRequestsTab.tsx,
  * crm/groups (group links), ForumTopic* (Telegram).
+ * What a Telegram group has beyond the other channels, and the Telegram side of the endpoints below: telegramGroups.ts.
  */
 import { s } from '../schema';
 import { AccountInfo, ApiContext, ApiError, route, RouteDef } from '../types';
 import { CHANNELS, extractSentId, requireOnline, unsupported, zaloAuth } from '../channels/ChannelActions';
 import { ChatRouteDeps, resolveAttachment } from './chat';
 import { accountParams, scrub } from './common';
+import {
+    addTelegramAdmin, getTelegramSettings, isTelegramAccount, listTelegramBlocked, listTelegramPending, reviewTelegramPending,
+    telegramGroupCall, telegramGroupRoutes, telegramPendingQuery, telegramPeopleQuery, telegramPersonalOnly, updateTelegramSettings,
+} from './telegramGroups';
+import { telegramAdminRightsSchema, telegramSettingShape } from '../channels/telegramGroupSettings';
 import { tr } from '../../../shared/i18n';
 import { zaloJoinAnswerText, zaloJoinAnswers } from '../../../shared/zalo/zaloJoinAnswers';
 
@@ -18,16 +24,6 @@ const memberParams = s.object({ accountId: s.id(), groupId: s.id(), userId: s.id
 const userParams = s.object({ accountId: s.id(), userId: s.id().describe(tr('ID người dùng trên kênh')) });
 const pollParams = s.object({ accountId: s.id(), pollId: s.id() });
 const topicParams = s.object({ accountId: s.id(), groupId: s.id(), topicId: s.id().describe('ID topic (root message id)') });
-
-/** Admin rights when a Telegram bot promotes or demotes admins (same as TelegramBotAdapter.promoteMember). */
-const TG_BOT_ADMIN = {
-    canChangeInfo: true, canDeleteMessages: true, canInviteUsers: true,
-    canRestrictMembers: true, canPinMessages: true, canManageVideoChats: true, canManageChat: true,
-};
-const TG_BOT_NO_ADMIN = {
-    canChangeInfo: false, canDeleteMessages: false, canInviteUsers: false,
-    canRestrictMembers: false, canPinMessages: false, canManageVideoChats: false, canManageChat: false, canPromoteMembers: false,
-};
 
 /** Zalo group settings: API name (snake_case) ↔ zca-js key. */
 export const ZALO_GROUP_SETTINGS: Record<string, string> = {
@@ -84,17 +80,27 @@ export function groupExtraRoutes(deps: ChatRouteDeps): RouteDef[] {
         route({
             method: 'POST', path: '/accounts/:accountId/groups/:groupId/admins', scope: 'chat:manage', tags, operationId: 'addGroupAdmin',
             summary: tr('Cấp quyền quản trị (Zalo: phó nhóm)'),
+            description: tr('Telegram: chọn được từng quyền và chức danh. Gọi lại với người đang là quản trị viên thì đặt lại quyền của họ; quyền mà tài khoản không có sẽ bị bỏ qua.'),
             params: groupParams,
-            body: s.object({ user_id: s.id() }),
+            body: s.object({
+                user_id: s.id(),
+                rights: telegramAdminRightsSchema().optional()
+                    .describe(tr('Telegram: quyền được cấp, quyền không ghi thì không có. Bỏ trống cả mục này = mọi quyền trừ ẩn danh và thêm quản trị viên')),
+                title: s.string().max(32).optional().describe(tr('Telegram: chức danh hiện cạnh tên, tối đa 16 ký tự')),
+            }),
+            examples: { request: { user_id: '123456789', rights: { can_delete_messages: true, can_restrict_members: true, can_pin_messages: true }, title: tr('Trực ca') } },
             handler: async ctx => {
                 const acc = await ctx.account(ctx.params.accountId);
                 const { groupId } = ctx.params;
                 const userId = ctx.body.user_id;
+                if (isTelegramAccount(acc)) {
+                    await addTelegramAdmin(ctx, acc, groupId, ctx.body as { user_id: string; rights?: Record<string, boolean>; title?: string });
+                    return { admin: true };
+                }
+                if (ctx.body.rights || ctx.body.title !== undefined) unsupported(acc, tr('chọn từng quyền hay chức danh cho quản trị viên'));
                 switch (acc.channel) {
                     case CHANNELS.ZALO: await zalo(ctx, acc, 'zalo:addGroupDeputy', { userId, groupId }); break;
                     case CHANNELS.FACEBOOK: requireOnline(acc); await ctx.call('fb:addGroupAdmin', { accountId: acc.id, threadId: groupId, userId }); break;
-                    case CHANNELS.TELEGRAM_USER: requireOnline(acc); await ctx.call('telegramUser:editChatAdmin', { accountId: acc.id, chatId: groupId, userId, isAdmin: true }); break;
-                    case CHANNELS.TELEGRAM_BOT: requireOnline(acc); await ctx.call('telegram:promoteChatMember', { accountId: acc.id, chatId: groupId, userId, perms: TG_BOT_ADMIN }); break;
                     default: unsupported(acc, 'cấp quyền quản trị');
                 }
                 return { admin: true };
@@ -111,7 +117,7 @@ export function groupExtraRoutes(deps: ChatRouteDeps): RouteDef[] {
                     case CHANNELS.ZALO: await zalo(ctx, acc, 'zalo:removeGroupDeputy', { userId, groupId }); break;
                     case CHANNELS.FACEBOOK: requireOnline(acc); await ctx.call('fb:removeGroupAdmin', { accountId: acc.id, threadId: groupId, userId }); break;
                     case CHANNELS.TELEGRAM_USER: requireOnline(acc); await ctx.call('telegramUser:editChatAdmin', { accountId: acc.id, chatId: groupId, userId, isAdmin: false }); break;
-                    case CHANNELS.TELEGRAM_BOT: requireOnline(acc); await ctx.call('telegram:promoteChatMember', { accountId: acc.id, chatId: groupId, userId, perms: TG_BOT_NO_ADMIN }); break;
+                    case CHANNELS.TELEGRAM_BOT: requireOnline(acc); await ctx.call('telegram:setAdminRights', { accountId: acc.id, chatId: groupId, userId, rights: null }); break;
                     default: unsupported(acc, 'gỡ quyền quản trị');
                 }
                 return { admin: false };
@@ -148,16 +154,18 @@ export function groupExtraRoutes(deps: ChatRouteDeps): RouteDef[] {
                 if (!/\.(jpe?g|png|webp|gif|bmp)$/i.test(file.name)) throw new ApiError(400, 'VALIDATION_ERROR', tr('Ảnh nhóm phải là file ảnh (jpg, png, webp…)'));
                 if (acc.channel === CHANNELS.ZALO) await zalo(ctx, acc, 'zalo:changeGroupAvatar', { avatarPath: file.path, groupId }, 120_000);
                 else if (acc.channel === CHANNELS.TELEGRAM_USER) { requireOnline(acc); await ctx.call('telegramUser:editChatPhoto', { accountId: acc.id, chatId: groupId, photoPath: file.path }, { timeoutMs: 120_000 }); }
-                else { requireOnline(acc); await ctx.call('telegram:setChatPhoto', { accountId: acc.id, chatId: groupId, photoPath: file.path }, { timeoutMs: 120_000 }); }
+                else { requireOnline(acc); await ctx.call('telegram:editChatPhoto', { accountId: acc.id, chatId: groupId, photoPath: file.path }, { timeoutMs: 120_000 }); }
                 return { updated: true };
             },
         }),
         route({
             method: 'GET', path: '/accounts/:accountId/groups/:groupId/settings', scope: 'chat:read', tags, operationId: 'getGroupSettings',
-            summary: tr('Cài đặt nhóm Zalo (khoá đổi tên, duyệt thành viên, chỉ admin nhắn…)'),
+            summary: tr('Cài đặt nhóm (Zalo, Telegram)'),
+            description: tr('Zalo: các công tắc true/false như khoá đổi tên, duyệt thành viên, chỉ admin nhắn. Telegram: thêm quyền thành viên, chế độ chậm, cảm xúc, chủ đề…; `editable` là các mục tài khoản này đổi được ngay lúc này. Bot không xem được mục nào thì mục đó là null.'),
             params: groupParams,
             handler: async ctx => {
                 const acc = await ctx.account(ctx.params.accountId);
+                if (isTelegramAccount(acc)) return getTelegramSettings(ctx, acc, ctx.params.groupId);
                 zaloOnly(acc, 'cài đặt nhóm');
                 const info = await zalo(ctx, acc, 'zalo:getGroupInfo', { groupId: ctx.params.groupId });
                 return mapZaloGroupSettings(info?.gridInfoMap?.[ctx.params.groupId]?.setting);
@@ -165,14 +173,23 @@ export function groupExtraRoutes(deps: ChatRouteDeps): RouteDef[] {
         }),
         route({
             method: 'PATCH', path: '/accounts/:accountId/groups/:groupId/settings', scope: 'chat:manage', tags, operationId: 'updateGroupSettings',
-            summary: tr('Sửa cài đặt nhóm (Zalo; Facebook: chỉ join_approval)'),
-            description: tr('Chỉ gửi trường cần đổi; các cài đặt khác giữ nguyên (đọc cài đặt hiện tại trước, như bật/tắt từng mục trong app).'),
+            summary: tr('Sửa cài đặt nhóm (Zalo, Telegram; Facebook: chỉ join_approval)'),
+            description: [
+                tr('Chỉ gửi trường cần đổi; các cài đặt khác giữ nguyên (đọc cài đặt hiện tại trước, như bật/tắt từng mục trong app).'),
+                tr('Trường không ghi kênh là của Zalo; `join_approval` dùng cho cả ba kênh. Telegram kiểm tra hết các trường trước khi đổi: có trường không đổi được thì không trường nào bị đổi (`FORBIDDEN_GROUP`: tài khoản thiếu quyền, `CONFLICT`: nhóm chưa đủ điều kiện, `CHANNEL_UNSUPPORTED`: nhóm không có cài đặt đó).'),
+            ].join('\n\n'),
             params: groupParams,
-            body: s.object(Object.fromEntries(Object.keys(ZALO_GROUP_SETTINGS).map(k => [k, s.boolean().optional()])) as Record<string, any>),
+            body: s.object({
+                ...Object.fromEntries(Object.keys(ZALO_GROUP_SETTINGS).map(k => [k, s.boolean().optional()])),
+                ...telegramSettingShape(),
+            } as Record<string, any>),
             examples: { request: { join_approval: true, lock_send_msg: false } },
             handler: async ctx => {
                 const acc = await ctx.account(ctx.params.accountId);
                 const { groupId } = ctx.params;
+                if (isTelegramAccount(acc)) return updateTelegramSettings(ctx, acc, groupId, ctx.body || {});
+                const foreign = Object.keys(ctx.body || {}).filter(k => !(k in ZALO_GROUP_SETTINGS));
+                if (foreign.length) unsupported(acc, tr('cài đặt {{names}}', { names: foreign.join(', ') }));
                 const changes = Object.entries(ctx.body || {}).filter(([, v]) => typeof v === 'boolean') as Array<[string, boolean]>;
                 if (!changes.length) throw new ApiError(400, 'VALIDATION_ERROR', tr('Không có cài đặt nào để đổi'));
                 if (acc.channel === CHANNELS.FACEBOOK) {
@@ -192,23 +209,32 @@ export function groupExtraRoutes(deps: ChatRouteDeps): RouteDef[] {
         }),
         route({
             method: 'DELETE', path: '/accounts/:accountId/groups/:groupId', scope: 'chat:manage', tags, operationId: 'disbandGroup',
-            summary: tr('Giải tán nhóm (Zalo, cần là trưởng nhóm)'),
-            description: tr('Không thể hoàn tác — bắt buộc `?confirm=true`.'),
+            summary: tr('Giải tán nhóm (Zalo, Telegram; cần là trưởng nhóm / chủ nhóm)'),
+            description: tr('Không thể hoàn tác, bắt buộc `?confirm=true`. Telegram: xoá nhóm hoặc kênh với tất cả mọi người.'),
             params: groupParams,
             query: s.object({ confirm: s.boolean().default(false) }),
             handler: async ctx => {
                 const acc = await ctx.account(ctx.params.accountId);
-                zaloOnly(acc, 'giải tán nhóm');
+                if (isTelegramAccount(acc)) telegramPersonalOnly(acc, tr('xoá nhóm'));
+                else zaloOnly(acc, 'giải tán nhóm');
                 confirmRequired(ctx.query.confirm, 'giải tán nhóm');
+                if (isTelegramAccount(acc)) {
+                    await telegramGroupCall(ctx, acc, 'deleteChat', { chatId: ctx.params.groupId });
+                    return { disbanded: true };
+                }
                 await zalo(ctx, acc, 'zalo:disperseGroup', { groupId: ctx.params.groupId });
                 return { disbanded: true };
             },
         }),
         route({
             method: 'GET', path: '/accounts/:accountId/groups/:groupId/pending-members', scope: 'chat:read', tags, operationId: 'listPendingGroupMembers',
-            summary: tr('Người xin vào nhóm đang chờ duyệt (Zalo)'),
-            description: tr('`answers`: câu trả lời người xin vào nhóm đã gửi (kèm câu hỏi nếu Zalo gửi), `answer`: các câu trả lời gộp thành một đoạn, null khi không có.'),
+            summary: tr('Người xin vào nhóm đang chờ duyệt (Zalo, Telegram)'),
+            description: [
+                tr('`answers`: câu trả lời người xin vào nhóm đã gửi (kèm câu hỏi nếu Zalo gửi), `answer`: các câu trả lời gộp thành một đoạn, null khi không có.'),
+                tr('Telegram trả theo trang (`pagination.next_cursor`), có thêm `bio` và `requested_at`. Bot không xem được danh sách này.'),
+            ].join('\n\n'),
             params: groupParams,
+            query: s.object(telegramPendingQuery),
             examples: {
                 response: [{
                     user_id: '7158751312373529111', display_name: 'Lan Nguyễn', avatar_url: 'https://s120-ava-talk.zadn.vn/a.jpg',
@@ -218,6 +244,9 @@ export function groupExtraRoutes(deps: ChatRouteDeps): RouteDef[] {
             },
             handler: async ctx => {
                 const acc = await ctx.account(ctx.params.accountId);
+                if (isTelegramAccount(acc)) {
+                    return listTelegramPending(ctx, acc, ctx.params.groupId, ctx.query as { limit: number; cursor?: string; search?: string; link?: string });
+                }
                 zaloOnly(acc, 'duyệt thành viên');
                 const res = await zalo(ctx, acc, 'zalo:getPendingGroupMembers', { groupId: ctx.params.groupId });
                 return (res?.users || []).map((u: any) => {
@@ -235,13 +264,17 @@ export function groupExtraRoutes(deps: ChatRouteDeps): RouteDef[] {
         }),
         route({
             method: 'POST', path: '/accounts/:accountId/groups/:groupId/pending-members/review', scope: 'chat:manage', tags, operationId: 'reviewPendingGroupMembers',
-            summary: tr('Duyệt hoặc từ chối người xin vào nhóm (Zalo, Facebook)'),
-            description: tr('Xử lý lần lượt từng người như nút "Duyệt tất cả" trong app; `results` cho biết từng người thành công hay lỗi.'),
+            summary: tr('Duyệt hoặc từ chối người xin vào nhóm (Zalo, Facebook, Telegram)'),
+            description: [
+                tr('Xử lý lần lượt từng người như nút "Duyệt tất cả" trong app; `results` cho biết từng người thành công hay lỗi.'),
+                tr('Bot Telegram duyệt được khi đã biết ID người xin vào, ví dụ lấy từ trigger "Khi có yêu cầu vào nhóm" của workflow.'),
+            ].join('\n\n'),
             params: groupParams,
             body: s.object({ user_ids: s.array(s.id()).min(1).max(100), approve: s.boolean() }),
             handler: async ctx => {
                 const acc = await ctx.account(ctx.params.accountId);
                 const { groupId } = ctx.params;
+                if (isTelegramAccount(acc)) return reviewTelegramPending(ctx, acc, groupId, ctx.body.user_ids, ctx.body.approve);
                 if (acc.channel !== CHANNELS.ZALO && acc.channel !== CHANNELS.FACEBOOK) return unsupported(acc, 'duyệt thành viên');
                 requireOnline(acc);
                 const auth = acc.channel === CHANNELS.ZALO ? await zaloAuth(ctx, acc.id) : null;
@@ -260,17 +293,20 @@ export function groupExtraRoutes(deps: ChatRouteDeps): RouteDef[] {
         }),
         route({
             method: 'GET', path: '/accounts/:accountId/groups/:groupId/blocked-members', scope: 'chat:read', tags, operationId: 'listBlockedGroupMembers',
-            summary: tr('Thành viên bị chặn khỏi nhóm (Zalo)'),
+            summary: tr('Thành viên bị chặn khỏi nhóm (Zalo, Telegram)'),
             params: groupParams,
+            query: s.object(telegramPeopleQuery),
             handler: async ctx => {
                 const acc = await ctx.account(ctx.params.accountId);
+                if (isTelegramAccount(acc)) return listTelegramBlocked(ctx, acc, ctx.params.groupId, ctx.query as { limit: number; offset: number; search?: string });
                 zaloOnly(acc, 'danh sách chặn của nhóm');
                 return scrub(await zalo(ctx, acc, 'zalo:getGroupBlockedMember', { groupId: ctx.params.groupId }));
             },
         }),
         route({
             method: 'POST', path: '/accounts/:accountId/groups/:groupId/blocked-members', scope: 'chat:manage', tags, operationId: 'blockGroupMember',
-            summary: tr('Chặn thành viên khỏi nhóm (Zalo; Telegram/Facebook: mời ra)'),
+            summary: tr('Chặn thành viên khỏi nhóm (Zalo, Telegram)'),
+            description: tr('Người đó rời nhóm và không vào lại được cho tới khi bỏ chặn.'),
             params: groupParams,
             body: s.object({ user_id: s.id() }),
             handler: async ctx => {
@@ -279,8 +315,8 @@ export function groupExtraRoutes(deps: ChatRouteDeps): RouteDef[] {
                 const userId = ctx.body.user_id;
                 switch (acc.channel) {
                     case CHANNELS.ZALO: await zalo(ctx, acc, 'zalo:addGroupBlockedMember', { userId, groupId }); break;
-                    case CHANNELS.TELEGRAM_USER: requireOnline(acc); await ctx.call('telegramUser:deleteChatUser', { accountId: acc.id, chatId: groupId, userId }); break;
-                    case CHANNELS.TELEGRAM_BOT: requireOnline(acc); await ctx.call('telegram:banChatMember', { accountId: acc.id, chatId: groupId, userId }); break;
+                    case CHANNELS.TELEGRAM_USER:
+                    case CHANNELS.TELEGRAM_BOT: await telegramGroupCall(ctx, acc, 'deleteChatUser', { chatId: groupId, userId }); break;
                     default: unsupported(acc, 'chặn thành viên nhóm');
                 }
                 return { blocked: true };
@@ -288,13 +324,13 @@ export function groupExtraRoutes(deps: ChatRouteDeps): RouteDef[] {
         }),
         route({
             method: 'DELETE', path: '/accounts/:accountId/groups/:groupId/blocked-members/:userId', scope: 'chat:manage', tags, operationId: 'unblockGroupMember',
-            summary: tr('Bỏ chặn thành viên nhóm (Zalo, Telegram bot)'),
+            summary: tr('Bỏ chặn thành viên nhóm (Zalo, Telegram)'),
             params: memberParams,
             handler: async ctx => {
                 const acc = await ctx.account(ctx.params.accountId);
                 const { groupId, userId } = ctx.params;
                 if (acc.channel === CHANNELS.ZALO) await zalo(ctx, acc, 'zalo:removeGroupBlockedMember', { userId, groupId });
-                else if (acc.channel === CHANNELS.TELEGRAM_BOT) { requireOnline(acc); await ctx.call('telegram:unbanChatMember', { accountId: acc.id, chatId: groupId, userId }); }
+                else if (isTelegramAccount(acc)) await telegramGroupCall(ctx, acc, 'unblockGroupMember', { chatId: groupId, userId });
                 else unsupported(acc, 'bỏ chặn thành viên nhóm');
                 return { blocked: false };
             },
@@ -349,6 +385,9 @@ export function groupExtraRoutes(deps: ChatRouteDeps): RouteDef[] {
                 return { group_ids: relatedGroupIds(raw, ctx.params.userId) };
             },
         }),
+
+        // ── Telegram only: restrictions, titles, invite links, admin log ────────────
+        ...telegramGroupRoutes(),
 
         // ── Polls ──────────────────────────────────────────────────────
         route({

@@ -201,7 +201,8 @@ export function CloudPanel() {
         </Paragraph>
         <BulletList items={[
           tr('{{v1}} Cài đặt → Internet &amp; Cloud. Chỉ có trên máy chủ; máy nhân viên không thấy mục này.', { v1: bold(tr('Ở đâu:')) }),
-          tr('{{v1}} {{v2}} (nhân viên ở xa, API, thanh toán, webhook) và {{v3}} (sao lưu tin nhắn, danh bạ, ảnh, file; khôi phục khi đổi máy).', { v1: bold(tr('Hai phần:')), v2: bold(tr('Địa chỉ Internet')), v3: bold(tr('Đồng bộ dữ liệu')) }),
+          tr('{{v1}} {{v2}} có tài khoản Cloudflare và hai ô để chọn: {{v3}} (nhân viên ở xa, API, thanh toán, webhook) và {{v4}} (sao lưu tin nhắn, danh bạ, ảnh, file; khôi phục khi đổi máy).', { v1: bold(tr('Tab đầu:')), v2: bold(tr('Kết nối & Đồng bộ')), v3: bold(tr('Địa chỉ Internet')), v4: bold(tr('Đồng bộ dữ liệu')) }),
+          tr('{{v1}} {{v2}} (chọn kho; tải lên, giữ, dọn ảnh và file), {{v3}}, {{v4}} (máy dự phòng, các bản sao DB trên kho), {{v5}}.', { v1: bold(tr('Bốn tab còn lại:')), v2: bold(tr('Kho lưu')), v3: bold(tr('Mức sử dụng & Chi phí')), v4: bold(tr('Nâng cao')), v5: bold(tr('Nhật ký đồng bộ')) }),
           tr('{{v1}} không bật thì app chạy như cũ, dữ liệu chỉ nằm trên máy. Mọi thứ dùng tài khoản Cloudflare / Google của chính bạn.', { v1: bold(tr('Tuỳ chọn, mặc định tắt:')) }),
           tr('{{v1}} cạnh mục Internet &amp; Cloud = có việc cần xem: token lỗi hoặc thiếu quyền, địa chỉ lỗi, đồng bộ lỗi, hoặc vừa khôi phục và tự động hoá đang tạm dừng.', { v1: bold(tr('Chấm đỏ')) }),
         ]} />
@@ -215,7 +216,7 @@ export function CloudPanel() {
         <StepList steps={[
           {
             title: tr('Tạo token'),
-            desc: tr('Ở đầu trang, bấm {{v1}}: trang Cloudflare mở ra với quyền đã điền sẵn → {{v2}} → {{v3}} → sao chép token.', { v1: bold(tr('Tạo token trên Cloudflare')), v2: bold('Continue to summary'), v3: bold('Create Token') }),
+            desc: tr('Ở đầu tab {{v4}}, bấm {{v1}}: trang Cloudflare mở ra với quyền đã điền sẵn → {{v2}} → {{v3}} → sao chép token.', { v1: bold(tr('Tạo token trên Cloudflare')), v2: bold('Continue to summary'), v3: bold('Create Token'), v4: bold(tr('Kết nối & Đồng bộ')) }),
           },
           {
             title: tr('Dán token và Account ID'),
@@ -232,7 +233,8 @@ export function CloudPanel() {
           tr('{{v1}} tạo tên miền con (vd shop.tenmien.vn) trỏ vào đường hầm đó.', { v1: bold('DNS — Edit:') }),
           tr('{{v1}} đọc danh sách tên miền bạn đã thêm vào Cloudflare.', { v1: bold('Zone — Read:') }),
           tr('{{v1}} tạo kho (bucket) lưu ảnh, file và bản sao dữ liệu.', { v1: bold('Workers R2 Storage — Edit:') }),
-          tr('{{v1}} đọc mức dùng R2 của cả tài khoản cho thẻ Mức sử dụng &amp; chi phí; thiếu quyền này thì chỉ đếm được thao tác của Deplao trên máy này.', { v1: bold('Account Analytics — Read:') }),
+          tr('{{v1}} đọc mức dùng R2 của cả tài khoản cho tab Mức sử dụng &amp; Chi phí; thiếu quyền này thì chỉ đếm được thao tác của Deplao trên máy này.', { v1: bold('Account Analytics — Read:') }),
+          tr('{{v1}} chỉ cần khi cài ứng dụng tự triển khai lên Cloudflare của bạn; không cấp thì các phần khác vẫn chạy bình thường.', { v1: bold(tr('Workers Scripts, D1 — Edit (không bắt buộc):')) }),
         ]} />
         <SubTitle>{tr('Lưu ý')}</SubTitle>
         <BulletList items={[
@@ -270,7 +272,7 @@ export function CloudPanel() {
       <Card>
         <SectionTitle>{trx('<0/> Kho lưu: Cloudflare R2 hoặc Google Drive', { 0: <HardDriveIcon className="w-4 h-4 inline" /> })}</SectionTitle>
         <Paragraph>
-          {trx('Kho lưu là nơi đặt ảnh, file và bản sao dữ liệu — chọn ở Đồng bộ dữ liệu → thẻ <0>Kho lưu</0>. Mỗi lúc dùng một kho; Địa chỉ Internet vẫn chạy trên Cloudflare, không phụ thuộc kho.', { 0: <strong className="text-foreground" /> })}
+          {trx('Kho lưu là nơi đặt ảnh, file và bản sao dữ liệu. Chọn ở thẻ <0>Kho lưu</0>: thẻ này có ở tab Kho lưu và ở phần Đồng bộ dữ liệu. Mỗi lúc dùng một kho; Địa chỉ Internet vẫn chạy trên Cloudflare, không phụ thuộc kho.', { 0: <strong className="text-foreground" /> })}
         </Paragraph>
         <div className="grid gap-2 md:grid-cols-2">
           <ListTile title="Cloudflare R2" items={R2_LINES} />
@@ -296,11 +298,11 @@ export function CloudPanel() {
         <StepList steps={[
           {
             title: tr('Chọn kho lưu'),
-            desc: tr('Thẻ {{v1}}: Cloudflare R2 (đã kết nối Cloudflare đủ quyền) hoặc Google Drive (đã đăng nhập Google).', { v1: bold(tr('Kho lưu')) }),
+            desc: tr('Tab {{v2}} → ô {{v3}} → thẻ {{v1}}: Cloudflare R2 (đã kết nối Cloudflare đủ quyền) hoặc Google Drive (đã đăng nhập Google).', { v1: bold(tr('Kho lưu')), v2: bold(tr('Kết nối & Đồng bộ')), v3: bold(tr('Đồng bộ dữ liệu')) }),
           },
           {
             title: tr('Chọn tài khoản và thời gian'),
-            desc: tr('{{v1}} Tất cả (kể cả tài khoản thêm sau) hoặc Chọn tài khoản. {{v2}} Toàn bộ hoặc Từ ngày — "Từ ngày" giới hạn lịch sử tin và ảnh, file theo thời gian; danh bạ, nhóm, cài đặt của tài khoản được chọn vẫn đồng bộ đủ.', { v1: bold(tr('Tài khoản:')), v2: bold(tr('Thời gian:')) }),
+            desc: tr('Bấm {{v3}} ở thẻ {{v4}} rồi chọn trong hộp thoại. {{v1}} Tất cả (kể cả tài khoản thêm sau) hoặc Chọn tài khoản. {{v2}} Toàn bộ hoặc Từ ngày; "Từ ngày" giới hạn lịch sử tin và ảnh, file theo thời gian, danh bạ, nhóm, cài đặt của tài khoản được chọn vẫn đồng bộ đủ.', { v1: bold(tr('Tài khoản:')), v2: bold(tr('Thời gian:')), v3: bold(tr('Bật đồng bộ…')), v4: bold(tr('Thiết lập đồng bộ')) }),
           },
           {
             title: tr('Chọn chế độ'),
@@ -321,24 +323,24 @@ export function CloudPanel() {
           </p>
         </Callout>
         <BulletList items={[
-          tr('Đang đồng bộ thì thiết lập thu gọn thành một dòng tóm tắt; bấm {{v1}} để sửa. Đổi tài khoản / thời gian khi đã có bản trên kho thì Deplao tạo bản gốc mới thay bản cũ (file ảnh đã lên vẫn giữ).', { v1: bold(tr('Thay đổi')) }),
+          tr('Đang đồng bộ thì thẻ Thiết lập đồng bộ ghi tóm tắt đang đồng bộ những gì; bấm {{v1}} để sửa. Đổi tài khoản / thời gian khi đã có bản trên kho thì Deplao tạo bản gốc mới thay bản cũ (file ảnh đã lên vẫn giữ).', { v1: bold(tr('Thay đổi')) }),
           tr('{{v1}} Dữ liệu (lần đồng bộ gần nhất, bản trên kho, phạm vi; nút {{v2}}, {{v3}}) và Ảnh &amp; file (đã lên bao nhiêu file; {{v4}} / {{v5}}).', { v1: bold(tr('Trạng thái:')), v2: bold(tr('Đồng bộ ngay')), v3: bold(tr('Khôi phục…')), v4: bold(tr('Tạm dừng')), v5: bold(tr('Tiếp tục')) }),
-          tr('Đổi mật khẩu ở dòng Mật khẩu sao lưu → Đổi mật khẩu; máy dự phòng phải nhập lại mật khẩu mới.'),
+          tr('Đổi mật khẩu sao lưu: thẻ Thiết lập đồng bộ → Thay đổi → Mật khẩu sao lưu → Đổi mật khẩu; máy dự phòng phải nhập lại mật khẩu mới.'),
           tr('Mỗi workspace của máy chủ có thư mục riêng trên kho; máy nhân viên không tải lên. Cài đặt → Lưu trữ có dòng "Media trên đám mây" để xem nhanh.'),
         ]} />
       </Card>
 
       <Card>
-        <SectionTitle>{trx('<0/> Ảnh, file và phần Nâng cao', { 0: <ImageIcon className="w-4 h-4 inline" /> })}</SectionTitle>
+        <SectionTitle>{trx('<0/> Ảnh, file: tuỳ chọn ở tab Kho lưu', { 0: <ImageIcon className="w-4 h-4 inline" /> })}</SectionTitle>
         <Paragraph>
-          {trx('Phần <0>Nâng cao</0> ở cuối trang Đồng bộ dữ liệu (mở sẵn, bấm tiêu đề để thu gọn) gom các tuỳ chọn ít dùng.', { 0: <strong className="text-foreground" /> })}
+          {trx('Tab <0>Kho lưu</0>, dưới thẻ chọn kho, có các tuỳ chọn tải lên, giữ và dọn ảnh, file. Chỉ dùng khi đồng bộ kèm ảnh, video, file.', { 0: <strong className="text-foreground" /> })}
         </Paragraph>
         <BulletList items={[
-          tr('{{v1}} — kho chỉ giữ thêm một bản sao.', { v1: bold(tr('Mặc định giữ nguyên file trên máy')) }),
+          tr('{{v1}}: kho chỉ giữ thêm một bản sao.', { v1: bold(tr('Mặc định giữ nguyên file trên máy')) }),
           tr('{{v1}} "Xoá bản trên máy của file cũ để giải phóng ổ" chỉ xoá bản trên máy của file đã có trên kho, không mở trong 30 ngày gần đây và khi ổ còn trống dưới 20 GB (hai số này đổi được). Mở lại file thì Deplao tự tải về từ kho.', { v1: bold(tr('Giải phóng ổ (tuỳ chọn):')) }),
-          tr('{{v1}} về máy khi cần (cần đủ chỗ trống trên ổ).', { v1: bold(tr('Tải lại toàn bộ file đã dọn')) }),
-          tr('{{v1}} số file tải song song, giới hạn băng thông (0 = không giới hạn), "Chỉ chạy từ 22:00 đến 07:00".', { v1: bold(tr('Tải ảnh &amp; file:')) }),
-          tr('Ngoài ra: {{v1}}, {{v2}} trên kho (xem, xoá hẳn bản của máy cũ không dùng nữa) và {{v3}}.', { v1: bold(tr('Máy dự phòng')), v2: bold(tr('Bản sao DB')), v3: bold(tr('Nhật ký đồng bộ')) }),
+          tr('{{v1}} về máy khi cần: nút này hiện khi có file đã dọn khỏi máy, và ổ phải đủ chỗ trống.', { v1: bold(tr('Tải lại toàn bộ file đã dọn')) }),
+          tr('{{v1}} số file tải lên cùng lúc, giới hạn băng thông (0 = không giới hạn), "Chỉ chạy từ 22:00 đến 07:00".', { v1: bold(tr('Tải ảnh &amp; file:')) }),
+          tr('Các phần khác nằm ở tab riêng: tab {{v4}} có {{v1}} và {{v2}} trên kho (xem, xoá hẳn bản của máy cũ không dùng nữa); tab {{v3}} ghi từng lần đồng bộ.', { v1: bold(tr('Máy dự phòng')), v2: bold(tr('Bản sao DB')), v3: bold(tr('Nhật ký đồng bộ')), v4: bold(tr('Nâng cao')) }),
         ]} />
         <SubTitle>{tr('Dọn file trên kho — quét trước, xác nhận mới xoá')}</SubTitle>
         <BulletList items={[
@@ -374,7 +376,7 @@ export function CloudPanel() {
           },
           {
             title: tr('Đăng nhập lại kênh'),
-            desc: tr('Lịch sử đã về; đăng nhập lại từng tài khoản (Zalo quét QR, Facebook, Telegram bằng số điện thoại, bot dán lại token). Ảnh, file tự tải từ kho khi mở, hoặc bấm Tải hết media về máy.'),
+            desc: tr('Lịch sử đã về; đăng nhập lại từng tài khoản (Zalo, WhatsApp quét QR; Facebook, Instagram bằng tài khoản và mật khẩu; Telegram bằng số điện thoại; bot dán lại token). Ảnh, file tự tải từ kho khi mở, hoặc bấm Tải hết media về máy.'),
           },
           {
             title: tr('Bật lại tự động hoá'),
@@ -383,7 +385,7 @@ export function CloudPanel() {
         ]} />
         <SubTitle>{tr('Máy dự phòng')}</SubTitle>
         <BulletList items={[
-          tr('Máy thứ hai cài Deplao, kết nối cùng Cloudflare (hoặc chọn kho Google Drive và đăng nhập cùng tài khoản Google) → Đồng bộ dữ liệu → Nâng cao → Máy dự phòng → {{v1}} → chọn bản sao, nhập mật khẩu sao lưu của máy chủ.', { v1: bold(tr('Dùng máy này theo dõi bản của máy khác…')) }),
+          tr('Máy thứ hai cài Deplao, kết nối cùng Cloudflare (hoặc chọn kho Google Drive và đăng nhập cùng tài khoản Google) → tab Nâng cao → Máy dự phòng → {{v1}} → chọn bản sao, nhập mật khẩu sao lưu của máy chủ.', { v1: bold(tr('Dùng máy này theo dõi bản của máy khác…')) }),
           tr('Máy dự phòng tải đoạn mới mỗi phút; máy chủ thấy máy nào đang theo dõi và trễ bao lâu.'),
           tr('Máy chủ hỏng: trên máy dự phòng bấm {{v1}} → đăng nhập lại kênh → bật lại tự động hoá. Chỉ làm khi máy chủ cũ đã hỏng hoặc đã tắt, tránh hai máy cùng gửi tin.', { v1: bold(tr('Chuyển sang máy này')) }),
         ]} />
@@ -395,7 +397,7 @@ export function CloudPanel() {
       <Card>
         <SectionTitle>{trx('<0/> Mức sử dụng & chi phí', { 0: <DollarIcon className="w-4 h-4 inline" /> })}</SectionTitle>
         <Paragraph>
-          {tr('Thẻ Mức sử dụng & chi phí (dưới phần Trạng thái) cho biết kho đang dùng bao nhiêu so với phần miễn phí hoặc ngưỡng tính phí, để không bất ngờ khi nhận hoá đơn.')}
+          {tr('Tab Mức sử dụng & Chi phí (có bản rút gọn ở phần Đồng bộ dữ liệu) cho biết kho đang dùng bao nhiêu so với phần miễn phí hoặc ngưỡng tính phí, để không bất ngờ khi nhận hoá đơn.')}
         </Paragraph>
         <BulletList items={[
           tr('Mỗi mục có thanh % so với phần miễn phí / ngưỡng: chuyển vàng từ 70%, đỏ khi vượt 100%; kèm số dự kiến cuối kỳ theo nhịp dùng hiện tại.'),

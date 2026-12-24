@@ -19,6 +19,7 @@ import { useAppStore } from '../../../store/app/appStore';
 import { useChatStore } from '../../../store/chat/chatStore';
 import { visibleAccountsNow } from '../../../hooks/accounts/useVisibleAccounts';
 import { openConversation, type OpenConversationRequest } from '../conversations/openConversation';
+import { jumpToMessage as jumpToChatMessage } from '../messages/jumpToMessage';
 import { openTelegramMiniApp, openTelegramUrlAuth } from '../telegram/telegramMiniApp';
 import { openTelegramStickerSet } from '../telegram/telegramStickerStore';
 import { openExternalLink } from './externalLink';
@@ -167,9 +168,9 @@ function openThread(accountId: string, threadId: string, threadType: 0 | 1, info
   openConversation({ accountId, threadId, threadType, ...(info ? { info } : {}) });
 }
 
-/** Opens the conversation, then jumps to the message (ChatWindow waits for the conversation to load before jumping). */
+/** After the conversation was opened: jumps to the message once it has loaded (also for a link clicked outside the chat page). */
 function jumpToMessage(accountId: string, threadId: string, messageId: number): void {
-  window.dispatchEvent(new CustomEvent('chat:jumpToMessage', { detail: { accountId, threadId, messageId: String(messageId) } }));
+  jumpToChatMessage({ accountId, threadId, messageId: String(messageId) });
 }
 
 /**

@@ -4,6 +4,7 @@ import FileStorageService from '../../../src/services/file/FileStorageService';
 import WorkflowEngineService from '../../../src/services/workflow/WorkflowEngineService';
 import EventBroadcaster from '../../../src/services/event/EventBroadcaster';
 import { markConversationUnread } from '../../../src/services/chat/unread/markedUnread';
+import { markAgentMessages } from '../../../src/services/chat/agent/agentMarks';
 import MediaCacheService from '../../../src/services/cache/MediaCacheService';
 import { proxyToBoss, proxyToBossWithResult } from '../network/proxyHelper';
 import Logger from '../../../src/utils/Logger';
@@ -212,7 +213,7 @@ export function registerDatabaseIpc() {
         }
     });
 
-    ipcMain.handle('db:getContactsFiltered', async (_event, params: { zaloId: string; channel?: string; search?: string; othersOnly?: boolean; excludeOthers?: boolean; unreadOnly?: boolean; unrepliedOnly?: boolean; fromTs?: number; toTs?: number; notesOnly?: boolean; notesFromTs?: number; notesToTs?: number; contactIds?: string[]; limit?: number; offset?: number }) => {
+    ipcMain.handle('db:getContactsFiltered', async (_event, params: { zaloId: string; channel?: string; search?: string; othersOnly?: boolean; excludeOthers?: boolean; unreadOnly?: boolean; contactType?: 'user' | 'group'; unrepliedOnly?: boolean; mentionsOnly?: boolean; fromTs?: number; toTs?: number; notesOnly?: boolean; notesFromTs?: number; notesToTs?: number; appointmentsOnly?: boolean; appointmentsFromTs?: number; appointmentsToTs?: number; contactIds?: string[]; excludeHidden?: boolean; limit?: number; offset?: number }) => {
         try {
             if (isEmployeeMode()) return { success: true, contacts: [] };
             const contacts = await DatabaseService.getInstance().getContactsFilteredAsync(params.zaloId, params);
@@ -242,12 +243,15 @@ export function registerDatabaseIpc() {
         }
     });
 
-    // zaloIds: every account of the merged inbox; threadId: the search box of the chat window; limit / offset: "Xem thêm" pages
-    ipcMain.handle('db:searchMessages', async (_event, { zaloId, zaloIds, query, threadId, limit, offset }) => {
+    // zaloIds: every account of the merged inbox; threadId: the search box of the chat window; limit / offset: "Xem thêm" pages;
+    // threadType, sender, fromTs, toTs, excludeHidden: filters of the Public API and AI agents (MessageSearchFilters)
+    ipcMain.handle('db:searchMessages', async (_event, { zaloId, zaloIds, query, threadId, threadType, sender, fromTs, toTs, excludeHidden, limit, offset }) => {
         try {
             if (isEmployeeMode()) return { success: true };
             const ownerIds = Array.isArray(zaloIds) && zaloIds.length > 0 ? zaloIds.map(String) : [String(zaloId ?? '')];
-            const page = await DatabaseService.getInstance().searchMessagesPageAsync({ ownerIds, query, threadId, limit, offset });
+            const page = await DatabaseService.getInstance().searchMessagesPageAsync({
+                ownerIds, query, threadId, threadType, sender, fromTs, toTs, excludeHidden, limit, offset,
+            });
             return { success: true, results: page.rows, hasMore: page.hasMore, indexingPercent: page.indexingPercent };
         } catch (error: any) {
             return { success: false, error: error.message };
@@ -330,6 +334,23 @@ export function registerDatabaseIpc() {
                 return { success: true, marked: true };
             }
             return { success: true, ...markConversationUnread(zaloId, contactId, reason) };
+        } catch (error: any) {
+            return { success: false, error: error.message };
+        }
+    });
+
+    // Messages an AI agent just sent through MCP (API route sendMessage): its name is kept on them, "AI gửi" in the chat.
+    // Emits event:messageSentByAgent to the Boss UI and employees.
+    ipcMain.handle('db:markMessagesSentByAgent', async (_event, params: { zaloId: string; threadId: string; msgIds: string[]; agent: string }) => {
+        try {
+            if (isEmployeeMode()) return { success: false, error: 'employee mode: messages are marked on Boss' };
+            const marked = markAgentMessages({
+                accountId: String(params?.zaloId || ''),
+                threadId: String(params?.threadId || ''),
+                msgIds: Array.isArray(params?.msgIds) ? params.msgIds.map(String) : [],
+                agent: String(params?.agent || ''),
+            });
+            return { success: true, marked };
         } catch (error: any) {
             return { success: false, error: error.message };
         }

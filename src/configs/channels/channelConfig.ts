@@ -291,7 +291,7 @@ export const CHANNEL_CONFIG: Record<Channel, ChannelCapability> = {
     supportsLeaveGroup: true,        // Bot API: leaveChat
     supportsGroupReload: true,
     supportsQuickMessages: true,     // Local-only feature
-    supportsInviteToGroup: true,     // Bot API: invite link
+    supportsInviteToGroup: false,    // Bot can't add people: they join with the link in "Quản lý nhóm"
     // Only run message campaigns to the chats the Bot knows.
     supportsCampaigns: true,
     quickMessageSyncMode: 'local',
@@ -413,7 +413,7 @@ export const CHANNEL_CONFIG: Record<Channel, ChannelCapability> = {
     supportsLabel: false,
     supportsSeenStatus: true,
     supportsTypingIndicator: true,
-    supportsCRMSearch: true,
+    supportsCRMSearch: false,       // finding a person by phone number is only wired to Zalo
     supportsCRMHistory: true,
     supportsCRMPhoneImport: true,
     supportsCRMGroups: true,
@@ -454,7 +454,7 @@ export const CHANNEL_CONFIG: Record<Channel, ChannelCapability> = {
     supportsBusinessCard: false,
     supportsBankCard: false,
     supportsProductCatalog: false,
-    supportsTextStyle: true,
+    supportsTextStyle: false,       // the bridge sends plain text: bold / italic would be dropped
     supportsAlias: false,
     supportsMuteSync: true,
     supportsPinConversation: true,
@@ -474,7 +474,7 @@ export const CHANNEL_CONFIG: Record<Channel, ChannelCapability> = {
     supportsLabel: false,
     supportsSeenStatus: true,
     supportsTypingIndicator: true,
-    supportsCRMSearch: true,
+    supportsCRMSearch: false,       // finding a person by phone number is only wired to Zalo
     supportsCRMHistory: true,
     supportsCRMPhoneImport: false,
     supportsCRMGroups: true,

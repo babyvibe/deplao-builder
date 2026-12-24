@@ -2,6 +2,7 @@ import axios from 'axios';
 import { IntegrationAdapter, IntegrationConfig, TestResult } from '../IntegrationAdapter';
 import type { PosWebhookApi, RemoteWebhook } from '../posWebhookRegistration';
 import { keepCustomerOrders, normalizeVnPhone } from '../posOrderOwnership';
+import { findOrderByNumber } from '../orderNumberSearch';
 import Logger from '../../../utils/Logger';
 import { tr } from '../../../shared/i18n';
 
@@ -210,7 +211,7 @@ export class SapoAdapter extends IntegrationAdapter implements PosWebhookApi {
       } catch (e: any) {
         const status = e?.response?.status;
         const retriable = (method === 'GET' || status === 429) && RETRY_STATUSES.has(status) && attempt < 2;
-        if (!retriable) throw new Error(this.describeError(e));
+        if (!retriable) throw Object.assign(new Error(this.describeError(e)), { status });
         const retryAfter = Number(e?.response?.headers?.['retry-after']);
         const waitMs = Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 10_000) : 1000 * 2 ** attempt;
         await new Promise((resolve) => setTimeout(resolve, waitMs));
@@ -352,6 +353,31 @@ export class SapoAdapter extends IntegrationAdapter implements PosWebhookApi {
     return orders.slice(0, want);
   }
 
+  /**
+   * Order by what the caller typed: the internal id, or the number customers see ("#1001"), which the API cannot open directly.
+   * An all-digit code found neither way keeps Sapo's own error, as before.
+   */
+  private async findOrder(typed: string): Promise<any> {
+    const key = typed.trim().replace(/^#/, '');
+    let notFound: any;
+    if (/^\d+$/.test(key)) {
+      try {
+        return (await this.request('GET', `/orders/${key}.json`))?.order;
+      } catch (e: any) {
+        if (e?.status !== 404) throw e;
+        notFound = e;
+      }
+    }
+    const order = await findOrderByNumber<any>({
+      wanted: key,
+      pageSize: PAGE_MAX,
+      fetchPage: async (page) => (await this.request('GET', '/orders.json', { params: { status: 'any', limit: PAGE_MAX, page } }))?.orders || [],
+      codesOf: (o) => [o?.name, o?.order_number],
+    });
+    if (!order && notFound) throw notFound;
+    return order;
+  }
+
   /** Products per page (+ name filter via Sapo's `query`), returns sellable items per variant. */
   private async listProducts(opts: { query?: string; limit: number; page: number }): Promise<{ products: any[]; hasNext: boolean }> {
     const limit = Math.min(Math.max(1, Number(opts.limit) || 20), PAGE_MAX);
@@ -390,10 +416,7 @@ export class SapoAdapter extends IntegrationAdapter implements PosWebhookApi {
       case 'lookupOrder': {
         const limit = Number(params.limit) || 10;
         if (params.orderId) {
-          const orderId = String(params.orderId).trim().replace(/^#/, '');
-          if (!/^\d+$/.test(orderId)) throw new Error(tr('Mã đơn Sapo phải là ID số của đơn (xem trong địa chỉ trang chi tiết đơn)'));
-          const data = await this.request('GET', `/orders/${orderId}.json`);
-          const order = data?.order;
+          const order = await this.findOrder(String(params.orderId));
           return { order, orders: order ? [order] : [], found: !!order };
         }
         if (params.phone) {

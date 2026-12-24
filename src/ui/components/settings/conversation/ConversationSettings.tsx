@@ -11,7 +11,7 @@ import LabelSettings from './LabelSettings';
 import { SearchIcon } from '@/components/common/icons';
 import { Input } from '@/components/ui';
 import { SegmentedControl, SettingsPage } from '../settingsUi';
-import { tr } from '../../../../shared/i18n';
+import { tr, trc } from '../../../../shared/i18n';
 
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -43,7 +43,7 @@ export default function ConversationSettings() {
           onChange={setActiveTab}
           options={[
             { value: 'quick_msg', label: tr('Tin nhắn nhanh') },
-            { value: 'labels', label: tr('Nhãn') },
+            { value: 'labels', label: trc('tên mục', 'Nhãn') },
           ]}
         />
         <div className="flex-1" />

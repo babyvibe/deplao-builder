@@ -51,7 +51,7 @@ export default function AIPlatformPicker({ platforms, platform, providerRef, pro
   // The saved provider is no longer listed (app removed, or an employee workspace that has no apps): still show which one the assistant uses.
   const unlistedRef = onApp && !selected && providerRef ? providerRef : '';
   const localAi = useLocalAiApp(NO_ASSISTANTS);
-  // No app provider yet: point to the app that runs the user's own ChatGPT / Claude plan (only where apps can run).
+  // No app provider yet: point to the app that runs the user's own ChatGPT / Claude / Google plan (only where apps can run).
   const showLocalAiHint = providersLoaded && providers.length === 0 && localAi.state !== 'unavailable' && localAi.state !== 'used';
 
   return (
@@ -71,7 +71,7 @@ export default function AIPlatformPicker({ platforms, platform, providerRef, pro
 
       {showLocalAiHint && (
         <p className="text-xs text-muted-foreground mt-2.5">
-          {tr('Có gói ChatGPT Plus hoặc Claude? Dùng thay API key với ứng dụng Trợ lý AI trên máy.')}{' '}
+          {tr('Có gói ChatGPT Plus, Claude hoặc Google AI Pro? Dùng thay API key với ứng dụng Trợ lý AI trên máy.')}{' '}
           <button type="button" disabled={localAi.busy} onClick={() => void localAi.run()}
             className="text-blue-400 hover:underline disabled:opacity-60">
             {localAi.state === 'install' ? (localAi.percent != null ? localAiActionLabel('install', localAi.percent) : tr('Cài ứng dụng…')) : localAiActionLabel(localAi.state, null)}

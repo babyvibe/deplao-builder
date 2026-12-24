@@ -10,6 +10,7 @@ import { useAppStore } from '@/store/app/appStore';
 import {showConfirm} from "@/components/common/ConfirmDialog";
 import { Spinner } from '@/components/common/PageLoading';
 import PromptWizardModal from './PromptWizardModal';
+import KnowledgeFilesCard from './KnowledgeFilesCard';
 import NumberInput from '@/components/ui/number-input';
 import AIPlatformPicker from './AIPlatformPicker';
 import { PluginConnectionBox, PluginModelSelect } from './PluginAssistantFields';
@@ -18,9 +19,10 @@ import { usePluginAiProviders } from '@/hooks/plugins/usePluginAiProviders';
 import { usePluginStore } from '@/store/plugins/pluginStore';
 import { useEmployeeStore } from '@/store/employee/employeeStore';
 import { parseStructuredResponse } from '../../../../shared/ai/aiUtils';
+import { summarizeKnowledgeUploads, type KnowledgeUploadOutcome, type UploadNote } from '../../../../shared/ai/knowledgeFile';
 import { AI_MODEL_OPTIONS, DEFAULT_AI_MODELS, normalizeAIModel } from '../../../../shared/ai/aiModelCatalog';
 import { PLUGIN_AI_PLATFORM, parsePluginAiRef, type PluginAiProviderInfo } from '../../../../shared/ai/pluginAiProvider';
-import { AlertIcon, BookIcon, BotIcon, ChartIcon, ChatIcon, CheckIcon, CheckSquareIcon, ChevronDownIcon, ChevronUpIcon, ClipboardListIcon, EditIcon, FileTextIcon, GlobeIcon, HardDriveIcon, KeyIcon, LightningIcon, LinkIcon, PackageIcon, PaperclipIcon, PinIcon, PluginIcon, RefreshIcon, SearchIcon, SettingsIcon, ShoppingCartIcon, ShuffleIcon, SparklesIcon, SquareIcon, SunIcon, TargetIcon, TrashIcon, EyeIcon, EyeOffIcon } from '@/components/common/icons';
+import { AlertIcon, BookIcon, BotIcon, ChartIcon, ChatIcon, CheckSquareIcon, ChevronDownIcon, ChevronUpIcon, ClipboardListIcon, EditIcon, GlobeIcon, HardDriveIcon, KeyIcon, LightningIcon, LinkIcon, PackageIcon, PinIcon, PluginIcon, RefreshIcon, SearchIcon, SettingsIcon, ShoppingCartIcon, ShuffleIcon, SparklesIcon, SquareIcon, SunIcon, TargetIcon, TrashIcon, EyeIcon, EyeOffIcon } from '@/components/common/icons';
 import { tr, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { Select, Input, Switch, Textarea } from '@/components/ui';
@@ -244,6 +246,7 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
   // Files
   const [files, setFiles] = useState<AIFile[]>([]);
   const [uploadingFile, setUploadingFile] = useState(false);
+  const [uploadNotes, setUploadNotes] = useState<UploadNote[]>([]);
 
   // POS integrations (for dropdown)
   const [posIntegrations, setPosIntegrations] = useState<POSIntegration[]>([]);
@@ -513,7 +516,7 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
       const res = await ipc.file?.openDialog({
         title: tr('Chọn file kiến thức'),
         filters: [
-          { name: tr('Văn bản'), extensions: ['txt', 'md', 'csv', 'json', 'html', 'xml', 'yml', 'yaml', 'log'] },
+          { name: tr('PDF, Word, Excel, văn bản'), extensions: ['pdf', 'doc', 'docx', 'rtf', 'xls', 'xlsx', 'xlsm', 'xlsb', 'ods', 'csv', 'tsv', 'txt', 'md', 'json', 'html', 'htm', 'xml', 'yml', 'yaml', 'log'] },
           { name: tr('Tất cả'), extensions: ['*'] },
         ],
         properties: ['openFile', 'multiSelections'],
@@ -521,19 +524,33 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
       if (!res?.filePaths?.length) return;
 
       setUploadingFile(true);
+      setUploadNotes([]);
       // Each file reports its real result (employee: upload to the owner, then the owner reads the content); previously it always reported success
-      const failed: string[] = [];
+      const outcomes: KnowledgeUploadOutcome[] = [];
       for (const fp of res.filePaths) {
+        const displayName = fp.replace(/^.*[/\\]/, '');
         const up: any = await ipc.ai?.uploadFile(savedId, fp);
-        if (!up?.success) failed.push(`${fp.replace(/^.*[/\\]/, '')}: ${up?.error || tr('không tải lên được')}`);
+        outcomes.push({
+          name: displayName,
+          success: !!up?.success,
+          error: up?.error,
+          cut: up?.cut,
+          unreadPages: up?.unreadPages,
+          hiddenLeftOut: up?.hiddenLeftOut,
+        });
       }
+      const { notes, failed, warnings } = summarizeKnowledgeUploads(outcomes);
+      setUploadNotes(notes);
       const filesRes = await DataAccessor.getAssistantFiles(savedId);
       if (filesRes?.success) setFiles(filesRes.files || []);
-      if (failed.length === 0) {
-        showNotification(tr('Đã tải file lên'), 'success');
-      } else {
+      if (failed.length > 0) {
         const okCount = res.filePaths.length - failed.length;
-        showNotification(tr('{{v1}}Lỗi: {{v2}}', { v1: okCount > 0 ? tr('Tải lên {{okCount}}/{{count}} file. ', { okCount, count: res.filePaths.length }) : '', v2: failed.join('; ') }), 'error');
+        const base = tr('{{v1}}Lỗi: {{v2}}', { v1: okCount > 0 ? tr('Tải lên {{okCount}}/{{count}} file. ', { okCount, count: res.filePaths.length }) : '', v2: failed.join('; ') });
+        showNotification(warnings.length > 0 ? `${base} ${warnings.join('; ')}` : base, 'error');
+      } else if (warnings.length > 0) {
+        showNotification(warnings.join('; '), 'warning');
+      } else {
+        showNotification(tr('Đã tải file lên'), 'success');
       }
     } catch (e: any) {
       showNotification(tr('Lỗi upload: {{message}}', { message: e.message }), 'error');
@@ -671,12 +688,6 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
 
   // "Trợ lý dự phòng" choices: the other enabled assistants, plus the saved one even if it was turned off since (marked, so the select stays truthful)
   const fallbackChoices = otherAssistants.filter(x => x.enabled || x.id === fallbackAssistantId);
-
-  function formatFileSize(bytes: number) {
-    if (bytes < 1024) return bytes + ' B';
-    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
-    return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
-  }
 
   const loadReport = useCallback(async () => {
     if (!savedId) return;
@@ -1083,36 +1094,15 @@ export default function AIAssistantDetailPage({ assistantId, onBack }: Props) {
           </div>
 
           {/* Knowledge base files */}
-          <div>
-            <h2 className="text-sm font-semibold text-foreground/80 mb-2 flex items-center gap-1.5"><BookIcon className="size-4" />{tr('File kiến thức')}</h2>
-            <div className="bg-card rounded-xl p-4 space-y-2">
-              <p className="text-10 text-muted-foreground leading-relaxed">
-                {trx('File được <0>trích xuất nội dung text</0> và lưu tại máy. Khi AI trả lời, nội dung text sẽ được nạp vào system prompt - <1>không gửi file gốc lên AI</1>. Hỗ trợ: TXT, MD, CSV, JSON, HTML, XML, YAML, LOG (tối đa ~100KB text/file).', { 0: <strong className="text-muted-foreground" />, 1: <strong className="text-muted-foreground" /> })}
-              </p>
-              {files.length > 0 && (
-                <div className="space-y-1.5">
-                  {files.map(f => (
-                    <div key={f.id} className="flex items-center gap-2 bg-muted/50 rounded-lg px-3 py-2">
-                      <span className="text-sm"><FileTextIcon className="w-4 h-4" /></span>
-                      <span className="text-xs text-foreground flex-1 truncate">{f.fileName}</span>
-                      <span className="text-10 text-muted-foreground flex-shrink-0">{formatFileSize(f.fileSize)}</span>
-                      {f.contentText ? (
-                        <span className="text-green-500 flex-shrink-0"><CheckIcon className="w-3.5 h-3.5" /></span>
-                      ) : (
-                        <span className="text-yellow-500 flex-shrink-0"><AlertIcon className="w-3.5 h-3.5" /></span>
-                      )}
-                      <button onClick={() => handleRemoveFile(f.id)}
-                        className="text-muted-foreground hover:text-red-400 transition-colors flex-shrink-0 text-xs">✕</button>
-                    </div>
-                  ))}
-                </div>
-              )}
-              <button onClick={handleUploadFile} disabled={uploadingFile || !savedId}
-                className="w-full py-2 border-2 border-dashed border-input hover:border-blue-500 rounded-lg text-xs text-muted-foreground hover:text-blue-400 transition-colors disabled:opacity-50 press">
-                {uploadingFile ? <>{trx('<0/> Đang tải...', { 0: <Spinner size={3} /> })}</> : savedId ? <>{trx('<0/> Chọn file để tải lên', { 0: <PaperclipIcon className="w-3.5 h-3.5 inline" /> })}</> : tr('Lưu trợ lý trước')}
-              </button>
-            </div>
-          </div>
+          <KnowledgeFilesCard
+            files={files}
+            uploading={uploadingFile}
+            canUpload={!!savedId}
+            notes={uploadNotes}
+            onClearNotes={() => setUploadNotes([])}
+            onUpload={handleUploadFile}
+            onRemove={handleRemoveFile}
+          />
 
           {/* Advanced settings */}
           <div>

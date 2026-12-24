@@ -1,6 +1,6 @@
 {
   "name": "Deplao",
-  "version": "26.12.5",
+  "version": "26.12.6",
   "description": "Phần mềm desktop quản lý Zalo, Facebook & Telegram cá nhân Đa tài khoản tích hợp CRM, ERP, POS, Workflow và AI Assistant giúp đội nhóm bán hàng, chăm sóc khách hàng và marketing trên Zalo vận hành tập trung trong một ứng dụng duy nhất.",
   "main": "dist-electron/electron/bootstrap.js",
   "scripts": {
@@ -57,6 +57,7 @@
     "tailwind-merge": "^3.7.0",
     "telegram": "^2.26.22",
     "tough-cookie": "^5.0.0",
+    "unpdf": "3.1.0",
     "uuid": "^13.0.0",
     "xlsx": "^0.18.5",
     "xz-decompress": "^0.2.3",
@@ -197,9 +198,13 @@
       "dist-electron/src/services/database/read/**",
       "dist-electron/src/services/database/checkpoint/**",
       "dist-electron/src/services/telegram/crypto/**",
-      "dist-electron/src/services/zalo/calls/media/**"
+      "dist-electron/src/services/zalo/calls/media/**",
+      "dist-electron/src/services/file/documentText/**",
+      "node_modules/unpdf/**",
+      "node_modules/xlsx/**"
     ],
     "afterPack": "./scripts/after-pack.js",
+    "afterSign": "./scripts/after-pack.js",
     "win": {
       "target": [
         {
@@ -234,23 +239,12 @@
     },
     "mac": {
       "target": [
-        {
-          "target": "dmg",
-          "arch": [
-            "x64",
-            "arm64"
-          ]
-        },
-        {
-          "target": "zip",
-          "arch": [
-            "x64",
-            "arm64"
-          ]
-        }
+        "dmg",
+        "zip"
       ],
       "icon": "resources/icons/icon.icns",
       "category": "public.app-category.social-networking",
+      "identity": "-",
       "hardenedRuntime": false,
       "gatekeeperAssess": false,
       "extendInfo": {

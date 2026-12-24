@@ -73,7 +73,7 @@ export interface WaSendMediaArg extends WaSendArg {
   animated?: boolean;
   thumbPath?: string;
   /** Library item on an employee machine (see SendAttachmentParams.libraryUuid). */
-  libraryUuid?: string;
+  _libraryUuid?: string;
 }
 export interface WaSendAlbumArg extends WaSendArg {
   filePaths: string[];

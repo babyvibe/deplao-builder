@@ -52,6 +52,35 @@ export function miniAppParamsJson(params: unknown): string | null {
   return json.length <= MINI_APP_PARAMS_MAX_CHARS ? json : null;
 }
 
+/** The Mini App's frame is named with this and a number: main recognises the frame by it (electron/app/miniAppFrame). */
+export const MINI_APP_FRAME_PREFIX = 'deplao-mini-app-';
+
+/** main → page: the Mini App's frame stayed blank. */
+export const MINI_APP_PAGE_FAILED_CHANNEL = 'app:miniAppPageFailed';
+
+export interface MiniAppPageFailure {
+  /** Name of the frame: a late message about a frame that was already replaced must not count for the new one. */
+  frame: string;
+  /** refused: the page may not be shown inside another app. failed: it did not load (network, server, certificate). */
+  reason: 'refused' | 'failed';
+  /** Address the frame was asked to open, without the account's login data. */
+  url: string;
+}
+
+/**
+ * A Mini App link that can leave the app: without what Telegram added after the # for this account (tgWebAppData signs the user in,
+ * tgWebAppVersion, tgWebAppThemeParams…). The page's own part after the # (https://shop.example/#/menu) and the query stay.
+ */
+export function miniAppPublicUrl(url: string): string {
+  const at = url.indexOf('#');
+  if (at < 0) return url;
+  const own = url.slice(at + 1)
+    .replace(/(^|[?&])tgWebApp[^&]*/gi, (_all, before: string) => (before === '?' ? '?' : ''))
+    .replace(/\?&/, '?')
+    .replace(/^&|[?&]$/g, '');
+  return url.slice(0, at) + (own ? `#${own}` : '');
+}
+
 /** The result of messages.requestUrlAuth / acceptUrlAuth has been changed to plain data. */
 export type UrlAuthInfo =
   | {

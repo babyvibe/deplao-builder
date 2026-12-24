@@ -67,7 +67,7 @@ const UNSUPPORTED: Record<QuickActionId, Record<string, string>> = {
     telegram_bot: tr('Bot Telegram không có danh bạ'),
   },
   calls: {
-    zalo: tr('Chưa hỗ trợ cuộc gọi Zalo'),
+    zalo: tr('Gọi bằng nút điện thoại hoặc camera ở đầu hội thoại'),
     facebook: tr('Chưa hỗ trợ cuộc gọi Messenger'),
     telegram_bot: tr('Bot Telegram không gọi được'),
   },

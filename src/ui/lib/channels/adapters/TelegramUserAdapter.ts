@@ -7,7 +7,7 @@ import { BaseChannelAdapter } from './BaseChannelAdapter';
 import {
   ActionResult, SendMessageParams, SendAttachmentParams, SendAttachmentsParams,
   ConnectParams, HealthResult, HealthParams, DisconnectParams, SendVideoParams,
-  UnsendParams, ForwardParams, EditParams, TypingParams, ReactionParams,
+  UnsendParams, ForwardParams, ForwardResult, EditParams, TypingParams, ReactionParams,
 } from './ChannelAdapter';
 import ipc from '../../ipc';
 import { tr } from '../../../../shared/i18n';
@@ -282,7 +282,7 @@ export class TelegramUserAdapter extends BaseChannelAdapter {
     }
   }
 
-  async forwardMessage(params: ForwardParams): Promise<ActionResult> {
+  async forwardMessage(params: ForwardParams): Promise<ForwardResult> {
     const fromChatId = params.sourceThreadId;
     const toChatId = params.targetThreadId;
     if (!fromChatId || !toChatId) {
@@ -293,9 +293,9 @@ export class TelegramUserAdapter extends BaseChannelAdapter {
         accountId: params.accountId,
         fromChatId,
         toChatId,
-        messageIds: [params.messageId],
+        messageIds: params.messageIds?.length ? params.messageIds : [params.messageId],
       });
-      return { success: res?.success ?? false, error: res?.error };
+      return { ...res, success: res?.success ?? false, msgId: res?.messageId };
     } catch (err: any) {
       return { success: false, error: err.message };
     }

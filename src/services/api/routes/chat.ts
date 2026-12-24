@@ -8,9 +8,11 @@
  *       db:setContactAlias, db:pinMessage/unpinMessage, db:upsertDraft/deleteDraft, db:deleteMessages.
  */
 import * as fs from 'fs';
+import * as path from 'path';
 import { s } from '../schema';
 import { AccountInfo, ApiContext, ApiError, FileContent, paged, route, RouteDef, RESPONSE_HANDLED } from '../types';
 import { accountAllowed } from '../auth/ApiAuth';
+import { hidesPinChats } from '../auth/hiddenConversations';
 import * as actions from '../channels/ChannelActions';
 import { CHANNELS, ThreadType, extractSentId, messageText } from '../channels/ChannelActions';
 import { UploadStore, kindFromName } from '../UploadStore';
@@ -19,8 +21,12 @@ import {
     accountParams, mapConversation, mapMessage, messageParams, notFound, offsetPage, pageShape, threadParams,
     threadTypeSchema, allowPrivateTargets,
 } from './common';
+import { MESSAGE_CARD_KINDS } from '../../../shared/chat/messageCard';
 import { isLocalMediaUrl, localMediaUrlToPath } from '../../../shared/media/localMediaUrl';
 import { tr } from '../../../shared/i18n';
+import { libraryFileName, storedFilePath } from '../../library/libraryCopy';
+
+export { libraryFileName, storedFilePath };
 
 export interface ChatRouteDeps {
     uploads: UploadStore;
@@ -79,14 +85,42 @@ function timeBound(value: unknown, edge: 'from' | 'to'): number | undefined {
 
 const timeParam = s.union(s.timestamp(), s.string().min(1).max(40));
 
+/** What a message holds when nobody typed it (shared/chat/messageCard.ts): one shape for every channel. */
+const cardSchema = s.object({
+    kind: s.enum(MESSAGE_CARD_KINDS).describe(tr('call = cuộc gọi, call_recording = ghi âm cuộc gọi, contact = danh thiếp, bank_account = thẻ tài khoản ngân hàng, location = vị trí, poll = bình chọn, news = tin của Official Account, notice = thông báo của Zalo, reminder = nhắc hẹn, event = sự kiện, link = liên kết, template = tin có nút bấm')),
+    title: s.string().optional().describe(tr('Tên trang của liên kết, câu hỏi bình chọn, tiêu đề nhắc hẹn...')),
+    description: s.string().optional(),
+    url: s.string().optional(),
+    video: s.boolean().optional().describe(tr('Cuộc gọi có hình')),
+    call_status: s.enum(['answered', 'missed', 'not_answered', 'cancelled', 'declined'] as const).optional()
+        .describe(tr('answered = có người nghe, missed = người kia gọi mà không ai nghe, not_answered = bạn gọi mà người kia không nghe, cancelled = bạn tắt trước khi người kia nghe, declined = bị từ chối')),
+    duration_seconds: s.int().optional().describe(tr('Số giây nói chuyện (cuộc gọi có người nghe) hoặc độ dài bản ghi âm')),
+    contacts: s.array(s.object({ name: s.string(), phones: s.array(s.string()), user_id: s.string() })).optional(),
+    bank_bin: s.string().optional(),
+    account_number: s.string().optional().describe(tr('Chỉ có khi tin chứa sẵn số tài khoản (thẻ gửi từ Deplao). Thẻ nhận trên Zalo không kèm số')),
+    account_name: s.string().optional(),
+    latitude: s.number().optional(),
+    longitude: s.number().optional(),
+    live: s.boolean().optional().describe(tr('Vị trí trực tiếp')),
+    options: s.array(s.object({ text: s.string(), votes: s.int() })).optional(),
+    closed: s.boolean().optional().describe(tr('Bình chọn đã khoá')),
+    items: s.array(s.object({ title: s.string(), description: s.string(), url: s.string() })).optional().describe(tr('Các bài trong một tin Official Account')),
+    starts_at: s.int().optional().describe(tr('Thời điểm nhắc hẹn hoặc sự kiện (epoch ms)')),
+    repeat: s.enum(['daily', 'weekly', 'monthly'] as const).optional(),
+    buttons: s.array(s.object({ title: s.string(), url: s.string(), phone: s.string() })).optional(),
+});
+
 const messageSchema = s.object({
     msg_id: s.string(), cli_msg_id: s.string().nullable(), account_id: s.string(), channel: s.string(),
     thread_id: s.string(), thread_type: s.string(), sender_id: s.string(), sender_name: s.string().nullable(),
     is_self: s.boolean(), msg_type: s.string(), content: s.string().describe(tr('Nội dung gốc (có thể là JSON của kênh)')),
-    text: s.string().describe(tr('Văn bản thuần rút từ content')), timestamp: s.int(), status: s.string().nullable(),
+    text: s.string().describe(tr('Văn bản thuần rút từ content')),
+    card: cardSchema.nullable().describe(tr('Tin không phải do người gõ (cuộc gọi, danh thiếp, vị trí, bình chọn, tin Official Account, liên kết...). null = tin chữ, ảnh, file, tin thoại, sticker')),
+    timestamp: s.int(), status: s.string().nullable(),
     is_recalled: s.boolean(), is_edited: s.boolean(), topic_id: s.string().nullable(), reply_to_id: s.string().nullable(),
     attachments: s.array(s.any()), quote: s.any().nullable(), reactions: s.any(), has_local_media: s.boolean(),
     handled_by_employee: s.string().nullable(),
+    sent_by_agent: s.string().nullable().describe(tr('Tên kết nối AI Agent (MCP) đã gửi tin này. null = không phải AI Agent gửi')),
 });
 
 const mentionSchema = s.object({
@@ -162,10 +196,13 @@ export async function resolveAttachment(ctx: ApiContext, deps: ChatRouteDeps, a:
         if (!accountAllowed(ctx.principal, String(item.owner_zalo_id))) {
             throw new ApiError(403, 'FORBIDDEN_ACCOUNT', tr('Item thư viện thuộc tài khoản key không được cấp'));
         }
-        const p = String(item._localPath || '');
+        const p = storedFilePath(String(item._localPath || ''));
         if (!p || !fs.existsSync(p)) throw new ApiError(404, 'NOT_FOUND', tr('File của item thư viện không còn trên máy'));
-        const kind = a.kind || (item.type === 'image' ? 'image' : item.type === 'video' ? 'video' : kindFromName(item.name || p));
-        return { path: p, name: item.name || 'file', kind, caption: a.caption };
+        const name = libraryFileName(String(item.name || ''), p);
+        const kind = a.kind || (item.type === 'image' ? 'image' : item.type === 'video' ? 'video' : kindFromName(name));
+        // The other person sees the name of a document, never the one of a photo or a video
+        const shown = kind === 'image' || kind === 'video' ? p : await deps.uploads.namedCopy(String(item.uuid), p, name);
+        return { path: shown, name, kind, caption: a.caption };
     }
     const maxBytes = Math.max(1, getApiSettingNumber('api_upload_max_mb')) * 1024 * 1024;
     const rec = await deps.uploads.saveFromUrl(a.url, principalId, maxBytes, { allowPrivate: allowPrivateTargets(ctx) });
@@ -204,6 +241,7 @@ export function chatRoutes(deps: ChatRouteDeps): RouteDef[] {
                     fromTs: timeBound(from, 'from'),
                     toTs: timeBound(to, 'to'),
                     contactIds: thread_ids,
+                    ...(hidesPinChats(ctx) ? { excludeHidden: true } : {}),
                     othersOnly: folder === 'others',
                     excludeOthers: folder === 'main',
                     limit,
@@ -296,6 +334,7 @@ export function chatRoutes(deps: ChatRouteDeps): RouteDef[] {
             query: s.object({
                 limit: s.int().min(1).max(200).default(50),
                 before: s.int().min(0).optional().describe(tr('Chỉ lấy tin có timestamp <= before (epoch ms)')),
+                from: timeParam.optional().describe(tr('Chỉ tin từ mốc này (epoch ms hoặc ngày ISO, vd 2026-12-01 = đầu ngày giờ máy)')),
                 topic_id: s.string().optional().describe('Telegram forum topic'),
                 type: s.string().max(50).optional().describe(tr('Lọc theo msg_type (vd: photo, file)')),
             }),
@@ -303,17 +342,21 @@ export function chatRoutes(deps: ChatRouteDeps): RouteDef[] {
             handler: async ctx => {
                 const acc = await ctx.account(ctx.params.accountId);
                 const { limit, before, topic_id, type } = ctx.query;
+                const from = timeBound(ctx.query.from, 'from') ?? 0;
                 if (type) {
                     const res = await ctx.call('db:getMessagesByType', { zaloId: acc.id, threadId: ctx.params.threadId, msgType: type, limit });
-                    const items = (res?.messages || []).map(mapMessage);
+                    const items = (res?.messages || []).map(mapMessage).filter((m: any) => m.timestamp >= from);
                     return paged(items, { limit, has_more: false, next_before: null });
                 }
                 const res = await ctx.call('db:getMessages', {
                     zaloId: acc.id, threadId: ctx.params.threadId, limit, before: before || 0, topicId: topic_id,
                 });
-                const items = (res?.messages || []).map(mapMessage);
-                const oldest = items.length ? Math.min(...items.map((m: any) => m.timestamp)) : null;
-                return paged(items, { limit, has_more: items.length >= limit, next_before: items.length >= limit ? oldest : null });
+                const rows: any[] = (res?.messages || []).map(mapMessage);
+                const items = rows.filter(m => m.timestamp >= from);
+                const oldest = items.length ? Math.min(...items.map(m => m.timestamp)) : null;
+                // A page that reaches past `from` is the last one
+                const more = rows.length >= limit && items.length === rows.length;
+                return paged(items, { limit, has_more: more, next_before: more ? oldest : null });
             },
         }),
         route({
@@ -347,16 +390,23 @@ export function chatRoutes(deps: ChatRouteDeps): RouteDef[] {
             query: s.object({
                 q: s.string().min(1).max(200).describe(tr('Từ khoá')),
                 thread_id: s.string().optional().describe(tr('Chỉ trong một hội thoại')),
+                type: threadTypeSchema.optional().describe(tr('Chỉ chat 1-1 (user) hoặc chỉ nhóm (group)')),
+                sender: s.enum(['them', 'me'] as const).optional().describe(tr('them = chỉ tin người khác gửi, me = chỉ tin của tài khoản này')),
+                from: timeParam.optional().describe(tr('Chỉ tin từ mốc này (epoch ms hoặc ngày ISO, vd 2026-12-01 = đầu ngày giờ máy)')),
+                to: timeParam.optional().describe(tr('Chỉ tin đến mốc này (epoch ms hoặc ngày ISO; ngày không kèm giờ = hết ngày đó)')),
                 limit: s.int().min(1).max(200).default(50),
             }),
             handler: async ctx => {
                 const acc = await ctx.account(ctx.params.accountId);
-                // The conversation filter runs in the DB: filtering the account's first page afterwards missed most matches of a busy chat
+                // The filters run in the DB: filtering the account's first page afterwards missed most matches of a busy account
+                const { q, thread_id, type, sender, from, to, limit } = ctx.query;
                 const res = await ctx.call('db:searchMessages', {
-                    zaloId: acc.id, query: ctx.query.q, threadId: ctx.query.thread_id || undefined, limit: ctx.query.limit,
+                    zaloId: acc.id, query: q, threadId: thread_id || undefined, threadType: type, sender,
+                    fromTs: timeBound(from, 'from'), toTs: timeBound(to, 'to'), limit,
+                    ...(hidesPinChats(ctx) ? { excludeHidden: true } : {}),
                 });
                 const rows: any[] = res?.results || [];
-                return rows.slice(0, ctx.query.limit).map(mapMessage);
+                return rows.slice(0, limit).map(mapMessage);
             },
         }),
         route({
@@ -410,6 +460,10 @@ export function chatRoutes(deps: ChatRouteDeps): RouteDef[] {
                 for (const a of b.attachments || []) files.push(await resolveAttachment(ctx, deps, a));
 
                 const sent: any[] = [];
+                const record = async (type: string, res: any, extra: Record<string, unknown> = {}): Promise<void> => {
+                    sent.push({ type, ...extra, ...extractSentId(res) });
+                    await actions.markSentByAgent(ctx, acc, threadId, res);
+                };
                 // Consecutive images WITHOUT their own caption go out as ONE batch (Telegram album) instead of
                 // one message per photo; anything else keeps the per-file path (per-file captions still work).
                 for (let index = 0; index < files.length;) {
@@ -417,7 +471,7 @@ export function chatRoutes(deps: ChatRouteDeps): RouteDef[] {
                     const isPlainImage = file.kind === 'image' && !file.caption;
                     if (!isPlainImage) {
                         const res = await actions.sendFile(ctx, acc, { threadId, threadType, filePath: file.path, kind: file.kind, caption: file.caption, quoteRow, topicId });
-                        sent.push({ type: file.kind, ...extractSentId(res) });
+                        await record(file.kind, res);
                         index++;
                         continue;
                     }
@@ -426,26 +480,26 @@ export function chatRoutes(deps: ChatRouteDeps): RouteDef[] {
                     const run = files.slice(index, end);
                     if (run.length === 1) {
                         const res = await actions.sendFile(ctx, acc, { threadId, threadType, filePath: run[0].path, kind: 'image', quoteRow, topicId });
-                        sent.push({ type: 'image', ...extractSentId(res) });
+                        await record('image', res);
                     } else {
                         const res = await actions.sendImages(ctx, acc, { threadId, threadType, filePaths: run.map(f => f.path), quoteRow, topicId });
-                        sent.push({ type: 'image', count: run.length, ...extractSentId(res) });
+                        await record('image', res, { count: run.length });
                     }
                     index = end;
                 }
                 if (b.sticker_id !== undefined) {
                     const res = await actions.sendSticker(ctx, acc, threadId, threadType, b.sticker_id, topicId);
-                    sent.push({ type: 'sticker', ...extractSentId(res) });
+                    await record('sticker', res);
                 }
                 if (b.link) {
                     const res = await actions.sendLink(ctx, acc, threadId, threadType, b.link.url, b.link.text, topicId);
-                    sent.push({ type: 'link', ...extractSentId(res) });
+                    await record('link', res);
                 }
                 if (b.text) {
                     const res = await actions.sendText(ctx, acc, {
                         threadId, threadType, text: b.text, quoteRow: files.length ? undefined : quoteRow, mentions: b.mentions, topicId,
                     });
-                    sent.push({ type: 'text', ...extractSentId(res) });
+                    await record('text', res);
                 }
                 return { channel: acc.channel, thread_id: threadId, thread_type: threadType, sent };
             },
@@ -453,7 +507,7 @@ export function chatRoutes(deps: ChatRouteDeps): RouteDef[] {
         route({
             method: 'POST', path: '/accounts/:accountId/conversations/:threadId/messages/:msgId/forward', scope: 'chat:send', tags, operationId: 'forwardMessage',
             summary: tr('Chuyển tiếp tin sang hội thoại khác (cùng tài khoản)'),
-            description: tr('Hỗ trợ văn bản, ảnh, video, file (gửi lại từ file local như UI) và forward gốc của Facebook/Telegram. Loại khác trả 422.'),
+            description: tr('Telegram: chuyển tiếp bằng lệnh của Telegram với mọi loại tin, tin mới ghi "Chuyển tiếp từ …"; nội dung chỉ được gửi lại dạng tin mới khi tin gốc đã bị xoá hoặc nhóm, kênh nguồn chặn chuyển tiếp. Kênh khác: văn bản, ảnh, video, file (gửi lại từ file trên máy như UI), Facebook không có file thì dùng lệnh chuyển tiếp của Facebook. Loại khác trả 422.'),
             params: messageParams,
             body: s.object({
                 targets: s.array(s.object({ thread_id: s.id(), thread_type: threadTypeSchema.default('user') })).min(1).max(20),
@@ -504,7 +558,7 @@ export function chatRoutes(deps: ChatRouteDeps): RouteDef[] {
         }),
         route({
             method: 'PATCH', path: '/accounts/:accountId/conversations/:threadId/messages/:msgId', scope: 'chat:send', tags, operationId: 'editMessage',
-            summary: tr('Sửa nội dung tin đã gửi (Facebook, Telegram)'),
+            summary: tr('Sửa nội dung tin đã gửi (Facebook, Telegram, WhatsApp, Instagram)'),
             params: messageParams,
             body: s.object({ text: s.string().min(1).max(10000) }),
             handler: async ctx => {
@@ -548,6 +602,9 @@ export function chatRoutes(deps: ChatRouteDeps): RouteDef[] {
                     await ctx.call('fb:pinMessage', { accountId: acc.id, messageId: String(row.msg_id), threadId: String(row.thread_id) });
                 } else if (acc.channel === CHANNELS.TELEGRAM_USER && acc.online) {
                     await ctx.call('telegramUser:pinMessage', { accountId: acc.id, chatId: String(row.thread_id), messageId: String(row.msg_id).replace(/^tg_/, '') });
+                } else if (acc.channel === CHANNELS.TELEGRAM_BOT && acc.online) {
+                    // A bot without the pin right keeps the pin in Deplao only, as in the app
+                    await ctx.call('telegram:pinMessage', { accountId: acc.id, chatId: String(row.thread_id), messageId: String(row.msg_id) }).catch(() => null);
                 }
                 await ctx.call('db:pinMessage', {
                     zaloId: acc.id,
@@ -571,6 +628,8 @@ export function chatRoutes(deps: ChatRouteDeps): RouteDef[] {
                     await ctx.call('fb:unpinMessage', { accountId: acc.id, messageId: ctx.params.msgId, threadId: ctx.params.threadId }).catch(() => null);
                 } else if (acc.channel === CHANNELS.TELEGRAM_USER && acc.online) {
                     await ctx.call('telegramUser:pinMessage', { accountId: acc.id, chatId: ctx.params.threadId, messageId: ctx.params.msgId.replace(/^tg_/, ''), unpin: true }).catch(() => null);
+                } else if (acc.channel === CHANNELS.TELEGRAM_BOT && acc.online) {
+                    await ctx.call('telegram:unpinChatMessage', { accountId: acc.id, chatId: ctx.params.threadId, messageId: ctx.params.msgId }).catch(() => null);
                 }
                 await ctx.call('db:unpinMessage', { zaloId: acc.id, threadId: ctx.params.threadId, msgId: ctx.params.msgId });
                 return { unpinned: true };
@@ -709,14 +768,10 @@ function fileOnDisk(filePath: string): boolean {
  */
 export async function streamFile(ctx: ApiContext, filePath: string, downloadName?: string): Promise<typeof RESPONSE_HANDLED | FileContent> {
     if (!ctx.raw && !ctx.binary) throw new ApiError(400, 'VALIDATION_ERROR', tr('Chỉ tải được qua HTTP'));
-    let abs = filePath;
-    try {
-        const FileStorageService = require('../../file/FileStorageService').default;
-        abs = FileStorageService.resolveAbsolutePath(filePath);
-    } catch { /* test */ }
+    const abs = storedFilePath(filePath);
     if (!abs || !fs.existsSync(abs)) throw new ApiError(404, 'NOT_FOUND', tr('File không còn trên máy'));
     const stat = fs.statSync(abs);
-    const name = downloadName || require('path').basename(abs);
+    const name = downloadName || path.basename(abs);
     const { mimeFromName } = require('../UploadStore');
     if (!ctx.raw) {
         const maxBytes = ctx.binary!.maxBytes;

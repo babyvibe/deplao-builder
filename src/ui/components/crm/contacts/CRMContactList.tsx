@@ -16,7 +16,7 @@ import { EditIcon, GhostIcon, MarsIcon, PhoneIcon, UserCheckIcon, UsersIcon, Ven
 import { CHANNEL } from '@/lib/channels/channelHelper';
 import type { Channel } from '../../../../configs/channels/channelConfig';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
-import { tr, appLocale } from '../../../../shared/i18n';
+import { tr, trc, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { Button, DropdownMenu, DropdownMenuItem, MultiSelect, Select, Input, type MultiSelectItem } from '@/components/ui';
 import LabelMultiSelect from '@/components/common/labels/LabelMultiSelect';
@@ -181,7 +181,7 @@ function ContactTypeFilterDropdown({ filterContactTypes, onChange, supportsFrien
   const allOptions: MultiSelectItem<ContactTypeFilter>[] = [
     { value: 'friend', label: tr('Bạn bè'), icon: <UserCheckIcon className="size-4" /> },
     { value: 'non_friend', label: tr('Chưa là bạn bè'), icon: <GhostIcon className="size-4" /> },
-    { value: 'group', label: tr('Nhóm'), icon: <UsersIcon className="size-4" /> },
+    { value: 'group', label: trc('tên mục', 'Nhóm'), icon: <UsersIcon className="size-4" /> },
     { value: 'has_phone', label: tr('Có SĐT'), icon: <PhoneIcon className="size-4" /> },
     { value: 'has_notes', label: tr('Có ghi chú'), icon: <EditIcon className="size-4" /> },
   ];

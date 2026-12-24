@@ -1,7 +1,7 @@
 /**
  * "Ghi cấu hình vào <agent>" in the install guide: the button that lets Deplao put its entry into the agent's own config
  * file, the line under it, and the confirmation dialog it opens. Only drawn for an agent found on this computer, with a token to write.
- * Claude Code, Windsurf, Cline, Gemini CLI, Zed and ChatGPT have no install link, so the button is their main one; Claude
+ * Claude Code, Windsurf, Cline, Gemini CLI, Antigravity, Zed and ChatGPT have no install link, so the button is their main one; Claude
  * Desktop, Cursor, VS Code and LM Studio have "Mở … để cài" (or the package) and this is a quiet second way. A config file
  * Deplao will not touch (a symbolic link, bigger than 5 MB, not valid JSON or TOML) gets the reason instead of the button.
  * When such an agent (no other way in) is not found on this computer, InstallPanel says so in a line instead.

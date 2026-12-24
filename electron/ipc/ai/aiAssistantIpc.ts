@@ -10,6 +10,11 @@ import Logger from '../../../src/utils/Logger';
 import { tr } from '../../../src/shared/i18n';
 import { isPluginAiErrorCode, type AiOriginFeature, type AiRequestOrigin } from '../../../src/shared/ai/pluginAiProvider';
 import { getMessageTranscript, transcribeMessage } from '../../../src/services/ai/messageTranscription';
+import {
+  AI_FILE_MAX_UPLOAD_BYTES,
+  assistantFileProblemMessage,
+  readAssistantFile,
+} from '../../../src/services/ai/assistantFileText';
 
 
 function isEmployeeMode(): boolean {
@@ -70,8 +75,8 @@ function localPluginProvider(ref: unknown) {
   return requirePluginAiProvider(typeof ref === 'string' ? ref : '');
 }
 
-/** Max size of a knowledge file an employee uploads to Boss (only text up to 100k characters is used; a large file only wastes bandwidth). */
-const AI_FILE_MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
+/** Reading a PDF, Word or Excel file on Boss may take up to 25 s (READ_TIMEOUT_MS), so leave extra headroom. */
+const AI_FILE_UPLOAD_TIMEOUT_MS = 60_000;
 
 // Employee: every ai:* command runs on Boss via proxyToBossWithResult (proxyHelper) and returns Boss's REAL result.
 // Write commands used to be sent fire-and-forget and return { success: true } at once → the UI reported success even when Boss refused
@@ -177,13 +182,19 @@ export function registerAIAssistantIpc(): void {
   // it is not deleted automatically because it is in the same folder as the chat media.
   ipcMain.handle('ai:uploadFile', async (_e, { assistantId, filePath: fp, fileName: requestedName }: { assistantId: string; filePath: string; fileName?: string }) => {
     try {
-      if (!fp || !fs.existsSync(fp)) return { success: false, error: tr('File không tồn tại') };
-      const stat = fs.statSync(fp);
+      if (!fp) return { success: false, error: tr('File không tồn tại') };
+      let stat: fs.Stats;
+      try {
+        stat = await fs.promises.stat(fp);
+      } catch {
+        return { success: false, error: tr('File không tồn tại') };
+      }
+
+      if (stat.size > AI_FILE_MAX_UPLOAD_BYTES) {
+        return { success: false, error: tr('File kiến thức tối đa {{v1}} MB', { v1: Math.round(AI_FILE_MAX_UPLOAD_BYTES / 1024 / 1024) }), code: 'TOO_LARGE' };
+      }
 
       if (isEmployeeMode()) {
-        if (stat.size > AI_FILE_MAX_UPLOAD_BYTES) {
-          return { success: false, error: tr('File kiến thức tối đa {{v1}} MB', { v1: Math.round(AI_FILE_MAX_UPLOAD_BYTES / 1024 / 1024) }) };
-        }
         let bossPath = '';
         try {
           [bossPath] = await uploadEmployeeMedia([fp]);
@@ -191,7 +202,11 @@ export function registerAIAssistantIpc(): void {
           return { success: false, error: err?.message || tr('Không tải được file lên Boss') };
         }
         if (!bossPath || bossPath === fp) return { success: false, error: tr('Không tải được file lên Boss') };
-        return await proxyToBossWithResult('ai:uploadFile', { assistantId, filePath: bossPath, fileName: path.basename(fp) });
+        return await proxyToBossWithResult(
+          'ai:uploadFile',
+          { assistantId, filePath: bossPath, fileName: path.basename(fp) },
+          { timeoutMs: AI_FILE_UPLOAD_TIMEOUT_MS },
+        );
       }
 
       if (!assistantId || !AIAssistantService.getInstance().getAssistant(assistantId)) {
@@ -199,17 +214,25 @@ export function registerAIAssistantIpc(): void {
       }
       // Display name: the original name on the employee's machine (the upload on Boss may become "tên (1).txt")
       const fileName = (typeof requestedName === 'string' && path.basename(requestedName).trim()) || path.basename(fp);
-      const ext = path.extname(fp).toLowerCase();
 
       // Boss: read the local file (Boss's path: a file picked on Boss or the file an employee just uploaded)
-      let contentText = '';
-      const textExts = ['.txt', '.md', '.csv', '.json', '.html', '.xml', '.log', '.yml', '.yaml'];
-      if (textExts.includes(ext)) {
-        contentText = fs.readFileSync(fp, 'utf-8').substring(0, 100000);
+      const read = await readAssistantFile(fp, fileName);
+      if ('problem' in read) {
+        return { success: false, error: assistantFileProblemMessage(read.problem), code: read.problem };
       }
 
-      const id = AIAssistantService.getInstance().addFile(assistantId, fileName, fp, stat.size, contentText);
-      return { success: true, id, fileName, fileSize: stat.size, hasContent: !!contentText };
+      const id = AIAssistantService.getInstance().addFile(assistantId, fileName, fp, stat.size, read.text);
+      return {
+        success: true,
+        id,
+        fileName,
+        fileSize: stat.size,
+        hasContent: true,
+        chars: read.chars,
+        cut: read.cut,
+        ...(read.unreadPages?.length ? { unreadPages: read.unreadPages } : {}),
+        ...(read.hiddenLeftOut ? { hiddenLeftOut: true } : {}),
+      };
     } catch (e: any) {
       Logger.error(`[AIAssistantIpc] uploadFile: ${e.message}`);
       return { success: false, error: e.message };

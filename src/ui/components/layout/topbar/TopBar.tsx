@@ -594,7 +594,7 @@ export default function TopBar() {
               <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${
                 connectionBadge === 'online' ? 'bg-green-400'
                   : connectionBadge === 'recovering' ? 'bg-amber-400 animate-pulse'
-                  : 'bg-red-400 animate-pulse'
+                  : 'bg-red-400'
               }`} />
               <span className={`text-11 ${
                 connectionBadge === 'recovering' ? 'text-amber-500'
@@ -944,7 +944,8 @@ export default function TopBar() {
             title={tr('Thêm (cỡ chữ, ngôn ngữ, hướng dẫn, báo lỗi)')}
           >
             {(hasNewAffiliate || !communitySeen) && (
-              <span className="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full animate-pulse z-10" />
+              // Still, not pulsing: it stays for days, and an endless animation keeps a quarter of a CPU core busy
+              <span className="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full z-10" />
             )}
             <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <circle cx="12" cy="12" r="1.5"/>

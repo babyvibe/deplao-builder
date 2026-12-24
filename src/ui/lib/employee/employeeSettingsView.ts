@@ -4,7 +4,7 @@
  */
 
 /** One employee-usable item (key = module in employee_permissions). */
-import { tr } from '../../../shared/i18n';
+import { tr, trc } from '../../../shared/i18n';
 
 export interface EmployeeModule {
   key: string;
@@ -19,7 +19,7 @@ export interface EmployeeModule {
  * its own item: Facebook follows the "Tin nhắn" (Messages) permission + the accounts assigned, like every other channel.
  */
 export const EMPLOYEE_MODULES: readonly EmployeeModule[] = [
-  { key: 'chat', label: tr('Tin nhắn'), desc: tr('Đọc, trả lời tin'), group: 'work' },
+  { key: 'chat', label: trc('tên mục', 'Tin nhắn'), desc: tr('Đọc, trả lời tin'), group: 'work' },
   { key: 'friends', label: tr('Bạn bè'), desc: tr('Danh bạ, lời mời kết bạn'), group: 'work' },
   { key: 'crm', label: tr('Khách hàng'), desc: tr('CRM, chiến dịch'), group: 'work' },
   { key: 'erp', label: tr('Công việc'), desc: tr('Việc, lịch, ghi chú'), group: 'work' },

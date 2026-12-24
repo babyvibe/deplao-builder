@@ -199,6 +199,8 @@ export class McpProtocol {
             errorCode: result.audit?.errorCode ?? (failed ? 'ERROR' : null),
             tookMs: Math.max(0, this.now() - started),
             clientName: scope.agentName ?? null,
+            messageId: result.audit?.messageId ?? null,
+            approvalId: result.audit?.approvalId ?? null,
         };
         try { this.deps.audit.record(entry); } catch { /* the sink must not throw; a log problem never breaks a call */ }
 

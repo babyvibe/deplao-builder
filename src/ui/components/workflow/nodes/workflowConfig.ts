@@ -1,7 +1,7 @@
 // Node type configurations: default configs, labels, descriptions
 // Relative import (not the @/ alias) so the main process can also import the node catalog (Public API v1).
 import { CHANNEL } from '../../../lib/channels/channelHelper';
-import { tr } from '../../../../shared/i18n';
+import { tr, trc } from '../../../../shared/i18n';
 import { retiredIntegrationOfNode } from '../../../../shared/integrations/retiredIntegrations';
 
 type ChannelTag = 'zalo' | 'facebook' | 'telegram_user' | 'telegram_bot' | 'whatsapp' | 'instagram' | 'both';
@@ -10,7 +10,7 @@ type NodeGroup = { label: string; color: string; items: NodeGroupItem[] };
 
 export const NODE_GROUPS: NodeGroup[] = [
   {
-    label: tr('Kích hoạt'),
+    label: trc('nhóm node', 'Kích hoạt'),
     color: 'bg-violet-500',
     items: [
       // Zalo triggers
@@ -59,13 +59,13 @@ export const NODE_GROUPS: NodeGroup[] = [
     label: tr('Hành động'),
     color: 'bg-blue-600',
     items: [
-      { type: 'action.forwardCrossChannel', label: tr('Chuyển tiếp đa kênh'),    desc: tr('Gửi lại tin gốc sang Zalo, Facebook, Telegram User hoặc Telegram Bot'), channel: 'both' },
+      { type: 'action.forwardCrossChannel', label: tr('Chuyển tiếp đa kênh'),    desc: tr('Gửi lại tin gốc sang tài khoản hoặc kênh khác: Zalo, Messenger, Telegram, WhatsApp, Instagram'), channel: 'both' },
       { type: 'fb.action.sendMessage',    label: tr('Gửi tin nhắn'),              desc: tr('Gửi tin nhắn văn bản đến hội thoại Facebook'), channel: CHANNEL.FACEBOOK },
       { type: 'fb.action.sendImage',      label: tr('Gửi tệp đính kèm'),          desc: tr('Gửi ảnh, video, audio hoặc file vào hội thoại Facebook'), channel: CHANNEL.FACEBOOK },
       { type: 'fb.action.addReaction',    label: tr('Thả reaction'),               desc: tr('Thả emoji reaction vào tin nhắn Facebook'), channel: CHANNEL.FACEBOOK },
       { type: 'fb.action.unsend',         label: tr('Thu hồi tin nhắn'),          desc: tr('Thu hồi tin nhắn đã gửi trên Facebook'), channel: CHANNEL.FACEBOOK },
       { type: 'fb.action.editMessage',    label: tr('Chỉnh sửa tin nhắn'),        desc: tr('Chỉnh sửa nội dung tin nhắn đã gửi'), channel: CHANNEL.FACEBOOK },
-      { type: 'fb.action.forward',        label: tr('Gửi lại nội dung'),          desc: tr('Gửi lại văn bản; dùng Chuyển tiếp đa kênh để chuyển cả media'), channel: CHANNEL.FACEBOOK },
+      { type: 'fb.action.forward',        label: tr('Gửi lại nội dung'),          desc: tr('Gửi lại chữ, ảnh, video, file của tin sang hội thoại Messenger khác'), channel: CHANNEL.FACEBOOK },
       { type: 'fb.action.pin',            label: tr('Ghim tin nhắn'),             desc: tr('Ghim tin nhắn trong hội thoại Facebook'), channel: CHANNEL.FACEBOOK },
       { type: 'fb.action.unpin',          label: tr('Bỏ ghim tin nhắn'),          desc: tr('Bỏ ghim tin nhắn trong hội thoại Facebook'), channel: CHANNEL.FACEBOOK },
       { type: 'fb.action.createPoll',     label: tr('Tạo bình chọn'),             desc: tr('Tạo cuộc bình chọn trong nhóm Facebook'), channel: CHANNEL.FACEBOOK },

@@ -33,7 +33,7 @@ import FileStorageService from '../file/FileStorageService';
 import { toSafeFileName } from '../file/safeFileName';
 import { runInRuntimeScope } from '../database/dbScope';
 import {
-    COALESCED_POLL_CHANNELS, SPECIAL_PROXY_CHANNELS, checkProxyChannel, checkProxyFilePaths, employeeSendInfo,
+    COALESCED_POLL_CHANNELS, SPECIAL_PROXY_CHANNELS, checkProxyChannel, checkProxyFilePaths, employeeSendInfos,
     proxyChannelModules, resolveAccountChannelProxy, resolveProxyAccount, shouldSkipCoalescedPoll,
     type ProxyPathContext, type RecentPoll,
 } from './proxyActionPolicy';
@@ -1072,14 +1072,11 @@ class HttpRelayService {
                             Logger.error(`[HttpRelayService] ❌ Library item ${params._libraryUuid} file_path is not a string: type=${typeof libItem.file_path}`);
                         }
 
-                        if (libItem && libItem.file_path) {
-                            if (channel === 'zalo:sendImages') {
-                                params.filePaths = [libItem.file_path];
-                            } else {
-                                params.filePath = libItem.file_path;
-                            }
-                            delete params.fileUrl;
-                            delete params._libraryUuid;
+                        if (libItem && libItem.file_path && typeof libItem.file_path === 'string') {
+                            const { applyLibraryItemToParams } = require('../library/libraryCopy');
+                            await applyLibraryItemToParams(channel, params, libItem, {
+                                warn: (msg: string) => Logger.warn(msg),
+                            });
                         }
                     } catch (err: any) {
                         Logger.error(`[HttpRelayService] Library UUID resolve error: ${err.message}`);
@@ -1125,11 +1122,10 @@ class HttpRelayService {
                 const result = await handler(null, params);
                 this.restApiCache.clear();
 
-                // Log send actions + broadcast sender info to all workspaces. proxyActionPolicy.employeeSendInfo: Zalo by name, as before;
+                // Log send actions + broadcast sender info to all workspaces. proxyActionPolicy.employeeSendInfos: Zalo by name, as before;
                 // Facebook / Telegram for the exact channels that send messages (result { messageId }, conversation threadId / chatId);
                 // a handler that reports an error → do not record "sent" (previously a failed message still counted as the employee having replied).
-                const sendInfo = employeeSendInfo(channel, params, result);
-                if (sendInfo) {
+                for (const sendInfo of employeeSendInfos(channel, params, result)) {
                     const { msgId, threadId } = sendInfo;
                     Logger.log(`[HttpRelayService] 📤 SEND result for employee=${employee.employee_id}: channel=${channel}, msgId="${msgId}", threadId="${threadId}", zaloId="${zaloId}", response=${JSON.stringify(result?.response ?? result ?? {}).slice(0, 500)}`);
 
@@ -1197,7 +1193,7 @@ class HttpRelayService {
                             setTimeout(() => {
                                 try {
                                     if (msgId) {
-                                        this.runOnPinnedDb((db) => db.setMessageHandledByEmployeeFlexible(zaloId, msgId, empId));
+                                        this.runOnPinnedDb((db) => db.setMessageHandledByEmployeeFlexible(zaloId, msgId, empId, threadId));
                                         Logger.log(`[HttpRelayService] 📌 DB fallback update (${delay}s): msgId="${msgId}", empId="${empId}"`);
                                     } else if (threadId) {
                                         // Thread-based fallback for attachment-only sends (image/file) where msgId is empty

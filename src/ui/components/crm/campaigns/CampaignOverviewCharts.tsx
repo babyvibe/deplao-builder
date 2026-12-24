@@ -7,7 +7,7 @@ import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer,
 import { rem, scalePx, useUiScale } from '@/lib/app/uiScale';
 import { cn } from '@/lib/cn';
 import { Card } from '@/components/ui';
-import { contactStatusOf, type CampaignContactStats } from '@/lib/crm/campaignView';
+import { campaignStatusParts, contactStatusOf, type CampaignContactStats } from '@/lib/crm/campaignView';
 import { localDayBuckets } from '../../../../shared/analytics/localTimeBuckets';
 import { tr, appLocale } from '../../../../shared/i18n';
 
@@ -106,12 +106,13 @@ export function DailySendChart({ byDay, running, className }: { byDay: SendDayCo
 export function StatusDonut({ stats, className }: { stats: CampaignContactStats; className?: string }) {
   useUiScale();
   const slices = useMemo(() => {
+    const parts = campaignStatusParts(stats);
     const list = [
-      { key: 'sent', label: tr('Đã gửi'), value: stats.sent, color: CHART.sent },
-      { key: 'waiting', label: tr('Đang chờ'), value: stats.waiting, color: CHART.waiting },
-      { key: 'failed', label: tr('Lỗi'), value: stats.failed, color: CHART.failed },
+      { key: 'sent', label: tr('Đã gửi'), value: parts.sent, color: CHART.sent },
+      { key: 'waiting', label: tr('Đang chờ'), value: parts.waiting, color: CHART.waiting },
+      { key: 'failed', label: tr('Lỗi'), value: parts.failed, color: CHART.failed },
     ];
-    if (stats.sending > 0) list.splice(2, 0, { key: 'sending', label: tr('Đang gửi'), value: stats.sending, color: CHART.sending });
+    if (parts.sending > 0) list.splice(2, 0, { key: 'sending', label: tr('Đang gửi'), value: parts.sending, color: CHART.sending });
     return list;
   }, [stats.sent, stats.waiting, stats.failed, stats.sending]);
   const total = stats.total;

@@ -57,7 +57,7 @@ import {
   type LegacyTunnelMode,
   type RelayTunnelConfig,
 } from './RelayProviderForm';
-import { tr } from '../../../../../shared/i18n';
+import { tr, trc } from '../../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 
 export interface AddressSectionProps {
@@ -272,7 +272,7 @@ export default function AddressSection({
       const ok = await showConfirm({
         title: tr('Tắt địa chỉ {{name}}?', { name: SERVICE_META[service].name }),
         message: SERVICE_META[service].offWarning,
-        confirmText: tr('Tắt'),
+        confirmText: trc('nút', 'Tắt'),
         variant: 'warning',
       });
       if (!ok) return;

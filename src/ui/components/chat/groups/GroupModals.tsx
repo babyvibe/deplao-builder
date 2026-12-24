@@ -13,7 +13,7 @@ import ipc, { buildZaloAuth } from '@/lib/ipc';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import { CHANNEL, isZalo } from '@/lib/channels/channelHelper';
 import { getAdapter } from '@/lib/channels/adapters/registry';
-import { tr } from '../../../../shared/i18n';
+import { tr, trc } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 
 // Cache TTL: 12 hour
@@ -692,7 +692,7 @@ export function InviteToGroupModal({ contactId, contactName, onClose }: {
           </div>
         )}
         <div className="flex-1 min-h-0 overflow-y-auto">
-          <p className="px-4 py-2 text-xs text-muted-foreground font-medium uppercase tracking-wide">{tr('Nhóm')}</p>
+          <p className="px-4 py-2 text-xs text-muted-foreground font-medium uppercase tracking-wide">{trc('tên mục', 'Nhóm')}</p>
           {groups.length === 0 ? (
             <p className="text-center text-muted-foreground text-sm py-10">{search ? tr('Không tìm thấy nhóm') : tr('Bạn chưa có nhóm nào')}</p>
           ) : groups.map(g => (

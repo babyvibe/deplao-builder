@@ -23,7 +23,8 @@
  * render it only while `mounted`.
  *
  * Closes on outside pointerdown and Escape. Escape stops at the popover (an enclosing Dialog stays
- * open) and returns focus to the anchor. Repositions on window resize and scroll.
+ * open) and returns focus to the anchor. A menu opened inside the popover keeps it open. Repositions
+ * on window resize and scroll.
  *
  * Layering: `z-[9999]`, like every kit layer (see the rule in dialog.tsx). Among kit layers the one
  * appended to `<body>` last is on top, so a popover opened from a Dialog stays above that Dialog.
@@ -32,6 +33,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { createPortal } from 'react-dom';
 import { cn } from '@/lib/cn';
 import { scalePx } from '@/lib/app/uiScale';
+import { isInPopupAbove } from './layers';
 
 export type PopoverPlacement = 'bottom-start' | 'bottom-end' | 'top-start' | 'top-end';
 
@@ -258,10 +260,11 @@ export function usePopover({
       const target = e.target as Node | null;
       if (!target) return;
       if (contentRef.current?.contains(target) || anchorRef.current?.contains(target)) return;
+      if (isInPopupAbove(target, contentRef.current)) return; // a menu opened inside this popover
       onOpenChangeRef.current(false);
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || isInPopupAbove(e.target, contentRef.current)) return;
       // Captured and stopped here so an enclosing Dialog does not close with the popover.
       e.stopPropagation();
       e.preventDefault();

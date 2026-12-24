@@ -34,7 +34,7 @@ import {
   UserPlusIcon, UsersIcon, WifiIcon
 } from '@/components/common/icons';
 import { Button, Dialog, EmptyState } from '@/components/ui';
-import { tr, appLocale } from '../../../shared/i18n';
+import { tr, trc, appLocale } from '../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 
 
@@ -63,7 +63,7 @@ function LoadFailedBanner({ text, onRetry, busy }: { text: string; onRetry: () =
 function WizardStepIndicator({ currentStep }: { currentStep: number }) {
   const steps = [
     { num: 1, label: tr('Tạo chiến dịch') },
-    { num: 2, label: tr('Thêm liên hệ') },
+    { num: 2, label: trc('chiến dịch', 'Thêm liên hệ') },
   ];
   return (
     <div className="flex items-center justify-center gap-2 py-3">

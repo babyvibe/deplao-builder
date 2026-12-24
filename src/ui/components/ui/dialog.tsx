@@ -33,7 +33,8 @@
  *
  * Layering: the overlay is `z-[9999]`, above the custom full-screen modals, below only the lock
  * screen (`z-[10000]`). Kit layers (Dialog, Popover, DropdownMenu, Tooltip) all use `z-[9999]` and
- * rely on DOM order: each is appended to `<body>` when it opens, so the newest one is on top.
+ * rely on DOM order: each is appended to `<body>` when it opens, so the newest one is on top. A floating
+ * panel that closes on an outside press checks `isInLayerAbove` (layers.ts) before it closes.
  */
 import React, {
   createContext,
@@ -673,6 +674,7 @@ function DialogRoot(
       {portal(
         <div
           ref={overlayRef}
+          data-dialog-overlay=""
           data-state={open ? 'open' : 'closed'}
           className={cn(
             'fixed inset-0 z-[9999] flex items-center justify-center bg-[rgb(0_0_0/0.55)] p-4',

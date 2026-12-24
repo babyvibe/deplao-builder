@@ -619,9 +619,9 @@ class EventBroadcaster {
                         const empMsgId = String(message.data.msgId);
                         const db = DatabaseService.getInstance();
                         if (bossDbPath) {
-                            db.withDbPath(bossDbPath, () => db.setMessageHandledByEmployeeFlexible(zaloId, empMsgId, pendingEmp.employee_id));
+                            db.withDbPath(bossDbPath, () => db.setMessageHandledByEmployeeFlexible(zaloId, empMsgId, pendingEmp.employee_id, message.threadId));
                         } else {
-                            db.setMessageHandledByEmployeeFlexible(zaloId, empMsgId, pendingEmp.employee_id);
+                            db.setMessageHandledByEmployeeFlexible(zaloId, empMsgId, pendingEmp.employee_id, message.threadId);
                         }
                         Logger.log(`[EventBroadcaster] Tagged message ${empMsgId} as sent by employee ${pendingEmp.employee_id} (${pendingEmp.employee_name})`);
 
@@ -648,6 +648,18 @@ class EventBroadcaster {
                     }
                 } catch (empErr: any) {
                     Logger.warn(`[EventBroadcaster] pendingEmployeeMsg check error: ${empErr.message}`);
+                }
+            }
+
+            // ── Sent by an AI agent (MCP), stored only after the send had answered: it gets its mark now ──
+            if (message.isSelf === true && message.data?.msgId) {
+                try {
+                    const { applyWaitingAgentMark } = require('../chat/agent/agentMarks') as typeof import('../chat/agent/agentMarks');
+                    const apply = () => applyWaitingAgentMark(zaloId, message.threadId || '', String(message.data.msgId));
+                    if (bossDbPath) DatabaseService.getInstance().withDbPath(bossDbPath, apply);
+                    else apply();
+                } catch (agentErr: any) {
+                    Logger.warn(`[EventBroadcaster] agent mark error: ${agentErr.message}`);
                 }
             }
 
@@ -960,7 +972,7 @@ class EventBroadcaster {
      * Profile of the account itself that just changed (the Zalo Business flag, a renewed Facebook account picture). The renderer updates accountStore; the
      * relay sends it to the employees assigned the account (the id is in zaloId).
      */
-    public static broadcastAccountProfile(zaloId: string, profile: { is_business?: 0 | 1; avatar_url?: string; full_name?: string }): void {
+    public static broadcastAccountProfile(zaloId: string, profile: { is_business?: 0 | 1; avatar_url?: string; full_name?: string; username?: string }): void {
         this.sendAware('event:accountProfile', { zaloId, ...profile });
     }
 

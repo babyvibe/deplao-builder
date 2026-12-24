@@ -159,9 +159,16 @@ const replyWaitingCustomers: PromptDefinition = {
             '',
             'Steps:',
             `1. Call list_conversations with filter="unreplied", limit=${limit}${accountParam(scope)}. These are 1-1 chats where the customer wrote last.`,
-            '2. For each chat, call get_conversation with limit=15 to read the recent messages and understand the question.',
+            '2. For each chat, call get_conversation with limit=15 to read the recent messages and understand the question.'
+                + (env.has('get_attachment') ? ' When it is in a photo or a file, open that with get_attachment.' : ''),
         ];
         let step = 3;
+        if (env.has('shop_lookup')) {
+            lines.push(
+                `${step++}. Call shop_lookup with what="info" once per account (account_id) and follow what the shop wrote: return policy, shipping fees, how to address customers.`,
+                `${step++}. When a customer asks about a price, stock, an order or a payment, look it up with shop_lookup (for their order pass account_id and thread_id).`,
+            );
+        }
         if (env.has('list_quick_replies')) {
             lines.push(`${step++}. Call list_quick_replies once per account if you want to reuse the shop's own wording where it fits.`);
         }
@@ -207,6 +214,9 @@ const dailyReport: PromptDefinition = {
             );
         } else {
             lines.push(`${step++}. Count from the lists above and say that the numbers are approximate.`);
+        }
+        if (env.has('shop_lookup')) {
+            lines.push(`${step++}. Call shop_lookup with what="payments", since="today" for the money received today (payments_total). If nothing is connected for that, leave it out without comment.`);
         }
         if (env.has('get_conversation')) {
             lines.push(`${step}. For up to 10 important chats (waiting longest, orders, complaints), call get_conversation with limit=10 to see what happened.`);

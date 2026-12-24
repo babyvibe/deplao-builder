@@ -42,7 +42,7 @@ import {
   WHATSAPP_CHECK_BATCH, displayCampaignPhone, isValidCampaignPhone, normalizeCampaignPhone, splitWhatsAppChecks,
 } from '../../../../shared/crm/campaignPhones';
 import { waIpc } from '@/lib/whatsapp/waIpc';
-import { tr } from '../../../../shared/i18n';
+import { tr, trc } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { Input } from '@/components/ui';
 
@@ -667,7 +667,7 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
             { key: 'by_phone' as const, label: tr('Theo SĐT') },
             { key: 'by_uid' as const, label: tr('Theo UID') },
             { key: 'friends_only' as const, label: tr('Bạn bè') },
-            { key: 'groups_only' as const, label: tr('Nhóm') },
+            { key: 'groups_only' as const, label: trc('tên mục', 'Nhóm') },
             { key: 'by_group' as const, label: tr('Theo thành viên nhóm') },
           ]).filter(({ key }) => key !== 'by_phone' || supportsPhoneTargets).map(({ key, label }) => (
             <button key={key} onClick={() => setMode(key)}

@@ -15,6 +15,7 @@ import { zaloFeatureRoutes } from './zaloFeatures';
 import { crmRoutes } from './crm';
 import { workflowRoutes } from './workflows';
 import { integrationRoutes } from './integrations';
+import { shopRoutes } from './shop';
 import { erpRoutes } from './erp';
 import { aiRoutes } from './ai';
 import { mediaRoutes } from './media';
@@ -42,6 +43,7 @@ export function buildRoutes(deps: RouteDeps): RouteDef[] {
         crmRoutes(),
         workflowRoutes(),
         integrationRoutes(),
+        shopRoutes(),
         erpRoutes({ uploads: deps.uploads, ownFolders: deps.ownFolders }),
         aiRoutes(),
         mediaRoutes({ uploads: deps.uploads }),

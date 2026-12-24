@@ -62,7 +62,7 @@ const CHAT_ACTIONS = [
   { icon: <UserIcon className="w-4 h-4" />, name: tr('Tra cứu khách hàng'), desc: tr('Theo số điện thoại: tên, SĐT, địa chỉ, số đơn / tổng đã mua (khi nền tảng có dữ liệu).') },
   { icon: <ClipboardListIcon className="w-4 h-4" />, name: tr('Tra cứu đơn hàng'), desc: tr('Theo SĐT hoặc mã đơn: trạng thái, sản phẩm, tổng tiền, phí ship, mã vận đơn (nếu có).') },
   { icon: <SearchIcon className="w-4 h-4" />, name: tr('Tìm sản phẩm'), desc: tr('Theo tên hoặc mã (tuỳ nền tảng): giá bán, tồn kho.') },
-  { icon: <EditIcon className="w-4 h-4" />, name: tr('Tạo đơn hàng'), desc: tr('Nhập khách và địa chỉ giao (bắt buộc), chọn sản phẩm, phí ship, giảm giá, cách thanh toán, ghi chú → đơn tạo thẳng trên POS.') },
+  { icon: <EditIcon className="w-4 h-4" />, name: tr('Tạo đơn hàng'), desc: tr('Nhập khách và địa chỉ giao (bắt buộc; kiểu Mới 2 cấp với 34 tỉnh, hoặc Cũ 3 cấp), chọn sản phẩm, phí ship, giảm giá, cách thanh toán, ghi chú → đơn tạo thẳng trên POS.') },
 ];
 
 export function IntegrationPOSPanel() {
@@ -74,7 +74,7 @@ export function IntegrationPOSPanel() {
           {tr('Kết nối Deplao với phần mềm bán hàng để tra cứu khách hàng, đơn hàng, sản phẩm và tạo đơn ngay bên cạnh hội thoại — không phải mở thêm trang quản trị. Các bước tra cứu, tạo đơn cũng có sẵn trong Workflow; phần mềm bán hàng gửi webhook (đơn mới, đổi trạng thái…) thì workflow tự chạy.')}
         </Paragraph>
         <Tip>
-          {trx('Màn hình kết nối: thanh điều hướng bên trái → <0>Công cụ</0> → <1>Tích hợp</1> → tab <2>POS / Bán hàng</2>.', { 0: <strong className="text-foreground" />, 1: <strong className="text-foreground" />, 2: <strong className="text-foreground" /> })}
+          {trx('Màn hình kết nối: menu chính → <0>Công cụ</0> → <1>Tích hợp</1> → tab <2>POS / Bán hàng</2>.', { 0: <strong className="text-foreground" />, 1: <strong className="text-foreground" />, 2: <strong className="text-foreground" /> })}
         </Tip>
       </Card>
 
@@ -98,7 +98,7 @@ export function IntegrationPOSPanel() {
       <Card>
         <SectionTitle>{trx('<0/> Cách kết nối', { 0: <WrenchIcon className="w-4 h-4 inline" /> })}</SectionTitle>
         <StepList steps={[
-          { title: tr('Mở Công cụ → Tích hợp'), desc: tr('Trên thanh điều hướng bên trái bấm <strong class="text-foreground">Công cụ</strong> → <strong class="text-foreground">Tích hợp</strong>, chọn tab <strong class="text-foreground">POS / Bán hàng</strong>.') },
+          { title: tr('Mở Công cụ → Tích hợp'), desc: tr('Trên menu chính bấm <strong class="text-foreground">Công cụ</strong> → <strong class="text-foreground">Tích hợp</strong>, chọn tab <strong class="text-foreground">POS / Bán hàng</strong>.') },
           { title: tr('Chọn nền tảng'), desc: tr('Bấm vào thẻ KiotViet, Haravan, Sapo, Nhanh.vn hoặc Pancake POS.') },
           { title: tr('Nhập thông tin rồi bấm Kết nối'), desc: tr('Điền các ô ở phần <strong class="text-foreground">Thông tin xác thực</strong> (xem bảng trên), bấm <strong class="text-foreground">Kết nối</strong> để lưu.') },
           { title: tr('Bấm Test kết nối'), desc: tr('Thành công thì thẻ nền tảng chuyển sang <strong class="text-foreground">Đã kết nối</strong>. Mới lưu mà chưa test thành công, thẻ hiện <strong class="text-foreground">Chưa xác nhận</strong> và nền tảng chưa có trong bảng Tích hợp nhanh của hội thoại.') },
@@ -149,6 +149,7 @@ export function IntegrationPOSPanel() {
           tr('Mở bảng <strong class="text-foreground">Tích hợp nhanh</strong> bằng nút hình mắt xích trên thanh tiêu đề hội thoại, hoặc nút <strong class="text-foreground">⋯ Thêm tính năng</strong> trên thanh công cụ ô soạn tin → <strong class="text-foreground">Tích hợp nhanh</strong>.'),
           tr('Cột trái chỉ hiện nền tảng đã kết nối và đang bật; chọn nền tảng rồi chọn thao tác. Nút <strong class="text-foreground">+</strong> mở trang Tích hợp để thêm nền tảng.'),
           tr('Hội thoại đã có số điện thoại (lưu trong thông tin liên hệ) thì ô SĐT được điền sẵn; form tạo đơn điền sẵn tên và SĐT khách.'),
+          tr('<strong class="text-foreground">AI Agent tra giúp bạn:</strong> AI kết nối ở Công cụ → Kết nối AI Agent (MCP) tra được giá, tồn kho và đơn của khách từ các phần mềm đã nối ở đây, chỉ xem. Nhóm Bán hàng của kết nối đó phải đang bật.'),
           tr('Rê chuột vào một thao tác, bấm biểu tượng ghim và chọn icon để ghim ra thanh công cụ ô soạn tin — lần sau bấm một lần là mở đúng thao tác. Chuột phải nút đã ghim để <strong class="text-foreground">Đổi icon</strong> hoặc <strong class="text-foreground">Xóa ghim</strong>.'),
         ]} />
       </Card>
@@ -159,7 +160,7 @@ export function IntegrationPOSPanel() {
           {trx('Nhóm <0>POS / Bán hàng</0> trong bảng node có các bước cho từng nền tảng (KiotViet, Haravan, Sapo, Nhanh.vn, Pancake): Tra cứu khách hàng, Tra cứu đơn hàng, Tra cứu sản phẩm, Tạo đơn hàng (vd. “KiotViet: Tra cứu đơn hàng”, “Pancake: Tạo đơn hàng”); Sapo có thêm “Sapo: Tra cứu tồn kho”. Bước Tạo đơn hàng cần nhập dữ liệu đơn dạng JSON theo mẫu có sẵn trong ô — tạo đơn thủ công thì dùng Tích hợp nhanh cho dễ.', { 0: <strong className="text-foreground" /> })}
         </Paragraph>
         <BulletList items={[
-          tr('Ô SĐT của bước tra cứu mặc định là <strong class="text-foreground">SĐT người gửi</strong> (<code class="font-mono text-foreground">{{ $trigger.fromPhone }}</code>) = số đã lưu của người nhắn (lưu ở Thông tin hội thoại hoặc CRM; Zalo, Telegram). Khách chưa lưu số thì ô trống: bước tra cứu <strong class="text-foreground">không hỏi</strong> phần mềm bán hàng và báo không tìm thấy (found = false) — tránh trả lời khách bằng đơn / thông tin của người khác.'),
+          tr('Ô SĐT của bước tra cứu mặc định là <strong class="text-foreground">SĐT người gửi</strong> (<code class="font-mono text-foreground">{{ $trigger.fromPhone }}</code>) = SĐT của người nhắn (số lưu ở Thông tin hội thoại hoặc CRM, WhatsApp có sẵn số). Khách chưa có số thì ô trống: bước tra cứu <strong class="text-foreground">không hỏi</strong> phần mềm bán hàng và báo không tìm thấy (found = false) — tránh trả lời khách bằng đơn / thông tin của người khác.'),
           tr('Kết quả dùng ở bước sau: <code class="font-mono text-foreground">found</code> (tìm thấy hay không), <code class="font-mono text-foreground">order</code> / <code class="font-mono text-foreground">firstCustomer</code> (bản ghi đầu), <code class="font-mono text-foreground">orders</code> / <code class="font-mono text-foreground">products</code> (danh sách — liệt kê bằng node Lặp qua danh sách).'),
           tr('<strong class="text-foreground">Kho mẫu → Tích hợp POS &amp; Thanh toán</strong> có sẵn: tra đơn KiotViet / Haravan / Nhanh.vn, tra điểm tích luỹ, báo giá sản phẩm, báo nhóm khi có tiền vào, ghi giao dịch vào Google Sheets, cảnh báo tồn kho Sapo.'),
         ]} />

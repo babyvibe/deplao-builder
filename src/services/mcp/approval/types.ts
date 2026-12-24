@@ -168,6 +168,20 @@ export interface SendApprovalSettings {
     expireMs(): number;
 }
 
+/** A request that ended after the agent's call had already been answered with 'pending', or was cut off. */
+export interface LateApproval {
+    approvalId: string;
+    kind: 'message' | 'workflow';
+    connectionId: string;
+    accountId: string | null;
+    threadId: string | null;
+    status: 'sent' | 'declined' | 'expired' | 'failed';
+    messageId: string | null;
+    errorCode: string | null;
+    /** epoch ms the request was made */
+    requestedAt: number;
+}
+
 export interface SendApprovalDeps {
     /** Renderer push: MCP_EVENTS.approvalRequested (McpApprovalView) / MCP_EVENTS.approvalResolved ({ id, status }). */
     emit(channel: string, payload: unknown): void;
@@ -175,6 +189,8 @@ export interface SendApprovalDeps {
     isConnectionValid(connectionId: string): boolean;
     /** The number of requests waiting for the person changed (taskbar flash, tray tooltip). */
     onPendingCountChanged?(count: number): void;
+    /** A request ended with no call of the agent waiting for it any more: the activity log learns how it ended. */
+    onAnsweredLate?(done: LateApproval): void;
     /** Clock, epoch ms. Default Date.now(). */
     now?(): number;
     /** Default: the mcp_approval_wait_s / mcp_approval_expire_min settings (45 s / 15 min). */
@@ -189,6 +205,7 @@ export interface SendApprovalDeps {
 export interface SendApprovalHooks {
     emit?: SendApprovalDeps['emit'];
     onPendingCountChanged?: SendApprovalDeps['onPendingCountChanged'];
+    onAnsweredLate?: SendApprovalDeps['onAnsweredLate'];
     /** Replaces the default check (McpConnectionService: not revoked, not expired). */
     isConnectionValid?: SendApprovalDeps['isConnectionValid'];
 }

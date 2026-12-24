@@ -44,6 +44,7 @@ import { isFacebook, isInstagram, isNonZalo, isTelegram, isTelegramUser, isWhats
 import { rem } from '@/lib/app/uiScale';
 import { FilmIcon, LandmarkIcon, StickerIcon, VideoIcon } from '@/components/common/icons';
 import { tr, appLocale } from '../../../../shared/i18n';
+import { trx } from '@/lib/i18n/trx';
 
 // ── RTF style constants ───────────────────────────────────────────────────────
 const RTF_COLOR_MAP: Record<string, string> = {
@@ -1828,7 +1829,7 @@ export function MessageBubble({ msg, isSelf, senderName, onManage, onView, onOpe
           </svg>
           {isSelf
             ? tr('Bạn đã thu hồi tin nhắn')
-            : tr('{{v1}} đã thu hồi tin nhắn', { v1: senderName && senderName !== msg.sender_id ? senderName : tr('Người dùng') })}
+            : trx('{{v1}} đã thu hồi tin nhắn', { v1: <span className="pv-name">{senderName && senderName !== msg.sender_id ? senderName : tr('Người dùng')}</span> })}
           {hasOriginal && (
             <button
               onClick={() => setShowRecalledOriginal(p => !p)}
@@ -2104,7 +2105,7 @@ export function RecalledBubble({
         <span>
           {isSelf
             ? tr('Bạn đã thu hồi tin nhắn')
-            : tr('{{v1}} đã thu hồi tin nhắn', { v1: displayName && displayName !== msg.sender_id ? displayName : tr('Người dùng') })}
+            : trx('{{v1}} đã thu hồi tin nhắn', { v1: <span className="pv-name">{displayName && displayName !== msg.sender_id ? displayName : tr('Người dùng')}</span> })}
         </span>
         {hasContent && (
           <button
@@ -2119,7 +2120,7 @@ export function RecalledBubble({
 
       {/* Original content: shown and acted on like a normal message (select text, open image, right-click to copy/save) */}
       {hasContent && isRevealed && (
-        <div className="select-text">
+        <div className="msg-bubble select-text">
           <MessageBubble
             msg={previewMsg}
             isSelf={isSelf}

@@ -21,6 +21,19 @@ function toRemoteWebhook(webhook: any): RemoteWebhook {
 }
 
 /**
+ * Stock over every branch next to KiotViet's own per-branch `inventories`: the quick panel, the order panel and workflows read
+ * `onHand`. `available` = what can still be sold (on hand minus what other orders hold).
+ */
+function withStock(product: any): any {
+  const rows: any[] = Array.isArray(product?.inventories) ? product.inventories : [];
+  if (rows.length === 0) return product;
+  const sum = (field: string) => rows.reduce((total, row) => total + (Number(row?.[field]) || 0), 0);
+  const onHand = sum('onHand');
+  const reserved = sum('reserved');
+  return { ...product, onHand, reserved, available: onHand - reserved };
+}
+
+/**
  * KiotViet POS adapter.
  * Credentials required: clientId, clientSecret, retailerName
  * Docs: https://www.kiotviet.vn/huong-dan-su-dung-kiotviet/retail-ket-noi-api/public-api/
@@ -163,18 +176,24 @@ export class KiotVietAdapter extends IntegrationAdapter implements PosWebhookApi
     return withoutArea;
   }
 
-  /** Orders of one customer: `customerIds` (the only customer filter KiotViet documents) + a check on our side. */
-  private async ordersOfCustomer(customerId: unknown, page: number, pageSize: number) {
-    const data = await this.apiGet('/orders', {
+  /**
+   * Orders (/orders) or invoices (/invoices) of one customer: `customerIds` (the only customer filter KiotViet documents) + a
+   * check on our side.
+   */
+  private async ordersOfCustomer(customerId: unknown, page: number, pageSize: number, path: '/orders' | '/invoices' = '/orders') {
+    const data = await this.apiGet(path, {
       customerIds: String(customerId),
       currentItem: (page - 1) * pageSize,   // offset 0-based
       pageSize,
       orderBy: 'createdDate',
       orderDirection: 'Desc',
+      // What was paid and where the parcel is
+      includePayment: true,
+      ...(path === '/orders' ? { includeOrderDelivery: true } : { includeInvoiceDelivery: true }),
     });
     const { orders, dropped } = keepCustomerOrders<any>(data?.data || [], customerId, (o) => o?.customerId);
     if (dropped > 0) {
-      Logger.warn(`[KiotVietAdapter] /orders returned ${dropped} order(s) of other customers: customer filter ignored, filtered locally`);
+      Logger.warn(`[KiotVietAdapter] ${path} returned ${dropped} order(s) of other customers: customer filter ignored, filtered locally`);
       return { orders, page, pageSize, total: undefined, hasNext: false };
     }
     return { orders, ...this.buildPagedMeta(data, page, pageSize) };
@@ -244,6 +263,17 @@ export class KiotVietAdapter extends IntegrationAdapter implements PosWebhookApi
         }
         throw new Error(tr('Cần cung cấp orderId, customerId hoặc phone'));
       }
+      case 'lookupInvoice': {
+        // A sale rung up at the counter is an invoice (HD000123), not an order (DH000123)
+        if (params.invoiceCode) {
+          const code = String(params.invoiceCode).trim().replace(/^#/, '');
+          const invoice = await this.apiGet(`/invoices/code/${encodeURIComponent(code)}`);
+          return { invoice, invoices: invoice ? [invoice] : [], found: !!invoice };
+        }
+        if (!params.customerId) throw new Error(tr('Cần cung cấp invoiceCode hoặc customerId'));
+        const { orders, ...meta } = await this.ordersOfCustomer(params.customerId, Number(params.page || 1), Number(params.limit || 10), '/invoices');
+        return { invoices: orders, invoice: orders[0] || null, found: orders.length > 0, ...meta };
+      }
       case 'createOrder': {
         // Accept both direct payload and wrapped { order } payload from workflow/runtime callers.
         const payload = { ...(params?.order && typeof params.order === 'object' ? params.order : params) };
@@ -259,7 +289,7 @@ export class KiotVietAdapter extends IntegrationAdapter implements PosWebhookApi
           // /products has no code filter: GET /products/code/{code} (Public API 2.4)
           try {
             const product = await this.apiGet(`/products/code/${encodeURIComponent(code)}`);
-            const products = product && typeof product === 'object' && product.id != null ? [product] : [];
+            const products = product && typeof product === 'object' && product.id != null ? [withStock(product)] : [];
             return { products, found: products.length > 0, page: 1, pageSize, total: products.length, hasNext: false };
           } catch (e: any) {
             if (e?.response?.status === 404 || e?.response?.status === 400) return { products: [], found: false, page: 1, pageSize, total: 0, hasNext: false };
@@ -272,8 +302,9 @@ export class KiotVietAdapter extends IntegrationAdapter implements PosWebhookApi
           pageSize,
           orderBy: 'id',
           orderDirection: 'Desc',
+          includeInventory: true,                  // off by default: without it no product carries its stock
         });
-        const products: any[] = data.data || [];
+        const products: any[] = (data.data || []).map(withStock);
         return { products, found: products.length > 0, ...this.buildPagedMeta(data, page, pageSize) };
       }
       default:

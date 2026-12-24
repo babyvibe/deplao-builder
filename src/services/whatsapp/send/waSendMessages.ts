@@ -59,7 +59,7 @@ export type WaSendKind = 'image' | 'video' | 'gif' | 'audio' | 'voice' | 'sticke
 export function waSendKind(kind: unknown): WaSendKind {
   switch (String(kind || '')) {
     case 'image': case 'photo': return 'image';
-    case 'video': return 'video';
+    case 'video': case 'video_note': return 'video';
     case 'gif': case 'animation': return 'gif';
     case 'audio': return 'audio';
     case 'voice': return 'voice';

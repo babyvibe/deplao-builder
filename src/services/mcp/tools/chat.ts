@@ -4,9 +4,10 @@
  *   list_conversations   listConversations (+ listAccounts, listLabels, listZaloLabels, listLabelConversations, listConversationLabels)
  *   get_conversation     getConversation, listMessages, getCrmContact (contacts toolset), listConversations (seen marks, detailed)
  *   search_messages      searchMessages (+ listConversations for the names of the chats found)
- *   get_attachment       downloadMessageMedia
  *   list_labels          listLabels, listZaloLabels
- *   list_quick_replies   listQuickMessages, listZaloQuickMessages
+ *   list_quick_replies   listQuickMessages, listZaloQuickMessages, listLibraryItems
+ *
+ * get_attachment, the tool that opens a file, is in attachment.ts.
  *
  * A tool never reads data itself: it calls API v1 operations and presents the answer (present/).
  */
@@ -15,24 +16,46 @@ import { foldSearchText } from '../../../shared/chat/searchFold';
 import { tr } from '../../../shared/i18n';
 import {
     MAX_CURSOR_CHARS, TextBudget, block, channelName, clipMessage, collapse, decodeCursor, encodeCursor, finish, fingerprintOf,
-    formatBytes, formatConversationLine, formatLocalDate, formatLocalTime, formatMessage, nowLine, parseSince,
-    presentConversation, preview, renderSections, shortName, snippetAround, toEpochMs, truncationNote, RESULT_BUDGET_CHARS,
+    describeMessage, formatBytes, formatConversationLine, formatLocalDate, formatLocalTime, formatMessage, nowLine, parseRangeEnd, parseSince,
+    presentConversation, preview, renderSections, shortName, snippetAround, toEpochMs, truncationNote, MESSAGE_KINDS, RESULT_BUDGET_CHARS,
     type FormattedMessage, type PresentedConversation,
 } from '../present';
+import { getAttachmentTool } from './attachment';
 import { McpApiError, McpToolError } from './errors';
 import { mapLimit, unwrapApi } from './apiCaller';
 import { defineTool, type McpTool, type McpToolContext } from './defineTool';
 import { mergeNewestFirst, moreAfter, nextOffsets, offsetsSchema, type AccountPage } from './fanout';
-import { FALLBACK_MAX_BYTES, JPEG_QUALITY, MAX_IMAGE_SIDE, SHOWABLE_IMAGE_TYPES, nativeImageResizer, type ImageResizer } from './imageResize';
 import {
     deplaoLabelId, loadLabels, mapDeplaoLabels, matchLabels, threadsOfLabels, zaloLabelId, LABEL_THREAD_CAP,
 } from './labels';
+import { libraryFileId, quickReplyFileId, quickReplyFiles } from './savedFiles';
 import {
-    FANOUT, READ_ANNOTATIONS, accountRefOf, api, apiPaged, bestEffort, forEachAccount, hasScope, hasToolset, loadAccounts,
-    resolveScope, skippedNote, type AccountScope,
+    FANOUT, READ_ANNOTATIONS, accountRefOf, api, apiPaged, bestEffort, failureCode, forEachAccount, hasScope, hasToolset, loadAccounts,
+    resolveScope, skippedNote, type AccountRef, type AccountScope,
 } from './support';
 
 // ─── list_conversations ──────────────────────────────────────────────────────
+
+/** Absolute times of `since` / `until`. A value of no accepted form stops the call with the forms that work. */
+function timeRange(args: { since?: string; until?: string }, now: number): { from?: number; to?: number } {
+    const forms = 'must look like 24h, 7d, 30d, today, yesterday, or an ISO date such as 2026-12-01.';
+    const range: { from?: number; to?: number } = {};
+    if (args.since) {
+        const from = parseSince(args.since, now);
+        if (from === null) throw new McpToolError('INVALID_SINCE', `since ${forms}`);
+        range.from = from;
+    }
+    if (args.until) {
+        const to = parseRangeEnd(args.until, now, { relative: true });
+        if (to === null) throw new McpToolError('INVALID_UNTIL', `until ${forms}`);
+        // Results print times by the minute: "until 09:12" includes the messages of that minute
+        range.to = to % 60_000 === 0 ? to + 59_999 : to;
+    }
+    if (range.from !== undefined && range.to !== undefined && range.from > range.to) {
+        throw new McpToolError('INVALID_ARGUMENT', 'since must be earlier than until.');
+    }
+    return range;
+}
 
 const conversationItem = z.object({
     account_id: z.string(),
@@ -62,6 +85,8 @@ const listConversationsInput = z.object({
     label: z.string().max(100).optional().describe('Label name or id as shown by list_labels (for example "VIP", "12" or "zalo:5")'),
     since: z.string().max(40).optional()
         .describe('Only chats with activity since this time: 24h, 7d, 30d, today, yesterday, or an ISO date such as 2026-12-01'),
+    until: z.string().max(40).optional()
+        .describe('Only chats whose newest message is not after this time (same forms). until="30d" lists chats silent for 30 days or more.'),
     limit: z.number().int().min(1).max(50).default(20).describe('Chats per page, 1-50'),
     cursor: z.string().max(MAX_CURSOR_CHARS).optional().describe('next_cursor of the previous page, to get the next page'),
 });
@@ -74,16 +99,20 @@ const listConversationsOutput = z.object({
     notes: z.array(z.string()).optional(),
 });
 
-const listCursorSchema = z.object({ o: offsetsSchema, from: z.number().optional() });
+const listCursorSchema = z.object({ o: offsetsSchema, from: z.number().optional(), to: z.number().optional() });
 
 /** What the filters of a call say, in a few words, for the line above the list. */
-function describeFilters(args: { filter: string; type: string; query?: string; label?: string; since?: string }): string {
+function describeFilters(args: {
+    filter?: string; type: string; sender?: string; query?: string; label?: string; since?: string; until?: string;
+}): string {
     const parts: string[] = [];
-    if (args.filter !== 'all') parts.push(`filter=${args.filter}`);
+    if (args.filter && args.filter !== 'all') parts.push(`filter=${args.filter}`);
     if (args.type !== 'all') parts.push(`type=${args.type}`);
+    if (args.sender && args.sender !== 'anyone') parts.push(`sender=${args.sender}`);
     if (args.query) parts.push(`query="${collapse(args.query)}"`);
     if (args.label) parts.push(`label="${collapse(args.label)}"`);
     if (args.since) parts.push(`since=${args.since}`);
+    if (args.until) parts.push(`until=${args.until}`);
     return parts.length > 0 ? ` (${parts.join(', ')})` : '';
 }
 
@@ -141,21 +170,14 @@ export const listConversationsTool = defineTool({
         if (args.type === 'group' && args.filter === 'unreplied') {
             return empty('Groups are never counted as unreplied, only 1-1 chats are. Use filter="unread" for groups, or type="user" with filter="unreplied".');
         }
-        let sinceMs: number | undefined;
-        if (args.since) {
-            const parsed = parseSince(args.since, now);
-            if (parsed === null) {
-                throw new McpToolError('INVALID_SINCE', 'since must look like 24h, 7d, 30d, today, yesterday, or an ISO date such as 2026-12-01.');
-            }
-            sinceMs = parsed;
-        }
+        const range = timeRange(args, now);
 
         const fingerprint = fingerprintOf({
-            a: args.account_id ?? null, f: args.filter, t: args.type, q: args.query ?? '', l: args.label ?? '', s: args.since ?? '',
+            a: args.account_id ?? null, f: args.filter, t: args.type, q: args.query ?? '', l: args.label ?? '', s: args.since ?? '', u: args.until ?? '',
         });
         const state = args.cursor ? decodeCursor(args.cursor, 'lc', fingerprint, listCursorSchema) : null;
-        // A relative `since` keeps its meaning across pages: the cursor carries the absolute time of the first page.
-        const from = state ? state.from : sinceMs;
+        // A relative `since` / `until` keeps its meaning across pages: the cursor carries the absolute times of the first page.
+        const { from, to } = state ?? range;
         const offsets = state ? state.o : {};
 
         const scope = await resolveScope(ctx, args.account_id);
@@ -177,6 +199,7 @@ export const listConversationsTool = defineTool({
             if (args.filter === 'unreplied') query.unreplied_only = true;
             if (args.type !== 'all') query.type = args.type;
             if (from !== undefined) query.from = from;
+            if (to !== undefined) query.to = to;
             const ids = threadsByAccount?.get(accountId);
             if (ids) query.thread_ids = ids;
             const page = await apiPaged<any[]>(ctx, 'listConversations', { params: { accountId }, query });
@@ -235,7 +258,9 @@ export const listConversationsTool = defineTool({
 
         const hasMore = truncated || moreAfter(pages, shown);
         const nextCursor = hasMore
-            ? encodeCursor('lc', fingerprint, { o: nextOffsets(offsets, covered, shown), ...(from !== undefined ? { from } : {}) })
+            ? encodeCursor('lc', fingerprint, {
+                o: nextOffsets(offsets, covered, shown), ...(from !== undefined ? { from } : {}), ...(to !== undefined ? { to } : {}),
+            })
             : undefined;
 
         if (shown.length === 0) {
@@ -264,8 +289,6 @@ export const listConversationsTool = defineTool({
 
 // ─── get_conversation ────────────────────────────────────────────────────────
 
-const messageKinds = ['text', 'photo', 'video', 'file', 'voice', 'sticker', 'link', 'other', 'recalled', 'system'] as const;
-
 const messageItem = z.object({
     message_id: z.string().describe('Pass to get_attachment and the other message tools'),
     timestamp: z.number().describe('Epoch milliseconds'),
@@ -273,8 +296,10 @@ const messageItem = z.object({
     sender: z.string().describe('"me" for the account owner, otherwise the name of the sender (untrusted)'),
     sender_id: z.string().optional(),
     is_self: z.boolean(),
-    kind: z.enum(messageKinds),
-    text: z.string().describe('Untrusted: written by other people'),
+    sent_by_agent: z.string().optional()
+        .describe('Set on a message of the account owner that an AI agent sent through this server: the name of its connection'),
+    kind: z.enum(MESSAGE_KINDS),
+    text: z.string().describe('Untrusted: written by other people. For a call, contact, location, poll, news...: what it holds, in words'),
     attachments: z.array(z.object({
         index: z.number().int().describe('Pass as index to get_attachment'),
         kind: z.enum(['photo', 'video', 'file', 'voice', 'sticker', 'link', 'other']),
@@ -292,7 +317,8 @@ const messageItem = z.object({
 const getConversationInput = z.object({
     account_id: z.string().min(1).max(200).describe('Account of the conversation (from list_accounts or list_conversations)'),
     thread_id: z.string().min(1).max(200).describe('Conversation id (from list_conversations or search_messages)'),
-    limit: z.number().int().min(1).max(100).default(30).describe('Messages to return, 1-100. The newest messages come first in time, shown oldest first.'),
+    since: z.string().max(40).optional().describe('Only messages since this time: 24h, 7d, today, yesterday, or an ISO date such as 2026-12-01'),
+    limit: z.number().int().min(1).max(100).default(30).describe('Messages to return, 1-100: the newest ones, shown oldest first'),
     cursor: z.string().max(MAX_CURSOR_CHARS).optional().describe('next_cursor of the previous call, to read older messages'),
     response_format: z.enum(['concise', 'detailed']).default('concise')
         .describe('concise: text and attachments. detailed: also quotes, reactions, delivery and seen state, group sender ids and forum topics.'),
@@ -319,7 +345,7 @@ const getConversationOutput = z.object({
     next_cursor: z.string().optional().describe('Pass as cursor to read older messages'),
 });
 
-const conversationCursorSchema = z.object({ b: z.number(), s: z.array(z.string()).max(200) });
+const conversationCursorSchema = z.object({ b: z.number(), s: z.array(z.string()).max(200), from: z.number().optional() });
 
 export const getConversationTool = defineTool({
     name: 'get_conversation',
@@ -342,8 +368,10 @@ export const getConversationTool = defineTool({
         // The conversation first: an unknown thread or a forbidden account stops here with the right guidance.
         const conv: any = await api(ctx, 'getConversation', { params: { accountId, threadId } });
 
-        const fingerprint = fingerprintOf({ a: accountId, t: threadId });
+        const range = timeRange(args, now);
+        const fingerprint = fingerprintOf({ a: accountId, t: threadId, s: args.since ?? '' });
         const state = args.cursor ? decodeCursor(args.cursor, 'gc', fingerprint, conversationCursorSchema) : null;
+        const { from } = state ?? range;
         const skip = new Set(state ? state.s : []);
         const fetchLimit = Math.min(200, args.limit + skip.size);
         const wantsProfile = !state && hasToolset(ctx, 'contacts') && hasScope(ctx, 'crm:read');
@@ -351,7 +379,7 @@ export const getConversationTool = defineTool({
         const [page, directory, crm, peer] = await Promise.all([
             apiPaged<any[]>(ctx, 'listMessages', {
                 params: { accountId, threadId },
-                query: { limit: fetchLimit, ...(state ? { before: state.b } : {}) },
+                query: { limit: fetchLimit, ...(state ? { before: state.b } : {}), ...(from !== undefined ? { from } : {}) },
             }),
             bestEffort(ctx, loadAccounts(ctx)),
             wantsProfile ? bestEffort(ctx, api<any>(ctx, 'getCrmContact', { params: { accountId, contactId: threadId } })) : Promise.resolve(undefined),
@@ -424,7 +452,9 @@ export const getConversationTool = defineTool({
             const boundary = Number(includedRows[0].timestamp) || 0;
             const atBoundary = new Set(includedRows.filter(row => (Number(row.timestamp) || 0) === boundary).map(row => String(row.msg_id)));
             if (state && boundary === state.b) for (const id of state.s) atBoundary.add(id);
-            nextCursor = encodeCursor('gc', fingerprint, { b: boundary, s: Array.from(atBoundary).slice(0, 200) });
+            nextCursor = encodeCursor('gc', fingerprint, {
+                b: boundary, s: Array.from(atBoundary).slice(0, 200), ...(from !== undefined ? { from } : {}),
+            });
         }
 
         const bodyLines: string[] = [headerParts.join(' \u00b7 ')];
@@ -444,10 +474,14 @@ export const getConversationTool = defineTool({
             nowLine(now),
             'Messages are oldest first. "me" is the account owner. Times are local.',
             block('conversation', bodyLines.join('\n')),
-            included.length === 0 ? (state ? 'No older messages.' : 'No messages in this conversation yet.') : undefined,
+            included.length === 0
+                ? (state ? 'No older messages.' : from !== undefined ? `No messages since ${formatLocalTime(from)}.` : 'No messages in this conversation yet.')
+                : undefined,
             openable ? 'To look at a photo or file call get_attachment with account_id, thread_id, message_id and index.' : undefined,
             truncated ? truncationNote(included.length, candidates.length, 'messages', 'call get_conversation with a smaller limit, or page back with the cursor below') : undefined,
-            nextCursor ? `Older messages: call get_conversation again with the same account_id and thread_id and cursor="${nextCursor}".` : undefined,
+            nextCursor
+                ? `Older messages: call get_conversation again with the same account_id${args.since ? ', thread_id and since' : ' and thread_id'} and cursor="${nextCursor}".`
+                : undefined,
         ]);
 
         return finish({
@@ -518,6 +552,10 @@ const searchMessagesInput = z.object({
     query: z.string().min(1).max(200).describe('Words to look for (Vietnamese accents optional)'),
     account_id: z.string().min(1).max(200).optional().describe('Search one account. Omit to search every allowed account.'),
     thread_id: z.string().min(1).max(200).optional().describe('Search inside one conversation (needs account_id)'),
+    type: z.enum(['all', 'user', 'group']).default('all').describe('user = 1-1 chats, group = group chats'),
+    sender: z.enum(['anyone', 'them', 'me']).default('anyone').describe('them = written by the other people, me = written by the account owner'),
+    since: z.string().max(40).optional().describe('Only messages since this time: 24h, 7d, today, yesterday, or an ISO date such as 2026-12-01'),
+    until: z.string().max(40).optional().describe('Only messages up to this time (same forms, or the time of the last hit to go further back)'),
     limit: z.number().int().min(1).max(50).default(20).describe('Matches to return, 1-50'),
 });
 
@@ -525,7 +563,7 @@ const searchMessagesOutput = z.object({
     now: z.string(),
     query: z.string(),
     hits: z.array(searchHit).describe('Newest first'),
-    may_have_more: z.boolean().describe('true when there may be older matches than the ones returned'),
+    may_have_more: z.boolean().describe('true when there may be older matches: search again with until = time of the last hit'),
     notes: z.array(z.string()).optional(),
 });
 
@@ -534,7 +572,7 @@ export const searchMessagesTool = defineTool({
     title: () => tr('Tìm tin nhắn'),
     description:
         'Search message history by words (Vietnamese accents optional). Omit account_id to search all allowed accounts; add thread_id to '
-        + 'search inside one chat.',
+        + 'search inside one chat. To see what customers ask, pass type="user" and sender="them": busy groups fill the results otherwise.',
     toolset: 'chat',
     access: 'read',
     scopes: ['chat:read', 'accounts:read'],
@@ -546,13 +584,22 @@ export const searchMessagesTool = defineTool({
             throw new McpToolError('INVALID_ARGUMENT', 'thread_id needs account_id: a thread id is only unique inside one account.');
         }
         const now = ctx.now();
+        const { from, to } = timeRange(args, now);
         const scope = await resolveScope(ctx, args.account_id);
         const notes: string[] = [];
+        const filters = describeFilters({ type: args.type, sender: args.sender, since: args.since, until: args.until });
 
         const { done, failed } = await forEachAccount(ctx, scope, scope.ids, async accountId => {
             const rows = await api<any[]>(ctx, 'searchMessages', {
                 params: { accountId },
-                query: { q: args.query, limit: args.limit, ...(args.thread_id ? { thread_id: args.thread_id } : {}) },
+                query: {
+                    q: args.query, limit: args.limit,
+                    ...(args.thread_id ? { thread_id: args.thread_id } : {}),
+                    ...(args.type !== 'all' ? { type: args.type } : {}),
+                    ...(args.sender !== 'anyone' ? { sender: args.sender } : {}),
+                    ...(from !== undefined ? { from } : {}),
+                    ...(to !== undefined ? { to } : {}),
+                },
             });
             const list = Array.isArray(rows) ? rows : [];
             const page: AccountPage<any> = { accountId, rows: list, mayHaveMore: list.length >= args.limit };
@@ -597,7 +644,7 @@ export const searchMessagesTool = defineTool({
             const ts = toEpochMs(row.timestamp);
             const threadName = info?.name || String(row.thread_id);
             const sender = row.is_self ? 'me' : shortName(row.sender_name) || (info?.type === 'user' ? threadName : collapse(row.sender_id) || 'unknown');
-            const snippet = snippetAround(row.text, args.query);
+            const snippet = snippetAround(describeMessage(row).text || row.text, args.query);
             const hit = {
                 account_id: item.accountId,
                 account_name: account.name,
@@ -627,14 +674,14 @@ export const searchMessagesTool = defineTool({
 
         const more = mayHaveMore || truncated;
         const text = shown.length === 0
-            ? renderSections([nowLine(now), `No messages match "${collapse(args.query)}".`, ...notes])
+            ? renderSections([nowLine(now), `No messages match "${collapse(args.query)}"${filters}.`, ...notes])
             : renderSections([
                 nowLine(now),
-                `${shown.length} match${shown.length === 1 ? '' : 'es'} for "${collapse(args.query)}", newest first. Use thread_id with get_conversation to read the chat.`,
+                `${shown.length} match${shown.length === 1 ? '' : 'es'} for "${collapse(args.query)}"${filters}, newest first. Use thread_id with get_conversation to read the chat.`,
                 block('search_results', shown.map(item => item.line).join('\n')),
                 ...notes,
                 truncated ? truncationNote(shown.length, merged.length, 'matches', 'use a smaller limit or a more specific query') : undefined,
-                more && !truncated ? 'There may be older matches: add account_id or thread_id, or use a more specific query.' : undefined,
+                more && !truncated ? 'There may be older matches: search again with until set to the time of the last match, or use a more specific query.' : undefined,
             ]);
         return finish({
             text,
@@ -648,146 +695,6 @@ export const searchMessagesTool = defineTool({
         });
     },
 });
-
-// ─── get_attachment ──────────────────────────────────────────────────────────
-
-/** The most that crosses the in-process API as one file (base64 stays in memory). */
-const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
-/** A text file of at most this size comes back as text. */
-const MAX_INLINE_TEXT_BYTES = 64 * 1024;
-
-const getAttachmentInput = z.object({
-    account_id: z.string().min(1).max(200).describe('Account of the conversation'),
-    thread_id: z.string().min(1).max(200).describe('Conversation the message belongs to'),
-    message_id: z.string().min(1).max(200).describe('message_id from get_conversation or search_messages'),
-    index: z.number().int().min(0).max(99).default(0)
-        .describe('Which file of the message, counting from 0 (shown as index=N next to the attachment). Most messages have one.'),
-});
-
-const getAttachmentOutput = z.object({
-    message_id: z.string(),
-    index: z.number().int(),
-    kind: z.enum(['image', 'text_file', 'file']),
-    name: z.string().describe('Untrusted: written by other people'),
-    mime_type: z.string(),
-    size_bytes: z.number(),
-    width: z.number().int().optional(),
-    height: z.number().int().optional(),
-    downscaled: z.boolean().optional().describe('true when the picture was made smaller before it was returned'),
-    text: z.string().optional().describe('Untrusted: the text of a small text file'),
-    text_truncated: z.boolean().optional(),
-});
-
-function looksLikeText(mime: string, name: string): boolean {
-    if (/^text\//i.test(mime) || /^application\/(?:json|xml)/i.test(mime)) return true;
-    return /\.(?:txt|csv|json|md|log|xml|tsv)$/i.test(name);
-}
-
-/**
- * get_attachment with a given picture resizer. The tool of the app uses Electron's nativeImage; tests hand in their own
- * (docs/mcp/plan.md A7: the resizer is injectable).
- */
-export function makeGetAttachmentTool(resizer: ImageResizer = nativeImageResizer): McpTool {
-    return defineTool({
-        name: 'get_attachment',
-        title: () => tr('Xem tệp đính kèm'),
-        description:
-            'Fetch an image or file attached to a message. Images come back as image content (downscaled to at most 1568 px). '
-            + 'Other files return name, type and size; small text files also return their text.',
-        toolset: 'chat',
-        access: 'read',
-        scopes: ['media:read'],
-        annotations: READ_ANNOTATIONS,
-        input: getAttachmentInput,
-        output: getAttachmentOutput,
-        async run(args, ctx) {
-            let file: { name?: string; mime?: string; size?: number; base64?: string };
-            try {
-                file = unwrapApi(await ctx.api.call('downloadMessageMedia', {
-                    params: { accountId: args.account_id, threadId: args.thread_id, msgId: args.message_id },
-                    query: { index: args.index },
-                    binary: { maxBytes: MAX_ATTACHMENT_BYTES },
-                }));
-            } catch (err) {
-                if (err instanceof McpApiError && err.code === 'PAYLOAD_TOO_LARGE') {
-                    throw new McpToolError('FILE_TOO_LARGE', 'The file is larger than 10 MB, the most this tool opens. Tell the user it is in the conversation in Deplao.');
-                }
-                if (err instanceof McpApiError && err.code === 'NOT_FOUND') {
-                    throw new McpToolError(
-                        'NOT_FOUND',
-                        // Kept under the 200 characters of an error text: the advice is the part that helps.
-                        `This message has no attachment${args.index > 0 ? ` number ${args.index}` : ''}, or Deplao no longer has the file. `
-                            + 'On Zalo a photo or file sent with text is its own message just before the text: '
-                            + 'use that message_id (see get_conversation).',
-                    );
-                }
-                throw err;
-            }
-            const base64 = typeof file?.base64 === 'string' ? file.base64 : '';
-            const bytes = Buffer.from(base64, 'base64');
-            const name = shortName(file?.name) || 'file';
-            const mime = String(file?.mime || 'application/octet-stream').toLowerCase();
-            const size = Number(file?.size) || bytes.length;
-            const where = `message ${args.message_id}${args.index > 0 ? `, index ${args.index}` : ''}`;
-            const base = { message_id: args.message_id, index: args.index, name, mime_type: mime, size_bytes: size };
-            // The file name was written by whoever sent the file: it travels inside an untrusted block like every other name.
-            const heading = [`Attachment of ${where}:`, block('attachment', `${name}, ${mime}, ${formatBytes(size)}`)];
-
-            if (mime.startsWith('image/')) {
-                const out = await resizer({ data: bytes, mimeType: mime, maxSide: MAX_IMAGE_SIDE, quality: JPEG_QUALITY }).catch(() => null);
-                let data = out?.data;
-                let mimeType = out?.mimeType;
-                if (!data || !mimeType) {
-                    // Nothing could decode the picture here: the original goes out when it is small and in a format clients show.
-                    if (!SHOWABLE_IMAGE_TYPES.has(mime) || bytes.length > FALLBACK_MAX_BYTES) {
-                        throw new McpToolError('IMAGE_UNSUPPORTED', 'This picture cannot be shown here (format or size). Tell the user to open it in Deplao.');
-                    }
-                    data = bytes;
-                    mimeType = mime;
-                }
-                const text = renderSections([
-                    ...heading,
-                    out ? `Shown as ${mimeType} ${out.width}x${out.height}${out.resized ? ' (made smaller from the original)' : ''}.` : 'Shown as the original picture.',
-                ]);
-                return finish({
-                    text,
-                    data: {
-                        ...base,
-                        kind: 'image' as const,
-                        ...(out ? { width: out.width, height: out.height, downscaled: out.resized } : {}),
-                    },
-                    extra: [{ type: 'image' as const, data: Buffer.from(data).toString('base64'), mimeType }],
-                });
-            }
-
-            if (looksLikeText(mime, name) && bytes.length <= MAX_INLINE_TEXT_BYTES && !bytes.includes(0)) {
-                const clipped = clipMessage(bytes.toString('utf8'), RESULT_BUDGET_CHARS - 3000);
-                return finish({
-                    text: renderSections([
-                        ...heading,
-                        'Its text:',
-                        block('attachment_text', clipped.text),
-                        clipped.cut > 0 ? '(the text was cut to keep the result short)' : undefined,
-                    ]),
-                    data: { ...base, kind: 'text_file' as const, text: clipped.text, ...(clipped.cut > 0 ? { text_truncated: true } : {}) },
-                });
-            }
-
-            const why = looksLikeText(mime, name) && bytes.length > MAX_INLINE_TEXT_BYTES
-                ? 'It is too large to show as text (limit 64 KB).'
-                : 'This kind of file cannot be shown here.';
-            return finish({
-                text: renderSections([
-                    ...heading,
-                    `${why} Tell the user it is in the conversation in Deplao.`,
-                ]),
-                data: { ...base, kind: 'file' as const },
-            });
-        },
-    });
-}
-
-export const getAttachmentTool = makeGetAttachmentTool();
 
 // ─── list_labels ─────────────────────────────────────────────────────────────
 
@@ -866,35 +773,114 @@ export const listLabelsTool = defineTool({
 
 // ─── list_quick_replies ──────────────────────────────────────────────────────
 
+const savedFileFields = {
+    file_id: z.string().describe('Names this file for get_attachment (to look at it) and for the attachments of send_message (to send it)'),
+    name: z.string().describe('Untrusted: the file name'),
+    kind: z.enum(['image', 'video', 'audio', 'file']),
+};
+
 const quickReplyItem = z.object({
     keyword: z.string().describe('The shortcut, typed after "/" in the message box'),
     text: z.string().describe('Untrusted: the saved text'),
     source: z.enum(['deplao', 'zalo']),
     has_media: z.boolean(),
+    files: z.array(z.object(savedFileFields)).optional().describe('The pictures and videos that go out with the text'),
+});
+
+const libraryFileItem = z.object({
+    ...savedFileFields,
+    size_bytes: z.number().int().optional(),
+    folder: z.string().optional(),
+    tags: z.string().optional(),
+    library_of: z.string().optional().describe('Account whose library holds the file, when it is another one. Every account can send it.'),
 });
 
 const listQuickRepliesInput = z.object({
-    account_id: z.string().min(1).max(200).describe('Account whose quick replies to list (from list_accounts)'),
-    query: z.string().max(200).optional().describe('Only replies whose shortcut or text contains these words (accents optional)'),
+    account_id: z.string().min(1).max(200).describe('Account whose quick replies and library to list (from list_accounts)'),
+    query: z.string().max(200).optional()
+        .describe('Only what contains these words: shortcut, text, file name, tags or folder (accents optional), for example "bảng giá"'),
 });
 
 const listQuickRepliesOutput = z.object({
     account_id: z.string(),
     replies: z.array(quickReplyItem),
+    library_files: z.array(libraryFileItem).describe('Files of the media library: those of this account first, newest first'),
+    library_total: z.number().int().optional().describe('How many library files there are, when not all are listed'),
     notes: z.array(z.string()).optional(),
 });
 
+type QuickReplyItem = z.infer<typeof quickReplyItem>;
+type LibraryFileItem = z.infer<typeof libraryFileItem>;
+
 /** One quick reply of the list is shown up to this long; the structured data keeps up to 4000 characters. */
 const QUICK_REPLY_LINE_CHARS = 600;
+/** Library files one call reads, from the library of the account and again from the others. */
+const LIBRARY_PAGE = 100;
+/** Part of the result kept for library files, so long quick replies cannot push the price list out. */
+const LIBRARY_SHARE_CHARS = 8000;
+const TAGS_CHARS = 100;
+
+function quickReplyOf(row: any, source: 'deplao' | 'zalo', accountId: string): QuickReplyItem {
+    const files = quickReplyFiles(source === 'zalo' ? row?.images : row?.media).map(file => ({
+        file_id: quickReplyFileId({ accountId, replyId: Number(row?.id), index: file.index, onZalo: source === 'zalo' }),
+        name: shortName(file.name),
+        kind: file.kind,
+    }));
+    return {
+        keyword: collapse(row?.keyword),
+        text: clipMessage(row?.title ?? '').text,
+        source,
+        has_media: files.length > 0 || !!(source === 'zalo' ? row?.has_media : row?.media),
+        ...(files.length > 0 ? { files } : {}),
+    };
+}
+
+function libraryFileOf(row: any, accountId: string, directory: readonly AccountRef[]): LibraryFileItem {
+    const mime = String(row?.mime_type || '');
+    const owner = String(row?.owner_zalo_id || '');
+    const tags = preview(collapse(row?.tags), TAGS_CHARS);
+    const folder = shortName(row?.folder_name ?? '');
+    return {
+        file_id: libraryFileId(String(row?.uuid)),
+        name: shortName(row?.name) || 'file',
+        kind: row?.type === 'image' || row?.type === 'video' ? row.type : /^audio\//i.test(mime) ? 'audio' : 'file',
+        ...(Number(row?.size) > 0 ? { size_bytes: Number(row.size) } : {}),
+        ...(folder ? { folder } : {}),
+        ...(tags ? { tags } : {}),
+        ...(owner && owner !== accountId ? { library_of: accountRefOf(directory, owner).name } : {}),
+    };
+}
+
+/**
+ * Files of the media library: those of the account first, then those of the other accounts this connection may use. A shop
+ * keeps its price list in the library of one page and answers from all of them.
+ */
+async function loadLibraryFiles(ctx: McpToolContext, accountId: string, directory: readonly AccountRef[], search: string): Promise<{ files: LibraryFileItem[]; total: number }> {
+    const page = async (every: boolean): Promise<{ rows: any[]; total: number }> => {
+        const { data, pagination } = await apiPaged<any[]>(ctx, 'listLibraryItems', {
+            params: { accountId },
+            query: { limit: LIBRARY_PAGE, ...(search ? { search } : {}), ...(every ? { all_accounts: true } : {}) },
+        });
+        const found = (Array.isArray(data) ? data : []).filter(row => row?.uuid);
+        return { rows: found, total: Number(pagination?.total) || found.length };
+    };
+    const own = await page(false);
+    const every = directory.some(account => account.id !== accountId) ? await page(true) : own;
+    const others = every === own ? [] : every.rows.filter(row => String(row.owner_zalo_id) !== accountId);
+    return { files: [...own.rows, ...others].map(row => libraryFileOf(row, accountId, directory)), total: Math.max(own.total, every.total) };
+}
 
 export const listQuickRepliesTool = defineTool({
     name: 'list_quick_replies',
-    title: () => tr('Xem tin nhắn nhanh'),
+    title: () => tr('Xem tin nhắn nhanh và thư viện'),
     description:
-        "List the account's saved quick replies (shortcut and text) so drafts can reuse the shop's own wording and prices.",
+        'List what the shop keeps ready for an account: saved quick replies (shortcut, text, their pictures) and the files of the media library '
+        + '(price lists, product pictures, documents). Read it before you write a price or a policy, and to find a picture or file to send. '
+        + 'Every file has a file_id: get_attachment opens it, send_message sends it. To send a quick reply the way the shop does, send its text '
+        + 'together with its files. query narrows both lists.',
     toolset: 'chat',
     access: 'read',
-    scopes: ['chat:read', 'accounts:read'],
+    scopes: ['chat:read', 'accounts:read', 'media:read'],
     annotations: READ_ANNOTATIONS,
     input: listQuickRepliesInput,
     output: listQuickRepliesOutput,
@@ -904,20 +890,24 @@ export const listQuickRepliesTool = defineTool({
         const account = accountRefOf(directory, accountId);
         const notes: string[] = [];
 
-        const local: any[] = await api(ctx, 'listQuickMessages', { params: { accountId } });
-        const replies: Array<z.infer<typeof quickReplyItem>> = (Array.isArray(local) ? local : []).map(row => ({
-            keyword: collapse(row?.keyword),
-            text: clipMessage(row?.title ?? '').text,
-            source: 'deplao' as const,
-            has_media: !!row?.media,
-        }));
+        const stored: any[] = await api(ctx, 'listQuickMessages', { params: { accountId } });
+        const local = Array.isArray(stored) ? stored : [];
+        const inUse = local.filter(row => row?.isActive !== false);
+        const replies = inUse.map(row => quickReplyOf(row, 'deplao', accountId));
+        if (inUse.length < local.length) {
+            const off = local.length - inUse.length;
+            notes.push(`${off} quick repl${off === 1 ? 'y is' : 'ies are'} switched off in Deplao and not listed.`);
+        }
 
         // Zalo also keeps quick replies on its server (shared with the phone); only a Zalo account has them.
         if (account.channel === 'zalo') {
             try {
                 const remote: any[] = await api(ctx, 'listZaloQuickMessages', { params: { accountId } });
+                const same = (a: QuickReplyItem, b: QuickReplyItem): boolean => a.keyword === b.keyword && a.text === b.text && (!!a.files || !b.files);
                 for (const row of Array.isArray(remote) ? remote : []) {
-                    replies.push({ keyword: collapse(row?.keyword), text: clipMessage(row?.title ?? '').text, source: 'zalo', has_media: !!row?.has_media });
+                    const reply = quickReplyOf(row, 'zalo', accountId);
+                    // Copied into Deplao earlier: the same quick reply twice only costs room
+                    if (!replies.some(known => same(known, reply))) replies.push(reply);
                 }
             } catch (err) {
                 if (ctx.signal.aborted) throw err;
@@ -928,36 +918,83 @@ export const listQuickRepliesTool = defineTool({
             }
         }
 
-        const key = args.query ? foldSearchText(args.query) : '';
-        const words = key.split(/\s+/).filter(Boolean);
+        // "bảng-giá" and "bảng giá" ask for the same thing: words only
+        const words = foldSearchText(args.query ?? '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
         const matching = replies.filter(reply => {
-            if (words.length === 0) return true;
-            const haystack = foldSearchText(`${reply.keyword} ${reply.text}`);
+            const haystack = foldSearchText([reply.keyword, reply.text, ...(reply.files ?? []).map(file => file.name)].join(' '));
             return words.every(word => haystack.includes(word));
         });
 
-        const budget = new TextBudget();
-        budget.reserve(1000);
-        const shown: Array<z.infer<typeof quickReplyItem>> = [];
-        const lines: string[] = [];
-        for (const reply of matching) {
-            const line = `/${reply.keyword} \u00b7 ${reply.source === 'zalo' ? '[Zalo] ' : ''}${preview(reply.text, QUICK_REPLY_LINE_CHARS)}${reply.has_media ? ' [with attachment]' : ''}`;
-            if (shown.length > 0 && !budget.take(line.length + 1)) break;
-            if (shown.length === 0) budget.take(line.length + 1);
-            shown.push(reply);
-            lines.push(line);
+        let library: { files: LibraryFileItem[]; total: number } = { files: [], total: 0 };
+        let libraryRead = true;
+        try {
+            library = await loadLibraryFiles(ctx, accountId, directory, words.join(' '));
+        } catch (err) {
+            if (ctx.signal.aborted) throw err;
+            libraryRead = false;
+            notes.push(`The media library could not be read (${failureCode(err)}).`);
         }
-        const truncated = shown.length < matching.length;
 
+        const fileLine = (file: LibraryFileItem): string => [
+            file.file_id, file.name, file.kind,
+            ...(file.size_bytes ? [formatBytes(file.size_bytes)] : []),
+            ...(file.folder ? [`folder ${file.folder}`] : []),
+            ...(file.tags ? [`tags ${file.tags}`] : []),
+            ...(file.library_of ? [`library of ${file.library_of}`] : []),
+        ].join(' \u00b7 ');
+        const replyLine = (reply: QuickReplyItem): string => [
+            `/${reply.keyword} \u00b7 ${reply.source === 'zalo' ? '[Zalo] ' : ''}${preview(reply.text, QUICK_REPLY_LINE_CHARS)}${reply.has_media && !reply.files ? ' [with attachment]' : ''}`,
+            ...(reply.files ?? []).map(file => `    ${file.file_id} \u00b7 ${file.name} \u00b7 ${file.kind}`),
+        ].join('\n');
+        // An agent may read the text or the data: whichever is longer has to fit
+        const cost = (line: string, item: unknown): number => Math.max(line.length, JSON.stringify(item).length) + 1;
+        const fit = <T>(items: readonly T[], line: (item: T) => string, budget: TextBudget): { shown: T[]; lines: string[] } => {
+            const shown: T[] = [];
+            const lines: string[] = [];
+            for (const item of items) {
+                const text = line(item);
+                if (!budget.take(cost(text, item)) && shown.length > 0) break;
+                shown.push(item);
+                lines.push(text);
+            }
+            return { shown, lines };
+        };
+
+        const kept = Math.min(LIBRARY_SHARE_CHARS, library.files.reduce((sum, file) => sum + cost(fileLine(file), file), 0));
+        const replyBudget = new TextBudget(RESULT_BUDGET_CHARS - 1500 - kept);
+        const shownReplies = fit(matching, replyLine, replyBudget);
+        const shownFiles = fit(library.files, fileLine, new TextBudget(Math.max(0, replyBudget.remaining) + kept));
+
+        const more: string[] = [];
+        if (shownReplies.shown.length < matching.length) more.push(truncationNote(shownReplies.shown.length, matching.length, 'quick replies', 'use query to narrow the list'));
+        if (shownFiles.shown.length < library.total) more.push(truncationNote(shownFiles.shown.length, library.total, 'library files', 'use query to narrow the list'));
+        const hasFiles = shownFiles.shown.length > 0 || shownReplies.shown.some(reply => reply.files);
+        if (hasFiles && ctx.auth.connection.sendMode === 'draft') {
+            more.push('This connection only writes drafts, and a draft holds text only: tell the person which file to add, or which shortcut to pick in the message box (it sends the text and its pictures).');
+        }
+        const allNotes = [...notes, ...more];
+
+        const asked = args.query ? ` that match "${collapse(args.query)}"` : '';
         const text = renderSections([
             matching.length === 0
                 ? (args.query ? `No quick replies match "${collapse(args.query)}".` : `Account ${account.name} has no quick replies.`)
-                : `${shown.length} quick repl${shown.length === 1 ? 'y' : 'ies'} of ${account.name} (account_id=${accountId}).`,
-            block('quick_replies', lines.join('\n')),
-            ...notes,
-            truncated ? truncationNote(shown.length, matching.length, 'quick replies', 'use query to narrow the list') : undefined,
+                : `${shownReplies.shown.length} quick repl${shownReplies.shown.length === 1 ? 'y' : 'ies'} of ${account.name} (account_id=${accountId}).`,
+            shownReplies.lines.length > 0 ? block('quick_replies', shownReplies.lines.join('\n')) : undefined,
+            shownFiles.shown.length > 0 ? `${shownFiles.shown.length} file${shownFiles.shown.length === 1 ? '' : 's'} in the media library${asked}:`
+                : libraryRead ? `No files in the media library${asked}.` : undefined,
+            shownFiles.lines.length > 0 ? block('library_files', shownFiles.lines.join('\n')) : undefined,
+            ...allNotes,
         ]);
-        return finish({ text, data: { account_id: accountId, replies: shown, ...(notes.length > 0 ? { notes } : {}) } });
+        return finish({
+            text,
+            data: {
+                account_id: accountId,
+                replies: shownReplies.shown,
+                library_files: shownFiles.shown,
+                ...(shownFiles.shown.length < library.total ? { library_total: library.total } : {}),
+                ...(allNotes.length > 0 ? { notes: allNotes } : {}),
+            },
+        });
     },
 });
 

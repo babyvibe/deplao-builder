@@ -41,8 +41,8 @@ export function CopyLinkRow({ link, label = 'Link', compact }: { link: string; l
   return (
     <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/40 py-1.5 pl-3 pr-1.5">
       <span className="min-w-0 flex-1">
-        <span className="block text-10 uppercase tracking-wide text-subtle-foreground">{label}</span>
-        <span className="block truncate font-mono text-13 text-foreground">{link}</span>
+        <span className="block text-13 leading-4 text-muted-foreground">{label}</span>
+        <span className="block truncate font-mono text-13 text-foreground" title={link}>{link}</span>
       </span>
       {compact ? (
         <Button size="icon" variant={copied ? 'secondary' : 'ghost'} onClick={() => void copy()} className="h-8 w-8"
@@ -115,12 +115,13 @@ export function useUsernameCheck(accountId: string, chatId: string | null, raw: 
   return state;
 }
 
-export function UsernameInput({ id, value, onChange, state, disabled }: {
+export function UsernameInput({ id, value, onChange, state, disabled, placeholder = 'ten_kenh' }: {
   id: string;
   value: string;
   onChange: (value: string) => void;
   state: UsernameState;
   disabled?: boolean;
+  placeholder?: string;
 }) {
   return (
     <div className="space-y-1">
@@ -133,9 +134,9 @@ export function UsernameInput({ id, value, onChange, state, disabled }: {
         <Input id={id} value={value} disabled={disabled} maxLength={40} spellCheck={false} autoComplete="off"
           onChange={e => onChange(normalizeTelegramUsernameInput(e.target.value))}
           className="h-9 min-w-0 flex-1 border-0 bg-transparent pl-0 pr-3 font-mono text-13 shadow-none hover:border-0 focus-visible:border-0 focus-visible:ring-0"
-          placeholder="ten_kenh" />
+          placeholder={placeholder} />
       </div>
-      <p className={cn('min-h-4 text-11',
+      <p className={cn('min-h-5 text-13 leading-5',
         state.status === 'available' ? 'text-success' : state.status === 'taken' || state.status === 'error' ? 'text-destructive' : 'text-muted-foreground')}>
         {state.message || tr('Chữ a–z, số 0–9, dấu gạch dưới; tối thiểu 5 ký tự')}
       </p>

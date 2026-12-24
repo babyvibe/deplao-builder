@@ -15,7 +15,7 @@ import DataAccessor, {
 import { useEmployeeStore } from '@/store/employee/employeeStore';
 import { useEmployeeResync } from '@/hooks/accounts/useEmployeeResync';
 import {
-  Button, DateInput, Dialog, DialogBody, DialogClose, DialogHeader, DialogTitle, EmptyState, Input,
+  Button, Dialog, DialogBody, DialogClose, DialogHeader, DialogTitle, EmptyState, Input,
 } from '@/components/ui';
 import { clearRestoredThread, markThreadRestored } from '@/lib/chat/read/restoredThread';
 import { getFilteredUnreadCount } from '@/lib/notifications/badgeUtils';
@@ -37,7 +37,7 @@ import TelegramAvatarSlot from './TelegramAvatarSlot';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
 import { requestGroupAvatar } from '@/lib/chat/conversations/groupAvatarLoader';
 import { requestTelegramUserAvatar } from '@/lib/chat/telegram/telegramAvatarLoader';
-import { BellIcon, BellOffIcon, BoxIcon, EyeIcon, EyeOffIcon, CalendarIcon, ChatIcon, CheckCircleIcon, CheckIcon, CircleIcon, ClipboardListIcon, CloseIcon, CloudIcon, FileTextIcon, FolderIcon, GlobeIcon, ImageIcon, InboxIcon, LinkIcon, MessageCircleIcon, PluginIcon, StarIcon, TargetIcon, TrashIcon, UsersIcon } from '@/components/common/icons';
+import { AtSignIcon, BellIcon, BellOffIcon, BoxIcon, EyeIcon, EyeOffIcon, CalendarClockIcon, CalendarIcon, ChatIcon, CheckIcon, CircleIcon, ClipboardListIcon, CloseIcon, CloudIcon, FileTextIcon, FolderIcon, ImageIcon, InboxIcon, LinkIcon, MessageCircleIcon, PluginIcon, StarIcon, TargetIcon, TrashIcon, UserIcon, UsersIcon } from '@/components/common/icons';
 import { PreviewText } from '@/components/chat/messages/PreviewText';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import GlobalSearchPanel from './GlobalSearchPanel';
@@ -46,17 +46,19 @@ import AutoMarkReadModal from './AutoMarkReadModal';
 import { useAutoReadStore } from '@/store/chat/autoReadStore';
 import { Popover } from '@/components/ui/popover';
 import { useOverlayMotion } from '@/components/ui/dialog';
+import { isInLayerAbove } from '@/components/ui/layers';
 import { markConversationRead } from '@/lib/chat/read/markConversationRead';
 import { useStarredStore } from '@/store/chat/starredStore';
 import type { StarredItem } from '@/lib/chat/messages/starredMessages';
 import { MY_DOCUMENTS_NAME, isMyDocumentsContact, isMyDocumentsThread, myDocumentsGroupSummary, myDocumentsThreadId, myDocumentsTitle, showsMyDocumentsIcon } from '@/lib/chat/zalo/myDocuments';
 import MyDocumentsPanel, { type MyDocumentsPanelEntry } from './MyDocumentsPanel';
 import { ConversationPinMarks, InAppPinIcon, MyDocumentsStar, PlatformPinIcon } from './ConversationPinMarks';
-import NotesFilterMenuItem, { notesFilterLabel } from './NotesFilterMenuItem';
-import {
-  FILTER_MENU_CAPTION, FILTER_MENU_CHECK, FILTER_MENU_COUNT, FILTER_MENU_GROUP, FILTER_MENU_PANEL, FILTER_MENU_ROW,
-  FILTER_MENU_ROW_ON, FILTER_MENU_TITLE,
-} from './filterMenuStyles';
+import ConversationLastStatus from './ConversationLastStatus';
+import { notesFilterLabel } from './NotesFilterMenuItem';
+import { appointmentsFilterLabel } from './AppointmentsFilterMenuItem';
+import ConversationMoreMenu from './ConversationMoreMenu';
+import { FILTER_MENU_PANEL } from './filterMenuStyles';
+import { useQuickErpAccess } from '@/hooks/erp/useQuickErpAccess';
 import { cn } from '@/lib/cn';
 import { isSameMessagePage, mergeNewestPage } from '@/lib/chat/messages/messagePage';
 import { NEWEST_WINDOW, prepareCachedForOpen, startOpenThreadRead } from '@/lib/chat/messages/openThreadPage';
@@ -65,8 +67,9 @@ import { reloadNewestPage } from '@/lib/chat/realtime/messagesSyncedReload';
 import { hiddenViewRows } from '@/lib/chat/zalo/hiddenView';
 import { registerConversationOpener } from '@/lib/chat/conversations/openConversation';
 import {
-  activeMenuFilters, isConversationListFiltered, notesFilterKey, notesFilterQuery, othersFolderCount, toggleMenuFilter,
-  type ConversationNotesFilter,
+  activeMenuFilters, appointmentsFilterKey, appointmentsFilterQuery, isConversationListFiltered, notesFilterKey,
+  notesFilterQuery, othersFolderCount, toggleMenuFilter,
+  type ConversationAppointmentsFilter, type ConversationContactTypeFilter, type ConversationNotesFilter,
 } from '@/lib/chat/conversations/conversationListFilters';
 import { lookupZaloUserByPhone } from '@/lib/chat/zalo/zaloPhoneLookup';
 import { isManuallyMarkedReplied, isUnrepliedConversation } from '../../../../shared/chat/replyState';
@@ -75,12 +78,12 @@ import { isFacebookProfileOnlyRow } from '../../../../shared/facebook/facebookCo
 import { stripMessengerFormatting } from '../../../../shared/facebook/messengerFormatting';
 import BulkMarkRepliedModal from './BulkMarkRepliedModal';
 import {
-  customDateRange, inConversationDateRange, toDateInputValue,
+  inConversationDateRange,
   type ConversationDateRange,
 } from '@/lib/chat/conversations/conversationDateRange';
 import useIsMobile from '@/hooks/layout/useIsMobile';
 import ChannelBadge, { ChannelBadgeOverlay } from '../../common/avatars/ChannelBadge';
-import { getCapability, channelSupports, getChannelLabel, getAvailableChannels, type Channel } from '@/../configs/channels/channelConfig';
+import { getCapability, channelSupports, getChannelLabel, type Channel } from '@/../configs/channels/channelConfig';
 import { extractUserProfile } from '../../../../utils/zalo/profileUtils';
 import { refreshContactAlias } from '../../../hooks/chat/useZaloEvents';
 import PageLoading from '@/components/common/PageLoading';
@@ -92,7 +95,7 @@ import { getTelegramMembershipNotice, isTelegramNonMember } from '@/lib/telegram
 import { getAdapter } from '@/lib/channels/adapters/registry';
 import ForumTopicsPanel from '../telegram/forum/ForumTopicsPanel';
 import { shouldCloseForumPanel } from '@/lib/chat/telegram/forumPanelState';
-import { tr, appLocale, dateTimeFormat } from '../../../../shared/i18n';
+import { tr, trc, appLocale, dateTimeFormat } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { scalePx } from '@/lib/app/uiScale';
 
@@ -265,6 +268,8 @@ export default function ConversationList() {
   const [addFriendModal, setAddFriendModal] = useState<{ userId: string; displayName: string; avatar: string } | null>(null);
   const [sendingFriendReq, setSendingFriendReq] = useState(false);
   const [filter, setFilter] = useState<FilterType>('all');
+  const [contactTypeFilter, setContactTypeFilter] = useState<ConversationContactTypeFilter>('all');
+  const [mentionsOnly, setMentionsOnly] = useState(false);
   /** Filter by the date range of the last message (⋮ menu), used together with every other filter. */
   const [dateRange, setDateRange] = useState<ConversationDateRange | null>(null);
   // "Có ghi chú" (Has notes), optionally by when the notes were written; the DB filters it (crm_notes)
@@ -278,9 +283,10 @@ export default function ConversationList() {
     window.addEventListener('ui:noteChanged', onNoteChanged);
     return () => window.removeEventListener('ui:noteChanged', onNoteChanged);
   }, [notesFilter]);
-  const [customRangeOpen, setCustomRangeOpen] = useState(false);
-  const [customFrom, setCustomFrom] = useState('');
-  const [customTo, setCustomTo] = useState('');
+  // "Có lịch hẹn" (Has appointments): only shown when the user can view the ERP calendar
+  const { calendar: canViewCalendar } = useQuickErpAccess();
+  const [appointmentsFilter, setAppointmentsFilter] = useState<ConversationAppointmentsFilter | null>(null);
+  const appointmentsKey = appointmentsFilterKey(appointmentsFilter);
   const [channelFilter, setChannelFilter] = useState<Channel | 'all'>('all');
   const [filterLabelIds, setFilterLabelIds] = useState<number[]>([]);
   const [filterLabelSource, setFilterLabelSource] = useState<LabelSource>('local');
@@ -433,8 +439,10 @@ export default function ConversationList() {
   // archived or brand-new conversation shows up without switching tabs.
   const othersSnapshotKey = mergedInboxMode ? allOthers : allOthers[activeAccountId || ''];
   useEffect(() => {
+    const activeAppointments = canViewCalendar ? appointmentsFilter : null;
     const hasFilter = channelFilter !== 'all' || !!search || filter === 'unread' || filter === 'others'
-      || filter === 'unreplied' || !!dateRange || !!notesFilter;
+      || filter === 'unreplied' || contactTypeFilter !== 'all' || mentionsOnly || !!dateRange || !!notesFilter
+      || !!activeAppointments;
     if (!hasFilter) { setDbFilteredContacts(null); return; }
 
     let cancelled = false;
@@ -444,11 +452,14 @@ export default function ConversationList() {
       unreadOnly: filter === 'unread' ? true : undefined,
       othersOnly: filter === 'others' ? true : undefined,
       excludeOthers: filter !== 'others' ? true : undefined,
+      contactType: contactTypeFilter !== 'all' ? contactTypeFilter : undefined,
       // Unreplied: a 1:1 conversation whose latest real message is from the other person (shared/chat/replyState, computed in the DB)
       unrepliedOnly: filter === 'unreplied' ? true : undefined,
+      mentionsOnly: mentionsOnly ? true : undefined,
       fromTs: dateRange?.fromTs,
       toTs: dateRange?.toTs,
       ...notesFilterQuery(notesFilter),
+      ...appointmentsFilterQuery(activeAppointments),
     };
 
     // DataAccessor: Boss / standalone reads this machine's DB (IPC), employees read Boss's DB (REST). Previously it called IPC directly, so
@@ -485,7 +496,7 @@ export default function ConversationList() {
     }
 
     return () => { cancelled = true; };
-  }, [activeAccountId, mergedInboxMode, mergedInboxAccounts.join(','), channelFilter, search, filter, othersSnapshotKey, dateRange?.fromTs, dateRange?.toTs, notesKey, notesVersion]);
+  }, [activeAccountId, mergedInboxMode, mergedInboxAccounts.join(','), channelFilter, search, filter, contactTypeFilter, mentionsOnly, othersSnapshotKey, dateRange?.fromTs, dateRange?.toTs, notesKey, notesVersion, appointmentsKey, canViewCalendar]);
 
   // A filtered DB query is a snapshot. Selection immediately clears unread in
   // the Zustand store, so overlay the live item before rendering; otherwise a
@@ -1070,7 +1081,8 @@ export default function ConversationList() {
       if (ctxMenu && ctxRef.current && !ctxRef.current.contains(e.target as Node)) {
         setCtxMenu(null); setLabelPickerId(null); setMuteSubmenuId(null);
       }
-      if (moreMenuOpen && moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+      // The calendar of a date filter opens on top of the menu
+      if (moreMenuOpen && moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node) && !isInLayerAbove(e.target, moreMenuRef.current)) {
         setMoreMenuOpen(false);
       }
     };
@@ -1189,15 +1201,26 @@ export default function ConversationList() {
 
   // "Tất cả" (All) = the full list: lit only when no filter is applied; click to clear all filters (tab, label, ⋮ menu: Other / Unreplied /
   // date range / channel) and exit viewing hidden conversations. Previously it only changed the tab: date range / channel filters were kept.
-  const listFilterState = { filter, dateRange, notes: notesFilter, channel: channelFilter, hiddenView: !!hiddenViewContacts };
+  const listFilterState = {
+    filter,
+    contactType: contactTypeFilter,
+    mentionsOnly,
+    dateRange,
+    notes: notesFilter,
+    appointments: canViewCalendar ? appointmentsFilter : null,
+    channel: channelFilter,
+    hiddenView: !!hiddenViewContacts,
+  };
   const listFiltered = isConversationListFiltered(listFilterState);
   const menuFilters = activeMenuFilters(listFilterState);
   const showAllConversations = useCallback(() => {
     setFilter('all');
+    setContactTypeFilter('all');
+    setMentionsOnly(false);
     setFilterLabelIds([]);
     setDateRange(null);
-    setCustomRangeOpen(false);
     setNotesFilter(null);
+    setAppointmentsFilter(null);
     setChannelFilter('all');
     setFilterDropdownOpen(false);
     setMoreMenuOpen(false);
@@ -2867,7 +2890,7 @@ export default function ConversationList() {
         {/* Labels tab (Local + Zalo) */}
         <div className="flex-1 relative" ref={filterRef}>
           <TabBtn
-            label={tr('Nhãn')}
+            label={trc('tên mục', 'Nhãn')}
             active={filter === 'label'}
             onClick={() => {
               setMoreMenuOpen(false);
@@ -2960,154 +2983,45 @@ export default function ConversationList() {
 
           {/* z-50: the menu floats above the chat frame on the right, including the channel post comments (z-30 overlay) */}
           {moreMenuOpen && (
-            <div ref={moreMenuMotionRef} className={cn('absolute top-full left-0 z-50 mt-1 min-w-[13.125rem] origin-top-left', FILTER_MENU_PANEL)}>
-              {/* Other (archived) at the top: click again while viewing = back to the main list */}
-              <button
-                onClick={() => {
-                  setFilter(prev => toggleMenuFilter(prev, 'others'));
-                  setFilterLabelIds([]);
-                  setMoreMenuOpen(false);
-                }}
-                title={filter === 'others' ? tr('Bấm để về danh sách chính') : undefined}
-                className={cn(FILTER_MENU_ROW, filter === 'others' && FILTER_MENU_ROW_ON)}
-              >
-                <span><BoxIcon className="w-4 h-4" /></span>
-                <span>{tr('Khác (lưu trữ)')}</span>
-                {othersCount > 0 && <span className={FILTER_MENU_COUNT}>{othersCount}</span>}
-                {filter === 'others' && <CheckIcon className={FILTER_MENU_CHECK} />}
-                <div className="relative group pr-2">
-                  <span className="w-4 h-4 rounded-full border border-border-strong text-muted-foreground hover:border-gray-300 hover:text-foreground/80 flex items-center justify-center text-xs cursor-default select-none transition-colors">
-                    ?
-                  </span>
-                    <div className="absolute right-0 top-full mb-1 w-64 bg-popover border border-input rounded-lg shadow-xl p-3 text-13 text-foreground/80 leading-relaxed z-[60] hidden group-hover:block pointer-events-none">
-                      <p>{trx('Nơi <0>lưu trữ</0> hội thoại không quan trọng: có tin mới vẫn nhận nhưng <1>không phát âm thanh</1>, <2>không hiện thông báo</2> và không tính vào số chưa đọc. Hội thoại Telegram đã lưu trữ (Archived) cũng nằm ở đây.', { 0: <span className="font-medium text-foreground" />, 1: <span className="text-yellow-400 font-medium" />, 2: <span className="text-yellow-400 font-medium" /> })}</p>
-                    </div>
-                </div>
-              </button>
-
-              {/* Unreplied: a 1:1 conversation whose latest real message is from the other person (both read and unread count) */}
-              <button
-                onClick={() => {
-                  setFilter(prev => toggleMenuFilter(prev, 'unreplied'));
-                  setFilterLabelIds([]);
-                  setMoreMenuOpen(false);
-                }}
-                className={cn(FILTER_MENU_ROW, filter === 'unreplied' && FILTER_MENU_ROW_ON)}
-                title={tr('Hội thoại 1:1 mà tin nhắn cuối là của khách — đã đọc hay chưa đều tính')}
-              >
-                <span><ChatIcon className="w-4 h-4" /></span>
-                <span>{tr('Chưa trả lời')}</span>
-                {filter === 'unreplied' && <CheckIcon className={FILTER_MENU_CHECK} />}
-              </button>
-
-              {/* By the date range of the last message: one item, opens the From / To boxes (used together with every other filter) */}
-              <div className={cn('flex items-center rounded-lg', dateRange && FILTER_MENU_ROW_ON)}>
-                <button
-                  onClick={() => {
-                    if (!customRangeOpen) {
-                      const today = toDateInputValue(Date.now());
-                      setCustomFrom(dateRange ? toDateInputValue(dateRange.fromTs) : today);
-                      setCustomTo(dateRange ? toDateInputValue(dateRange.toTs) : today);
-                    }
-                    setCustomRangeOpen(open => !open);
-                  }}
-                  className={cn(FILTER_MENU_ROW, 'flex-1')}
-                >
-                  <span><CalendarIcon className="w-4 h-4" /></span>
-                  <span className="truncate">{dateRange ? tr('Khoảng ngày: {{label}}', { label: dateRange.label }) : tr('Theo khoảng ngày…')}</span>
-                  {dateRange && <CheckIcon className={FILTER_MENU_CHECK} />}
-                </button>
-                {dateRange && (
-                  <button
-                    type="button"
-                    onClick={() => { setDateRange(null); setCustomRangeOpen(false); }}
-                    title={tr('Bỏ lọc ngày')}
-                    aria-label={tr('Bỏ lọc ngày')}
-                    className="flex items-center self-stretch rounded-lg px-2 text-muted-foreground hover:bg-muted hover:text-foreground"
-                  >
-                    <CloseIcon className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-              {customRangeOpen && (
-                <div className="px-3 pb-2 pt-1 space-y-1.5">
-                  <label className={cn('flex items-center gap-2', FILTER_MENU_CAPTION)}>
-                    <span className="w-10 flex-shrink-0">{tr('Từ')}</span>
-                    <DateInput controlSize="sm" value={customFrom} max={customTo || undefined} onChange={(e) => setCustomFrom(e.target.value)}
-                      className="flex-1 min-w-0 px-2" />
-                  </label>
-                  <label className={cn('flex items-center gap-2', FILTER_MENU_CAPTION)}>
-                    <span className="w-10 flex-shrink-0">{tr('Đến')}</span>
-                    <DateInput controlSize="sm" value={customTo} min={customFrom || undefined} onChange={(e) => setCustomTo(e.target.value)}
-                      className="flex-1 min-w-0 px-2" />
-                  </label>
-                  <div className="flex justify-end">
-                    <Button
-                      variant="link"
-                      size="sm"
-                      disabled={!customFrom && !customTo}
-                      onClick={() => {
-                        const range = customDateRange(customFrom, customTo);
-                        if (!range) return;
-                        setDateRange(range);
-                        setCustomRangeOpen(false);
-                        setMoreMenuOpen(false);
-                      }}
-                    >
-                      {tr('Áp dụng')}
-                    </Button>
-                  </div>
-                </div>
+            <div
+              ref={moreMenuMotionRef}
+              className={cn(
+                'absolute top-full left-0 z-50 mt-1 w-[19rem] max-w-[calc(100vw-1rem)] max-h-[calc(100vh-6rem)] overflow-y-auto origin-top-left',
+                FILTER_MENU_PANEL,
               )}
-
-              {/* Has notes: conversations with a note saved in Deplao, optionally by when the notes were written */}
-              <NotesFilterMenuItem value={notesFilter} onChange={setNotesFilter} onDone={() => setMoreMenuOpen(false)} />
-
-              {/* Marked messages (like Zalo) */}
-              <button
-                onClick={() => { setStarredPanelOpen(true); setMoreMenuOpen(false); }}
-                className={FILTER_MENU_ROW}
-              >
-                <span className="text-yellow-500"><StarIcon className="w-4 h-4" /></span>
-                <span>{tr('Tin đánh dấu')}</span>
-                {starredCount > 0 && <span className={FILTER_MENU_COUNT}>{starredCount}</span>}
-              </button>
-
-              {/* Auto */}
-              <div className={FILTER_MENU_GROUP}>
-                <div role="presentation" className={FILTER_MENU_TITLE}>{tr('Tự động')}</div>
-                <button
-                  onClick={() => { setAutoReadOpen(true); setMoreMenuOpen(false); }}
-                  className={FILTER_MENU_ROW}
-                >
-                  <span><CheckCircleIcon className="w-4 h-4" /></span>
-                  <span>{tr('Tự động đánh dấu đã đọc')}</span>
-                  {autoReadProgress && <span className="ml-auto text-xs tabular-nums text-primary" title={tr('Đang chạy')}>{autoReadProgress}</span>}
-                </button>
-                <button
-                  onClick={() => { setBulkRepliedOpen(true); setMoreMenuOpen(false); }}
-                  className={FILTER_MENU_ROW}
-                >
-                  <span><ChatIcon className="w-4 h-4" /></span>
-                  <span>{tr('Đánh dấu đã trả lời hàng loạt')}</span>
-                </button>
-              </div>
-
-              {/* Channel filter submenu */}
-              <div className={FILTER_MENU_GROUP}>
-                <div role="presentation" className={FILTER_MENU_TITLE}>{tr('Kênh')}</div>
-                {(['all', ...getAvailableChannels()] as Array<Channel | 'all'>).map(ch => (
-                  <button
-                    key={ch}
-                    onClick={() => { setChannelFilter(ch as any); setMoreMenuOpen(false); }}
-                    className={cn(FILTER_MENU_ROW, channelFilter === ch && FILTER_MENU_ROW_ON)}
-                  >
-                    <span>{ch === 'all' ? <GlobeIcon className="w-4 h-4" /> : <ChannelBadge channel={ch as Channel} size="sm" />}</span>
-                    <span>{ch === 'all' ? tr('Tất cả kênh') : getChannelLabel(ch as Channel)}</span>
-                    {channelFilter === ch && <CheckIcon className={FILTER_MENU_CHECK} />}
-                  </button>
-                ))}
-              </div>
+            >
+              <ConversationMoreMenu
+                filter={filter}
+                onToggleFilter={(kind) => {
+                  setFilter(prev => toggleMenuFilter(prev, kind));
+                  setFilterLabelIds([]);
+                }}
+                othersCount={othersCount}
+                contactType={contactTypeFilter}
+                onContactTypeChange={setContactTypeFilter}
+                mentionsOnly={mentionsOnly}
+                onToggleMentionsOnly={() => setMentionsOnly((v) => !v)}
+                dateRange={dateRange}
+                onDateRangeChange={setDateRange}
+                notesFilter={notesFilter}
+                onNotesFilterChange={setNotesFilter}
+                appointmentsFilter={appointmentsFilter}
+                onAppointmentsFilterChange={setAppointmentsFilter}
+                canViewCalendar={canViewCalendar}
+                starredCount={starredCount}
+                onOpenStarred={() => setStarredPanelOpen(true)}
+                autoReadProgress={autoReadProgress}
+                onOpenAutoRead={() => setAutoReadOpen(true)}
+                onOpenBulkReplied={() => setBulkRepliedOpen(true)}
+                channelFilter={channelFilter}
+                onChannelFilterChange={setChannelFilter}
+                accountChannels={
+                  mergedInboxMode
+                    ? mergedInboxAccounts.map((id) => (accountOf(id)?.channel || CHANNEL.ZALO) as Channel)
+                    : [(activeAccountObj?.channel || CHANNEL.ZALO) as Channel]
+                }
+                onClose={() => setMoreMenuOpen(false)}
+              />
             </div>
           )}
         </div>
@@ -3137,10 +3051,28 @@ export default function ConversationList() {
               </button>
             </span>
           )}
+          {contactTypeFilter !== 'all' && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 text-primary px-2 py-0.5">
+              {contactTypeFilter === 'group' ? <UsersIcon className="w-3 h-3" /> : <UserIcon className="w-3 h-3" />}
+              {contactTypeFilter === 'group' ? trc('tên mục', 'Nhóm') : tr('Cá nhân')}
+              <button type="button" onClick={() => setContactTypeFilter('all')} title={tr('Bỏ lọc')} aria-label={tr('Bỏ lọc loại hội thoại')} className="hover:opacity-70">
+                <CloseIcon className="w-3 h-3" />
+              </button>
+            </span>
+          )}
           {filter === 'unreplied' && (
             <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 text-primary px-2 py-0.5">
               {tr('Chưa trả lời')}
               <button type="button" onClick={() => setFilter('all')} title={tr('Bỏ lọc')} aria-label={tr('Bỏ lọc Chưa trả lời')} className="hover:opacity-70">
+                <CloseIcon className="w-3 h-3" />
+              </button>
+            </span>
+          )}
+          {mentionsOnly && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 text-primary px-2 py-0.5">
+              <AtSignIcon className="w-3 h-3" />
+              {tr('Nhắc đến tôi')}
+              <button type="button" onClick={() => setMentionsOnly(false)} title={tr('Bỏ lọc')} aria-label={tr('Bỏ lọc Nhắc đến tôi')} className="hover:opacity-70">
                 <CloseIcon className="w-3 h-3" />
               </button>
             </span>
@@ -3159,6 +3091,15 @@ export default function ConversationList() {
               <FileTextIcon className="w-3 h-3" />
               {notesFilterLabel(notesFilter)}
               <button type="button" onClick={() => setNotesFilter(null)} title={tr('Bỏ lọc ghi chú')} aria-label={tr('Bỏ lọc ghi chú')} className="hover:opacity-70">
+                <CloseIcon className="w-3 h-3" />
+              </button>
+            </span>
+          )}
+          {canViewCalendar && appointmentsFilter && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 text-primary px-2 py-0.5">
+              <CalendarClockIcon className="w-3 h-3" />
+              {appointmentsFilterLabel(appointmentsFilter)}
+              <button type="button" onClick={() => setAppointmentsFilter(null)} title={tr('Bỏ lọc lịch hẹn')} aria-label={tr('Bỏ lọc lịch hẹn')} className="hover:opacity-70">
                 <CloseIcon className="w-3 h-3" />
               </button>
             </span>
@@ -3499,12 +3440,19 @@ export default function ConversationList() {
                     {/* A left group's unread count is frozen from when the account was in it. */}
                     {!membershipNotice && contact.unread_count > 0
                       ? <span className="bg-primary text-primary-foreground text-10 font-medium leading-none tabular-nums rounded-full h-[1.125rem] min-w-[1.125rem] px-1.5 inline-flex items-center justify-center">{contact.unread_count > 99 ? '99+' : contact.unread_count}</span>
-                      : contact.is_replied === 1
-                        ? (
-                          /* Double-checkmark icon for "đã trả lời" (replied) */
-                          <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-blue-400"><polyline points="9 17 4 12 9 7"></polyline><path d="M20 18v-2a4 4 0 0 0-4-4H4"></path></svg>
-                        )
-                        : null
+                      : (
+                        <ConversationLastStatus
+                          accountId={contactZaloId}
+                          contactId={contact.contact_id}
+                          channel={isMyDocs ? null : (contact.channel || contactAccount?.channel)}
+                          peerType={contact.telegram_peer_type}
+                          isReplied={contact.is_replied}
+                          lastOutgoing={contact.last_outgoing}
+                          peerDeliveredTs={contact.peer_delivered_ts}
+                          peerReadTs={contact.peer_read_ts}
+                          peerReadMaxId={contact.peer_read_max_id}
+                        />
+                      )
                     }
                   </div>
                 </div>
@@ -3907,7 +3855,7 @@ function InlineLabelPickerPopup({ contactId, x, y, labels, onAssign, onClose, on
       className="fixed z-[200] bg-card border border-border rounded-xl shadow-2xl min-w-[11.5625rem]"
       style={{ top: Math.max(8, top), left: Math.max(8, left) }}
     >
-      <p className="text-11 text-muted-foreground px-3 pt-1.5 pb-1 font-medium uppercase tracking-wide">{tr('Nhãn')}</p>
+      <p className="text-11 text-muted-foreground px-3 pt-1.5 pb-1 font-medium uppercase tracking-wide">{trc('tên mục', 'Nhãn')}</p>
       <LabelPicker
         labels={labels}
         activeThreadId={contactId}

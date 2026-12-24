@@ -1,6 +1,6 @@
 /**
- * LocalAiSuggestion: offers the app "Trợ lý AI trên máy" as a way to run Deplao's AI on the ChatGPT / Claude plan the
- * user already pays for. The card walks through install -> turn on -> set up, and disappears once an assistant uses the app.
+ * LocalAiSuggestion: offers the app "Trợ lý AI trên máy" as a way to run Deplao's AI on the ChatGPT / Claude /
+ * Google plan the user already has. The card walks through install -> turn on -> set up, and disappears once an assistant uses the app.
  * The install itself is the store flow (StoreInstallHost must be mounted by the page).
  */
 import React, { useCallback, useEffect, useState } from 'react';
@@ -110,9 +110,9 @@ export default function LocalAiSuggestion({ assistants }: { assistants: readonly
       <div className="flex items-start gap-4">
         <PluginAvatar id={LOCAL_AI_PLUGIN_ID} name={tr('Trợ lý AI trên máy')} icon={icon} size={44} rounded={12} />
         <div className="flex-1 min-w-0">
-          <h2 className="text-sm font-semibold text-foreground">{tr('Dùng gói ChatGPT hoặc Claude bạn đã có')}</h2>
+          <h2 className="text-sm font-semibold text-foreground">{tr('Dùng gói ChatGPT, Claude hoặc Google bạn đã có')}</h2>
           <p className="text-13 text-muted-foreground mt-1">
-            {tr('Cài ứng dụng Trợ lý AI trên máy: trợ lý chạy bằng gói ChatGPT Plus, Pro hoặc Claude Code trên máy này, không cần API key, không trả tiền theo token.')}
+            {tr('Cài ứng dụng Trợ lý AI trên máy: trợ lý chạy bằng gói ChatGPT Plus / Pro, Claude Code hoặc Google Antigravity trên máy này, không cần API key, không trả tiền theo token.')}
           </p>
           <div className="flex flex-wrap items-center gap-2 mt-3">
             <Button size="sm" loading={busy} onClick={() => void run()}>{localAiActionLabel(state, percent)}</Button>

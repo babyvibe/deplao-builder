@@ -1,7 +1,8 @@
 /**
- * Forwards messages (chat window, "Lưu vào My Documents"): re-sends each source message to the target conversation by type:
- * a Zalo photo album is sent in one batch, Zalo videos / voice messages / contact cards / links / stickers are re-sent as the same type, other media is sent from the local file
- * on the machine (downloaded first if missing), Telegram / Facebook still use native forwarding. Split out of ChatWindow (behaviour unchanged).
+ * Forwards messages (chat window, "Lưu vào My Documents"). Telegram to a chat of the same account goes through Telegram's own forward
+ * (telegramForward.ts: "Chuyển tiếp từ …"); everything else re-sends each source message to the target conversation by type:
+ * a photo album is sent in one batch, Zalo videos / voice messages / contact cards / links / stickers are re-sent as the same type, other
+ * media is sent from the local file on the machine (downloaded first if missing), Facebook media without a local file uses Facebook's forward.
  *
  * WhatsApp / Instagram: a WhatsApp message to a chat of the same WhatsApp account uses WhatsApp's own forward; otherwise media is
  * downloaded through the channel (waIpc / igIpc downloadMedia) and re-sent, every photo / video of an Instagram message included.
@@ -20,7 +21,11 @@ import {
   getZaloStickerId, getZaloVideoInfo, getZaloVoiceUrl, instagramMediaAttachments, parseAttachmentList,
   type ForwardKind, type ForwardTextOptions, type ZaloTextStyle,
 } from '@/lib/chat/forward/forwardSupport';
+import { forwardThroughTelegram, planForwardRuns, unitsToSendAsNew } from '@/lib/chat/forward/telegramForward';
+import { forwardFileType } from '../../../../shared/chat/forwardFileType';
 import { tr } from '../../../../shared/i18n';
+
+export { forwardFileType };
 
 type ForwardTarget = { threadId: string; threadType: number };
 
@@ -470,36 +475,6 @@ async function sendZaloStructuredForward(
   }
 }
 
-/** fileType for the target adapter. WhatsApp and Instagram take only some formats as voice / GIF / sticker; others go as audio / image / file. */
-export function forwardFileType(kind: ForwardKind, filePath: string, channel?: string, msgType?: string): string {
-  const ext = (String(filePath || '').match(/\.([a-z0-9]+)$/i)?.[1] || '').toLowerCase();
-  const isImageFile = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'heic'].includes(ext);
-  const fileType = kind === 'image' ? 'image'
-    : kind === 'video' ? (msgType === 'video_note' ? 'video_note' : 'video')
-      : kind === 'voice' ? 'voice'
-        : kind === 'sticker' ? 'sticker'
-          : kind === 'animation' || kind === 'gif' ? 'animation'
-            : 'file';
-  if (isWhatsApp(channel)) {
-    // WhatsApp labels a voice note as ogg / opus and a GIF as mp4 video: other formats would not play
-    if (fileType === 'voice') return ext === 'ogg' || ext === 'opus' ? 'voice' : 'audio';
-    if (fileType === 'animation') return ext === 'mp4' ? 'animation' : isImageFile ? 'image' : 'file';
-    if (fileType === 'sticker') return ext === 'webp' ? 'sticker' : isImageFile ? 'image' : 'file';
-    if (fileType === 'image' && !isImageFile) return 'file';
-    return fileType;
-  }
-  if (isInstagram(channel)) {
-    if (fileType === 'voice') {
-      if (ext === 'm4a') return 'voice';
-      if (['mp3', 'aac', 'wav'].includes(ext)) return 'audio';
-      throw new Error(tr('Instagram chỉ nhận tin thoại dạng m4a'));
-    }
-    if (fileType === 'animation') return ext === 'gif' ? 'gif' : ['mp4', 'mov', 'webm'].includes(ext) ? 'video' : 'image';
-    if (fileType === 'sticker') return ext === 'png' || ext === 'webp' ? 'sticker' : 'image';
-  }
-  return fileType;
-}
-
 /** Sends one file to the target (no caption): Zalo gets a playable video / voice message, a photo as a photo, the rest as a file. */
 async function sendForwardFile(
   auth: any, msg: any, kind: ForwardKind, localPath: string, target: ForwardTarget,
@@ -673,7 +648,7 @@ export async function sendOneForward(
     return;
   }
 
-  // No local file: Facebook / Telegram still use native forward on the source account itself.
+  // No local file: Facebook forwards the message itself on the source account (Telegram was asked first in runForwardJob).
   const canUseNativeForward = !sourceAccountId || sourceAccountId === accountId;
   if (!toZalo && canUseNativeForward && msg.msg_id && accountId) {
     const sourceThreadId = msg.thread_id || msg.chat_id;
@@ -696,7 +671,7 @@ export interface ForwardJobContext {
   /** msg_id of the first photo → every message of the album (album batch send) */
   albums: Record<string, any[]>;
   accounts: Array<{ zalo_id: string; channel?: string } & Record<string, any>>;
-  /** The account currently open (native Telegram / Facebook forwarding only works on the source account itself) */
+  /** The account currently open (Telegram / Facebook only forward on the source account itself) */
   sourceAccountId?: string | null;
   notify: (message: string, type?: 'success' | 'error' | 'info' | 'warning') => void;
 }
@@ -712,8 +687,9 @@ export const DEFAULT_FORWARD_LABELS: ForwardJobLabels = {
 };
 
 /**
- * Sends the messages to each recipient (forward / Save to My Documents): an album in one batch, everything else one message at a time;
- * the text composed with them (if any) is one new message at the end. Runs in the background, does not block the UI.
+ * Sends the messages to each recipient (forward / Save to My Documents): through Telegram's own forward when the account stays the same,
+ * otherwise an album in one batch and everything else one message at a time. The text composed with them (if any) is one new message at
+ * the end. Runs in the background, does not block the UI.
  */
 export function runForwardJob(
   messages: any[],
@@ -729,6 +705,8 @@ export function runForwardJob(
     let counter = 0;
     let failCount = 0;
     let firstFailure = '';
+    // Messages Telegram could not forward any more, sent as new ones (without "Chuyển tiếp từ …")
+    let sentAsNew = 0;
     const companionText = composeText.trim();
     for (const target of targets) {
       let forwardedAny = false;
@@ -743,65 +721,97 @@ export function runForwardJob(
       const targetAuth = isNonZalo(targetChannel)
         ? { cookies: '', imei: '', userAgent: '' }
         : buildZaloAuth(targetAccount);
-      // Telegram: adjacent photos become ONE album (per target channel, the same list may go to several channels)
-      const units = mergeForwardPhotoUnits(baseUnits, targetChannel);
-
-      for (const unit of units) {
-        // All-photo album (downloaded first if missing) → sent in one batch so the recipient also sees an album.
-        const albumPaths = await prepareForwardAlbum(unit, targetChannel);
-        if (albumPaths) {
-          let albumDone = true;
-          try {
-            await sendForwardAlbum(
-              targetAuth,
-              unit,
-              albumPaths,
-              { threadId: target.threadId, threadType: target.threadType },
-              targetChannel,
-              target.accountId,
-            );
-            forwardedAny = true;
-          } catch (e: any) {
-            if (FORWARD_ALBUM_PRECHECK_ERROR_RE.test(e?.message || '')) {
-              // File check failed before upload → nothing sent yet → send each photo below
-              albumDone = false;
-              console.warn(`[Forward] Album first=${unit[0].msg_id} → gửi từng ảnh:`, e.message);
-            } else {
-              // Error while sending: do not resend each photo (part may already have been sent → duplicates)
-              failCount += unit.length;
-              firstFailure ||= e?.message || tr('Không rõ lỗi');
-              console.warn(`[Forward] Failed album first=${unit[0].msg_id} (${unit.length} ảnh) target=${target.threadId}:`, e.message);
+      const sendAsNew = async (units: any[][]) => {
+        // Telegram: adjacent photos become ONE album (per target channel, the same list may go to several channels)
+        for (const unit of mergeForwardPhotoUnits(units, targetChannel)) {
+          // All-photo album (downloaded first if missing) → sent in one batch so the recipient also sees an album.
+          const albumPaths = await prepareForwardAlbum(unit, targetChannel);
+          if (albumPaths) {
+            let albumDone = true;
+            try {
+              await sendForwardAlbum(
+                targetAuth,
+                unit,
+                albumPaths,
+                { threadId: target.threadId, threadType: target.threadType },
+                targetChannel,
+                target.accountId,
+              );
+              forwardedAny = true;
+            } catch (e: any) {
+              if (FORWARD_ALBUM_PRECHECK_ERROR_RE.test(e?.message || '')) {
+                // File check failed before upload → nothing sent yet → send each photo below
+                albumDone = false;
+                console.warn(`[Forward] Album first=${unit[0].msg_id} → gửi từng ảnh:`, e.message);
+              } else {
+                // Error while sending: do not resend each photo (part may already have been sent → duplicates)
+                failCount += unit.length;
+                firstFailure ||= e?.message || tr('Không rõ lỗi');
+                console.warn(`[Forward] Failed album first=${unit[0].msg_id} (${unit.length} ảnh) target=${target.threadId}:`, e.message);
+              }
+            }
+            if (albumDone) {
+              counter += unit.length;
+              if (total > 1) {
+                ctx.notify(labels.progress(counter, total), 'info');
+              }
+              continue;
             }
           }
-          if (albumDone) {
-            counter += unit.length;
+
+          for (const msg of unit) {
+            counter++;
+            try {
+              await sendOneForward(
+                targetAuth,
+                msg,
+                { threadId: target.threadId, threadType: target.threadType },
+                targetChannel,
+                target.accountId,
+                ctx.sourceAccountId || undefined,
+              );
+              forwardedAny = true;
+            } catch (e: any) {
+              failCount++;
+              firstFailure ||= e?.message || tr('Không rõ lỗi');
+              console.warn(`[Forward] Failed msg=${msg.msg_id} target=${target.threadId}:`, e.message);
+            }
             if (total > 1) {
               ctx.notify(labels.progress(counter, total), 'info');
             }
-            continue;
           }
         }
+      };
 
-        for (const msg of unit) {
-          counter++;
-          try {
-            await sendOneForward(
-              targetAuth,
-              msg,
-              { threadId: target.threadId, threadType: target.threadType },
-              targetChannel,
-              target.accountId,
-              ctx.sourceAccountId || undefined,
-            );
-            forwardedAny = true;
-          } catch (e: any) {
-            failCount++;
-            firstFailure ||= e?.message || tr('Không rõ lỗi');
-            console.warn(`[Forward] Failed msg=${msg.msg_id} target=${target.threadId}:`, e.message);
+      const runs = planForwardRuns(baseUnits, { accountId: target.accountId, channel: targetChannel }, ctx.sourceAccountId);
+      while (runs.length > 0) {
+        const run = runs.shift()!;
+        if (!run.telegramSource) {
+          await sendAsNew(run.units);
+          continue;
+        }
+        const size = run.units.flat().length;
+        const result = await forwardThroughTelegram(run, { ...target, channel: targetChannel });
+        if (!result.success && result.tryOneByOne && run.units.length > 1) {
+          runs.unshift(...run.units.map((unit) => ({ units: [unit], telegramSource: run.telegramSource })));
+          continue;
+        }
+        const left = unitsToSendAsNew(run, result);
+        const leftSize = left.flat().length;
+        if (result.success) {
+          forwardedAny = true;
+        } else {
+          console.warn(`[Forward] Telegram không chuyển tiếp ${size} tin target=${target.threadId}:`, result.error);
+          if (!leftSize) {
+            failCount += size;
+            firstFailure ||= result.error || tr('Không chuyển tiếp được tin nhắn Telegram');
           }
-          if (total > 1) {
-            ctx.notify(labels.progress(counter, total), 'info');
-          }
+        }
+        counter += size - leftSize;
+        if (total > 1 && size > leftSize) ctx.notify(labels.progress(counter, total), 'info');
+        if (leftSize) {
+          sentAsNew += leftSize;
+          await sendAsNew(left);
         }
       }
 
@@ -822,7 +832,9 @@ export function runForwardJob(
       }
     }
     if (failCount === 0) {
-      ctx.notify(labels.done, 'success');
+      ctx.notify(sentAsNew
+        ? tr('{{done}}. {{count}} tin gửi lại dạng tin mới vì Telegram không cho chuyển tiếp tin gốc', { done: labels.done, count: sentAsNew })
+        : labels.done, 'success');
     } else {
       ctx.notify(tr('{{done}} ({{failCount}} lỗi): {{firstFailure}}', { done: labels.done, failCount, firstFailure }), 'error');
     }

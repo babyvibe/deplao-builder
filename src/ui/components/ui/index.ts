@@ -19,6 +19,7 @@ export * from './label';
 export * from './empty-state';
 export * from './dialog';
 export * from './dropdown-menu';
+export { isInLayerAbove } from './layers';
 export * from './tabs';
 export * from './tooltip';
 export { default as SearchSelect } from './search-select';

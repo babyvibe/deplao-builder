@@ -665,7 +665,7 @@ export function Notice({ tone = 'info', title, children, action, className }: {
         {title != null && <p className="text-sm font-semibold text-foreground">{title}</p>}
         {children}
       </div>
-      {action != null && <div className="flex flex-shrink-0 flex-wrap items-center gap-2 self-center">{action}</div>}
+      {action != null && <div className="flex max-w-full flex-shrink-0 flex-wrap items-center gap-2 self-center">{action}</div>}
     </div>
   );
 }

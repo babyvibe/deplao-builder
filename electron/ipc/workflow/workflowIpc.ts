@@ -33,7 +33,9 @@ function isEmployeeMode(): boolean {
 /** Helper: row → Workflow shape (pageIds array) */
 import { normalizeChannel } from '../../../src/configs/channels/channelConfig';
 import { tr } from '../../../src/shared/i18n';
-const normalizeWorkflowChannel = (channel?: string): WorkflowChannel => normalizeChannel(channel) as WorkflowChannel;
+// Old rows may say 'telegram': personal Telegram, like in WorkflowEngineService
+const normalizeWorkflowChannel = (channel?: string): WorkflowChannel =>
+    (channel === 'telegram' ? 'telegram_user' : normalizeChannel(channel)) as WorkflowChannel;
 
 function rowToWorkflow(r: any): Workflow {
     const pageIdsRaw: string = r.page_ids || r.page_id || '';
@@ -91,6 +93,38 @@ function ensureWebhookToken(nodes: any[]): string | null {
     hookNode.config.webhookToken = generateWebhookToken();
   }
   return hookNode.config.webhookToken;
+}
+
+/** Channel of an active account, '' = no such account. */
+function accountChannel(zaloId: string): WorkflowChannel | '' {
+    const account = DatabaseService.getInstance().getAccounts().find(a => a.zalo_id === zaloId);
+    return account ? normalizeWorkflowChannel(account.channel) : '';
+}
+
+/**
+ * Null = the account can take a copy of a workflow of `channel`. A copy keeps the channel and the steps of its source, and the
+ * engine skips events of another channel: on an account of another channel the copy would never run, without any error.
+ */
+function cloneTargetRefusal(channel: WorkflowChannel, targetZaloId: string): { success: false; error: string; code?: string } | null {
+    const target = accountChannel(targetZaloId);
+    if (!target) return { success: false, error: tr('Không tìm thấy tài khoản') };
+    // The API answers this code with 422 CHANNEL_UNSUPPORTED
+    return target === channel ? null : { success: false, error: tr('Chỉ nhân bản được sang tài khoản cùng kênh'), code: 'OTHER_CHANNEL' };
+}
+
+/** One copy on the target account, switched off, with its own webhook link: of two workflows with one link only the first runs. */
+function cloneWorkflowTo(id: string, targetZaloId: string): string | null {
+    const db = DatabaseService.getInstance();
+    const newId = db.cloneWorkflow(id, targetZaloId);
+    const row = newId ? db.getWorkflowById(newId) : null;
+    if (!newId || !row) return null;
+    const copy = rowToWorkflow(row);
+    const hookNode = copy.nodes.find(n => n.type === 'trigger.webhook');
+    if (hookNode) {
+        hookNode.config = { ...hookNode.config, webhookToken: generateWebhookToken() };
+        db.saveWorkflow(copy);
+    }
+    return newId;
 }
 
 /** Base address of the workflow webhook: the gateway knows both the automatic Cloudflare tunnel (shared tunnel) and the own tunnel on port 9889. */
@@ -291,21 +325,13 @@ export function registerWorkflowIpc(): void {
             const row = DatabaseService.getInstance().getWorkflowById(id);
             if (!row) return { success: false, error: tr('Không tìm thấy workflow gốc') };
             const wf = rowToWorkflow(row);
-            // Any channel of the Channel list can be cloned (the target account must be of the same channel, see the UI)
             if (!isWorkflowChannel(wf.channel)) {
                 return { success: false, error: tr('Kênh của workflow không hợp lệ') };
             }
-            const newId = DatabaseService.getInstance().cloneWorkflow(id, targetZaloId);
+            const refusal = cloneTargetRefusal(wf.channel, targetZaloId);
+            if (refusal) return refusal;
+            const newId = cloneWorkflowTo(id, targetZaloId);
             if (!newId) return { success: false, error: tr('Không tìm thấy workflow gốc') };
-            // Regenerate webhook token for cloned workflow if it has trigger.webhook
-            const clonedRow = DatabaseService.getInstance().getWorkflowById(newId);
-            if (clonedRow) {
-              const clonedWf = rowToWorkflow(clonedRow);
-              if (hasWebhookTrigger(clonedWf.nodes)) {
-                ensureWebhookToken(clonedWf.nodes);
-                DatabaseService.getInstance().saveWorkflow(clonedWf);
-              }
-            }
             DatabaseService.getInstance().save();
             WorkflowEngineService.getInstance().reloadWorkflow(newId);
             workflowChanged('clone', newId);
@@ -320,18 +346,20 @@ export function registerWorkflowIpc(): void {
     ipcMain.handle('workflow:cloneAll', async (_e, { sourceZaloId, targetZaloId }: { sourceZaloId: string; targetZaloId: string }) => {
         try {
             if (isEmployeeMode()) return await proxyToBossWithResult('workflow:cloneAll', { sourceZaloId, targetZaloId });
-            const count = DatabaseService.getInstance().cloneAllWorkflows(sourceZaloId, targetZaloId);
-            DatabaseService.getInstance().save();
-            // Reload engine for newly cloned workflows
-            const rows = DatabaseService.getInstance().getWorkflows();
-            for (const r of rows) {
-                const ids = (r.page_ids || '').split(',').filter(Boolean);
-                if (ids.includes(targetZaloId)) {
-                    WorkflowEngineService.getInstance().reloadWorkflow(r.id);
-                }
-            }
+            const channel = accountChannel(sourceZaloId);
+            if (!channel) return { success: false, error: tr('Không tìm thấy tài khoản') };
+            const refusal = cloneTargetRefusal(channel, targetZaloId);
+            if (refusal) return refusal;
+            const db = DatabaseService.getInstance();
+            // Only the workflows of this channel: one that sits on an account of another channel never runs, nor would its copy
+            const newIds = db.getWorkflows()
+                .filter(r => normalizeWorkflowChannel(r.channel) === channel && (r.page_ids || '').split(',').includes(sourceZaloId))
+                .map(r => cloneWorkflowTo(r.id, targetZaloId))
+                .filter((newId): newId is string => !!newId);
+            db.save();
+            newIds.forEach(newId => WorkflowEngineService.getInstance().reloadWorkflow(newId));
             workflowChanged('cloneAll');
-            return { success: true, count };
+            return { success: true, count: newIds.length };
         } catch (e: any) {
             Logger.error(`[WorkflowIpc] cloneAll error: ${e.message}`);
             return { success: false, error: e.message };

@@ -25,7 +25,7 @@ const LEAVE_TYPE_LABELS: Record<string, string> = {
 
 const STATUS_BADGE: Record<string, { variant: BadgeVariant; label: string }> = {
   approved: { variant: 'success', label: tr('Đã duyệt') },
-  rejected: { variant: 'destructive', label: tr('Từ chối') },
+  rejected: { variant: 'destructive', label: tr('Đã từ chối') },
   cancelled: { variant: 'default', label: tr('Đã huỷ') },
   pending: { variant: 'warning', label: tr('Chờ duyệt') },
 };

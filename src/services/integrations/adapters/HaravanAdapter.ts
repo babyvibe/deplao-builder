@@ -1,6 +1,8 @@
 import axios from 'axios';
 import { IntegrationAdapter, IntegrationConfig, TestResult } from '../IntegrationAdapter';
 import { keepCustomerOrders } from '../posOrderOwnership';
+import { findOrderByNumber } from '../orderNumberSearch';
+import { foldVietnamese } from '../vnPlaceNames';
 import Logger from '../../../utils/Logger';
 import { tr } from '../../../shared/i18n';
 
@@ -8,6 +10,8 @@ import { tr } from '../../../shared/i18n';
 const HARAVAN_API_BASE = 'https://apis.haravan.com/com';
 /** orders.json / products.json return at most 50 rows per call. */
 const PAGE_MAX = 50;
+/** Product search reads the list page by page (no name filter on products.json): at most 500 products. */
+const PRODUCT_PAGES_MAX = 10;
 
 const customerIdOf = (order: any): unknown => order?.customer?.id ?? order?.customer_id;
 
@@ -106,6 +110,58 @@ export class HaravanAdapter extends IntegrationAdapter {
     return orders.slice(0, want);
   }
 
+  /**
+   * Order by what the caller typed: the internal id, or the number customers see ("#100020"), which the API cannot open directly.
+   * Not found either way: the original HTTP error, as before.
+   */
+  private async findOrder(typed: string): Promise<any> {
+    const key = typed.trim().replace(/^#/, '');
+    let notFound: any;
+    if (/^\d+$/.test(key)) {
+      try {
+        return (await this.apiGet(`/orders/${key}.json`))?.order;
+      } catch (e: any) {
+        if (e?.response?.status !== 404) throw e;
+        notFound = e;
+      }
+    }
+    const order = await findOrderByNumber<any>({
+      wanted: key,
+      pageSize: PAGE_MAX,
+      fetchPage: async (page) => (await this.apiGet('/orders.json', { status: 'any', limit: PAGE_MAX, page, order: 'created_at desc' }))?.orders || [],
+      codesOf: (o) => [o?.name, o?.order_number],
+    });
+    if (!order && notFound) throw notFound;
+    return order;
+  }
+
+  /**
+   * Products matching a keyword. products.json has no partial name filter (`title` is an exact match), so the list is read page
+   * by page and compared without accents, until there are enough matches. A code is first asked for with `sku` / `barcode`.
+   */
+  private async searchProducts(keyword: string, limit: number): Promise<any[]> {
+    const wanted = foldVietnamese(keyword);
+    if (!wanted) return [];
+    const codeIs = (variant: any) => foldVietnamese(variant?.sku) === wanted || foldVietnamese(variant?.barcode) === wanted;
+    if (!/\s/.test(keyword.trim())) {
+      for (const filter of ['sku', 'barcode']) {
+        const exact = ((await this.apiGet('/products.json', { limit: PAGE_MAX, [filter]: keyword.trim() }))?.products || [])
+          .filter((p: any) => (p?.variants || []).some(codeIs));
+        if (exact.length > 0) return exact.slice(0, limit);
+      }
+    }
+    const found: any[] = [];
+    for (let page = 1; page <= PRODUCT_PAGES_MAX && found.length < limit; page++) {
+      const rows: any[] = (await this.apiGet('/products.json', { limit: PAGE_MAX, page }))?.products || [];
+      for (const p of rows) {
+        const texts = [p?.title, p?.handle, p?.product_type, ...(p?.variants || []).flatMap((v: any) => [v?.sku, v?.barcode, v?.title])];
+        if (texts.some((text) => foldVietnamese(text).includes(wanted))) found.push(p);
+      }
+      if (rows.length < PAGE_MAX) break;
+    }
+    return found.slice(0, limit);
+  }
+
   /** The customer's last order (`last_order_id` on the customer record), when the order list has none of theirs. */
   private async lastOrderOf(customerId: unknown, lastOrderId: unknown): Promise<any[]> {
     if (!lastOrderId) return [];
@@ -131,8 +187,7 @@ export class HaravanAdapter extends IntegrationAdapter {
       case 'lookupOrder': {
         const limit = Number(params.limit) || 10;
         if (params.orderId) {
-          const data = await this.apiGet(`/orders/${encodeURIComponent(String(params.orderId).trim().replace(/^#/, ''))}.json`);
-          const order = data.order;
+          const order = await this.findOrder(String(params.orderId));
           return { order, orders: order ? [order] : [], found: !!order };
         }
 
@@ -182,23 +237,11 @@ export class HaravanAdapter extends IntegrationAdapter {
       }
 
       case 'lookupProduct': {
-        // products.json?title=X is an exact match only: fetch a page and filter partial matches on our side
-        const data = await this.apiGet('/products.json', {
-          limit: Math.min(Number(params.limit) || PAGE_MAX, PAGE_MAX),
-        });
-        const keyword = (params.keyword || '').toLowerCase().trim();
-        let products: any[] = data.products || [];
-        if (keyword) {
-          products = products.filter((p: any) =>
-            (p.title || '').toLowerCase().includes(keyword) ||
-            (p.handle || '').toLowerCase().includes(keyword) ||
-            (p.product_type || '').toLowerCase().includes(keyword) ||
-            (p.variants || []).some((v: any) =>
-              (v.sku || '').toLowerCase().includes(keyword) ||
-              (v.barcode || '').toLowerCase().includes(keyword),
-            ),
-          );
-        }
+        const limit = Math.min(Math.max(1, Number(params.limit) || PAGE_MAX), PAGE_MAX);
+        const keyword = String(params.keyword ?? params.query ?? '').trim();
+        const products = keyword
+          ? await this.searchProducts(keyword, limit)
+          : (await this.apiGet('/products.json', { limit }))?.products || [];
         return { products, found: products.length > 0 };
       }
 

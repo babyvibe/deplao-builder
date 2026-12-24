@@ -9,7 +9,7 @@
 // ─── Toolsets and permissions ────────────────────────────────────────────────
 
 /** Tool groups a connection can turn on. "general" (list_accounts) is always on and not stored. */
-export const MCP_TOOLSETS = ['chat', 'contacts', 'erp', 'workflow', 'reports'] as const;
+export const MCP_TOOLSETS = ['chat', 'contacts', 'shop', 'erp', 'workflow', 'reports'] as const;
 export type McpToolsetId = typeof MCP_TOOLSETS[number];
 
 /** Toolsets on for a new connection. */
@@ -170,6 +170,19 @@ export interface McpToolCallLog {
     outcome: McpCallOutcome;
     errorCode: string | null;
     tookMs: number;
+    /** The message that went out (send_message). */
+    messageId: string | null;
+    /** Read from the chat when the log is listed (services/mcp/audit/logChats); absent when the conversation is not in Deplao. */
+    chat?: McpLogChat;
+}
+
+/** The conversation of a log row as it is now. Nothing of a conversation hidden with a PIN: no name, no message. */
+export interface McpLogChat {
+    name: string | null;
+    isGroup: boolean;
+    hidden: boolean;
+    /** What the agent said, as the chat keeps it (the fields messageRowPreview reads). */
+    message: { msg_type: string; content: string; attachments: string; channel: string; is_recalled: number } | null;
 }
 
 // ─── Approvals: messages (send_message) and workflow runs (run_workflow) ─────
@@ -333,7 +346,11 @@ export interface McpIpcContract {
     'mcp:connections:revoke': { req: { id: string }; res: McpIpcResult<{}> };
     'mcp:connections:rotate': { req: { id: string }; res: McpIpcResult<{ connection: McpConnectionView; token: string }> };
     'mcp:connections:revokeAll': { req: void; res: McpIpcResult<{ count: number }> };
-    'mcp:logs:list': { req: { connectionId?: string; limit?: number; sinceMs?: number }; res: McpIpcResult<{ logs: McpToolCallLog[] }> };
+    /** `sent: true` = only the messages that went out. */
+    'mcp:logs:list': {
+        req: { connectionId?: string; limit?: number; sinceMs?: number; sent?: boolean };
+        res: McpIpcResult<{ logs: McpToolCallLog[] }>;
+    };
     'mcp:clients:list': { req: void; res: McpIpcResult<{ clients: McpClientDetect[] }> };
     /**
      * Builds the Claude Desktop package (.mcpb, never holds a token), saves it in the Downloads folder as "Deplao.mcpb"
@@ -348,8 +365,8 @@ export interface McpIpcContract {
      */
     'mcp:clients:openLink': { req: { agentId: string; link: string }; res: McpIpcResult<{}> };
     /**
-     * Adds (or replaces) the "deplao" entry in the config file of an agent found on this machine (Claude Desktop, Cursor, Windsurf,
-     * Cline, Gemini CLI, LM Studio, Zed, VS Code Copilot). The main process builds the entry from its own status and picks the file
+     * Adds (or replaces) the "deplao" entry in the config file of an agent found on this machine (Claude Desktop, Claude Code,
+     * Cursor, VS Code Copilot, Gemini CLI, Antigravity, ChatGPT, Windsurf, Cline, Zed, LM Studio). The main process builds the entry from its own status and picks the file
      * itself: the request carries the agent id and the connection's token, never a path or an entry. The token must belong to an
      * active connection. The old file is copied to "<name>.deplao-backup" first; the answer is the agent's new state.
      * Failures: NOT_SUPPORTED, NOT_INSTALLED, INVALID_TOKEN, BRIDGE_MISSING (Claude Desktop, no stdio bridge in this build),

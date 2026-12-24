@@ -46,7 +46,7 @@ on:
 # Publish dùng GITHUB_TOKEN có sẵn của workflow (permissions: contents: write ở trên) — không cần PAT.
 # (Trước đây dùng secrets.GH_TOKEN; repo không có secret này → token rỗng → "Parameter token or opts.auth is required".)
 #
-# Tùy chọn (Code Signing - thêm sau nếu có Apple Developer Account):
+# Tùy chọn (Code Signing - thêm sau nếu có Apple Developer Account, khi đó bỏ mac.identity "-" trong package.json):
 #   CSC_LINK           - Base64 của file .p12 certificate
 #   CSC_KEY_PASSWORD   - Password của .p12
 #   APPLE_ID           - Apple ID email
@@ -55,13 +55,7 @@ on:
 
 jobs:
   # ═══════════════════════════════════════════════════════════════════════════
-  # Build cho Intel Mac (x64)
-  # Intel Mac giờ rất hiếm (< 5% market), chỉ cần build arm64
-  # Xóa toàn bộ job build-mac-x64
-  # ═══════════════════════════════════════════════════════════════════════════
-
-  # ═══════════════════════════════════════════════════════════════════════════
-  # Build cho Apple Silicon Mac (arm64)
+  # Build cho Mac chip M và Intel, cả hai trên runner chip M
   # ═══════════════════════════════════════════════════════════════════════════
   build-mac-arm64:
     # Apple Silicon. GitHub gỡ macOS 14 ngày 02/11/2026 ("macos-14-arm64-us-default is not supported"); ghim macos-15,
@@ -135,30 +129,11 @@ jobs:
           fi
           echo "✅ Tag: $(grep '^tag=' $GITHUB_OUTPUT | cut -d= -f2)"
 
-      # hdiutil trên runner macOS của GitHub lỗi chập chờn khi tạo DMG ("create failed - Device not configured",
-      # "Resource busy" — actions/runner-images#7522): tắt XProtect trước khi đóng gói và thử lại tối đa 3 lần.
-      # Giữ MỘT lần build cho cả DMG arm64 + x64 (mac.target trong package.json) để latest-mac.yml có đủ hai kiến trúc.
-      - name: 🛡️ Giảm lỗi hdiutil (tắt XProtect)
-        run: |
-          sudo pkill -9 XProtect >/dev/null 2>&1 || true
-          for i in $(seq 1 20); do pgrep XProtect >/dev/null || break; sleep 3; done
+      # One app per chip, each with the libraries of its chip (.github/actions/pack-mac)
+      - name: 📦 Đóng gói và kiểm tra bản Mac (chip M + Intel)
+        uses: ./.github/actions/pack-mac
 
-      - name: 📦 Build macOS app (arm64)
-        run: |
-          for attempt in 1 2 3; do
-            if npx electron-builder --mac --arm64 --publish never; then exit 0; fi
-            echo "::warning::Đóng gói macOS lỗi lần ${attempt}/3 (thường do hdiutil chập chờn trên runner), thử lại..."
-            for v in /Volumes/Deplao*; do [ -d "$v" ] && hdiutil detach "$v" -force || true; done
-            sudo pkill -9 XProtect >/dev/null 2>&1 || true
-            sleep 20
-          done
-          exit 1
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # CSC_LINK: ${{ secrets.CSC_LINK }}
-          # CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-
-      - name: 🚀 Publish .dmg lên deplao-builder
+      - name: 🚀 Publish .dmg + .zip lên deplao-builder
         if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.publish == 'true'
         uses: softprops/action-gh-release@v2
         with:
@@ -167,6 +142,7 @@ jobs:
           name: "Deplao ${{ steps.get_tag.outputs.tag }}"
           files: |
             dist-electron-build/*.dmg
+            dist-electron-build/*.zip
             dist-electron-build/*.blockmap
             dist-electron-build/latest-mac.yml
           token: ${{ secrets.GITHUB_TOKEN }}

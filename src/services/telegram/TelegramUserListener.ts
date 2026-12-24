@@ -31,6 +31,7 @@ import { getTelegramMessagePreview } from './messages/TelegramMessagePreview';
 import { parseGroupLink } from '../../shared/crm/groupLinks';
 import { describeTelegramServiceAction } from './messages/telegramServiceText';
 import { getTelegramForwardAttachment, telegramEntityName } from './messages/telegramForward';
+import { forwardTelegramMessages } from './messages/telegramForwardSend';
 import { markTelegramMessagesDeleted } from './messages/telegramDeletions';
 import { refreshTelegramPreviewAfterEdit } from './messages/telegramEditPreview';
 import type { MessagesSyncedEvent } from '../../shared/chat/messagesSynced';
@@ -42,10 +43,14 @@ import { telegramStrippedThumb, telegramVideoAttributes, telegramWebpageMeta } f
 import * as TelegramStickers from './media/telegramStickers';
 import { stickerSetRefOf, type StickerClientDeps, type TelegramStickerSetRef } from './media/telegramStickers';
 import { mapForumTopics } from './channels/telegramForumTopics';
+import { buildTelegramManageState, createTelegramGroupManage } from './channels/manage';
 import { basicGroupChat, telegramParticipantsCount } from './channels/telegramMemberCount';
 import { mapReadReceiptError, normalizeReadParticipants, type ReadReceiptUnavailableReason } from './read/telegramReadReceipts';
 import { applyTelegramReadUpdate, parseTelegramReadUpdate } from './read/telegramReadHistory';
 import { isStartupSettled, whenStartupSettled } from '../../utils/startup/startupSettle';
+import {
+  checkTelegramPassword, friendlyTelegramLoginError, isTelegramLoginOver, requestTelegramLoginCode, telegramLoginErrorCode,
+} from './login/telegramLogin';
 import { telegramSentTimestamp } from '../../utils/time/serverClock';
 import { messageTimestampById, recordPeerReceipt } from '../receipts/peerReceipts';
 import { mediaProgressReporter } from '../media/mediaProgress';
@@ -65,6 +70,7 @@ import {
   type DiscussionAnchor,
 } from './channels/telegramChannelPosts';
 import { isTelegramMetaAttachment } from '../../shared/telegram/telegramAttachmentTypes';
+import { telegramPeriodLabel } from '../../shared/telegram/groupManage';
 import {
   MINI_APP_METHOD_RE, MINI_APP_PLATFORM, miniAppParamsJson, sanitizeMiniAppTheme, urlAuthInfo, type UrlAuthInfo,
 } from '../../shared/telegram/telegramMiniApp';
@@ -81,6 +87,7 @@ import {
 import { API_ID, API_HASH } from '../../configs/channels/telegram.config';
 import { tr } from '../../shared/i18n';
 import { TELEGRAM_PINNED_LIMIT } from '../../shared/telegram/telegramPins';
+import type { TelegramForwardResult } from '../../shared/telegram/telegramForward';
 import { loadTelegramPins, pinnedDialogIds, releaseFromArchive, releaseUnlistedArchived, saveTelegramPins } from './dialogs/telegramDialogPins';
 import { isLocalMediaUrl, localMediaUrlToPath } from '../../shared/media/localMediaUrl';
 
@@ -4716,6 +4723,19 @@ async function connectListenerNow(listener: ActiveListener): Promise<void> {
           return;
         }
 
+        // Someone asked to join (or a request was handled): the number waiting changed
+        if ((update as any)?.className === 'UpdatePendingJoinRequests') {
+          const requestChatId = getCanonicalChatId((update as any).peer);
+          if (requestChatId) {
+            EventBroadcaster.emit('event:telegramJoinRequests', {
+              zaloId: account.accountId,
+              threadId: requestChatId,
+              pending: Number((update as any).requestsPending || 0) || 0,
+            });
+          }
+          return;
+        }
+
         if (update instanceof Api.UpdateUserTyping) {
           const userId = String(update.userId);
           await hydrateTelegramTypingIdentity(account.accountId, client, userId, userId);
@@ -4949,6 +4969,7 @@ async function connectListenerNow(listener: ActiveListener): Promise<void> {
         (Api as any).UpdateMessagePoll,
         (Api as any).UpdateWebPage,
         (Api as any).UpdateChannelWebPage,
+        (Api as any).UpdatePendingJoinRequests,
       ].filter(Boolean),
     }));
 
@@ -5673,6 +5694,8 @@ async function handleNewMessage(accountId: string, event: NewMessageEvent, clien
         _silentNotification: suppressNotification || savedMessages,
         // UI: shown in the comments section, but does not create a conversation or count as unread
         ...(commentOnly ? { _commentOnly: true } : {}),
+        // Forwarded by a workflow (forwardMessages): shown like any other message, but it starts no workflow
+        ...((event as any).__deplaoFromWorkflow ? { _fromWorkflow: true } : {}),
         data: {
           uidFrom: senderId,
           idTo: chatId,
@@ -7583,7 +7606,8 @@ export async function getContactCardPeer(accountId: string, userId: string): Pro
 
 /** Cache for bot commands: `${accountId}_${botId}` → { commands, fetchedAt } */
 const botCommandsCache = new Map<string, { commands: Array<{ command: string; description: string }>; fetchedAt: number }>();
-const BOT_COMMANDS_CACHE_TTL = 60 * 60 * 1000; // 1 hour
+/** Only spares a menu opened again right away: Telegram does not report a changed list, so a longer one hides the new menu. */
+const BOT_COMMANDS_CACHE_TTL = 10 * 1000;
 
 /**
  * Fetch bot commands via users.getFullUser → UserFull.botInfo.commands.
@@ -8447,7 +8471,9 @@ function telegramMemberRemovalResult(
     markTelegramGroupMemberLeft(accountId, chatId, userId, Date.now());
     return { success: false, code: 'NOT_PARTICIPANT', error: tr('Người này đã rời nhóm') };
   }
-  if (outcome.code === 'FAILED') return { success: false, error: outcome.error?.message || String(outcome.error || '') };
+  if (outcome.code === 'FAILED') {
+    return { success: false, error: friendlyTelegramActionError(String(outcome.error?.errorMessage || outcome.error?.message || outcome.error || '')) };
+  }
   return { success: false, error: tr('Không xác định được người này trên Telegram. Hãy tải lại danh sách thành viên rồi thử lại.') };
 }
 
@@ -9883,26 +9909,33 @@ export async function refreshMessageAttachments(
 }
 
 /**
- * Forward message (User API)
+ * Forward messages through Telegram ("Chuyển tiếp từ …" on the new ones), 100 at most; the ids of one album stay an album.
+ * `fromWorkflow`: a workflow sent it, so the new messages do not start workflows (one that forwards your own messages would
+ * otherwise go on forwarding its own forwards).
  */
-export async function forwardMessages(accountId: string, fromChatId: string, toChatId: string, messageIds: string[]): Promise<{ success: boolean; error?: string }> {
+export async function forwardMessages(
+  accountId: string,
+  fromChatId: string,
+  toChatId: string,
+  messageIds: string[],
+  options: { fromWorkflow?: boolean } = {},
+): Promise<TelegramForwardResult> {
   const listener = activeListeners.get(accountId);
-  if (!listener?.client || !listener.connected) return { success: false, error: 'Not connected' };
+  if (!listener?.client || !listener.connected) return { success: false, error: tr('Telegram chưa kết nối') };
   const denial = getPersistedTelegramSendDenial(accountId, toChatId);
   if (denial) return { success: false, error: denial };
-  try {
-    const [toPeer, fromPeer] = await Promise.all([
-      resolveInputPeer(accountId, listener.client, toChatId),
-      resolveInputPeer(accountId, listener.client, fromChatId),
-    ]);
-    await listener.client.forwardMessages(toPeer, {
-      messages: messageIds.map(Number),
-      fromPeer,
-    });
-    return { success: true };
-  } catch (err: any) {
-    return { success: false, error: err.message };
-  }
+  const { client } = listener;
+  return forwardTelegramMessages({
+    client,
+    inputPeer: async (chatId) => {
+      if (chatId !== accountId) return resolveInputPeer(accountId, client, chatId);
+      const { Api } = require('telegram');
+      return new Api.InputPeerSelf(); // Saved Messages
+    },
+    save: (message) => handleNewMessage(accountId, { message, __deplaoFromWorkflow: options.fromWorkflow } as any, client, 'history'),
+    friendlyError: friendlyTelegramActionError,
+    log: (level, event, data) => tgLog(level, accountId, 'history', event, data),
+  }, { fromChatId, toChatId, messageIds });
 }
 
 /**
@@ -10233,33 +10266,35 @@ export async function sendTyping(accountId: string, chatId: string): Promise<{ s
 // ─── Login Flow ──────────────────────────────────────────────────────────────
 
 /**
- * Step 1: Send the OTP code to the phone number
+ * Step 1: Send the OTP code to the phone number. codeLength: how many digits Telegram says the code has (0 = not told).
  */
-export async function sendCode(phoneNumber: string): Promise<{ success: boolean; phoneCodeHash?: string; error?: string }> {
+export async function sendCode(phoneNumber: string): Promise<{
+  success: boolean; phoneCodeHash?: string; codeLength?: number; error?: string;
+}> {
   if (!API_ID || !API_HASH) {
     return { success: false, error: tr('Telegram API credentials chưa được cấu hình') };
   }
 
+  let client: TelegramClient | null = null;
   try {
     await clearPendingLogin();
     const stringSession = new StringSession('');
-    const client = new TelegramClient(stringSession, API_ID, API_HASH, {
+    client = new TelegramClient(stringSession, API_ID, API_HASH, {
       connectionRetries: 3,
+      floodSleepThreshold: 0,
     });
 
     await client.connect();
-    const result = await client.sendCode(
-      { apiId: API_ID, apiHash: API_HASH },
-      phoneNumber
-    );
+    const { phoneCodeHash, codeLength } = await requestTelegramLoginCode(client, { apiId: API_ID, apiHash: API_HASH }, phoneNumber);
 
     // Store client temporarily for next step
-    pendingLogin = { client, phoneNumber, phoneCodeHash: result.phoneCodeHash, expiresAt: Date.now() + LOGIN_SESSION_TTL_MS };
+    pendingLogin = { client, phoneNumber, phoneCodeHash, expiresAt: Date.now() + LOGIN_SESSION_TTL_MS };
 
-    return { success: true, phoneCodeHash: result.phoneCodeHash };
+    return { success: true, phoneCodeHash, codeLength };
   } catch (err: any) {
-    await clearPendingLogin();
-    return { success: false, error: err.message };
+    // Not a pending login yet, so nothing else would close this connection.
+    await retireTelegramClient(client, 'login_code_failed');
+    return { success: false, error: friendlyTelegramLoginError(err) };
   }
 }
 
@@ -10279,12 +10314,14 @@ export async function signIn(phoneNumber: string, code: string, phoneCodeHash: s
     return { success: false, error: tr('Mã xác nhận không thuộc phiên đăng nhập hiện tại. Vui lòng gửi lại mã.') };
   }
   const { client } = pending;
+  let codeUsed = false;
 
   try {
     const { Api } = require('telegram');
     // signInUser() would invoke auth.SendCode a second time. The UI already
     // holds the hash from sendCode(), so complete this exact OTP transaction.
     await client.invoke(new Api.auth.SignIn({ phoneNumber, phoneCodeHash, phoneCode: code }));
+    codeUsed = true;
 
     const me = await client.getMe();
     const accountId = String(me.id);
@@ -10301,12 +10338,14 @@ export async function signIn(phoneNumber: string, code: string, phoneCodeHash: s
     await clearPendingLogin();
     return { success: true, stringSession, accountId, userInfo };
   } catch (err: any) {
-    // Check if 2FA is required
-    if (err.message?.includes('PASSWORD') || err.message?.includes('2FA') || err.message?.includes('password')) {
+    // Only SESSION_PASSWORD_NEEDED means 2FA is required; loose substring checks
+    // would also match PHONE_PASSWORD_FLOOD.
+    if (telegramLoginErrorCode(err) === 'SESSION_PASSWORD_NEEDED') {
       return { success: false, error: '2FA_REQUIRED' };
     }
-    await clearPendingLogin();
-    return { success: false, error: err.message };
+    // A mistyped code can be typed again, like in Telegram's own apps.
+    if (codeUsed || isTelegramLoginOver(err)) await clearPendingLogin();
+    return { success: false, error: friendlyTelegramLoginError(err) };
   }
 }
 
@@ -10343,6 +10382,31 @@ function parseChatReactions(value: any): TelegramChatReactions {
   return { kind: 'all' };
 }
 
+/** Telegram's standard reactions + the account's frequent ones + Premium, cached 6 hours per account. */
+async function loadReactionCatalog(accountId: string, client: TelegramClient): Promise<Omit<TelegramReactionCatalog, 'chat'> & { at: number }> {
+  const cached = reactionCatalogCache.get(accountId);
+  if (cached && Date.now() - cached.at <= REACTION_CATALOG_TTL_MS) return cached;
+  const { Api } = require('telegram');
+  const [availableResult, topResult, me]: any[] = await Promise.all([
+    client.invoke(new Api.messages.GetAvailableReactions({ hash: 0 })).catch(() => null),
+    client.invoke(new Api.messages.GetTopReactions({ limit: 100, hash: BigInt(0) as any })).catch(() => null),
+    client.getMe().catch(() => null),
+  ]);
+  const catalog = {
+    at: Date.now(),
+    available: (availableResult?.reactions || [])
+      .map((reaction: any) => ({ emoticon: String(reaction?.reaction || ''), premium: !!reaction?.premium, inactive: !!reaction?.inactive }))
+      .filter((reaction: any) => reaction.emoticon),
+    top: (topResult?.reactions || [])
+      .filter((reaction: any) => reaction?.className === 'ReactionEmoji' && reaction.emoticon)
+      .map((reaction: any) => String(reaction.emoticon)),
+    isPremium: !!me?.premium,
+  };
+  // Could not get the standard list (network error…) → do not cache for long, ask again next time
+  if (catalog.available.length > 0) reactionCatalogCache.set(accountId, catalog);
+  return catalog;
+}
+
 /**
  * Reactions usable in a conversation: the account's frequently used reactions come first (like Telegram's right-click menu).
  * The standard list + frequently used reactions + Premium: cached 6 hours per account; group / channel limits (set by admins, or reactions turned off): cached 10 minutes per conversation. Private chats: all standard reactions.
@@ -10356,26 +10420,7 @@ export async function getAvailableReactions(
   try {
     const { Api } = require('telegram');
     const client = listener.client;
-    let catalog = reactionCatalogCache.get(accountId);
-    if (!catalog || Date.now() - catalog.at > REACTION_CATALOG_TTL_MS) {
-      const [availableResult, topResult, me]: any[] = await Promise.all([
-        client.invoke(new Api.messages.GetAvailableReactions({ hash: 0 })).catch(() => null),
-        client.invoke(new Api.messages.GetTopReactions({ limit: 100, hash: BigInt(0) as any })).catch(() => null),
-        client.getMe().catch(() => null),
-      ]);
-      catalog = {
-        at: Date.now(),
-        available: (availableResult?.reactions || [])
-          .map((reaction: any) => ({ emoticon: String(reaction?.reaction || ''), premium: !!reaction?.premium, inactive: !!reaction?.inactive }))
-          .filter((reaction: any) => reaction.emoticon),
-        top: (topResult?.reactions || [])
-          .filter((reaction: any) => reaction?.className === 'ReactionEmoji' && reaction.emoticon)
-          .map((reaction: any) => String(reaction.emoticon)),
-        isPremium: !!me?.premium,
-      };
-      // Could not get the standard list (network error…) → do not cache for long, ask again next time
-      if (catalog.available.length > 0) reactionCatalogCache.set(accountId, catalog);
-    }
+    const catalog = await loadReactionCatalog(accountId, client);
 
     const chatKey = `${accountId}:${chatId}`;
     let chatEntry = chatReactionsCache.get(chatKey);
@@ -10609,15 +10654,7 @@ export async function signIn2FA(password: string): Promise<{
   let authenticated = false;
 
   try {
-    await client.signInWithPassword(
-      { apiId: API_ID, apiHash: API_HASH },
-      {
-        password: async () => password,
-        onError: (err: any) => {
-          Logger.error(`[TelegramUserListener] 2FA error: ${err.message}`);
-        },
-      }
-    );
+    await checkTelegramPassword(client, password);
 
     const me = await client.getMe();
     const accountId = String(me.id);
@@ -10634,7 +10671,9 @@ export async function signIn2FA(password: string): Promise<{
 
     return { success: true, stringSession, accountId, userInfo };
   } catch (err: any) {
-    return { success: false, error: err.message };
+    const code = telegramLoginErrorCode(err) || 'UNKNOWN';
+    Logger.error(`[TelegramUserListener] 2FA error: ${code}`);
+    return { success: false, error: friendlyTelegramLoginError(err) };
   } finally {
     // Keep the pending MTProto auth state for another password attempt; OTP
     // state is still valid until the short expiry. Clean up only after success.
@@ -11124,7 +11163,7 @@ export async function joinGroup(
     if (!message.includes('USER_ALREADY_PARTICIPANT')) {
       const friendly = message.includes('CHANNEL_PRIVATE') || message.includes('USER_BANNED_IN_CHANNEL')
         ? tr('Bạn không thể tham gia nhóm/kênh này bằng tài khoản hiện tại')
-        : message;
+        : friendlyTelegramActionError(message);
       return { success: false, error: friendly };
     }
   }
@@ -11172,7 +11211,7 @@ function friendlyTelegramActionError(raw: string): string {
     ['CHANNEL_PRIVATE', tr('Nhóm / kênh riêng tư — cần link mời')],
     ['USER_BANNED_IN_CHANNEL', tr('Tài khoản đã bị chặn khỏi nhóm / kênh này')],
     ['CONTACT_NAME_EMPTY', tr('Nhập tên liên hệ')],
-    ['USER_KICKED', tr('Người này đã bị xoá khỏi nhóm / kênh — gỡ chặn trước khi mời lại')],
+    ['USER_KICKED', tr('Người này đang bị chặn khỏi nhóm / kênh. Bỏ chặn ở mục Người bị chặn rồi mời lại')],
     ['USER_BOT', tr('Bot chỉ thêm được làm quản trị viên kênh')],
     ['BOTS_TOO_MUCH', tr('Nhóm / kênh đã có quá nhiều bot')],
     ['USER_BLOCKED', tr('Người này đã chặn tài khoản')],
@@ -11180,9 +11219,44 @@ function friendlyTelegramActionError(raw: string): string {
     ['CHAT_MEMBER_ADD_FAILED', tr('Telegram không thêm được người này')],
     ['CHAT_ADMIN_REQUIRED', tr('Cần quyền quản trị')],
     ['CHANNELS_ADMIN_PUBLIC_TOO_MUCH', tr('Tài khoản đang quản lý quá nhiều kênh / nhóm công khai')],
+    // Group management (channels/manage): rights, titles, restrictions, links, requests
+    ['RIGHT_FORBIDDEN', tr('Bạn không có quyền cấp những quyền này')],
+    ['USER_ADMIN_INVALID', tr('Người này là quản trị viên. Gỡ quyền quản trị trước rồi thử lại')],
+    ['USER_CREATOR', tr('Thao tác này không dùng được với chủ nhóm / kênh')],
+    ['USER_NOT_PARTICIPANT', tr('Người này không ở trong nhóm / kênh')],
+    ['PARTICIPANT_ID_INVALID', tr('Không tìm thấy người này trong nhóm / kênh')],
+    ['USER_ALREADY_PARTICIPANT', tr('Người này đã ở trong nhóm / kênh')],
+    ['ADMINS_TOO_MUCH', tr('Đã đủ số quản trị viên Telegram cho phép')],
+    ['ADMIN_RANK_EMOJI_NOT_ALLOWED', tr('Telegram không nhận emoji ở đây')],
+    ['ADMIN_RANK_INVALID', tr('Chức danh không hợp lệ')],
+    ['HIDE_REQUESTER_MISSING', tr('Yêu cầu này đã được xử lý')],
+    ['USAGE_LIMIT_INVALID', tr('Số người dùng link không hợp lệ')],
+    ['EXPIRE_DATE_INVALID', tr('Thời hạn của link không hợp lệ')],
+    ['INVITE_REVOKED_MISSING', tr('Link này chưa thu hồi hoặc đã bị xoá')],
+    ['CHAT_INVITE_PERMANENT', tr('Link chính không đặt giới hạn được, hãy tạo link mới')],
+    ['REACTION_INVALID', tr('Có cảm xúc Telegram không cho dùng ở đây')],
+    ['REACTIONS_TOO_MANY', tr('Đã chọn quá nhiều cảm xúc')],
+    ['CHAT_DISCUSSION_UNALLOWED', tr('Nhóm đang gắn với một kênh nên không bật chủ đề được')],
+    ['BOOSTS_REQUIRED', tr('Kênh cần thêm lượt boost trên Telegram để dùng tính năng này')],
+    ['PARTICIPANTS_TOO_FEW', tr('Nhóm chưa đủ thành viên để dùng tính năng này')],
+    ['CHAT_PUBLIC_REQUIRED', tr('Chỉ bật được khi nhóm / kênh công khai')],
+    ['MEGAGROUP_REQUIRED', tr('Chỉ dùng được trong siêu nhóm')],
+    ['SECONDS_INVALID', tr('Thời gian chế độ chậm không hợp lệ')],
+    ['UNTIL_DATE_INVALID', tr('Thời hạn không hợp lệ')],
+    ['PASSWORD_MISSING', tr('Tài khoản Telegram này chưa bật xác minh 2 bước. Bật trong ứng dụng Telegram, chờ 7 ngày rồi chuyển quyền sở hữu')],
+    ['PASSWORD_HASH_INVALID', tr('Mật khẩu không đúng')],
   ];
   const hit = known.find(([code]) => message.includes(code));
-  return hit ? hit[1] : message;
+  if (hit) return hit[1];
+  // Handing over a group: Telegram names the seconds left in the code
+  const fresh = /(PASSWORD|SESSION)_TOO_FRESH_(\d+)/.exec(message);
+  if (fresh) {
+    const time = telegramPeriodLabel(Number(fresh[2]) || 0);
+    return fresh[1] === 'PASSWORD'
+      ? tr('Mật khẩu xác minh 2 bước vừa bật hoặc vừa đổi. Telegram cho chuyển sau {{time}}', { time })
+      : tr('Tài khoản vừa đăng nhập ở Deplao. Telegram cho chuyển sau {{time}}, hoặc chuyển ngay trên máy đăng nhập từ trước', { time });
+  }
+  return message;
 }
 
 /** The chat entity inside an Updates / messages.InvitedUsers result. */
@@ -11833,9 +11907,10 @@ export async function getChatSettings(accountId: string, chatId: string): Promis
     const peerType = await resolveChatPeerType(accountId, conn.client, chatId);
     if (peerType === 'user') return { success: false, error: tr('Đây không phải nhóm / kênh') };
     const channelLike = isChannelPeerType(peerType);
-    const full: any = channelLike
-      ? await conn.client.invoke(new Api.channels.GetFullChannel({ channel: await resolveInputChannel(accountId, conn.client, chatId) }))
-      : await conn.client.invoke(new Api.messages.GetFullChat({ chatId: getBasicGroupId(chatId) }));
+    const readFull = async (): Promise<any> => (channelLike
+      ? conn.client.invoke(new Api.channels.GetFullChannel({ channel: await resolveInputChannel(accountId, conn.client, chatId) }))
+      : conn.client.invoke(new Api.messages.GetFullChat({ chatId: getBasicGroupId(chatId) })));
+    const [full, limits] = await Promise.all([readFull(), channelLike ? groupManage.readLimits(accountId, conn.client) : null]);
     const fullChat = full?.fullChat || {};
     const chats: any[] = Array.isArray(full?.chats) ? full.chats : [];
     const entity = chats.find(chat => getCanonicalChatId(chat) === chatId) || null;
@@ -11852,23 +11927,31 @@ export async function getChatSettings(accountId: string, chatId: string): Promis
     const activeUsername = entity?.username
       || (Array.isArray(entity?.usernames) ? entity.usernames.find((item: any) => item?.active)?.username : '')
       || '';
+    const membersCount = Number(fullChat.participantsCount ?? entity?.participantsCount ?? fullChat.participants?.participants?.length ?? 0) || 0;
+    const canSetUsername = channelLike && (creator || !!fullChat.canSetUsername);
+    const canDelete = channelLike ? (creator || !!fullChat.canDeleteChannel) : creator;
     const settings: TelegramChatSettings = {
       peerType: type,
       title: String(entity?.title || ''),
       about: String(fullChat.about || ''),
       username: String(activeUsername || ''),
       inviteLink: String(fullChat.exportedInvite?.link || ''),
-      membersCount: Number(fullChat.participantsCount ?? entity?.participantsCount ?? fullChat.participants?.participants?.length ?? 0) || 0,
+      membersCount,
       isCreator: creator,
       isAdmin: creator || !!rights,
       canChangeInfo: creator || !!rights?.changeInfo || memberAllowed('changeInfo'),
       canInviteUsers: creator || !!rights?.inviteUsers || memberAllowed('inviteUsers'),
-      canSetUsername: channelLike && (creator || !!fullChat.canSetUsername),
-      canDelete: channelLike ? (creator || !!fullChat.canDeleteChannel) : creator,
+      canSetUsername,
+      canDelete,
       signatures: !!entity?.signatures,
       linkedChat: linkedId ? { id: linkedId, title: String(linked?.title || '') } : null,
       ttlPeriod: Number(fullChat.ttlPeriod || 0) || 0,
       joinRequest: !!entity?.joinRequest,
+      ...(entity ? {
+        manage: buildTelegramManageState({
+          entity, fullChat, peerType: type, membersCount, isPublic: !!activeUsername, canSetUsername, canDelete, limits,
+        }),
+      } : {}),
     };
     return { success: true, settings };
   } catch (err: any) {
@@ -12978,8 +13061,10 @@ export async function getUserProfile(accountId: string, userId: string, chatId?:
         isContact: !!user.contact, isMutualContact: !!user.mutualContact,
         menuButton: (() => {
           const botInfo = full?.fullUser?.botInfo;
-          if (!botInfo?.menuButton) return null;
+          if (!botInfo) return null;
+          // Left out = the plain command list. null would keep a web page button the bot no longer has.
           const mb = botInfo.menuButton;
+          if (!mb) return { type: 'default' as const };
           if (mb.className === 'BotMenuButtonCommands') return { type: 'commands' as const };
           if (mb.className === 'BotMenuButton') return { type: 'custom' as const, text: mb.text || '', url: mb.url || '' };
           return { type: 'default' as const };
@@ -13176,14 +13261,24 @@ export async function addChatUser(accountId: string, chatId: string, userId: str
     markTelegramGroupMemberPresent(accountId, chatId, userId, Date.now());
     return { success: true };
   } catch (err: any) {
-    return { success: false, error: err.message };
+    return { success: false, error: friendlyTelegramActionError(String(err?.errorMessage || err?.message || err)) };
   }
 }
 
+/** Telegram needs a moment between removing someone and lifting the ban, or the second call is ignored (TDLib waits the same). */
+const REMOVE_THEN_UNBAN_MS = 1000;
+
 /**
- * Remove / leave a member from the group
+ * Remove / leave a member from the group. A supergroup / channel keeps a removed person out until an admin unblocks them;
+ * `allowReturn` lifts that ban right away, so they can join again with a link.
  */
-export async function deleteChatUser(accountId: string, chatId: string, userId: string, revokeHistory = false): Promise<{ success: boolean; code?: string; error?: string }> {
+export async function deleteChatUser(
+  accountId: string,
+  chatId: string,
+  userId: string,
+  revokeHistory = false,
+  options: { allowReturn?: boolean } = {},
+): Promise<{ success: boolean; code?: string; error?: string }> {
   const conn = ensureConnected(accountId);
   if ('error' in conn) return { success: false, error: conn.error };
   try {
@@ -13217,6 +13312,12 @@ export async function deleteChatUser(accountId: string, chatId: string, userId: 
             pinMessages: true,
           }),
         })), 'peer');
+      if (outcome.ok && options.allowReturn) {
+        await new Promise(resolve => setTimeout(resolve, REMOVE_THEN_UNBAN_MS));
+        const lifted = await groupManage.unblockMember(accountId, chatId, userId);
+        // The person is out either way; they show in the list of removed people, where the ban can be lifted
+        if (!lifted.success) tgLog('warn', accountId, 'history', 'REMOVED_MEMBER_STILL_BANNED', { chatId, userId, error: lifted.error });
+      }
       return telegramMemberRemovalResult(accountId, chatId, userId, outcome);
     }
 
@@ -13228,7 +13329,7 @@ export async function deleteChatUser(accountId: string, chatId: string, userId: 
       conn.client.invoke(new Api.messages.DeleteChatUser({ chatId: getBasicGroupId(chatId), userId: user, revokeHistory })));
     return telegramMemberRemovalResult(accountId, chatId, userId, outcome);
   } catch (err: any) {
-    return { success: false, error: err.message };
+    return { success: false, error: friendlyTelegramActionError(String(err?.errorMessage || err?.message || err)) };
   }
 }
 
@@ -13249,7 +13350,8 @@ export async function editChatTitle(accountId: string, chatId: string, title: st
     }
     return { success: true };
   } catch (err: any) {
-    return { success: false, error: err.message };
+    const raw = String(err?.errorMessage || err?.message || err);
+    return isNotModified(raw) ? { success: true } : { success: false, error: friendlyTelegramActionError(raw) };
   }
 }
 
@@ -13264,50 +13366,17 @@ export async function editChatPhoto(accountId: string, chatId: string, photoPath
     const error = await applyTelegramChatPhoto(accountId, conn.client, chatId, peerType, photoPath);
     return error ? { success: false, error } : { success: true };
   } catch (err: any) {
-    return { success: false, error: err.message };
+    return { success: false, error: friendlyTelegramActionError(String(err?.errorMessage || err?.message || err)) };
   }
 }
 
 /**
- * Grant / revoke admin rights
+ * Make someone an admin with Telegram's usual rights (everything except adding admins and being anonymous, never more than this
+ * account has), or take the rights away. Their custom title stays. Choosing the rights: groupManage.setAdminRights.
  */
 export async function editChatAdmin(accountId: string, chatId: string, userId: string, isAdmin: boolean): Promise<{ success: boolean; error?: string }> {
-  const conn = ensureConnected(accountId);
-  if ('error' in conn) return { success: false, error: conn.error };
-  try {
-    const { Api } = require('telegram');
-    const peerType = await resolveChatPeerType(accountId, conn.client, chatId);
-    const inputChannel = isChannelPeerType(peerType) ? await resolveInputChannel(accountId, conn.client, chatId) : null;
-
-    // Same retry as deleteChatUser: a min / stale access hash fails the first attempt, a fresh entity from the chat fixes it.
-    const outcome = await runTelegramMemberInputWithRetry(accountId, conn.client, chatId, userId, peerType, async (user) => {
-      if (inputChannel) {
-        const adminRights = isAdmin ? new Api.ChatAdminRights({
-          changeInfo: true, postMessages: true, editMessages: true,
-          deleteMessages: true, banUsers: true, inviteUsers: true,
-          pinMessages: true, addAdmins: true, anonymous: false,
-          manageCall: true, other: true,
-        }) : new Api.ChatAdminRights({
-          changeInfo: false, postMessages: false, editMessages: false,
-          deleteMessages: false, banUsers: false, inviteUsers: false,
-          pinMessages: false, addAdmins: false, anonymous: false,
-          manageCall: false, other: false,
-        });
-        await conn.client.invoke(new Api.channels.EditAdmin({ channel: inputChannel, userId: user, adminRights, rank: '' }));
-      } else {
-        await conn.client.invoke(new Api.messages.EditChatAdmin({ chatId: getBasicGroupId(chatId), userId: user, isAdmin }));
-      }
-    });
-    if (outcome.ok) return { success: true };
-    if (outcome.code === 'NOT_PARTICIPANT') {
-      markTelegramGroupMemberLeft(accountId, chatId, userId, Date.now());
-      return { success: false, error: tr('Người này đã rời nhóm') };
-    }
-    if (outcome.code === 'FAILED') return { success: false, error: outcome.error?.message || String(outcome.error || '') };
-    return { success: false, error: tr('Không xác định được người này trên Telegram. Hãy tải lại danh sách thành viên rồi thử lại.') };
-  } catch (err: any) {
-    return { success: false, error: err.message };
-  }
+  const result = await groupManage.setAdminRights(accountId, chatId, userId, isAdmin ? 'default' : null);
+  return result.success ? { success: true } : { success: false, error: result.error };
 }
 
 /**
@@ -15136,6 +15205,94 @@ export async function downloadSticker(accountId: string, stickerId: string, _acc
   const result = await getStickerFile(accountId, stickerId, 'thumb');
   return result.success ? { success: true, localPath: result.localPath } : result;
 }
+
+// ─── Group / channel management (channels/manage/*) ──────────────────────────
+
+/** Saved picture of a person in a group ('' = none): their member row first, then their own conversation. */
+function telegramKnownAvatar(accountId: string, chatId: string, userId: string): string {
+  const db = DatabaseService.getInstance();
+  const member = db?.queryOne<any>(
+    `SELECT avatar FROM page_group_member WHERE owner_zalo_id = ? AND group_id = ? AND member_id = ?`, [accountId, chatId, userId],
+  );
+  if (member?.avatar) return String(member.avatar);
+  const contact = db?.queryOne<any>(
+    `SELECT avatar_url FROM contacts WHERE owner_zalo_id = ? AND contact_id = ? AND channel = 'telegram_user'`, [accountId, userId],
+  );
+  return String(contact?.avatar_url || '');
+}
+
+const MEMBER_MESSAGES_BATCH = 200;
+
+/** Everything one person wrote in a supergroup was deleted on Telegram: mark Deplao's copies, in batches so the app stays responsive. */
+async function markTelegramMemberMessagesDeleted(accountId: string, chatId: string, userId: string): Promise<number> {
+  const db = DatabaseService.getInstance();
+  if (!db) return 0;
+  const ids = db.query<any>(
+    `SELECT msg_id FROM messages
+     WHERE owner_zalo_id = ? AND thread_id = ? AND sender_id = ? AND channel = 'telegram_user' AND COALESCE(is_recalled, 0) = 0`,
+    [accountId, chatId, userId],
+  ).map((row: any) => String(row.msg_id || '')).filter((id: string) => /^\d+$/.test(id));
+  for (let i = 0; i < ids.length; i += MEMBER_MESSAGES_BATCH) {
+    const batch = ids.slice(i, i + MEMBER_MESSAGES_BATCH);
+    db.transaction(() => { markTelegramMessagesDeleted(db, accountId, batch, chatId); });
+    EventBroadcaster.emit('event:messagesDeleted', { zaloId: accountId, messageIds: batch, threadId: chatId });
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  return ids.length;
+}
+
+/** Settings, invite links, admins, restricted members and recent actions of a group / channel. */
+export const groupManage = createTelegramGroupManage({
+  connect: ensureConnected,
+  peerType: resolveChatPeerType,
+  inputPeer: resolveInputPeer,
+  inputChannel: resolveInputChannel,
+  inputUser: resolveInputUser,
+  withMember: runTelegramMemberInputWithRetry,
+  basicGroupId: getBasicGroupId,
+  canonicalId: getCanonicalChatId,
+  cachePeer: cacheTelegramPeer,
+  knownName: telegramKnownName,
+  knownAvatar: telegramKnownAvatar,
+  friendlyError: friendlyTelegramActionError,
+  log: (level, accountId, event, data) => tgLog(level, accountId, 'history', event, data),
+  settings: getChatSettings,
+  loadAvatars: (accountId, chatId, client, people) => {
+    const cached = new Map<string, string>();
+    const roles = new Map<string, number>();
+    for (const { user, role } of people) {
+      const id = String(user.id);
+      roles.set(id, role);
+      const avatar = telegramKnownAvatar(accountId, chatId, id);
+      if (avatar) cached.set(id, avatar);
+    }
+    scheduleGroupMemberAvatarHydration(accountId, chatId, client, people.map(item => item.user), cached, roles);
+  },
+  memberLeft: (accountId, chatId, userId) => markTelegramGroupMemberLeft(accountId, chatId, userId, Date.now()),
+  memberJoined: (accountId, chatId, userIds) => {
+    for (const userId of userIds) markTelegramGroupMemberPresent(accountId, chatId, userId, Date.now());
+  },
+  saveAdmins: (accountId, chatId, admins) => {
+    try {
+      (DatabaseService.getInstance() as any)?.applyGroupMembership?.(accountId, chatId, admins.map(admin => admin.memberId), { complete: false });
+    } catch { /* best effort */ }
+    DatabaseService.getInstance()?.replaceTelegramGroupAdmins(accountId, chatId, admins);
+  },
+  topicsTurnedOff: markTelegramNotForum,
+  reactionsChanged: (accountId, chatId) => { chatReactionsCache.delete(`${accountId}:${chatId}`); },
+  reactionCatalog: async (accountId, client) => (await loadReactionCatalog(accountId, client)).available
+    .filter(reaction => !reaction.inactive)
+    .map(reaction => ({ emoticon: reaction.emoticon, premium: !!reaction.premium })),
+  groupUpgraded: (accountId, oldId, newId, channel) => {
+    rememberQuickActionPeer(accountId, channel, tr('Nhóm đã được nâng cấp thành siêu nhóm'));
+    applyTelegramGroupUpgrade(accountId, oldId, newId);
+  },
+  memberMessagesDeleted: markTelegramMemberMessagesDeleted,
+  messageText: (message) => {
+    const { content, msgType } = normalizeTelegramMessageMedia(message);
+    return getTelegramMessagePreview(msgType, content).replace(/\s+/g, ' ').trim().slice(0, 500);
+  },
+});
 
 // ─── Test seams ──────────────────────────────────────────────────────────────
 // Recovery/discovery/lifecycle helpers below are module-private because the

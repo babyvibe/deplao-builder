@@ -13,7 +13,7 @@ import { useEmployeeStore } from '@/store/employee/employeeStore';
 import { useNhanhShipStore } from '@/store/integrations/nhanhShipStore';
 import { NHANH_SHIP_WEB } from '../../../../../shared/integrations/nhanhship/constants';
 import type { NhanhShipStatus } from '../../../../../shared/integrations/nhanhship/types';
-import { tr } from '../../../../../shared/i18n';
+import { tr, trc } from '../../../../../shared/i18n';
 import { Button, EmptyState } from '@/components/ui';
 import { Notice } from '@/components/settings/settingsUi';
 import {
@@ -47,7 +47,7 @@ export const SHIP_CENTER_SECTIONS: ShipCenterSectionDef[] = [
   { id: 'orders', label: tr('Vận đơn'), icon: PackageIcon, group: 'work', fill: true, Component: OrdersSection },
   { id: 'create', label: tr('Tạo vận đơn'), icon: PlusIcon, group: 'work', Component: CreateSection },
   { id: 'rate', label: tr('Tra cước'), icon: TagIcon, group: 'work', Component: RateLookupSection },
-  { id: 'tickets', label: tr('Khiếu nại'), icon: MessageSquareIcon, group: 'work', Component: TicketsSection },
+  { id: 'tickets', label: trc('tên mục', 'Khiếu nại'), icon: MessageSquareIcon, group: 'work', Component: TicketsSection },
   { id: 'warehouse', label: tr('Kho lấy hàng'), icon: StoreIcon, group: 'setup', Component: WarehouseSection },
   { id: 'care', label: tr('Chăm sóc tự động'), icon: HeartIcon, group: 'setup', Component: CareSection },
   { id: 'settings', label: tr('Cài đặt'), icon: SettingsIcon, group: 'setup', Component: SettingsSection },

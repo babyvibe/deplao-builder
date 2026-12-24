@@ -1,10 +1,10 @@
 /**
- * employeeChannelRoutes.ts: the Facebook IPC handlers (electron/ipc/facebook/facebookIpc.ts) and personal Telegram
- * (electron/ipc/telegram/telegramUserIpc.ts) in employee mode. Shared pure logic: the employee machine routes calls
- * (proxyHelper.employeeRoutedIpcMain), Boss checks them (proxyActionPolicy: channel list, module permissions, accounts,
- * "nhân viên nào đã gửi" (which employee sent it)), and the tests (proxyActionPolicy.test.ts scans the two IPC files).
+ * employeeChannelRoutes.ts: the Facebook IPC handlers (electron/ipc/facebook/facebookIpc.ts), personal Telegram
+ * (electron/ipc/telegram/telegramUserIpc.ts) and Telegram bots (telegramIpc.ts, telegramBotGroupIpc.ts) in employee mode. Shared pure
+ * logic: the employee machine routes calls (proxyHelper.employeeRoutedIpcMain), Boss checks them (proxyActionPolicy: channel list,
+ * module permissions, accounts, "nhân viên nào đã gửi" (which employee sent it)), and the tests (proxyActionPolicy.test.ts scans the IPC files).
  *
- * Facebook sessions (cookies, MQTT, E2EE) and Telegram (MTProto) run only on the Boss machine. Previously the two IPC files were unaware of
+ * Facebook sessions (cookies, MQTT, E2EE) and Telegram (MTProto, bots) run only on the Boss machine. Previously the IPC files were unaware of
  * employee mode: sending, reactions, unsend, edit, read, typing, forward, pin, polls, group actions… from an employee ran on the employee machine itself
  * (no session there), so everything failed. Every handler belongs to EXACTLY one group (a new unclassified handler turns the test red):
  *   - proxy: per-account chat actions + reads that need the session / Boss DB → sent to Boss (/api/proxy/action), which waits and returns the REAL
@@ -21,6 +21,8 @@
 import type { EmployeeChannelSpec } from './employeeRoutes/shared';
 import { FACEBOOK_CHANNEL_ROUTES } from './employeeRoutes/facebook';
 import { TELEGRAM_USER_CHANNEL_ROUTES } from './employeeRoutes/telegram';
+import { TELEGRAM_BOT_CHANNEL_ROUTES } from './employeeRoutes/telegramBot';
+import { TELEGRAM_BOT_GROUP_ROUTES } from './employeeRoutes/telegramBotGroups';
 import { WA_CHANNEL_ROUTES } from './employeeRoutes/whatsapp';
 import { IG_CHANNEL_ROUTES } from './employeeRoutes/instagram';
 
@@ -28,12 +30,16 @@ export {
   BOSS_ONLY_CHANNEL_CODE, BOSS_ONLY_CHANNEL_ERROR, PROXY_DEFAULT_TIMEOUT_MS, PROXY_MEDIUM_TIMEOUT_MS, PROXY_SLOW_TIMEOUT_MS,
 } from './employeeRoutes/shared';
 export type { EmployeeChannelRoute, EmployeeChannelSpec } from './employeeRoutes/shared';
-export { FACEBOOK_CHANNEL_ROUTES, TELEGRAM_USER_CHANNEL_ROUTES, WA_CHANNEL_ROUTES, IG_CHANNEL_ROUTES };
+export {
+  FACEBOOK_CHANNEL_ROUTES, TELEGRAM_USER_CHANNEL_ROUTES, TELEGRAM_BOT_CHANNEL_ROUTES, TELEGRAM_BOT_GROUP_ROUTES, WA_CHANNEL_ROUTES, IG_CHANNEL_ROUTES,
+};
 
-/** Per-channel route tables, one line per channel. */
+/** Per-channel route tables, one line per channel (Telegram bots: two, one per IPC file). */
 export const CHANNEL_ROUTE_TABLES: Readonly<Record<string, Readonly<Record<string, EmployeeChannelSpec>>>> = Object.freeze({
   facebook: FACEBOOK_CHANNEL_ROUTES,
   telegram_user: TELEGRAM_USER_CHANNEL_ROUTES,
+  telegram_bot: TELEGRAM_BOT_CHANNEL_ROUTES,
+  telegram_bot_groups: TELEGRAM_BOT_GROUP_ROUTES,
   whatsapp: WA_CHANNEL_ROUTES,
   instagram: IG_CHANNEL_ROUTES,
 });

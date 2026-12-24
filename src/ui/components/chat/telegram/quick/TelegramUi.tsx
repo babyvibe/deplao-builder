@@ -5,7 +5,7 @@ import { cn } from '@/lib/cn';
 import { rem } from '@/lib/app/uiScale';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import { CheckIcon, CloseIcon } from '@/components/common/icons';
-import { telegramInitials, telegramPeerColor } from './telegramPeople';
+import PeerInitials from '@/components/common/avatars/PeerInitials';
 import { tr } from '../../../../../shared/i18n';
 
 export function TelegramAvatar({ id, name, src, size = 36, className }: {
@@ -21,12 +21,8 @@ export function TelegramAvatar({ id, name, src, size = 36, className }: {
     return <img src={toLocalMediaUrl(src)} alt="" onError={() => setFailed(true)} style={style} className={cn('shrink-0 rounded-full object-cover', className)} />;
   }
   return (
-    <span
-      aria-hidden
-      style={{ ...style, background: telegramPeerColor(id), color: '#fff', fontSize: rem(Math.max(10, Math.round(size * 0.36))) }}
-      className={cn('inline-flex shrink-0 items-center justify-center rounded-full font-semibold', className)}
-    >
-      {telegramInitials(name)}
+    <span aria-hidden className={cn('inline-flex shrink-0 rounded-full', className)}>
+      <PeerInitials id={id} name={name} style={{ ...style, fontSize: rem(Math.max(10, Math.round(size * 0.36))) }} />
     </span>
   );
 }

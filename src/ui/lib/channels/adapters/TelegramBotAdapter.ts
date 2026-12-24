@@ -7,11 +7,26 @@ import { BaseChannelAdapter } from './BaseChannelAdapter';
 import {
   ActionResult, SendMessageParams, SendAttachmentParams, SendAttachmentsParams, SendVideoParams,
   UnsendParams, ReactionParams, ConnectParams, HealthResult, HealthParams,
-  ForwardParams, EditParams, PollParams, GroupNameParams, BlockParams,
+  ForwardParams, ForwardResult, EditParams, PollParams, GroupNameParams, BlockParams,
 } from './ChannelAdapter';
-import { isTelegramImagePath } from '../../../../shared/telegram/telegramAlbum';
+import { isTelegramImagePath, quoteMsgId } from '../../../../shared/telegram/telegramAlbum';
 import ipc from '../../ipc';
 import { tr } from '../../../../shared/i18n';
+
+/** Main answers `{ success, error }` itself; only a broken IPC call throws. */
+async function groupCall<T extends { success: boolean; error?: string }>(call: () => Promise<T> | undefined): Promise<T> {
+  try {
+    return (await call()) ?? ({ success: false } as T);
+  } catch (err: any) {
+    return { success: false, error: err.message } as T;
+  }
+}
+
+/** The quoted message, the way the bot calls take it; nothing for a message that answers none. */
+function replyTarget(params: { quote?: string | null; replyToMsgId?: string }): { replyToMessageId?: string } {
+  const replyToMessageId = params.replyToMsgId || quoteMsgId(params.quote);
+  return replyToMessageId ? { replyToMessageId: String(replyToMessageId) } : {};
+}
 
 export class TelegramBotAdapter extends BaseChannelAdapter {
   readonly channel = 'telegram_bot' as const;
@@ -23,6 +38,7 @@ export class TelegramBotAdapter extends BaseChannelAdapter {
         chatId: params.threadId,
         text: params.body,
         mentions: params.mentions,
+        ...replyTarget(params),
       });
       return { success: res?.success ?? false, msgId: res?.messageId, messageId: res?.messageId, error: res?.error };
     } catch (err: any) {
@@ -40,32 +56,34 @@ export class TelegramBotAdapter extends BaseChannelAdapter {
       const isAudio = params.fileType === 'audio'
         || (!params.fileType && ['mp3', 'wav', 'ogg', 'flac', 'm4a'].includes(ext));
 
+      const library = params.libraryUuid ? { _libraryUuid: params.libraryUuid } : {};
+      const reply = replyTarget(params);
       let res: any;
       if (params.fileType === 'sticker') {
         res = await (ipc.telegram as any)?.sendSticker({
-          accountId: params.accountId, chatId: params.threadId, stickerPath: params.filePath,
+          accountId: params.accountId, chatId: params.threadId, stickerPath: params.filePath, ...library,
         });
       } else if (params.fileType === 'voice') {
         res = await (ipc.telegram as any)?.sendVoice({
-          accountId: params.accountId, chatId: params.threadId, voicePath: params.filePath,
+          accountId: params.accountId, chatId: params.threadId, voicePath: params.filePath, ...reply, ...library,
         });
       } else if (params.fileType === 'animation') {
         res = await (ipc.telegram as any)?.sendAnimation({
-          accountId: params.accountId, chatId: params.threadId, animPath: params.filePath,
+          accountId: params.accountId, chatId: params.threadId, animPath: params.filePath, ...library,
         });
       } else if (params.fileType === 'video_note') {
         res = await (ipc.telegram as any)?.sendVideoNote({
-          accountId: params.accountId, chatId: params.threadId, videoPath: params.filePath,
+          accountId: params.accountId, chatId: params.threadId, videoPath: params.filePath, ...library,
         });
       } else if (isVideo) {
         res = await ipc.telegram?.sendVideo({
           accountId: params.accountId, chatId: params.threadId,
-          videoPath: params.filePath, caption: params.body,
+          videoPath: params.filePath, caption: params.body, ...reply, ...library,
         });
       } else if (isAudio) {
         res = await ipc.telegram?.sendAudio({
           accountId: params.accountId, chatId: params.threadId,
-          audioPath: params.filePath, caption: params.body,
+          audioPath: params.filePath, caption: params.body, ...reply, ...library,
         });
       } else {
         // Default: send as photo (image) or document (other files)
@@ -76,12 +94,12 @@ export class TelegramBotAdapter extends BaseChannelAdapter {
         if (isImage) {
           res = await ipc.telegram?.sendPhoto({
             accountId: params.accountId, chatId: params.threadId,
-            photoPath: params.filePath, caption: params.body,
+            photoPath: params.filePath, caption: params.body, ...reply, ...library,
           });
         } else {
           res = await ipc.telegram?.sendDocument({
             accountId: params.accountId, chatId: params.threadId,
-            filePath: params.filePath, caption: params.body,
+            filePath: params.filePath, caption: params.body, ...reply, ...library,
           });
         }
       }
@@ -106,6 +124,7 @@ export class TelegramBotAdapter extends BaseChannelAdapter {
         chatId: params.threadId,
         photoPaths: files,
         caption: params.body,
+        ...replyTarget(params),
       });
       return {
         success: res?.success ?? false,
@@ -126,6 +145,8 @@ export class TelegramBotAdapter extends BaseChannelAdapter {
         chatId: params.threadId,
         videoPath: params.filePath,
         caption: params.body,
+        ...replyTarget(params),
+        ...(params.libraryUuid ? { _libraryUuid: params.libraryUuid } : {}),
       });
       return { success: res?.success ?? false, msgId: res?.messageId, messageId: res?.messageId, error: res?.error };
     } catch (err: any) {
@@ -160,7 +181,7 @@ export class TelegramBotAdapter extends BaseChannelAdapter {
     }
   }
 
-  async forwardMessage(params: ForwardParams): Promise<ActionResult> {
+  async forwardMessage(params: ForwardParams): Promise<ForwardResult> {
     if (!params.sourceThreadId) {
       return { success: false, error: 'Telegram forward requires sourceThreadId.' };
     }
@@ -170,8 +191,9 @@ export class TelegramBotAdapter extends BaseChannelAdapter {
         chatId: params.targetThreadId,
         fromChatId: params.sourceThreadId,
         messageId: params.messageId,
+        ...(params.messageIds?.length ? { messageIds: params.messageIds } : {}),
       });
-      return { success: res?.success ?? false, msgId: res?.messageId, messageId: res?.messageId, error: res?.error };
+      return { ...res, success: res?.success ?? false, msgId: res?.messageId };
     } catch (err: any) {
       return { success: false, error: err.message };
     }
@@ -206,114 +228,42 @@ export class TelegramBotAdapter extends BaseChannelAdapter {
     }
   }
 
+  // ─── Group Management (same calls and answers as the personal account) ──
+
   async changeGroupName(params: GroupNameParams): Promise<ActionResult> {
-    try {
-      const res = await (ipc as any).telegram?.setChatTitle?.({
-        accountId: params.accountId,
-        chatId: params.threadId,
-        title: params.name,
-      });
-      // Fallback: setChatTitle may not be registered, use setChatDescription pattern
-      return { success: res?.success ?? false, error: res?.error };
-    } catch (err: any) {
-      return { success: false, error: err.message };
-    }
+    return groupCall(() => ipc.telegram?.editChatTitle({ accountId: params.accountId, chatId: params.threadId, title: params.name }));
   }
 
   async leaveGroup(params: { accountId: string; threadId: string }): Promise<ActionResult> {
-    try {
-      const res = await (ipc as any).telegram?.leaveChat({
-        accountId: params.accountId,
-        chatId: params.threadId,
-      });
-      return { success: res?.success ?? false, error: res?.error };
-    } catch (err: any) {
-      return { success: false, error: err.message };
-    }
+    return groupCall(() => ipc.telegram?.leaveChat({ accountId: params.accountId, chatId: params.threadId }));
   }
 
-  async removeMember(params: { accountId: string; threadId: string; userId: string }): Promise<ActionResult> {
-    try {
-      const res = await (ipc as any).telegram?.banChatMember({
-        accountId: params.accountId,
-        chatId: params.threadId,
-        userId: params.userId,
-      });
-      return { success: res?.success ?? false, error: res?.error };
-    } catch (err: any) {
-      return { success: false, error: err.message };
-    }
+  async removeMember(params: { accountId: string; threadId: string; userId: string }): Promise<ActionResult & { code?: string }> {
+    return groupCall(() => ipc.telegram?.deleteChatUser({ accountId: params.accountId, chatId: params.threadId, userId: params.userId }));
   }
 
   async promoteMember(params: { accountId: string; threadId: string; userId: string; isAdmin: boolean }): Promise<ActionResult> {
-    try {
-      const perms = params.isAdmin ? {
-        canChangeInfo: true, canDeleteMessages: true, canInviteUsers: true,
-        canRestrictMembers: true, canPinMessages: true, canManageVideoChats: true, canManageChat: true,
-      } : {
-        canChangeInfo: false, canDeleteMessages: false, canInviteUsers: false,
-        canRestrictMembers: false, canPinMessages: false, canManageVideoChats: false, canManageChat: false,
-        canPromoteMembers: false,
-      };
-      const res = await (ipc as any).telegram?.promoteChatMember({
-        accountId: params.accountId,
-        chatId: params.threadId,
-        userId: params.userId,
-        perms,
-      });
-      return { success: res?.success ?? false, error: res?.error };
-    } catch (err: any) {
-      return { success: false, error: err.message };
-    }
+    return groupCall(() => ipc.telegram?.setAdminRights({
+      accountId: params.accountId, chatId: params.threadId, userId: params.userId, rights: params.isAdmin ? 'default' : null,
+    }));
   }
 
   async getGroupInfo(params: { accountId: string; threadId: string }): Promise<ActionResult & { info?: any }> {
-    try {
-      const res = await (ipc as any).telegram?.getChat({
-        accountId: params.accountId,
-        chatId: params.threadId,
-      });
-      return { success: res?.success ?? false, info: res?.chat, error: res?.error };
-    } catch (err: any) {
-      return { success: false, error: err.message };
-    }
+    return groupCall(() => ipc.telegram?.getGroupInfo({ accountId: params.accountId, chatId: params.threadId }));
   }
 
+  /** Telegram lists only the admins to a bot; the other members come from the database (main saves whoever writes or joins). */
   async getGroupMembers(params: { accountId: string; threadId: string }): Promise<ActionResult & { members?: any[] }> {
-    try {
-      const res = await (ipc as any).telegram?.getChatAdministrators({
-        accountId: params.accountId,
-        chatId: params.threadId,
-      });
-      return { success: res?.success ?? false, members: res?.admins, error: res?.error };
-    } catch (err: any) {
-      return { success: false, error: err.message };
-    }
+    return groupCall(() => ipc.telegram?.getGroupMembers({ accountId: params.accountId, chatId: params.threadId }));
   }
 
   async setGroupAvatar(params: { accountId: string; threadId: string; photoPath: string }): Promise<ActionResult> {
-    try {
-      const res = await (ipc as any).telegram?.setChatPhoto({
-        accountId: params.accountId,
-        chatId: params.threadId,
-        photoPath: params.photoPath,
-      });
-      return { success: res?.success ?? false, error: res?.error };
-    } catch (err: any) {
-      return { success: false, error: err.message };
-    }
+    return groupCall(() => ipc.telegram?.editChatPhoto({ accountId: params.accountId, chatId: params.threadId, photoPath: params.photoPath }));
   }
 
+  /** The bot's current main link (reading it does not replace it). */
   async getGroupLink(params: { accountId: string; threadId: string }): Promise<ActionResult & { link?: string }> {
-    try {
-      const res = await (ipc as any).telegram?.exportChatInviteLink({
-        accountId: params.accountId,
-        chatId: params.threadId,
-      });
-      return { success: res?.success ?? false, link: res?.link, error: res?.error };
-    } catch (err: any) {
-      return { success: false, error: err.message };
-    }
+    return groupCall(() => ipc.telegram?.exportChatInvite({ accountId: params.accountId, chatId: params.threadId }));
   }
 
   async connectAccount(params: ConnectParams): Promise<ActionResult> {

@@ -2,9 +2,10 @@
  * index.ts of the MCP tools: the tool list and the provider McpPlatform serves.
  *
  * A tool lives in its own file under tools/ (defineTool) and is added to MCP_TOOLS; nothing else needs to change.
- * Read tools: accounts.ts, chat.ts, contacts.ts. Write tools: chatWrite.ts (draft, send with approval, react, read marks, labels)
+ * Read tools: accounts.ts, chat.ts, attachment.ts (opens a file), contacts.ts. Write tools: chatWrite.ts (draft, send with approval, react, read marks, labels)
  * and add_contact_note in contacts.ts. erp.ts (tasks, calendar), workflow.ts (list, run with approval) and reports.ts (get_report) belong to the
- * toolsets of the same names: the registry lists them only for a connection that switched that toolset on.
+ * toolsets of the same names, shop.ts (prices, stock, orders, money received) to "shop": the registry lists them only for a
+ * connection that switched that toolset on.
  * Create tools make something new that stays switched off until the person turns it on: workflowCreate.ts (a workflow, OFF) and
  * campaigns.ts (a draft campaign). Each needs its own write switch (access 'create').
  */
@@ -18,12 +19,13 @@ import type { McpTool } from './defineTool';
 import { erpTools } from './erp';
 import { McpToolRegistry, type McpToolRegistryOptions } from './registry';
 import { reportTools } from './reports';
+import { shopTools } from './shop';
 import { workflowTools } from './workflow';
 import { workflowCreateTools } from './workflowCreate';
 
 export const MCP_TOOLS: McpTool[] = [
-    listAccountsTool, ...chatTools, ...chatWriteTools, ...contactTools, ...campaignTools, ...erpTools, ...workflowTools, ...workflowCreateTools,
-    ...reportTools,
+    listAccountsTool, ...chatTools, ...chatWriteTools, ...contactTools, ...campaignTools, ...shopTools, ...erpTools, ...workflowTools,
+    ...workflowCreateTools, ...reportTools,
 ];
 
 export interface CreateToolProviderOptions extends McpToolRegistryOptions {

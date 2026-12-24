@@ -9,6 +9,7 @@ import { useAppStore } from '@/store/app/appStore';
 import { ChartIcon, EditIcon, PinIcon } from '@/components/common/icons';
 import { PreviewText } from './PreviewText';
 import { isZalo } from '@/lib/channels/channelHelper';
+import { changeTelegramPin } from '@/lib/chat/telegram/telegramPins';
 import { tr, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 
@@ -157,12 +158,7 @@ export default function PinnedBar({ zaloId, threadId, pins, onPinsChange, onScro
               pin={pins[0]}
               isFirst={true}
               onUnpin={async () => {
-                if (channel === 'telegram_user') {
-                  const result = await ipc.telegramUser?.pinMessage({ accountId: zaloId, chatId: threadId, messageId: pins[0].msg_id, unpin: true });
-                  if (!result?.success) return;
-                }
-                if (pinWriteFailed(await ipc.db?.unpinMessage({ zaloId, threadId, msgId: pins[0].msg_id }))) return;
-                onPinsChange(pins.filter(p => p.msg_id !== pins[0].msg_id));
+                if (await unpinMessage(channel, zaloId, threadId, pins[0].msg_id)) onPinsChange(pins.filter(p => p.msg_id !== pins[0].msg_id));
               }}
               onCopy={() => copyPinText(pins[0])}
             />
@@ -218,6 +214,17 @@ function pinWriteFailed(res: any): boolean {
   return true;
 }
 
+/** Unpins on Telegram, then here. true = the pin left the list. */
+async function unpinMessage(channel: string | undefined, zaloId: string, threadId: string, msgId: string): Promise<boolean> {
+  const onTelegram = await changeTelegramPin(channel, { accountId: zaloId, chatId: threadId, messageId: msgId }, 'unpin');
+  if (onTelegram.stopped && pinWriteFailed({ success: false, error: onTelegram.stopped })) return false;
+  if (pinWriteFailed(await ipc.db?.unpinMessage({ zaloId, threadId, msgId }))) return false;
+  if (onTelegram.deplaoOnly) {
+    useAppStore.getState().showNotification?.(tr('Đã bỏ ghim trong Deplao, trên Telegram chưa bỏ được: {{reason}}', { reason: onTelegram.deplaoOnly }), 'warning');
+  }
+  return true;
+}
+
 // ─── PinnedListModal ──────────────────────────────────────────────────────────
 function PinnedListModal({ pins, notes, zaloId, threadId, onClose, onScrollToMsg, onPinsChange, onNoteClick, channel }: {
   pins: PinnedMsg[]; notes: PinnedNote[]; zaloId: string; threadId: string;
@@ -239,12 +246,7 @@ function PinnedListModal({ pins, notes, zaloId, threadId, onClose, onScrollToMsg
   }, [onClose]);
 
   const handleUnpin = async (msgId: string) => {
-    if (channel === 'telegram_user') {
-      const result = await ipc.telegramUser?.pinMessage({ accountId: zaloId, chatId: threadId, messageId: msgId, unpin: true });
-      if (!result?.success) return;
-    }
-    if (pinWriteFailed(await ipc.db?.unpinMessage({ zaloId, threadId, msgId }))) return;
-    onPinsChange(pins.filter(p => p.msg_id !== msgId));
+    if (await unpinMessage(channel, zaloId, threadId, msgId)) onPinsChange(pins.filter(p => p.msg_id !== msgId));
   };
 
   const handleBringToTop = async (msgId: string) => {

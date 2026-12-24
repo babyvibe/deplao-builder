@@ -24,7 +24,7 @@ const ERROR_RESPONSE_CODES: Array<[string, string]> = [
     ['409', tr('Tài khoản chưa kết nối (ACCOUNT_OFFLINE) hoặc xung đột')],
     ['422', tr('Kênh không hỗ trợ thao tác (CHANNEL_UNSUPPORTED)')],
     ['429', tr('Vượt giới hạn tốc độ bạn đã đặt (RATE_LIMITED)')],
-    ['502', tr('Zalo/Facebook/Telegram trả lỗi (UPSTREAM_ERROR)')],
+    ['502', tr('Kênh chat trả lỗi (UPSTREAM_ERROR)')],
     ['503', tr('API đang tắt hoặc workspace không khả dụng')],
 ];
 
@@ -186,6 +186,7 @@ export function buildOpenApi(routes: ListedRoute[], opts: BuildOptions): any {
                         next_offset: { type: ['integer', 'null'] },
                         next_before: { type: ['integer', 'null'], description: tr('Truyền vào `before` để lấy trang tin cũ hơn') },
                         next_since: { type: ['integer', 'null'], description: tr('Polling sự kiện: truyền vào `since` lần sau') },
+                        next_cursor: { type: ['string', 'null'], description: tr('Truyền vào `cursor` để lấy trang sau') },
                     },
                 },
             },

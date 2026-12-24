@@ -19,7 +19,7 @@ import {
 import { CenterLoading, PageLabel, SectionToolbar, StatTile, StatusBadge, TONE_TEXT } from './centerUi';
 import type { ShipCenterSectionProps } from './centerTypes';
 import type { ShipOrderView, ShipStats } from '../../../../../shared/integrations/nhanhship/types';
-import { tr } from '../../../../../shared/i18n';
+import { tr, trc } from '../../../../../shared/i18n';
 import {
   AlertIcon, BarChartIcon, CheckCircleIcon, PackageIcon, RefreshIcon, TruckIcon,
 } from '@/components/common/icons';
@@ -169,7 +169,7 @@ export default function OverviewSection({ ctx }: ShipCenterSectionProps) {
 
   const legend = chartMode === 'orders'
     ? [
-      { color: CHART.created, label: tr('Tạo mới') },
+      { color: CHART.created, label: trc('chú thích biểu đồ', 'Tạo mới') },
       { color: CHART.delivered, label: tr('Giao thành công') },
       { color: CHART.failed, label: tr('Giao thất bại') },
     ]
@@ -260,7 +260,7 @@ export default function OverviewSection({ ctx }: ShipCenterSectionProps) {
                     />
                     {chartMode === 'orders' ? (
                       <>
-                        <Bar dataKey="created" name={tr('Tạo mới')} fill={CHART.created} radius={[3, 3, 0, 0]} maxBarSize={scalePx(22)} />
+                        <Bar dataKey="created" name={trc('chú thích biểu đồ', 'Tạo mới')} fill={CHART.created} radius={[3, 3, 0, 0]} maxBarSize={scalePx(22)} />
                         <Bar dataKey="delivered" name={tr('Giao thành công')} fill={CHART.delivered} radius={[3, 3, 0, 0]} maxBarSize={scalePx(22)} />
                         <Bar dataKey="failed" name={tr('Giao thất bại')} fill={CHART.failed} radius={[3, 3, 0, 0]} maxBarSize={scalePx(22)} />
                       </>

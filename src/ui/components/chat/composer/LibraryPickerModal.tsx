@@ -40,6 +40,24 @@ import { useOverlayMotion } from '@/components/ui/dialog';
 import AccountSelect from '@/components/common/accounts/AccountSelect';
 import { showConfirm } from '@/components/common/ConfirmDialog';
 
+/**
+ * Resolves the local file path to hand to a channel for a library item.
+ * Documents (`type === 'file'`) request a reusable named copy via IPC so the
+ * recipient sees the item's name instead of `<uuid>.<ext>`.
+ */
+export async function resolveLibraryItemSendPath(
+  item: { uuid?: string; type?: string; _localPath?: string },
+  getSendPath?: (uuid: string) => Promise<{ success?: boolean; filePath?: string } | undefined>,
+): Promise<string> {
+  const fallback = item._localPath || '';
+  if (!fallback || item.type !== 'file' || !item.uuid || !getSendPath) return fallback;
+  try {
+    const res = await getSendPath(item.uuid);
+    if (res?.success && res.filePath) return res.filePath;
+  } catch { /* fall back to stored file path */ }
+  return fallback;
+}
+
 interface LibraryItem {
   uuid: string;
   owner_zalo_id: string;
@@ -510,7 +528,7 @@ export default function LibraryPickerModal({
     console.log('[Library] sendItem channel:', channel);
 
     try {
-      const filePath = item._localPath || '';
+      const filePath = await resolveLibraryItemSendPath(item, ipc.library?.getSendPath);
       if (!filePath) {
         console.warn('[Library] sendItem: no local path available');
         return;
@@ -580,7 +598,7 @@ export default function LibraryPickerModal({
         msg_id: batchTempId, owner_zalo_id: zaloId, thread_id: threadId,
         thread_type: threadType, sender_id: zaloId, content: '',
         msg_type: 'image', timestamp: Date.now(), is_sent: 1, status: 'sending',
-        send_status: 'sending', temp_id: batchTempId, media_type: 'image', ...topicField,
+        send_status: 'sending', temp_id: batchTempId, media_type: 'image', channel: channel as any, ...topicField,
         attachments: JSON.stringify(previewPaths.map(fp => ({ type: 'image', localPath: fp }))),
         local_paths: JSON.stringify(previewPaths.reduce((acc, fp, i) => ({ ...acc, [`img${i}`]: fp }), {})),
       });
@@ -646,8 +664,8 @@ export default function LibraryPickerModal({
         msg_id: tempId, owner_zalo_id: zaloId, thread_id: threadId,
         thread_type: threadType, sender_id: zaloId, content: '',
         msg_type: item.type, timestamp: Date.now(), is_sent: 1, status: 'sending',
-        send_status: 'pending', temp_id: tempId, media_type: item.type as any, ...topicField,
-        attachments: JSON.stringify([{ type: item.type, localPath: previewPath }]),
+        send_status: 'pending', temp_id: tempId, media_type: item.type as any, channel: itemChannel as any, ...topicField,
+        attachments: JSON.stringify([{ type: item.type, localPath: previewPath, ...(item.name ? { name: item.name } : {}) }]),
       });
       messageQueue.enqueue({
         tempId, zaloId, threadId, threadType, channel: itemChannel,
@@ -655,7 +673,7 @@ export default function LibraryPickerModal({
           try {
             // Every non-Zalo channel uses its adapter, including Facebook.
             if (itemIsNonZalo) {
-              const fp = item._localPath || '';
+              const fp = await resolveLibraryItemSendPath(item, ipc.library?.getSendPath);
               if (!fp && !item.uuid) return { success: false, error: 'No local file path' };
               // Employee machine: no library file → uuid, Boss converts it to the file path
               const library = fp ? {} : { libraryUuid: item.uuid };
@@ -686,7 +704,7 @@ export default function LibraryPickerModal({
               }
             } else {
               const opts: any = { auth: auth || {}, zaloId, threadId, threadType };
-              if (item._localPath) opts.filePath = item._localPath;
+              if (item._localPath) opts.filePath = await resolveLibraryItemSendPath(item, ipc.library?.getSendPath);
               else { opts.fileUrl = item.fileUrl; opts._libraryUuid = item.uuid; }
               const res = await ipc.zalo.sendFile(opts);
               return { success: true, ...extractMsgIdFromResponse(res, 'zalo') };

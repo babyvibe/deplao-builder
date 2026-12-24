@@ -1,112 +1,202 @@
-﻿import { useEffect, useRef, useCallback, useState } from 'react';
-import DOMPurify from 'dompurify';
-import { useAppStore } from '@/store/app/appStore';
-import { useUpdateStore, UpdateInfo, ProgressInfo, UpdateError } from '@/store/app/updateStore';
-import { getLanguage, tr } from '../../../../shared/i18n';
-import { releaseNotesForLanguage } from '@/lib/app/releaseNotes';
+﻿import { useEffect, useState, type ReactNode } from 'react';
+import { useUpdateStore, type ProgressInfo, type UpdateError, type UpdateInfo } from '@/store/app/updateStore';
+import { formatNumber, tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
-import { GITHUB_RELEASES_API_URL, githubLatestDownloadUrl, githubReleaseTagUrl } from '@/lib/app/appLinks';
-import { Button, Dialog, DialogBody, DialogClose, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui';
+import { cn } from '@/lib/cn';
+import { githubLatestDownloadUrl, githubReleaseTagUrl } from '@/lib/app/appLinks';
+import { loadReleaseNotes, type ReleaseNote } from '@/lib/app/releaseNotes';
+import { AlertIcon, CheckCircleIcon } from '@/components/common/icons';
+import {
+  Button, buttonVariants, Dialog, DialogBody, DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from '@/components/ui';
+import deplaoLogo from '../../../../../resources/icons/icon_128.png';
+import { releaseDate, ReleaseNotes } from './ReleaseNotes';
 
-const DOWNLOAD_STALL_TIMEOUT_MS = 45_000;
+/** No news for this long: the download hangs, or the installer never closed the app. macOS takes up to a minute to unpack and check. */
+const NO_NEWS_MS = { downloading: 45_000, installing: 180_000 };
 const APP_VERSION: string = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '?';
 
-/** Fetch aggregated release notes from GitHub for all versions between current and target */
-async function fetchAggregatedNotes(currentVersion: string, targetVersion: string): Promise<string> {
-  try {
-    const res = await fetch(`${GITHUB_RELEASES_API_URL}?per_page=30`);
-    if (!res.ok) return '';
-    const releases: any[] = await res.json();
-
-    // Collect releases newer than current version, up to target
-    const notes: string[] = [];
-    for (const r of releases) {
-      const v = (r.tag_name || '').replace(/^v/, '');
-      if (!v) continue;
-      // Include if v > currentVersion and v <= targetVersion
-      if (compareVersions(v, currentVersion) > 0 && compareVersions(v, targetVersion) <= 0) {
-        // English is the visible text on GitHub; Vietnamese users get the hidden Vietnamese notes (lib/app/releaseNotes)
-        const body = releaseNotesForLanguage(r.body || '', getLanguage());
-        notes.push(`<h2>v${v}</h2>\n${body ? mdToHtml(body) : tr('<em>Không có ghi chú</em>')}`);
-      }
-    }
-    return notes.length > 0 ? notes.join('\n<hr/>\n') : '';
-  } catch {
-    return '';
-  }
-}
-
-/** Minimal markdown → HTML (headers, lists, bold, italic, links, code) */
-function mdToHtml(md: string): string {
-  return md
-    .replace(/^### (.+)$/gm, '<h3>$1</h3>')
-    .replace(/^## (.+)$/gm, '<h2>$1</h2>')
-    .replace(/^# (.+)$/gm, '<h1>$1</h1>')
-    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-    .replace(/\*(.+?)\*/g, '<em>$1</em>')
-    .replace(/`([^`]+)`/g, '<code>$1</code>')
-    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
-    .replace(/^- (.+)$/gm, '<li>$1</li>')
-    .replace(/(<li>.*<\/li>\n?)+/g, (m) => `<ul>${m}</ul>`)
-    .replace(/\n{2,}/g, '</p><p>')
-    .replace(/^(?!<[hulop]|<em|<str|<hr)(.+)$/gm, '<p>$1</p>');
-}
-
-/** Simple semver compare: returns 1 if a > b, -1 if a < b, 0 if equal */
-function compareVersions(a: string, b: string): number {
-  const pa = a.split('.').map(Number);
-  const pb = b.split('.').map(Number);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const na = pa[i] || 0;
-    const nb = pb[i] || 0;
-    if (na > nb) return 1;
-    if (na < nb) return -1;
-  }
-  return 0;
-}
-
+/** The update window: which version on top, what is new in the middle, where the update stands and the buttons at the bottom. */
 export function UpdateNotification() {
-  const {
-    status, updateInfo, progress, error, showPopup, platform,
-    setStatus, setUpdateInfo, setProgress, setError, setShowPopup, startDownload, installUpdate, dismiss,
-  } = useUpdateStore();
+  useUpdateEvents();
+  const { status, updateInfo, showPopup, dismiss } = useUpdateStore();
+  const notes = useReleaseNotes(updateInfo, showPopup);
+  if (!updateInfo) return null;
 
-  const stallTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const isLight = useAppStore(s => s.theme) === 'light';
+  const { version } = updateInfo;
+  const busy = status === 'downloading' || status === 'installing';
+  const publishedAt = notes?.find((note) => note.version === version)?.publishedAt;
+
+  return (
+    <Dialog
+      open={showPopup}
+      onOpenChange={(next) => { if (!next && !busy) dismiss(); }}
+      size="xl"
+      // As tall as it may get while the notes load, so that it does not grow when they arrive. The window itself only
+      // scrolls when large text leaves the notes less than their smallest height.
+      className={cn('max-h-[min(52rem,90vh)] overflow-y-auto', !notes && 'h-full')}
+    >
+      <DialogHeader className="items-center border-b border-border pb-5">
+        <img src={deplaoLogo} alt="" draggable={false} className="size-11 shrink-0 select-none" />
+        <div className="min-w-0 flex-1">
+          <DialogTitle>{tr('Bản cập nhật mới')}</DialogTitle>
+          <DialogDescription>
+            {trx('Phiên bản {{APP_VERSION}} → <0>{{version}}</0>', { APP_VERSION, 0: <span className="font-semibold text-foreground" />, version })}
+            {publishedAt ? <span className="whitespace-nowrap"> · {releaseDate(publishedAt)}</span> : null}
+          </DialogDescription>
+        </div>
+        {busy ? null : <DialogClose />}
+      </DialogHeader>
+
+      {/* Takes the first focus: the arrow keys scroll it, and Enter cannot start an update that came up while typing */}
+      <DialogBody data-autofocus tabIndex={0} role="region" aria-label={tr('Nội dung cập nhật')} className="min-h-20 outline-none">
+        <ReleaseNotes notes={notes} version={version} />
+      </DialogBody>
+
+      <DialogFooter className="gap-x-6">
+        <UpdateActions version={version} />
+      </DialogFooter>
+    </Dialog>
+  );
+}
+
+/** The bottom bar: where the update stands on the left, what can be done about it on the right. */
+function UpdateActions({ version }: { version: string }) {
+  const { status, progress, error, platform, startDownload, installUpdate, dismiss } = useUpdateStore();
   const isMac = platform === 'darwin';
-  const [aggregatedNotes, setAggregatedNotes] = useState('');
-  const [notesLoading, setNotesLoading] = useState(false);
 
-  // Release notes of every skipped version, read from the GitHub API: its raw text carries the hidden Vietnamese notes.
-  // electron-updater's releaseNotes is GitHub's rendered HTML (English only, hidden part dropped): used only when the
-  // API cannot be reached.
+  if (status === 'downloading') return <DownloadProgress progress={progress} />;
+
+  if (status === 'downloaded' || status === 'installing') {
+    const installing = status === 'installing';
+    return (
+      <>
+        <StatusText
+          icon={installing ? null : <CheckCircleIcon className="size-5 text-success" />}
+          title={installing ? tr('Đang cài bản mới...') : tr('Đã tải xong, sẵn sàng cài đặt')}
+        >
+          {isMac ? (
+            // macOS gives the update up when it finds Deplao running at the moment it swaps the app
+            <>
+              <p>{tr('Deplao sẽ đóng khoảng một phút rồi tự mở lại. Trong lúc đó đừng tự mở Deplao, nếu không bản mới sẽ không cài được.')}</p>
+              <p>{tr('Khi mở lại, macOS có thể hỏi mật khẩu của máy Mac để Deplao đọc dữ liệu đã mã hoá. Nhập mật khẩu rồi bấm "Luôn cho phép" (Always Allow).')}</p>
+            </>
+          ) : <p>{tr('Deplao sẽ đóng khoảng một phút rồi tự mở lại.')}</p>}
+        </StatusText>
+        <div className="flex flex-wrap justify-end gap-3">
+          {installing ? null : <Button variant="secondary" onClick={dismiss}>{tr('Để sau')}</Button>}
+          <Button loading={installing} onClick={installUpdate}>{tr('Khởi động lại & cài đặt')}</Button>
+        </div>
+      </>
+    );
+  }
+
+  if (status === 'error') {
+    const manualDownloads = isMac
+      ? [
+          { label: tr('Tải cho máy chip M'), href: githubLatestDownloadUrl(`Deplao-${version}-arm64.dmg`) },
+          { label: tr('Tải cho máy Intel'), href: githubLatestDownloadUrl(`Deplao-${version}.dmg`) },
+        ]
+      : [{ label: tr('Tải thủ công'), href: githubReleaseTagUrl(version) }];
+    return (
+      <>
+        <StatusText
+          icon={<AlertIcon className="size-5 text-destructive" />}
+          title={error?.reason === 'read-only'
+            ? tr('Deplao đang chạy từ tệp .dmg hoặc thư mục Tải về nên không tự cập nhật được. Hãy kéo Deplao vào thư mục Ứng dụng (Applications), mở lại từ đó rồi cập nhật.')
+            : tr('Chưa cập nhật được. Bạn có thể thử lại, hoặc tải bản mới về cài tay.')}
+        >
+          {error?.message && !error.reason ? <p className="max-h-20 overflow-y-auto break-words">{error.message}</p> : null}
+        </StatusText>
+        <div className="flex flex-wrap justify-end gap-3">
+          {manualDownloads.map(({ label, href }) => (
+            <a key={href} href={href} target="_blank" rel="noopener noreferrer" onClick={dismiss}
+              className={buttonVariants({ variant: 'outline', className: 'no-underline' })}>
+              {label}
+            </a>
+          ))}
+          <Button onClick={startDownload}>{tr('Thử lại')}</Button>
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <StatusText><p>{tr('Tải xong bạn mới cần khởi động lại. Dữ liệu của bạn giữ nguyên.')}</p></StatusText>
+      <div className="flex flex-wrap justify-end gap-3">
+        <Button variant="secondary" onClick={dismiss}>{tr('Để sau')}</Button>
+        <Button onClick={startDownload}>{tr('Cập nhật ngay')}</Button>
+      </div>
+    </>
+  );
+}
+
+/** Takes the room the buttons leave; when there is little of it, the buttons go below. */
+function StatusText({ icon, title, children }: { icon?: ReactNode; title?: string; children?: ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-[1_1_20rem] gap-2.5">
+      {icon ? <span className="shrink-0">{icon}</span> : null}
+      <div className="min-w-0 space-y-1 text-13 text-muted-foreground">
+        {title ? <p className="text-sm font-medium text-foreground">{title}</p> : null}
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function DownloadProgress({ progress }: { progress: ProgressInfo | null }) {
+  const percent = progress?.percent ?? 0;
+  const megabytes = (bytes: number) => formatNumber(bytes / 1024 / 1024, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return (
+    <div className="w-full space-y-2.5">
+      <div className="flex flex-wrap items-baseline gap-x-3 text-sm tabular-nums">
+        <span className="font-medium">{tr('Đang tải bản mới...')}</span>
+        {progress ? (
+          <span className="text-13 text-muted-foreground">
+            {megabytes(progress.transferred)} / {megabytes(progress.total)} MB · {megabytes(progress.bytesPerSecond)} MB/s
+          </span>
+        ) : null}
+        <span className="ml-auto font-semibold text-primary">{percent}%</span>
+      </div>
+      <div role="progressbar" aria-label={tr('Đang tải bản mới...')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}
+        className="h-2 overflow-hidden rounded-full bg-muted">
+        <div className="h-full rounded-full bg-primary transition-transform duration-300 ease-linear" style={{ transform: `translateX(${percent - 100}%)` }} />
+      </div>
+    </div>
+  );
+}
+
+/** Notes of every version the update brings, null while they load. Read once per version; a failure is tried again when the window opens. */
+function useReleaseNotes(updateInfo: UpdateInfo | null, wanted: boolean): ReleaseNote[] | null {
+  const [loaded, setLoaded] = useState<{ version: string; notes: ReleaseNote[] } | null>(null);
+  const version = updateInfo?.version;
+  const known = loaded && loaded.version === version ? loaded.notes : null;
+
   useEffect(() => {
-    if (!updateInfo || !showPopup) return;
+    if (!wanted || !version || known?.length) return;
     let alive = true;
-    const updaterNotes = updateInfo.releaseNotes
-      ? (Array.isArray(updateInfo.releaseNotes)
-        ? updateInfo.releaseNotes.map((n: any) => n.note || n).join('\n')
-        : updateInfo.releaseNotes)
-      : '';
-    setNotesLoading(true);
-    fetchAggregatedNotes(APP_VERSION, updateInfo.version)
-      .then((notes) => {
-        if (alive) setAggregatedNotes(notes || (typeof updaterNotes === 'string' ? updaterNotes : String(updaterNotes)));
-      })
-      .finally(() => {
-        if (alive) setNotesLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [updateInfo, showPopup]);
+    void loadReleaseNotes({ current: APP_VERSION, target: version, updaterHtml: updateInfo.releaseNotes || '' })
+      .then((notes) => { if (alive) setLoaded({ version, notes }); });
+    return () => { alive = false; };
+  }, [version, wanted]);
 
-  const resetStallTimer = useCallback(() => {
-    if (stallTimerRef.current) clearTimeout(stallTimerRef.current);
-    stallTimerRef.current = setTimeout(() => {
-      setError({ message: tr('Tải bị gián đoạn'), platform });
-    }, DOWNLOAD_STALL_TIMEOUT_MS);
-  }, [setError, platform]);
+  return known;
+}
+
+/** What the main process reports, and giving up when it stops reporting. */
+function useUpdateEvents() {
+  const { status, progress, setStatus, setUpdateInfo, setProgress, setError, setShowPopup } = useUpdateStore();
+
+  // Every progress report starts the wait again
+  useEffect(() => {
+    if (status !== 'downloading' && status !== 'installing') return;
+    const timer = setTimeout(() => {
+      setError({ message: status === 'downloading' ? tr('Tải bị gián đoạn') : tr('Đã chờ lâu mà bản mới chưa cài xong') });
+      setStatus('error');
+    }, NO_NEWS_MS[status]);
+    return () => clearTimeout(timer);
+  }, [status, progress, setError, setStatus]);
 
   useEffect(() => {
     const api = (window as any).electronAPI;
@@ -116,6 +206,10 @@ export function UpdateNotification() {
     try { api.update?.rendererReady?.(); } catch {}
 
     const offAvailable = api.on('update:available', (info: UpdateInfo) => {
+      // The regular check must not take the person out of a download, an install, or a finished download of this version
+      const now = useUpdateStore.getState();
+      if (now.status === 'downloading' || now.status === 'installing') return;
+      if (now.status === 'downloaded' && now.updateInfo?.version === info.version) return;
       setUpdateInfo(info);
       setStatus('available');
       setError(null);
@@ -126,7 +220,6 @@ export function UpdateNotification() {
     const offProgress = api.on('update:progress', (p: ProgressInfo) => {
       setStatus('downloading');
       setProgress(p);
-      resetStallTimer();
     });
 
     const offDownloaded = api.on('update:downloaded', (info: UpdateInfo) => {
@@ -134,7 +227,6 @@ export function UpdateNotification() {
       setUpdateInfo(info);
       setError(null);
       setProgress(null);
-      if (stallTimerRef.current) clearTimeout(stallTimerRef.current);
     });
 
     const offNotAvailable = api.on('update:not-available', () => {});
@@ -142,7 +234,6 @@ export function UpdateNotification() {
     const offError = api.on('update:error', (err: UpdateError) => {
       setError(err);
       setStatus('error');
-      if (stallTimerRef.current) clearTimeout(stallTimerRef.current);
     });
 
     return () => {
@@ -151,157 +242,6 @@ export function UpdateNotification() {
       offDownloaded?.();
       offNotAvailable?.();
       offError?.();
-      if (stallTimerRef.current) clearTimeout(stallTimerRef.current);
     };
-  }, [resetStallTimer, setStatus, setUpdateInfo, setProgress, setError]);
-
-  if (!showPopup || !updateInfo) return null;
-
-  const formatBytes = (bytes: number) => {
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-    return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-  };
-
-  const handleConfirmDownload = () => {
-    if (isMac) return;
-    startDownload();
-  };
-
-  return (
-    <Dialog
-      open
-      onOpenChange={(next) => { if (!next && status !== 'downloading') dismiss(); }}
-      size="md"
-    >
-      <DialogHeader>
-        <div className="min-w-0">
-          <DialogTitle>{tr('Bản cập nhật mới')}</DialogTitle>
-          <DialogDescription>{trx('Phiên bản {{APP_VERSION}} → <0>{{version}}</0>', { APP_VERSION, 0: <span className="font-semibold text-foreground" />, version: updateInfo.version })}</DialogDescription>
-        </div>
-        {status !== 'downloading' ? <DialogClose /> : null}
-      </DialogHeader>
-
-      <DialogBody>
-        <style>{`
-        .release-notes h1, .release-notes h2, .release-notes h3 { font-weight: 700; margin: 0.5em 0 0.25em; }
-        .release-notes h1 { font-size: 1.1em; }
-        .release-notes h2 { font-size: 1em; }
-        .release-notes h3 { font-size: 0.95em; }
-        .release-notes ul, .release-notes ol { padding-left: 1.2em; margin: 0.25em 0; }
-        .release-notes li { margin: 0.15em 0; }
-        .release-notes a { color: #60a5fa; text-decoration: underline; }
-        .release-notes a:hover { color: #93bbfc; }
-        .release-notes p { margin: 0.25em 0; }
-        .release-notes code { background: rgba(255,255,255,0.1); padding: 0.1em 0.3em; border-radius: 3px; font-size: 0.95em; }
-        .release-notes hr { border: none; border-top: 1px solid rgba(255,255,255,0.15); margin: 0.75em 0; }
-        `}</style>
-
-        {/* Release notes - aggregated across skipped versions */}
-        {notesLoading ? (
-          <div className={`p-3 rounded-xl text-xs ${isLight ? 'bg-gray-50 text-muted-foreground' : 'bg-card text-muted-foreground'}`}>
-            <span className="animate-pulse">{tr('Đang tải danh sách thay đổi...')}</span>
-          </div>
-        ) : aggregatedNotes ? (
-          <div className={`release-notes p-3 rounded-xl text-xs leading-relaxed max-h-48 overflow-y-auto ${isLight ? 'bg-gray-50 text-subtle-foreground' : 'bg-card text-foreground/80'}`}
-            dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(aggregatedNotes) }} />
-        ) : null}
-
-        {status === 'available' && !error && (
-          <>
-            {isMac ? (
-              <div className="space-y-3">
-                <p className={`text-xs ${isLight ? 'text-subtle-foreground' : 'text-muted-foreground'}`}>
-                  {tr('macOS không hỗ trợ cập nhật tự động. Vui lòng tải bản mới nhất về cài đặt:')}
-                </p>
-                <div className="flex gap-2">
-                  <a href={githubLatestDownloadUrl(`Deplao-${updateInfo.version}-arm64.dmg`)} target="_blank" rel="noopener noreferrer" onClick={dismiss}
-                    className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium transition-colors no-underline">
-                    Apple Silicon (M)
-                  </a>
-                  <a href={githubLatestDownloadUrl(`Deplao-${updateInfo.version}.dmg`)} target="_blank" rel="noopener noreferrer" onClick={dismiss}
-                    className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl bg-accent hover:bg-accent text-foreground text-sm font-medium transition-colors no-underline">
-                    Intel Mac
-                  </a>
-                </div>
-                <button onClick={() => { startDownload(); }}
-                  className={`press w-full py-2 rounded-xl text-xs transition-colors ${isLight ? 'bg-gray-100 hover:bg-gray-200 text-subtle-foreground' : 'bg-muted hover:bg-accent text-foreground/80'}`}>
-                  {tr('Thử cập nhật tự động (có thể không hoạt động)')}
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <p className={`text-xs ${isLight ? 'text-subtle-foreground' : 'text-muted-foreground'}`}>
-                  {tr('Nhấn "Cập nhật ngay" để tải và cài đặt bản mới. Ứng dụng sẽ khởi động lại sau khi cài xong.')}
-                </p>
-                <div className="flex gap-2">
-                  <Button variant="secondary" className="flex-1" onClick={dismiss}>
-                    {tr('Để sau')}
-                  </Button>
-                  <Button className="flex-1" onClick={handleConfirmDownload}>
-                    {tr('Cập nhật ngay')}
-                  </Button>
-                </div>
-              </div>
-            )}
-          </>
-        )}
-
-        {status === 'downloading' && (
-          <div className="space-y-3">
-            <div className="flex justify-between text-xs">
-              <span className={isLight ? 'text-subtle-foreground' : 'text-muted-foreground'}>{tr('Đang tải...')}</span>
-              <span className="text-blue-400 font-medium">{progress?.percent ?? 0}%</span>
-            </div>
-            <div className={`h-2 rounded-full overflow-hidden ${isLight ? 'bg-gray-200' : 'bg-muted'}`}>
-              <div className="h-full bg-blue-500 rounded-full transition-[width] duration-300" style={{ width: `${progress?.percent ?? 0}%` }} />
-            </div>
-            {progress && (
-              <div className={`flex justify-between text-xs ${isLight ? 'text-muted-foreground' : 'text-subtle-foreground'}`}>
-                <span>{formatBytes(progress.transferred)} / {formatBytes(progress.total)}</span>
-                <span>{formatBytes(progress.bytesPerSecond)}/s</span>
-              </div>
-            )}
-          </div>
-        )}
-
-        {status === 'downloaded' && (
-          <div className="space-y-3">
-            <p className={`text-sm ${isLight ? 'text-green-600' : 'text-green-400'}`}>
-              {tr('Đã tải xong! Nhấn "Khởi động lại" để cài đặt.')}
-            </p>
-            <button onClick={installUpdate}
-              className="press w-full py-2.5 rounded-xl bg-green-600 hover:bg-green-700 text-white text-sm font-medium transition-colors">
-              {tr('Khởi động lại & cài đặt')}
-            </button>
-          </div>
-        )}
-
-        {status === 'error' && (
-          <div className="space-y-3">
-            <p className={`text-xs ${isLight ? 'text-red-500' : 'text-red-400'}`}>
-              {error?.message || tr('Không thể tải bản cập nhật')}
-            </p>
-            <div className="flex gap-2">
-              <Button variant="secondary" size="sm" className="flex-1" onClick={() => { setStatus('available'); setError(null); }}>
-                {tr('Thử lại')}
-              </Button>
-              {isMac ? (
-                <div className="flex-1 flex gap-1">
-                  <a href={githubLatestDownloadUrl(`Deplao-${updateInfo.version}-arm64.dmg`)} target="_blank" rel="noopener noreferrer" onClick={dismiss}
-                    className="flex-1 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium text-center no-underline">ARM (chip M+)</a>
-                  <a href={githubLatestDownloadUrl(`Deplao-${updateInfo.version}.dmg`)} target="_blank" rel="noopener noreferrer" onClick={dismiss}
-                    className="flex-1 py-2 rounded-xl bg-accent hover:bg-accent text-foreground text-xs font-medium text-center no-underline">Intel</a>
-                </div>
-              ) : (
-                <a href={githubReleaseTagUrl(updateInfo.version)} target="_blank" rel="noopener noreferrer"
-                  className="flex-1 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium text-center no-underline">
-                  {tr('Tải thủ công')}
-                </a>
-              )}
-            </div>
-          </div>
-        )}
-      </DialogBody>
-    </Dialog>
-  );
+  }, [setStatus, setUpdateInfo, setProgress, setError, setShowPopup]);
 }

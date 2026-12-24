@@ -129,6 +129,8 @@ class Logger {
     private isEnabled: boolean = false;
     private buffer: LogEntry[] = [];
     private listener: ((entry: LogEntry) => void) | null = null;
+    /** The listener is running (see record). */
+    private notifying = false;
     private consoleHooked = false;
     /** Renderer: limit for logs sent to main. */
     private readonly forwardLimiter = new LogRateLimiter();
@@ -172,7 +174,14 @@ class Logger {
         const entry: LogEntry = { ts: Date.now(), level, msg };
         this.buffer.push(entry);
         if (this.buffer.length > MAX_BUFFER) this.buffer.shift();
-        try { this.listener?.(entry); } catch { /* a failing listener must not crash the log */ }
+        // Lines written while the listener runs stay in the buffer only. Electron prints an error for every line sent to a
+        // page that is gone; passing that error on would print the next one, until thousands of them pushed every real line
+        // out of the buffer.
+        if (this.listener && !this.notifying) {
+            this.notifying = true;
+            try { this.listener(entry); } catch { /* a failing listener must not crash the log */ }
+            finally { this.notifying = false; }
+        }
         return msg;
     }
 

@@ -754,7 +754,7 @@ export class CloudMediaService implements CloudMediaModule {
             if (this.ctxMgr.blocked === 'store_mismatch') {
                 const m = this.ctxMgr.mismatch;
                 const from = m?.from === 'gdrive' ? 'Google Drive' : 'R2';
-                return tr('Workspace này còn {{v1}} file chỉ nằm trên {{from}} (đã dọn khỏi máy) — chọn lại kho {{from}}, tải hết về máy (Nâng cao → Tải lại toàn bộ file đã dọn) rồi mới đổi kho.', { v1: m?.evicted ?? 0, from });
+                return tr('Workspace này còn {{v1}} file chỉ nằm trên {{from}} (đã dọn khỏi máy) — chọn lại kho {{from}}, tải hết về máy (tab Kho lưu → Tải lại toàn bộ file đã dọn) rồi mới đổi kho.', { v1: m?.evicted ?? 0, from });
             }
         }
         return null;

@@ -6,6 +6,7 @@
  *  - TextWithInlineTime: text + time at the bottom right, on the last text line if there is room (as in Telegram).
  * Own messages: a status tick next to the time (✓ sent, ✓✓ received, ✓✓ in accent color = seen), from the MessageStatusContext that
  * ChatWindow provides for each message (lib/chat/messages/messageStatus.ts). Hover over the time: full date and time (as in Telegram).
+ * Messages an AI agent sent through MCP: "AI gửi" before the time (MessageAgentContext).
  */
 import React from 'react';
 import { outgoingStatusLabel, type OutgoingStatus } from '@/lib/chat/messages/messageStatus';
@@ -27,6 +28,9 @@ export const MessageTtlChannelContext = React.createContext<string>('');
  * (photo badge, caption, file / card time line) is not drawn, so it does not show twice.
  */
 export const MessageTimeElsewhereContext = React.createContext<boolean>(false);
+
+/** Name of the AI agent connection (MCP) that sent the message being drawn; '' = a person, a workflow or Deplao itself sent it. */
+export const MessageAgentContext = React.createContext<string>('');
 
 const MAX_TIMER_MS = 2_147_000_000;
 
@@ -97,6 +101,31 @@ export function inlineTimeSpacerClass(hasStatus: boolean, ttl?: number | null): 
   const timer = (Number(ttl) || 0) > 0;
   if (hasStatus) return timer ? 'w-[4rem]' : 'w-[3.25rem]';
   return timer ? 'w-12' : 'w-9';
+}
+
+/** "AI gửi" before the send time ("AI gửi 15:50") of a message an AI agent sent; the tooltip names the agent's connection. */
+export function AgentMark() {
+  const agent = React.useContext(MessageAgentContext);
+  if (!agent) return null;
+  return (
+    <span className="mr-0.5 whitespace-nowrap" title={tr('AI gửi qua kết nối “{{name}}”', { name: agent })}>{tr('AI gửi')}</span>
+  );
+}
+
+/**
+ * The space itself: `widthClass` (inlineTimeSpacerClass) for the time, plus the words "AI gửi" when an agent sent the message (an
+ * invisible copy of them: their width depends on the language).
+ */
+export function InlineTimeSpacer({ widthClass, className = '' }: { widthClass: string; className?: string }) {
+  const agent = React.useContext(MessageAgentContext);
+  const box = `inline-block ${className ? `${className} ` : ''}`;
+  if (!agent) return <span aria-hidden="true" className={`${box}${widthClass} select-none`} />;
+  return (
+    <span aria-hidden="true" className={`${box}whitespace-nowrap text-11 leading-none select-none`}>
+      <span className="invisible mr-1">{tr('AI gửi')}</span>
+      <span className={`inline-block ${widthClass}`} />
+    </span>
+  );
 }
 
 export function formatBubbleTime(timestamp?: number | string | null): string {
@@ -176,6 +205,7 @@ export function BubbleTime({ timestamp, className = '' }: { timestamp?: number |
   return (
     <div className={`mt-1 flex items-center gap-0.5 text-11 leading-none text-subtle-foreground select-none cursor-default ${className}`}
       title={formatFullDateTime(timestamp)}>
+      <AgentMark />
       <TtlMark ttl={ttl} sentAt={timestamp} />
       {t}
       <StatusTicks status={status} />
@@ -197,10 +227,11 @@ export function TextWithInlineTime({ timestamp, children, className = '' }: {
   return (
     <div className={`relative ${className}`}>
       {children}
-      {t && <span aria-hidden="true" className={`inline-block ${inlineTimeSpacerClass(!!status, ttl)} select-none`} />}
+      {t && <InlineTimeSpacer widthClass={inlineTimeSpacerClass(!!status, ttl)} />}
       {t && (
         <span className="absolute -bottom-0.5 right-0 inline-flex items-center gap-0.5 text-11 leading-none text-subtle-foreground select-none cursor-default"
           title={formatFullDateTime(timestamp)}>
+          <AgentMark />
           <TtlMark ttl={ttl} sentAt={timestamp} />
           {t}
           <StatusTicks status={status} />
@@ -220,6 +251,7 @@ export function MediaTimeBadge({ timestamp, className = '' }: { timestamp?: numb
     <span
       className={`pointer-events-none absolute bottom-1.5 right-1.5 z-[1] inline-flex items-center gap-0.5 rounded-full bg-black/45 px-1.5 py-[0.1875rem] text-11 leading-none text-white select-none ${className}`}
     >
+      <AgentMark />
       <TtlMark ttl={ttl} sentAt={timestamp} />
       {t}
       <StatusTicks status={status} mono />

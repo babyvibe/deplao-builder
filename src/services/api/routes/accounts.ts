@@ -32,7 +32,7 @@ export function accountRoutes(): RouteDef[] {
     return [
         route({
             method: 'GET', path: '/accounts', scope: 'accounts:read', tags: ['Tài khoản'], operationId: 'listAccounts',
-            summary: tr('Danh sách tài khoản (Zalo, Facebook, Telegram) mà key được phép'),
+            summary: tr('Danh sách tài khoản (mọi kênh) mà key được phép'),
             query: s.object({
                 channel: s.enum(API_CHANNELS).optional().describe(tr('Lọc theo kênh')),
                 online: s.boolean().optional().describe(tr('Chỉ tài khoản đang online')),
@@ -83,7 +83,7 @@ export function accountRoutes(): RouteDef[] {
         route({
             method: 'POST', path: '/accounts/:accountId/connect', scope: 'accounts:manage', tags: ['Tài khoản'], operationId: 'connectAccount',
             summary: tr('Kết nối lại tài khoản bằng phiên đã lưu'),
-            description: tr('Dùng phiên đăng nhập đã lưu trên máy (không nhận cookie từ client). Zalo: login:connect; Facebook: fb:connect; Telegram: telegramUser:startListener.'),
+            description: tr('Dùng phiên đăng nhập đã lưu trên máy (không nhận cookie từ client). Zalo: login:connect; Facebook: fb:connect; Telegram: telegramUser:startListener. WhatsApp, Instagram, Telegram Bot chưa kết nối lại qua API được: làm trong app.'),
             params: accountParams,
             handler: async ctx => {
                 const acc = await ctx.account(ctx.params.accountId);

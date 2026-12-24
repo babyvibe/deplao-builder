@@ -1,9 +1,18 @@
-import { defineConfig, type UserConfig } from 'vite';
+import { defineConfig, normalizePath, type UserConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { resolve } from 'path';
 
 const pkg = require('./package.json');
 const isProd = process.env.NODE_ENV === 'production' || process.env.BUILD_TARGET === 'production';
+
+/**
+ * Big folders the interface is not built from: compiled code, docs, tests, the Go bridges and their build caches, old worktrees.
+ * The dev server keeps a system handle open for every file it watches, in memory Windows cannot page out: 64,000 files with
+ * these folders, 2,700 without.
+ */
+const NOT_WATCHED = [
+  'tmp', 'docs', '.claude', 'dist-electron', 'dist-electron-build', 'src/__tests__', 'src/bridge-*', 'src/.tmp-*',
+].map((dir) => `${normalizePath(__dirname)}/${dir}/**`);
 
 // No obfuscation of the renderer bundle (big desktop apps ship minified code only). A string-array obfuscator with RC4 +
 // split strings made render-like code 25-38x slower in a micro-benchmark, and its old `include` pattern (output file names)
@@ -64,6 +73,7 @@ const config: UserConfig = {
   server: {
     port: 27799,
     strictPort: true,
+    watch: { ignored: NOT_WATCHED },
   },
   resolve: {
     alias: {

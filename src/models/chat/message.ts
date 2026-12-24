@@ -16,6 +16,8 @@ export interface Message {
     status: string;
     quote_data?: string;
     handled_by_employee?: string | null;
+    /** Name of the AI agent (MCP connection) that sent it; null = a person did. */
+    sent_by_agent?: string | null;
     channel?: string;
     reactions?: string;
     is_recalled?: number;

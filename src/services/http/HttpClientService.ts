@@ -555,8 +555,8 @@ class HttpClientService {
                 // Update DB (match by msg_id OR cli_msg_id when available)
                 if (msgId || cliMsgId) {
                     const updateFn = () => {
-                        if (msgId) db.setMessageHandledByEmployeeFlexible(data.zaloId, msgId, data.employee_id);
-                        if (cliMsgId && cliMsgId !== msgId) db.setMessageHandledByEmployeeFlexible(data.zaloId, cliMsgId, data.employee_id);
+                        if (msgId) db.setMessageHandledByEmployeeFlexible(data.zaloId, msgId, data.employee_id, threadId);
+                        if (cliMsgId && cliMsgId !== msgId) db.setMessageHandledByEmployeeFlexible(data.zaloId, cliMsgId, data.employee_id, threadId);
                     };
                     if (targetDbPath && targetDbPath !== activeDbPath) {
                         db.withDbPath(targetDbPath, updateFn);
@@ -958,7 +958,7 @@ class HttpClientService {
                     const empInfo = message.data?._employeeInfo;
                     const msgId = message.data?.msgId;
                     if (empInfo?.employee_id && msgId) {
-                        db.setMessageHandledByEmployeeFlexible(zaloId, String(msgId), empInfo.employee_id);
+                        db.setMessageHandledByEmployeeFlexible(zaloId, String(msgId), empInfo.employee_id, message.threadId);
                     }
                 });
                 Logger.log(`[HttpClientService] Saved relay message to ${targetDbPath} via withDbPath`);
@@ -969,7 +969,7 @@ class HttpClientService {
                 const empInfo = message.data?._employeeInfo;
                 const msgId = message.data?.msgId;
                 if (empInfo?.employee_id && msgId) {
-                    db.setMessageHandledByEmployeeFlexible(zaloId, String(msgId), empInfo.employee_id);
+                    db.setMessageHandledByEmployeeFlexible(zaloId, String(msgId), empInfo.employee_id, message.threadId);
                 }
                 Logger.log(`[HttpClientService] Saved relay message to active DB (our workspace)`);
             }

@@ -5,12 +5,15 @@
  * A frame narrower than 34rem (small window, large font) puts the account picker above the settings instead of the list.
  * Every setting of the open account is a section that is always open: its title is larger than what is inside
  * (AccountSettingSection), the options sit right below it.
+ * "Menu của bot" (Telegram Bot, owner's machine only): the command menu customers see and what the bot answers
+ * (botMenu/BotMenuSection).
  * "Thông báo trong app" (In-app notifications): a switch next to the title, applies at once.
  * "Proxy" (Zalo, Facebook): add / change / remove a proxy, the account reconnects by itself (AccountProxySettings).
  * "Tự động xoá media" (Auto-delete media): every channel, reads its config when the account opens (app_settings on this
  * machine only) (MediaAutoDeleteSection).
- * Zalo adds "Quyền riêng tư Zalo" (Zalo privacy) and "Hội thoại ẩn" (Hidden conversations): both read from Zalo, a short
- * moment after the account opens, so moving fast through the list does not call Zalo for every account passed.
+ * Zalo adds "Quyền riêng tư Zalo" (Zalo privacy) and "Hội thoại ẩn" (Hidden conversations): both read from Zalo (and the bot
+ * menu from Telegram) a short moment after the account opens, so moving fast through the list does not call the platform for
+ * every account passed.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ipc from '@/lib/ipc';
@@ -28,23 +31,24 @@ import AccountSelect, { ACCOUNT_SEARCH_MIN, accountSecondaryLine, groupAccountsB
 import { useFrameRem } from '@/hooks/layout/useFrameRem';
 import { matchAccountSearch } from '@/lib/accounts/accountSearch';
 import { getChannelLabel, resolveAccountChannel } from '../../../../configs/channels/channelConfig';
-import { isZalo } from '@/lib/channels/channelHelper';
+import { isTelegramBot, isZalo } from '@/lib/channels/channelHelper';
 import { useInAppNotifyStore } from '@/store/chat/inAppNotifyStore';
 import { isInAppNotifyEnabled } from '@/lib/chat/notifications/inAppNotify';
 import ZaloPrivacySettings from './ZaloPrivacySettings';
 import ZaloHiddenPinSection from './ZaloHiddenPinSection';
 import AccountProxySettings, { type ProxyOption } from './AccountProxySettings';
 import MediaAutoDeleteSection from './MediaAutoDeleteSection';
+import BotMenuSection from './botMenu/BotMenuSection';
 import { AccountSettingSection } from './AccountSettingSection';
 import { supportsAccountProxy } from '../../../../shared/accounts/accountProxy';
 import { SettingsPage } from '../settingsUi';
-import { tr } from '../../../../shared/i18n';
+import { tr, trc } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 
 type ConnectionState = 'online' | 'connecting' | 'offline';
 
-/** Wait before the Zalo sections read from Zalo: moving through the list with ↑ ↓ only reads the account that stays open. */
-const ZALO_READ_DELAY_MS = 400;
+/** Wait before a section reads from Zalo or Telegram: moving through the list with ↑ ↓ only reads the account that stays open. */
+const PLATFORM_READ_DELAY_MS = 400;
 
 /** Online, connecting again (the session is still there) or offline: the same three states as the account cards. */
 function connectionState(acc: AccountInfo): ConnectionState {
@@ -119,11 +123,12 @@ export function AccountDetail({ acc, proxies, onDelete }: {
 
       {/* The account's own settings, each one open with its title above its options */}
       <div className="space-y-8 px-6 py-6">
+        {isTelegramBot(acc.channel) && <BotMenuSection accountId={acc.zalo_id} deferMs={PLATFORM_READ_DELAY_MS} />}
         <InAppNotifySection accountId={acc.zalo_id} />
         {proxies !== undefined && supportsAccountProxy(acc.channel) && <AccountProxySettings account={acc} proxies={proxies} />}
         <MediaAutoDeleteSection accountId={acc.zalo_id} />
-        {zalo && <ZaloPrivacySettings accountId={acc.zalo_id} deferMs={ZALO_READ_DELAY_MS} />}
-        {zalo && <ZaloHiddenPinSection accountId={acc.zalo_id} deferMs={ZALO_READ_DELAY_MS} />}
+        {zalo && <ZaloPrivacySettings accountId={acc.zalo_id} deferMs={PLATFORM_READ_DELAY_MS} />}
+        {zalo && <ZaloHiddenPinSection accountId={acc.zalo_id} deferMs={PLATFORM_READ_DELAY_MS} />}
       </div>
     </section>
   );
@@ -222,7 +227,7 @@ export default function AccountSettings() {
 
   return (
     <SettingsPage
-      title={tr('Tài khoản')}
+      title={trc('tên mục', 'Tài khoản')}
       description={tr('Chọn một tài khoản để xem và chỉnh cài đặt riêng.')}
       fill={accounts.length > 0}
     >

@@ -11,12 +11,17 @@
  * location / contact card and an Instagram shared post go out as text on other channels; WhatsApp text loses its *bold* markers
  * outside WhatsApp (Zalo keeps the bold / italic / strike as styles).
  */
-import { isInstagram, isWhatsApp, isZalo } from '../../channels/channelHelper';
+import { isFacebook, isInstagram, isTelegramBot, isWhatsApp, isZalo } from '../../channels/channelHelper';
 import { extractMsgText } from '../messages/messageParser';
 import { isFileType, isMediaType, isStickerType, isVideoType, isVoiceType } from '../messages/messageTypeUtils';
+import { vcardPhones, zaloContactOf } from '../../../../shared/chat/messageCard';
+import { botMessageWords } from '../../../../shared/telegram/botMediaLabel';
+import { facebookMessageWords } from '../../../../shared/facebook/fbMediaLabel';
 import { tr } from '../../../../shared/i18n';
 import { fromWhatsAppText } from '../../../../shared/whatsapp/formatting';
 import { igSharePreviewText, igShareTargetUrl } from '../../../../shared/instagram/xma';
+
+export { vcardPhones };
 
 export type ForwardKind =
   | 'text' | 'rtf' | 'location' | 'link' | 'card' | 'sticker'
@@ -172,10 +177,12 @@ export function getForwardBlockReason(msg: any): string | null {
   return plan.kind === 'unsupported' ? plan.reason || tr('Loại tin nhắn này') : null;
 }
 
-/** Old way (kept for Facebook / Telegram): content is the text / caption, drop the "[Tin nhắn]" placeholder. */
+/** Old way (kept for Facebook / Telegram): content is the text / caption, drop the "[Tin nhắn]" placeholder and the label of a Messenger or bot file. */
 function legacyForwardText(msg: any): string {
   const content = msg?.content;
   if (!content || content === 'null') return '';
+  if (isTelegramBot(msg?.channel) && !botMessageWords(String(msg?.msg_type || ''), String(content))) return '';
+  if (isFacebook(msg?.channel) && !facebookMessageWords(String(msg?.msg_type || ''), String(content))) return '';
   const text = extractMsgText(msg).trim();
   return text === '[Tin nhắn]' ? '' : text;
 }
@@ -191,12 +198,6 @@ const waMeta = (msg: any): Record<string, any> | null =>
   parseAttachmentList(msg?.attachments).find((att) => att?.type === 'wa') || null;
 
 const mapsLink = (lat: number, lng: number) => `https://www.google.com/maps?q=${lat},${lng}`;
-
-/** Phone numbers of a vCard ("TEL;type=CELL;waid=84901234567:+84 90 123 4567", also "item1.TEL:..."). */
-export function vcardPhones(vcard: unknown): string[] {
-  const phones = [...String(vcard || '').matchAll(/^(?:item\d+\.)?TEL[^:\r\n]*:(.+)$/gim)].map((m) => m[1].trim());
-  return [...new Set(phones.filter(Boolean))];
-}
 
 /** WhatsApp text as Deplao rich text: markers removed, bold / italic / strike as styles, mentions by name. */
 export function getWhatsAppRichText(msg: any, nameOf?: ForwardTextOptions['nameOf']): { text: string; styles: ZaloTextStyle[] } {
@@ -302,16 +303,7 @@ export function getZaloLinkInfo(msg: any): { url: string; text: string } {
 
 /** Contact card (recommened.user / .vip): `params` = web UID (19-digit string), `description` is JSON containing the phone. */
 export function getZaloCardInfo(msg: any): { userId: string; phone: string; name: string } {
-  const obj = parseContentObject(msg?.content);
-  let desc: Record<string, any> = {};
-  if (obj?.description && typeof obj.description === 'object') desc = obj.description;
-  else if (typeof obj?.description === 'string' && obj.description.trimStart().startsWith('{')) {
-    try { desc = JSON.parse(obj.description) || {}; } catch { /* not JSON */ }
-  }
-  // numeric params > 2^53 would be rounded by JSON.parse → accept only numeric strings
-  const candidates = [obj?.params, desc.uid, desc.userId, desc.id];
-  const userId = String(candidates.find(v => typeof v === 'string' && /^\d+$/.test(v.trim()) && v.trim() !== '0') || '').trim();
-  return { userId, phone: firstText(desc.phone).trim(), name: firstText(obj?.title).trim() };
+  return zaloContactOf(msg?.content);
 }
 
 /** Sticker Zalo: content { id, catId, type } */

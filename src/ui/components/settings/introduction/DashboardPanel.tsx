@@ -9,7 +9,7 @@ const STATUS_LEGEND: { dot: string; label: string; desc: string }[] = [
   { dot: 'bg-success', label: tr('Online'), desc: tr('Đang kết nối, nhận tin bình thường') },
   { dot: 'bg-warning animate-pulse', label: tr('Đang kết nối'), desc: tr('App đang kết nối tài khoản') },
   { dot: 'bg-muted-foreground/40', label: tr('Offline'), desc: tr('Đã ngắt kết nối hoặc chưa kết nối') },
-  { dot: 'bg-destructive animate-pulse', label: tr('Mất kết nối nhận tin'), desc: tr('Thẻ viền đỏ, có biểu tượng cảnh báo') },
+  { dot: 'bg-destructive', label: tr('Mất kết nối nhận tin'), desc: tr('Thẻ viền đỏ, có biểu tượng cảnh báo') },
 ];
 
 export function DashboardPanel() {
@@ -18,7 +18,7 @@ export function DashboardPanel() {
       <Card>
         <SectionTitle>{trx('<0/> Dashboard - Quản lý tài khoản', { 0: <DashboardIcon className="w-4 h-4 inline" /> })}</SectionTitle>
         <Paragraph>
-          {trx('Dashboard là trang mở ra đầu tiên khi vào app (mục <0>Dashboard</0> ở thanh bên trái). Mỗi tài khoản Zalo, Facebook, WhatsApp, Instagram, Telegram, Telegram Bot là một thẻ, kèm trạng thái kết nối và các thao tác nhanh.', { 0: <strong className="text-foreground" /> })}
+          {trx('Dashboard là trang mở ra đầu tiên khi vào app (mục <0>Dashboard</0> trên menu chính). Mỗi tài khoản Zalo, Facebook, WhatsApp, Instagram, Telegram, Telegram Bot là một thẻ, kèm trạng thái kết nối và các thao tác nhanh.', { 0: <strong className="text-foreground" /> })}
         </Paragraph>
         <BulletList items={[
           tr('<strong class="text-foreground">Thanh công cụ:</strong> số tài khoản; nút <em>Thêm tài khoản</em>; <em>Gộp tài khoản</em> (khi có từ 2 tài khoản); <em>Thêm workspace</em> (mở Cài đặt → Workspace); <em>Hỗ trợ, báo lỗi</em> (mở trang GitHub của Deplao).'),
@@ -43,9 +43,9 @@ export function DashboardPanel() {
         <BulletList items={[
           tr('<strong class="text-foreground">Thông tin trên thẻ:</strong> ảnh đại diện kèm biểu tượng kênh và chấm trạng thái, tên, UID (bấm để sao chép), số điện thoại hoặc @username.'),
           tr('<strong class="text-foreground">Nút nhanh:</strong> <em>Chat</em> mở hội thoại của tài khoản; <em>Ngắt kết nối</em> dừng nhận tin (tài khoản chuyển Offline); <em>Kết nối lại</em> để nhận tin trở lại.'),
-          tr('<strong class="text-foreground">Menu ⋮:</strong> <em>Cập nhật thông tin</em> (Zalo: số điện thoại · Facebook: tên, ảnh · Telegram: ảnh đại diện), <em>Mở Chat</em>, <em>Copy UID</em>, <em>Xóa tài khoản</em>.'),
-          tr('<strong class="text-foreground">Mất kết nối nhận tin:</strong> nút Chat tạm ẩn, thay bằng <em>Reconnect</em> và <em>Quét QR mới</em> (Zalo) hoặc <em>Đăng nhập lại</em> (Facebook, WhatsApp, Instagram, Telegram). Đăng nhập lại đúng tài khoản cũ thì dữ liệu chat được giữ - xem chi tiết ở mục Đa tài khoản.'),
-          tr('<strong class="text-foreground">Xóa tài khoản:</strong> gỡ tài khoản khỏi app nhưng giữ tin nhắn, hội thoại và dữ liệu CRM trên máy (mọi kênh); muốn dùng lại thì đăng nhập lại đúng tài khoản đó. Muốn xoá cả dữ liệu, hãy xoá ở Cài đặt → Tài khoản → <em>Xóa</em> → <em>Xoá tất cả dữ liệu</em> (xoá vĩnh viễn, không khôi phục được).'),
+          tr('<strong class="text-foreground">Menu ⋮:</strong> <em>Cập nhật thông tin</em> (Zalo: số điện thoại · Facebook: tên, ảnh · Telegram: ảnh đại diện · WhatsApp, Instagram tự cập nhật khi kết nối), <em>Mở Chat</em>, <em>Sao chép UID</em>, <em>Xóa tài khoản</em>.'),
+          tr('<strong class="text-foreground">Mất kết nối nhận tin:</strong> nút Chat tạm ẩn, thay bằng <em>Kết nối lại</em> và <em>Quét QR mới</em> (Zalo) hoặc <em>Đăng nhập lại</em> (Facebook, WhatsApp, Instagram, Telegram). Đăng nhập lại đúng tài khoản cũ thì dữ liệu chat được giữ - xem chi tiết ở mục Đa tài khoản.'),
+          tr('<strong class="text-foreground">Xóa tài khoản:</strong> gỡ tài khoản khỏi app nhưng giữ tin nhắn, hội thoại và dữ liệu CRM trên máy (mọi kênh); muốn dùng lại thì đăng nhập lại đúng tài khoản đó. Muốn xoá cả dữ liệu, hãy xoá ở Cài đặt → Tài khoản → <em>Xoá tài khoản…</em> → <em>Xoá tất cả dữ liệu</em> (xoá vĩnh viễn, không khôi phục được).'),
         ]} />
       </Card>
 
@@ -65,7 +65,7 @@ export function DashboardPanel() {
       <Card>
         <SectionTitle>{trx('<0/> Tình huống khác', { 0: <InfoIcon className="w-4 h-4 inline" /> })}</SectionTitle>
         <BulletList items={[
-          tr('<strong class="text-foreground">Chưa có tài khoản:</strong> Dashboard hiện nút <em>+ Thêm tài khoản</em>, <em>Đăng nhập dành cho nhân viên</em> (nhập địa chỉ máy Boss, tên đăng nhập và mật khẩu do quản lý cấp) và <em>Khôi phục dữ liệu từ Cloudflare</em> (khi chuyển từ máy khác đã bật sao lưu).'),
+          tr('<strong class="text-foreground">Chưa có tài khoản:</strong> Dashboard hiện nút <em>+ Thêm tài khoản</em>, <em>Đăng nhập dành cho nhân viên</em> (nhập địa chỉ máy Boss, tên đăng nhập và mật khẩu do quản lý cấp) và <em>Khôi phục dữ liệu từ đám mây</em> (khi chuyển từ máy khác đã bật sao lưu).'),
           tr('<strong class="text-foreground">Máy nhân viên:</strong> chỉ thấy các tài khoản được giao; thẻ chỉ có nút Chat (không ngắt kết nối, xoá hay kéo thả). Chưa được giao tài khoản nào thì hiện <em>Chưa có trang nào được quản lý</em> - liên hệ Boss để được gán.'),
           tr('<strong class="text-foreground">Boss giả lập nhân viên</strong> (từ Cài đặt → Nhân viên): Dashboard hiện nhãn <em>Giả lập: tên nhân viên</em> và chỉ các tài khoản giao cho người đó.'),
           tr('<strong class="text-foreground">Sau khi khôi phục dữ liệu</strong> từ bản sao lưu: Dashboard báo <em>Đã khôi phục dữ liệu</em> - chiến dịch, workflow và lịch đang tạm dừng để không gửi trùng với máy cũ. Chỉ bấm <em>Bật lại tự động hoá</em> khi máy cũ đã tắt hoặc đã ngắt Deplao; kênh nào cần đăng nhập lại thì làm trên thẻ của tài khoản đó.'),

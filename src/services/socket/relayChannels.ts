@@ -32,6 +32,7 @@ export const RELAY_CHANNELS: readonly string[] = Object.freeze([
   'event:localPath',
   'event:seen',
   'event:receipt', // received / read marks of sent messages (✓ / ✓✓ ticks)
+  'event:messageSentByAgent', // messages an AI agent sent through MCP ("AI gửi")
   'event:typing',
   'event:userPresence',
   'event:reminder',
@@ -43,6 +44,7 @@ export const RELAY_CHANNELS: readonly string[] = Object.freeze([
   'event:groupMemberAvatar',
   'event:telegramEntityHydrated',
   'event:forumTopicsChanged',
+  'event:telegramJoinRequests', // number of people waiting to join a Telegram group / channel
   'event:friendRequest',
   'event:friendRequestSent',
   'event:friendRequestRemoved',

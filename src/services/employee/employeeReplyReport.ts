@@ -10,7 +10,7 @@
  * Conversations are not assigned to employees (an employee gets whole accounts), so the customers still waiting for an
  * answer are counted per account, with the same rule as the "Chưa trả lời" (not replied) filter of the conversation list.
  */
-import { REPLY_STATE_IGNORED_MSG_TYPES } from '../../shared/chat/replyState';
+import { REPLY_STATE_IGNORED_MSG_TYPES, personChatSql, settledRowSql } from '../../shared/chat/replyState';
 
 /** Read access to the DB. `query` must throw when the statement fails: a failed read must never look like "no data". */
 export interface ReportDb {
@@ -149,7 +149,7 @@ function waitingCustomers(db: ReportDb, accountIds: string[], opts: EmployeeRepl
     // A manual "đã trả lời" (replied) mark covers the messages up to it, like the conversation list.
     const marked = columns.has('reply_marked_at') ? 'COALESCE(reply_marked_at, 0)' : '0';
     const ignored = REPLY_STATE_IGNORED_MSG_TYPES.map(type => `'${type}'`).join(', ');
-    const newest = (field: string): string => `(SELECT m.${field} FROM messages m
+    const newest = (field: string): string => `(SELECT ${field} FROM messages m
             WHERE m.owner_zalo_id = c.owner_zalo_id AND m.thread_id = c.contact_id AND COALESCE(m.msg_type, '') NOT IN (${ignored})
             ORDER BY m.timestamp DESC, m.id DESC LIMIT 1)`;
     const row = db.query<any>(`
@@ -158,11 +158,12 @@ function waitingCustomers(db: ReportDb, accountIds: string[], opts: EmployeeRepl
             COALESCE(SUM(CASE WHEN ? - last_ts >= ${DAY_MS} THEN 1 ELSE 0 END), 0) AS over_24_hours,
             MIN(last_ts) AS oldest_ts
         FROM (
-            SELECT c.marked AS marked, ${newest('timestamp')} AS last_ts, ${newest('is_sent')} AS last_sent
+            SELECT c.marked AS marked, ${newest('m.timestamp')} AS last_ts,
+                ${newest(`CASE WHEN ${settledRowSql('m')} THEN 1 ELSE 0 END`)} AS last_sent
             FROM (
                 SELECT owner_zalo_id, contact_id, ${marked} AS marked FROM contacts
                 WHERE ${accountFilter('owner_zalo_id', accountIds)}
-                  AND (contact_type IS NULL OR contact_type != 'group')
+                  AND ${personChatSql(columns.has('is_cov_bot'))}
                   AND ${CONTACT_LAST_MS_SQL} >= ?
             ) c
         )

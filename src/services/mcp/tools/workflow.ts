@@ -611,7 +611,7 @@ function makeRunWorkflowTool(options: WorkflowToolOptions): McpTool {
                         data: outcome.approved
                             ? { ...head, status: 'running' as const, approval_id: outcome.approvalId }
                             : { ...head, status: 'pending' as const, approval_id: outcome.approvalId, expires_at: formatLocalTime(outcome.expiresAt) },
-                        audit: { outcome: outcome.approved ? 'approved' : 'pending' },
+                        audit: { outcome: outcome.approved ? 'approved' : 'pending', approvalId: outcome.approvalId },
                     });
                 case 'expired':
                     return finish({

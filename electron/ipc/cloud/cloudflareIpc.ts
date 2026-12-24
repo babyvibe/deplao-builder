@@ -217,7 +217,7 @@ function storageSwitchBlocker(): string | null {
         if (mediaStatus.enabled) return tr('Tắt đồng bộ ảnh, file trước khi đổi kho lưu.');
         const evicted = Number(mediaStatus.totals?.evicted) || 0;
         if (evicted > 0) {
-            return tr('Còn {{v1}} file chỉ nằm trên {{label}} (đã dọn khỏi máy). Bật lại đồng bộ, vào Nâng cao → Tải lại toàn bộ file đã dọn, chờ tải xong rồi tắt đồng bộ và đổi kho.', { v1: evicted.toLocaleString(appLocale()), label });
+            return tr('Còn {{v1}} file chỉ nằm trên {{label}} (đã dọn khỏi máy). Bật lại đồng bộ, vào tab Kho lưu → Tải lại toàn bộ file đã dọn, chờ tải xong rồi tắt đồng bộ và đổi kho.', { v1: evicted.toLocaleString(appLocale()), label });
         }
     } catch { /* module not loaded yet */ }
     return null;

@@ -31,8 +31,9 @@ function assignRef<T>(ref: React.Ref<T> | undefined, value: T | null): void {
  * Character counter shown from 80 % of `limit`. It never sets `maxLength`: typing past the
  * limit is allowed, the counter turns red and the save check reports it. The line is kept
  * in the layout (`invisible`) so the field does not jump when the counter appears.
+ * On its own (exported) for a field that has a row under it already: put it in that row and leave `limit` out.
  */
-function LimitCounter({ length, limit }: { length: number; limit: number }) {
+export function LimitCounter({ length, limit, className }: { length: number; limit: number; className?: string }) {
   const visible = length >= limit * 0.8;
   const over = length > limit;
   return (
@@ -41,6 +42,7 @@ function LimitCounter({ length, limit }: { length: number; limit: number }) {
         'self-end text-13 tabular-nums',
         over ? 'text-destructive' : 'text-muted-foreground',
         !visible && 'invisible',
+        className,
       )}
       aria-hidden={!visible || undefined}
     >

@@ -3,7 +3,8 @@
  * IPC channels: db:getContactsFiltered (contactType group), zalo:getGroupInfo, db:getGroupMembers,
  * zalo:addUserToGroup, zalo:removeUserFromGroup, zalo:changeGroupName, zalo:getGroupLinkDetail,
  * zalo:enableGroupLink, zalo:disableGroupLink, zalo:createGroup, zalo:leaveGroup,
- * telegramUser:getFullChat/getGroupMembers/addChatUser/deleteChatUser/editChatTitle/exportChatInvite/leaveChat,
+ * telegramUser:getFullChat/getGroupMembers/addChatUser/createGroup, and for both kinds of Telegram accounts (telegramUser:* / telegram:*)
+ * deleteChatUser/editChatTitle/exportChatInvite/revokeInviteLink/leaveChat,
  * fb:changeThreadName, db:getFriends, zalo:getFriends, db:getFriendRequests, zalo:getSentFriendRequests,
  * zalo:sendFriendRequest, zalo:acceptFriendRequest, zalo:rejectFriendRequest, zalo:undoFriendRequest,
  * zalo:removeFriend, db:removeFriend, zalo:getUserInfo, zalo:findUser, db:searchContactByPhone.
@@ -13,8 +14,10 @@ import { AccountInfo, ApiContext, ApiError, route, RouteDef } from '../types';
 import { CHANNELS, requireOnline, unsupported } from '../channels/ChannelActions';
 import { accountParams, isAvatarFile, mapConversation, offsetPage, pageShape, scrub, withoutMachinePaths } from './common';
 import { streamFile } from './chat';
+import { isTelegramAccount, telegramGroupCall } from './telegramGroups';
 import { foldSearchText } from '../../../shared/chat/searchFold';
 import { isLocalMediaUrl, localMediaUrlToPath } from '../../../shared/media/localMediaUrl';
+import type { TelegramMissingInvitee } from '../../../shared/telegram/telegramQuickModel';
 import { tr } from '../../../shared/i18n';
 
 const groupParams = s.object({ accountId: s.id(), groupId: s.id().describe(tr('ID nhóm (thread_id)')) });
@@ -131,6 +134,7 @@ export function groupRoutes(): RouteDef[] {
         route({
             method: 'DELETE', path: '/accounts/:accountId/groups/:groupId/members/:userId', scope: 'chat:manage', tags, operationId: 'removeGroupMember',
             summary: tr('Mời một thành viên ra khỏi nhóm'),
+            description: tr('Người đó vẫn vào lại được bằng link mời. Muốn họ không vào lại được thì dùng `POST …/blocked-members`.'),
             params: s.object({ accountId: s.id(), groupId: s.id(), userId: s.id() }),
             handler: async ctx => {
                 const acc = await ctx.account(ctx.params.accountId);
@@ -138,9 +142,9 @@ export function groupRoutes(): RouteDef[] {
                     await zaloCall(ctx, acc, 'zalo:removeUserFromGroup', { userId: ctx.params.userId, groupId: ctx.params.groupId });
                     return { removed: true };
                 }
-                if (acc.channel === CHANNELS.TELEGRAM_USER) {
-                    requireOnline(acc);
-                    await ctx.call('telegramUser:deleteChatUser', { accountId: acc.id, chatId: ctx.params.groupId, userId: ctx.params.userId });
+                if (isTelegramAccount(acc)) {
+                    // Without allowReturn Telegram also bans the person: that is POST …/blocked-members
+                    await telegramGroupCall(ctx, acc, 'deleteChatUser', { chatId: ctx.params.groupId, userId: ctx.params.userId, allowReturn: true });
                     return { removed: true };
                 }
                 return unsupported(acc, 'xoá thành viên');
@@ -156,7 +160,7 @@ export function groupRoutes(): RouteDef[] {
                 const { groupId } = ctx.params;
                 if (acc.channel === CHANNELS.ZALO) await zaloCall(ctx, acc, 'zalo:changeGroupName', { name: ctx.body.name, groupId });
                 else if (acc.channel === CHANNELS.FACEBOOK) { requireOnline(acc); await ctx.call('fb:changeThreadName', { accountId: acc.id, threadId: groupId, name: ctx.body.name }); }
-                else if (acc.channel === CHANNELS.TELEGRAM_USER) { requireOnline(acc); await ctx.call('telegramUser:editChatTitle', { accountId: acc.id, chatId: groupId, title: ctx.body.name }); }
+                else if (isTelegramAccount(acc)) await telegramGroupCall(ctx, acc, 'editChatTitle', { chatId: groupId, title: ctx.body.name });
                 else unsupported(acc, 'đổi tên nhóm');
                 return { renamed: true };
             },
@@ -168,9 +172,8 @@ export function groupRoutes(): RouteDef[] {
             handler: async ctx => {
                 const acc = await ctx.account(ctx.params.accountId);
                 if (acc.channel === CHANNELS.ZALO) return scrub(await zaloCall(ctx, acc, 'zalo:getGroupLinkDetail', { groupId: ctx.params.groupId }));
-                if (acc.channel === CHANNELS.TELEGRAM_USER) {
-                    requireOnline(acc);
-                    const r = await ctx.call('telegramUser:exportChatInvite', { accountId: acc.id, chatId: ctx.params.groupId });
+                if (isTelegramAccount(acc)) {
+                    const r = await telegramGroupCall(ctx, acc, 'exportChatInvite', { chatId: ctx.params.groupId });
                     return { link: r?.link ?? null };
                 }
                 return unsupported(acc, 'link mời nhóm');
@@ -188,10 +191,15 @@ export function groupRoutes(): RouteDef[] {
         }),
         route({
             method: 'DELETE', path: '/accounts/:accountId/groups/:groupId/invite-link', scope: 'chat:manage', tags, operationId: 'disableGroupInviteLink',
-            summary: tr('Tắt link mời (Zalo)'),
+            summary: tr('Tắt link mời (Zalo); Telegram: thu hồi link chính và nhận link mới'),
+            description: tr('Telegram luôn có một link chính: link cũ ngừng hoạt động, link mới trả ở `link`.'),
             params: groupParams,
             handler: async ctx => {
                 const acc = await ctx.account(ctx.params.accountId);
+                if (isTelegramAccount(acc)) {
+                    const r = await telegramGroupCall(ctx, acc, 'revokeInviteLink', { chatId: ctx.params.groupId });
+                    return { disabled: true, link: r?.link ?? null };
+                }
                 if (acc.channel !== CHANNELS.ZALO) return unsupported(acc, 'tắt link mời');
                 await zaloCall(ctx, acc, 'zalo:disableGroupLink', { groupId: ctx.params.groupId });
                 return { disabled: true };
@@ -199,11 +207,20 @@ export function groupRoutes(): RouteDef[] {
         }),
         route({
             method: 'POST', path: '/accounts/:accountId/groups', scope: 'chat:manage', tags, operationId: 'createGroup',
-            summary: tr('Tạo nhóm Zalo'),
+            summary: tr('Tạo nhóm (Zalo, Telegram)'),
+            description: tr('Telegram trả `group_id`, `name` và `not_added`: người không thêm được vì cài đặt riêng tư của họ, hãy gửi link mời cho họ. Bot Telegram không tạo được nhóm.'),
             params: accountParams,
             body: s.object({ name: s.string().min(1).max(200), member_ids: s.array(s.id()).min(1).max(100) }),
             handler: async ctx => {
                 const acc = await ctx.account(ctx.params.accountId);
+                if (acc.channel === CHANNELS.TELEGRAM_USER) {
+                    requireOnline(acc);
+                    const r = await ctx.call('telegramUser:createGroup', { accountId: acc.id, title: ctx.body.name, userIds: ctx.body.member_ids }, { timeoutMs: 120_000 });
+                    return {
+                        group_id: r.chatId, name: r.title,
+                        not_added: (r.missingInvitees || []).map((p: TelegramMissingInvitee) => ({ user_id: p.userId, display_name: p.name, error: p.error || null })),
+                    };
+                }
                 if (acc.channel !== CHANNELS.ZALO) return unsupported(acc, 'tạo nhóm');
                 return scrub(await zaloCall(ctx, acc, 'zalo:createGroup', { name: ctx.body.name, members: ctx.body.member_ids }));
             },
@@ -215,7 +232,7 @@ export function groupRoutes(): RouteDef[] {
             handler: async ctx => {
                 const acc = await ctx.account(ctx.params.accountId);
                 if (acc.channel === CHANNELS.ZALO) await zaloCall(ctx, acc, 'zalo:leaveGroup', { groupId: ctx.params.groupId });
-                else if (acc.channel === CHANNELS.TELEGRAM_USER) { requireOnline(acc); await ctx.call('telegramUser:leaveChat', { accountId: acc.id, chatId: ctx.params.groupId }); }
+                else if (isTelegramAccount(acc)) await telegramGroupCall(ctx, acc, 'leaveChat', { chatId: ctx.params.groupId });
                 else unsupported(acc, 'rời nhóm');
                 return { left: true };
             },

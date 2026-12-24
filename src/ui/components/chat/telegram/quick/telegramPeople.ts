@@ -15,23 +15,6 @@ const CONTACTS_TTL_MS = 5 * 60_000;
 const contactsCache = new Map<string, { at: number; contacts: TelegramContactItem[] }>();
 const NO_CONTACTS: any[] = [];
 
-/** Letter avatar color like Telegram (by id, stable). Inline color: the light theme changes the text color of the Tailwind class. */
-const PEER_COLORS = ['#e17076', '#faa774', '#a695e7', '#7bc862', '#6ec9cb', '#65aadd', '#ee7aae'];
-
-export function telegramPeerColor(id: string): string {
-  let hash = 0;
-  for (const char of String(id || '')) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-  return PEER_COLORS[hash % PEER_COLORS.length];
-}
-
-export function telegramInitials(name: string): string {
-  const words = String(name || '').trim().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return '?';
-  const first = words[0].charAt(0);
-  const last = words.length > 1 ? words[words.length - 1].charAt(0) : '';
-  return (first + last).toUpperCase();
-}
-
 export function useTelegramContacts(accountId: string) {
   const [state, setState] = useState<{ contacts: TelegramContactItem[] | null; loading: boolean; error: string }>(() => {
     const cached = contactsCache.get(accountId);

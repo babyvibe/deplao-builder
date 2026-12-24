@@ -5,7 +5,7 @@
 import React, { useEffect, useState } from 'react';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui';
 import { UsersIcon } from '@/components/common/icons';
-import { tr } from '../../../../shared/i18n';
+import { tr, trc } from '../../../../shared/i18n';
 import { HrmHeader } from './hrmShared';
 import HrmEmployeesTab from './HrmEmployeesTab';
 import HrmAttendanceTab from './HrmAttendanceTab';
@@ -43,7 +43,7 @@ export default function HrmPage({ initialAction, onActionConsumed }: HrmPageProp
         />
         <Tabs value={tab} onValueChange={(next) => setTab(next as HrmTab)}>
           <TabsList>
-            <TabsTrigger value="employees">{tr('Nhân viên')}</TabsTrigger>
+            <TabsTrigger value="employees">{trc('tên mục', 'Nhân viên')}</TabsTrigger>
             <TabsTrigger value="departments">{tr('Phòng ban')}</TabsTrigger>
             <TabsTrigger value="positions">{tr('Chức vụ')}</TabsTrigger>
             <TabsTrigger value="attendance">{tr('Chấm công')}</TabsTrigger>

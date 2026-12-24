@@ -1,0 +1,93 @@
+# ─── Đóng gói bản Mac cho chip M và Intel ───────────────────────────────────
+# Packs the app once per chip, each time with the libraries of that chip, and checks both. Used by build-all.yml,
+# build-macos.yml and test-mac-update.yml on a chip M runner, after all the build steps.
+#
+# npm installs compiled libraries (better-sqlite3, sharp, ngrok, ffmpeg, cloudflared) for the chip Node runs on. Two apps
+# packed from one install would leave the Intel app with chip M libraries: it could not even open its database.
+# ─────────────────────────────────────────────────────────────────────────────
+
+name: Đóng gói bản Mac cho chip M và Intel
+description: One app per chip with its own libraries, and one latest-mac.yml that lists both
+
+inputs:
+  command:
+    description: Packs the app for the chip in $CHIP (arm64 or x64)
+    default: npx electron-builder --mac --$CHIP --publish never
+  output:
+    description: Folder the command leaves the files and latest-mac.yml in
+    default: dist-electron-build
+
+runs:
+  using: composite
+  steps:
+    # hdiutil fails now and then on GitHub's macOS runners while it makes a .dmg ("create failed - Device not configured",
+    # "Resource busy", actions/runner-images#7522): macOS scans the files or holds the virtual disk just then. So its
+    # malware scanner is stopped first, and pack.sh tries up to 3 times.
+    - name: 🛡️ Giảm lỗi hdiutil (tắt XProtect)
+      shell: bash
+      run: |
+        sudo pkill -9 XProtect >/dev/null 2>&1 || true
+        for i in $(seq 1 20); do pgrep XProtect >/dev/null || break; sleep 3; done
+
+    - name: 📦 Đóng gói bản chip M
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/pack.sh"
+      env:
+        CHIP: arm64
+        COMMAND: ${{ inputs.command }}
+        OUTPUT: ${{ inputs.output }}
+
+    # The installers of the libraries look at the chip of the Node that runs them. macOS runs an Intel Node through Rosetta.
+    - name: 🟢 Node cho Intel
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+        architecture: x64
+
+    - name: 📦 Cài lại thư viện cho Intel
+      shell: bash
+      run: |
+        npm ci --legacy-peer-deps
+        npm run rebuild:native
+
+    - name: 🟢 Trở lại Node chip M
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+        architecture: arm64
+
+    - name: 📦 Đóng gói bản Intel
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/pack.sh"
+      env:
+        CHIP: x64
+        COMMAND: ${{ inputs.command }}
+        OUTPUT: ${{ inputs.output }}
+
+    # In-app updates need, in every release: a .zip per chip, both listed in latest-mac.yml, and a signature whose rule only
+    # asks for the app id (scripts/after-pack.js, afterSign). People on a release without one of them would have to install by
+    # hand again, so the job stops here. With an Apple certificate: remove mac.identity from package.json and look for
+    # "anchor apple generic" instead of the rule below.
+    - name: 🔏 Kiểm tra bản Mac chạy được và tự cập nhật được
+      shell: bash
+      working-directory: ${{ inputs.output }}
+      run: |
+        fail() { echo "::error::$1"; exit 1; }
+        node "$GITHUB_ACTION_PATH/merge-latest.mjs"
+        [ "$(ls *-mac.zip | wc -l)" -eq 2 ] || fail "Cần đủ 2 tệp -mac.zip (chip M và Intel)"
+        for zip in *-mac.zip; do
+          case "$zip" in *-arm64-mac.zip) chip=arm64 ;; *) chip=x86_64 ;; esac
+          grep -qF "url: $zip" latest-mac.yml || fail "latest-mac.yml không có $zip"
+          rm -rf check && ditto -x -k "$zip" check
+          codesign --verify --deep --strict check/Deplao.app || fail "Chữ ký của $zip không hợp lệ"
+          codesign --display --requirements - check/Deplao.app 2>&1 | grep -F 'designated => identifier "com.Deplao.app"' \
+            || fail "Chữ ký của $zip không có luật chỉ theo mã ứng dụng"
+          # Every program and library, except in prebuilds: a package keeps one file per system there and picks when it runs
+          wrong=$(find check/Deplao.app -type f \( -perm +111 -o -name '*.node' -o -name '*.dylib' \) ! -path '*/prebuilds/*' | while read -r file; do
+            chips=$(lipo -archs "$file" 2>/dev/null) || continue
+            [[ " $chips " == *" $chip "* ]] || echo "${file#check/Deplao.app/} ($chips)"
+          done)
+          [ -z "$wrong" ] || fail "$zip có tệp không chạy được trên chip $chip: ${wrong//$'\n'/, }"
+          echo "✅ $zip"
+        done
+        rm -rf check

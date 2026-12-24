@@ -12,8 +12,8 @@ export type ErpPriority = 'low' | 'medium' | 'high' | 'urgent' | string;
 
 const PRIORITY_STYLE: Record<string, { label: string; variant: BadgeVariant }> = {
   low:    { label: tr('Thấp'),       variant: 'success' },
-  normal: { label: tr('Trung bình'), variant: 'warning' },
-  medium: { label: tr('Trung bình'), variant: 'warning' },
+  normal: { label: tr('Bình thường'), variant: 'warning' },
+  medium: { label: tr('Bình thường'), variant: 'warning' },
   high:   { label: tr('Cao'),        variant: 'destructive' },
   urgent: { label: tr('Khẩn cấp'),   variant: 'destructive' },
 };

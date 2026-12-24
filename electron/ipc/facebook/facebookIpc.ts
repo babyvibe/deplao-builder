@@ -364,7 +364,7 @@ async function connectFacebookAccount(
   const listenerConnected = service.isListenerActuallyConnected();
   const e2eeConnected = service.isE2EEConnected();
   if (!ready) {
-    throw new Error(tr('Facebook listener chưa sẵn sàng sau khi kết nối. Hệ thống sẽ tự thử lại.'));
+    throw new Error(tr('Đã kết nối Facebook nhưng chưa nhận được tin mới. Deplao sẽ tự thử lại.'));
   }
 
   service.resetListenerRetryCount?.();
@@ -1016,6 +1016,7 @@ export function registerFacebookIpc(): void {
 
       const { FacebookSendService } = require('../../../src/services/facebook/send/FacebookSendService');
       let failCount = 0;
+      const messageIds: string[] = [];
 
       for (const fp of params.filePaths) {
         const result = await FacebookSendService.sendAttachment({
@@ -1027,12 +1028,15 @@ export function registerFacebookIpc(): void {
           replyToMessageId: params.replyToMessageId,
         });
         if (!result.success) failCount++;
+        else if (result.messageId) messageIds.push(String(result.messageId));
       }
 
       return {
         success: failCount < params.filePaths.length,
         uploadedCount: params.filePaths.length - failCount,
         totalCount: params.filePaths.length,
+        messageId: messageIds[0],
+        messageIds,
       };
     } catch (err: any) {
       return { success: false, error: err.message };

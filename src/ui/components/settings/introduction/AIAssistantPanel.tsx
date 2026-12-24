@@ -90,7 +90,7 @@ export function AIAssistantPanel() {
           </p>
         </div>
         <Paragraph>
-          {trx('Có gói ChatGPT Plus, Pro hoặc Claude? Cài ứng dụng <0>Trợ lý AI trên máy</0> từ <1>Kho ứng dụng</1> (Công cụ → Ứng dụng, API & Webhook) để chạy AI bằng gói đó, không cần API key và không trả tiền theo token.', { 0: <strong className="text-foreground font-semibold" />, 1: <strong className="text-foreground font-semibold" /> })}
+          {trx('Có gói ChatGPT Plus / Pro, Claude hoặc Google AI Pro? Cài ứng dụng <0>Trợ lý AI trên máy</0> từ <1>Kho ứng dụng</1> (Công cụ → Ứng dụng, API & Webhook) để chạy AI bằng gói đó, không cần API key và không trả tiền theo token.', { 0: <strong className="text-foreground font-semibold" />, 1: <strong className="text-foreground font-semibold" /> })}
         </Paragraph>
         <button
           type="button"
@@ -118,7 +118,7 @@ export function AIAssistantPanel() {
         <StepList steps={[
           {
             title: tr('Mở trang Trợ lý AI'),
-            desc: tr('Thanh bên <strong class="text-foreground">Công cụ → Tích hợp</strong> → tab <strong class="text-foreground">Trợ lý AI</strong> → <strong class="text-foreground">+ Tạo trợ lý</strong>.'),
+            desc: tr('Menu chính → <strong class="text-foreground">Công cụ → Tích hợp</strong> → tab <strong class="text-foreground">Trợ lý AI</strong> → <strong class="text-foreground">+ Tạo trợ lý</strong>.'),
           },
           {
             title: tr('Chọn nền tảng, model và nhập API Key'),
@@ -134,7 +134,7 @@ export function AIAssistantPanel() {
           },
           {
             title: tr('Nạp thêm dữ liệu (tuỳ chọn)'),
-            desc: tr('<strong class="text-foreground">Liên kết POS</strong>: chọn POS đã kết nối ở Tích hợp, tìm và ghim sản phẩm để AI biết tên, giá, mã, ảnh. <strong class="text-foreground">File kiến thức</strong>: TXT, MD, CSV, JSON, HTML, XML, YAML, LOG - app chỉ lấy phần chữ (khoảng 100 KB mỗi file) đưa vào lời dặn cho AI, không gửi file gốc.'),
+            desc: tr('<strong class="text-foreground">Liên kết POS</strong>: chọn POS đã kết nối ở Tích hợp, tìm và ghim sản phẩm để AI biết tên, giá, mã, ảnh. <strong class="text-foreground">File kiến thức</strong>: PDF, Word, Excel, TXT, MD, CSV, JSON, HTML, XML, YAML, LOG - app đọc phần chữ (tối đa 100.000 ký tự mỗi file) đưa vào lời dặn cho AI, không gửi file gốc. File scan hoặc ảnh chụp không có chữ để đọc. Sheet, cột, dòng đang ẩn trong Excel được bỏ qua.'),
           },
           {
             title: tr('Cài đặt nâng cao'),
@@ -153,7 +153,7 @@ export function AIAssistantPanel() {
       <Card>
         <SectionTitle>{trx('<0/> Dùng AI khi chat', { 0: <ChatIcon className="w-4 h-4 inline" /> })}</SectionTitle>
         <BulletList items={[
-          tr('<strong class="text-foreground">Gợi ý AI</strong>: nút <strong class="text-foreground">Gợi ý AI</strong> (biểu tượng robot) trên thanh công cụ ô soạn tin có các tuỳ chọn <strong class="text-foreground">Bật gợi ý AI (toàn bộ)</strong>, <strong class="text-foreground">Tắt ở hội thoại này</strong>, <strong class="text-foreground">Tắt toàn bộ tài khoản này</strong>. Khi mở hội thoại và khi khách nhắn tin mới (Zalo, Messenger, Telegram), thanh <strong class="text-foreground">Gợi ý AI</strong> hiện các câu gợi ý - bấm một câu để đưa vào ô soạn tin, sửa nếu cần rồi tự bấm gửi (AI không tự gửi). Thanh chỉ hiện khi tài khoản có trợ lý Gợi ý và AI đã trả lời; lúc đang gợi ý nút robot có vòng xoay nhỏ, gọi AI lỗi thì ngôi sao trên nút chuyển đỏ (di chuột xem lỗi). Bấm ✕ để ẩn tới khi có tin mới. Cũng ở menu này: <strong class="text-foreground">Trợ lý gợi ý</strong> (đổi trợ lý của tài khoản, dòng Model ngay dưới cho biết model đang dùng), <strong class="text-foreground">Gợi ý ở</strong> (Cá nhân, Nhóm; Telegram thêm Chủ đề, Kênh, Bot; mặc định không gợi ý ở Kênh, Bot) và <strong class="text-foreground">Số câu gợi ý</strong> (1-5, mặc định 3).'),
+          tr('<strong class="text-foreground">Gợi ý AI</strong>: nút <strong class="text-foreground">Gợi ý AI</strong> (biểu tượng robot) trên thanh công cụ ô soạn tin có các tuỳ chọn <strong class="text-foreground">Bật gợi ý AI (toàn bộ)</strong>, <strong class="text-foreground">Tắt ở hội thoại này</strong>, <strong class="text-foreground">Tắt toàn bộ tài khoản này</strong>. Khi mở hội thoại và khi khách nhắn tin mới (mọi kênh), thanh <strong class="text-foreground">Gợi ý AI</strong> hiện các câu gợi ý - bấm một câu để đưa vào ô soạn tin, sửa nếu cần rồi tự bấm gửi (AI không tự gửi). Thanh chỉ hiện khi tài khoản có trợ lý Gợi ý và AI đã trả lời; lúc đang gợi ý nút robot có vòng xoay nhỏ, gọi AI lỗi thì ngôi sao trên nút chuyển đỏ (di chuột xem lỗi). Bấm ✕ để ẩn tới khi có tin mới. Cũng ở menu này: <strong class="text-foreground">Trợ lý gợi ý</strong> (đổi trợ lý của tài khoản, dòng Model ngay dưới cho biết model đang dùng), <strong class="text-foreground">Gợi ý ở</strong> (Cá nhân, Nhóm; Telegram thêm Chủ đề, Kênh, Bot; mặc định không gợi ý ở Kênh, Bot) và <strong class="text-foreground">Số câu gợi ý</strong> (1-5, mặc định 3).'),
           tr('<strong class="text-foreground">Panel Trợ lý AI</strong>: bấm biểu tượng robot <strong class="text-foreground">Trợ lý AI</strong> trên đầu khung chat (hoặc <strong class="text-foreground">Ctrl+S</strong>, macOS: Cmd+S). Chọn trợ lý rồi hỏi bất kỳ điều gì; khi <strong class="text-foreground">Ngữ cảnh bật</strong>, AI đọc kèm các tin gần nhất của hội thoại (<strong class="text-foreground">Số ngữ cảnh</strong> tối đa 1000 tin). Nút <strong class="text-foreground">Tóm tắt</strong> tóm tắt hội thoại; mỗi câu trả lời có <strong class="text-foreground">Chèn vào chat</strong> và <strong class="text-foreground">Copy</strong>. App nhớ trợ lý đã chọn và lịch sử hỏi đáp theo từng hội thoại.'),
           tr('<strong class="text-foreground">Gán theo tài khoản</strong> (trên trang Trợ lý AI): chọn trợ lý dùng cho <strong class="text-foreground">Gợi ý tin nhắn</strong> của từng tài khoản; để <strong class="text-foreground">Mặc định</strong> thì dùng trợ lý mặc định (chưa đặt thì lấy một trợ lý đang bật).'),
         ]} />

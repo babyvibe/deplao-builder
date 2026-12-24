@@ -19,6 +19,7 @@ function toolsetDescription(id: McpToolsetId): string {
   switch (id) {
     case 'chat': return tr('Đọc hội thoại, tìm tin nhắn, soạn nháp trả lời.');
     case 'contacts': return tr('Tìm và xem hồ sơ khách hàng.');
+    case 'shop': return tr('Tra giá, tồn kho, đơn hàng, tiền đã về từ phần mềm bạn đã kết nối. Đọc thông tin shop đã viết cho trợ lý AI. Chỉ xem.');
     case 'erp': return tr('Xem công việc và lịch hẹn.');
     case 'workflow': return tr('Xem danh sách workflow.');
     case 'reports': return tr('Xem báo cáo số liệu.');

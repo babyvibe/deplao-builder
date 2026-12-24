@@ -4,16 +4,24 @@
  *   [09:12] Nguyen A: Shop con hoa hong do khong? (id=1234)
  *   [09:13] me: [photo, id=1235, index=0]
  *   [09:14] Nguyen A: [file bao-gia.pdf 1.2 MB] (id=1236)
+ *   [09:20] Nguyen A: [missed voice call] (id=1237)
  *
  * The input is a message as the API returns it (routes/common.ts mapMessage, already free of file paths). Names, text and
  * quotes are untrusted: the caller puts the lines inside an untrusted_content block.
  */
+import { MESSAGE_CARD_KINDS, messageCard, type MessageCard, type MessageCardKind } from '../../../shared/chat/messageCard';
 import { publicMessage } from '../../api/routes/common';
+import { cardText } from './cards';
 import { clipMessage, collapse, indentContinuation, preview, shortName } from './truncate';
 import { formatLocalClock, formatLocalTime, toEpochMs, type TimeFormat } from './time';
 
 export type AttachmentKind = 'photo' | 'video' | 'file' | 'voice' | 'sticker' | 'link' | 'other';
-export type MessageKind = AttachmentKind | 'text' | 'recalled' | 'system';
+export type MessageKind = AttachmentKind | MessageCardKind | 'text' | 'recalled' | 'system';
+
+/** Every kind of message a tool can answer with (the output schema of get_conversation). */
+export const MESSAGE_KINDS = [
+    'text', 'photo', 'video', 'file', 'voice', 'sticker', 'other', 'recalled', 'system', ...MESSAGE_CARD_KINDS,
+] as const satisfies readonly MessageKind[];
 
 export interface PresentedAttachment {
     index: number;
@@ -30,6 +38,8 @@ export interface PresentedMessage {
     sender: string;
     sender_id?: string;
     is_self: boolean;
+    /** Name of the AI agent connection that sent this message of the owner; absent when a person or another tool sent it. */
+    sent_by_agent?: string;
     kind: MessageKind;
     text: string;
     attachments: PresentedAttachment[];
@@ -57,7 +67,9 @@ const FILE_TYPES = new Set(['file', 'share.file', 'document']);
 const VOICE_TYPES = new Set(['chat.voice', 'voice', 'audio']);
 const STICKER_TYPES = new Set(['chat.sticker', 'sticker', 'fb.sticker']);
 const RECALL_TYPES = new Set(['chat.undo', 'recalled']);
-const LINK_TYPE = /^(?:chat\.recommend|chat\.link|chat\.webcontent|fb\.template|share|link)/;
+const LINK_TYPE = /^(?:chat\.recommend|chat\.link|fb\.template|ig\.share|share|link)/;
+/** Types that hold what a person typed. Any other type with words of its own is labelled, so nobody seems to have typed them. */
+const TYPED_TYPES = new Set(['', 'text', 'webchat', 'message', 'chat.message']);
 
 function kindOfType(type: string): AttachmentKind | null {
     const t = type.toLowerCase();
@@ -107,11 +119,17 @@ function fileInfo(msg: any, att: any): { name: string; size: number; mime?: stri
 interface Described {
     kind: MessageKind;
     attachments: PresentedAttachment[];
+    /** What was typed; for a card (call, contact, location...) what it holds, in words. */
     text: string;
 }
 
+/** The card the API put in the message; read from the row for a message of an older answer. */
+function cardOf(msg: any): MessageCard | null {
+    return msg?.card === undefined ? messageCard(msg) : msg.card;
+}
+
 /** What kind of message this is, which attachments it has (index = position for get_attachment) and its own words. */
-export function describeMessage(msg: any): Described {
+export function describeMessage(msg: any, tz?: TimeFormat): Described {
     const type = String(msg?.msg_type || '');
     const text = typeof msg?.text === 'string' ? msg.text : '';
 
@@ -143,6 +161,9 @@ export function describeMessage(msg: any): Described {
         return { kind: first.kind, attachments, text: caption };
     }
 
+    const card = cardOf(msg);
+    if (card) return { kind: card.kind, attachments: [], text: cardText(card, text, tz) };
+
     const own = kindOfType(type);
     if (own && own !== 'link') {
         const entry: PresentedAttachment = { index: 0, kind: own };
@@ -155,12 +176,11 @@ export function describeMessage(msg: any): Described {
         return { kind: own, attachments: own === 'sticker' ? [] : [entry], text: own === 'sticker' ? '' : text };
     }
     if (own === 'link') return { kind: 'link', attachments: [], text };
-    if (type && type !== 'text' && type !== 'webchat' && !text) return { kind: 'other', attachments: [], text: '' };
-    return { kind: 'text', attachments: [], text };
+    return { kind: TYPED_TYPES.has(type.toLowerCase()) ? 'text' : 'other', attachments: [], text };
 }
 
 function typeLabel(type: string): string {
-    const label = type.replace(/^chat\./, '').replace(/[._]+/g, ' ').trim();
+    const label = type.replace(/^(?:chat|telegram|deplao|fb|ig)\./, '').replace(/[._]+/g, ' ').trim();
     return label || 'message';
 }
 
@@ -240,7 +260,8 @@ export function formatMessage(raw: any, opts: MessageFormatOptions): FormattedMe
     const messageId = String(msg?.msg_id ?? '');
     const timestamp = toEpochMs(msg?.timestamp);
     const sender = senderLabel(msg, opts);
-    const described = describeMessage(msg);
+    const agent = msg?.is_self ? shortName(msg?.sent_by_agent) : '';
+    const described = describeMessage(msg, opts.tz);
     const clipped = clipMessage(described.text);
     const multiple = described.attachments.length > 1;
 
@@ -263,10 +284,24 @@ export function formatMessage(raw: any, opts: MessageFormatOptions): FormattedMe
             body = `[system] ${collapse(described.text) || 'notice'}`;
             break;
         case 'other':
-            body = `[${typeLabel(String(msg?.msg_type || ''))}]`;
+            body = `[${typeLabel(String(msg?.msg_type || ''))}] ${clipped.text}`.trimEnd();
             break;
         case 'link':
-            body = `[link] ${clipped.text}`.trimEnd();
+        case 'template':
+            body = `[${described.kind}] ${clipped.text}`.trimEnd();
+            break;
+        case 'call':
+        case 'call_recording':
+        case 'contact':
+        case 'bank_account':
+        case 'location':
+        case 'poll':
+        case 'news':
+        case 'notice':
+        case 'reminder':
+        case 'event':
+            // Nobody typed these: the brackets say so.
+            body = `[${collapse(clipped.text)}]`;
             break;
         default: {
             const parts = [...tags];
@@ -279,7 +314,7 @@ export function formatMessage(raw: any, opts: MessageFormatOptions): FormattedMe
     if (msg?.is_edited && described.kind !== 'recalled') body += ' (edited)';
 
     const clock = formatLocalClock(timestamp, opts.tz);
-    const prefix = described.kind === 'system' ? `[${clock}] ` : `[${clock}] ${sender}: `;
+    const prefix = described.kind === 'system' ? `[${clock}] ` : `[${clock}] ${sender}${agent ? ' (AI agent)' : ''}: `;
     let line = `${prefix}${indentContinuation(body)}${hasId ? '' : ` (id=${messageId})`}`;
 
     const view: PresentedMessage = {
@@ -288,6 +323,7 @@ export function formatMessage(raw: any, opts: MessageFormatOptions): FormattedMe
         time: formatLocalTime(timestamp, opts.tz),
         sender,
         is_self: !!msg?.is_self,
+        ...(agent ? { sent_by_agent: agent } : {}),
         kind: described.kind,
         text: described.kind === 'system' ? collapse(described.text) : clipped.text,
         attachments: described.attachments,

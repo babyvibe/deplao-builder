@@ -2,7 +2,8 @@ import { create } from 'zustand';
 
 export interface UpdateInfo {
   version: string;
-  releaseNotes?: string | Array<{ note: string }>;
+  /** GitHub's own HTML of this version's notes. */
+  releaseNotes?: string | null;
 }
 
 export interface ProgressInfo {
@@ -15,9 +16,11 @@ export interface ProgressInfo {
 export interface UpdateError {
   message: string;
   platform?: string;
+  /** Set when the popup can say what to do (electron/app/appUpdate.ts). */
+  reason?: 'read-only';
 }
 
-type UpdateStatus = 'idle' | 'available' | 'downloading' | 'downloaded' | 'error';
+type UpdateStatus = 'idle' | 'available' | 'downloading' | 'downloaded' | 'installing' | 'error';
 
 interface UpdateStore {
   status: UpdateStatus;
@@ -59,19 +62,18 @@ export const useUpdateStore = create<UpdateStore>((set, get) => ({
   openUpdatePopup: () => set({ showPopup: true }),
 
   startDownload: () => {
-    const { platform } = get();
     set({ status: 'downloading', progress: null, error: null, showPopup: true });
-    if (platform !== 'darwin') {
-      (window as any).electronAPI?.update?.download();
-    }
+    (window as any).electronAPI?.update?.download();
   },
 
   installUpdate: () => {
+    set({ status: 'installing', error: null });
     (window as any).electronAPI?.update?.install();
   },
 
+  // Closed after a failure: the new version is still there, so the top-bar badge comes back to open the popup again
   dismiss: () => {
-    set({ showPopup: false });
+    set(get().status === 'error' ? { showPopup: false, status: 'available', error: null } : { showPopup: false });
   },
 
   hasUpdate: () => {

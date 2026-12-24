@@ -16,7 +16,7 @@ import ipc from '@/lib/ipc';
 import { CampaignIcon, ChartIcon, ChatIcon, CheckIcon, CloudIcon, EditIcon, GhostIcon, HardDriveIcon, InboxIcon, PauseIcon, PlayIcon, SendIcon, ShuffleIcon, TagIcon, UserCheckIcon, UserIcon, UserPlusIcon, UsersIcon } from '@/components/common/icons';
 import { CAMPAIGN_TYPE_LABEL, type CampaignType } from '@/lib/crm/campaignView';
 import { CHANNEL } from '@/lib/channels/channelHelper';
-import { tr, appLocale } from '../../../shared/i18n';
+import { tr, trc, appLocale } from '../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { rem, scalePx, useUiScale } from '@/lib/app/uiScale';
 
@@ -345,7 +345,7 @@ export default function CRMDashboard() {
 
     const METRICS = [
       { key: 'conversationCount' as const, icon: <ChatIcon className="w-4 h-4" />, label: tr('Hội thoại') },
-      { key: 'messageCount'      as const, icon: <SendIcon className="w-4 h-4" />, label: tr('Tin nhắn') },
+      { key: 'messageCount'      as const, icon: <SendIcon className="w-4 h-4" />, label: trc('tên mục', 'Tin nhắn') },
       { key: 'sentCount'         as const, icon: <SendIcon className="w-4 h-4" />, label: tr('Đã gửi') },
       { key: 'receivedCount'     as const, icon: <InboxIcon className="w-4 h-4" />, label: tr('Đã nhận') },
     ];
@@ -627,7 +627,7 @@ export default function CRMDashboard() {
               { key: 'day',    label: tr('Theo ngày')  },
               { key: 'week',   label: tr('Theo tuần')  },
               { key: 'month',  label: tr('Theo tháng') },
-              { key: 'custom', label: tr('Tuỳ chọn')  },
+              { key: 'custom', label: trc('khoảng ngày tự chọn', 'Tuỳ chọn') },
             ] as const).map(({ key, label }) => (
               <button key={key} onClick={() => setActivityPeriod(key)}
                 className={`px-3 py-1 rounded-md text-11 font-medium transition-colors ${

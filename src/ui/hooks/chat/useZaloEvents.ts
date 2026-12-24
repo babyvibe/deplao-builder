@@ -34,6 +34,7 @@ import { BellIcon, ChartIcon, EditIcon, ImageIcon, LinkIcon, SendIcon, UserCheck
 import { groupAdminRole, groupOwnerRole } from '../../../shared/chat/groupMemberRoles';
 import { zaloReactionIconToEmoji } from '../../../shared/zalo/zaloReactions';
 import { replyStateForIncoming } from '../../../shared/chat/replyState';
+import { formatLastOutgoing } from '../../../shared/chat/lastOutgoing';
 import { zinstantPreviewText } from '../../../shared/zalo/zaloZinstant';
 import { stripPreviewEmoji } from '@/lib/chat/messages/previewEmoji';
 import { useMessageTranscriptStore } from '@/store/chat/messageTranscriptStore';
@@ -1442,7 +1443,7 @@ export function useZaloEvents() {
       if (!catchUp) console.log(`[useZaloEvents] event:message zaloId=${zaloId} threadId=${threadId} isSelf=${isSelf} msgType=${rawMsgType} channel=${msgChannel} lastMsg="${lastMsgPreview}" contactExists=${!!existingContact} currentLastMsg="${existingContact?.last_message || ''}"`);
       // Replied / not replied: real, latest messages only (shared/chat/replyState). Catch-up of old messages, system notices do not change it
       const replyState = replyStateForIncoming(
-        { msgType: rawMsgType, timestamp, isSelf, silent: isSilent },
+        { msgType: rawMsgType, timestamp, isSelf, silent: isSilent, content: contentRaw },
         existingContact?.last_message_time,
       );
       updateContact(zaloId, {
@@ -1453,6 +1454,11 @@ export function useZaloEvents() {
           ...(alias ? { alias } : {}),
         }),
         ...(replyState !== undefined ? { is_replied: replyState } : {}),
+        ...(replyState === 1 && message.data?.msgId
+          ? { last_outgoing: formatLastOutgoing(timestamp, String(message.data.msgId)) }
+          : replyState === 0
+            ? { last_outgoing: null }
+            : {}),
         contact_type: isGroup ? 'group' : 'user',
         channel: msgChannel as any,
         last_message: lastMsgPreview,
@@ -2206,11 +2212,11 @@ export function useZaloEvents() {
     const unsubGroupInfoUpdate = afterCatchUp.on('event:groupInfoUpdate', (data: any) => {
       const { zaloId, groupId, name, avatar, data: rawData } = data;
       if (!zaloId || !groupId) return;
-      // Update contact display_name and avatar_url in chatStore
+      // Only what the event brings: a new name must not blank the picture, nor a new picture the name ('' = the picture was removed)
       updateContact(zaloId, {
         contact_id: groupId,
-        display_name: name || undefined,
-        avatar_url: avatar || undefined,
+        ...(name ? { display_name: name } : {}),
+        ...(typeof avatar === 'string' ? { avatar_url: avatar } : {}),
         contact_type: 'group',
       });
       // Build cached group info if raw data available

@@ -15,8 +15,9 @@ import type { IncomingMessage } from 'http';
 import { ApiError } from './types';
 import { mediaBaseDir } from './runtime';
 import { tr } from '../../shared/i18n';
+import { createNamedLibraryCopy, sanitizeFileName } from '../library/libraryCopy';
 
-export { isPrivateAddress };
+export { isPrivateAddress, sanitizeFileName };
 
 export type UploadKind = 'image' | 'video' | 'audio' | 'file';
 
@@ -45,13 +46,6 @@ const MIME_BY_EXT: Record<string, string> = {
     doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 };
-
-export function sanitizeFileName(name: string): string {
-    const base = path.basename(String(name || '').replace(/\\/g, '/'));
-    const cleaned = base.replace(/[\u0000-\u001f<>:"/\\|?*]+/g, '_').replace(/^\.+/, '').trim();
-    const limited = cleaned.length > 150 ? cleaned.slice(cleaned.length - 150) : cleaned;
-    return limited || 'file';
-}
 
 export function kindFromName(name: string, mime = ''): UploadKind {
     const ext = path.extname(name).slice(1).toLowerCase();
@@ -124,6 +118,37 @@ export class UploadStore {
             id, path: filePath, name: safeName, mime: mime || mimeFromName(safeName), size: buf.length,
             kind: kindFromName(safeName, mime), principal_id: principalId, created_at: now, expires_at: now + TTL_MS,
         });
+    }
+
+    /** Copies a file that is already on this machine, without reading it into RAM. `source` is chosen by the server, never by a client. */
+    async saveFile(source: string, name: string, mime: string, principalId: string, maxBytes: number): Promise<UploadRecord> {
+        const stat = await fs.promises.stat(source).catch(() => null);
+        if (!stat || !stat.isFile()) throw new ApiError(404, 'NOT_FOUND', tr('File không còn trên máy'));
+        if (stat.size === 0) throw new ApiError(400, 'VALIDATION_ERROR', tr('File rỗng'));
+        if (stat.size > maxBytes) throw new ApiError(413, 'PAYLOAD_TOO_LARGE', tr('File tối đa {{v1}} MB', { v1: Math.round(maxBytes / 1024 / 1024) }));
+        const safeName = sanitizeFileName(name);
+        const { id, filePath } = this.newTarget(safeName);
+        try {
+            await fs.promises.copyFile(source, filePath, fs.constants.COPYFILE_FICLONE);
+        } catch (err) {
+            await fs.promises.rm(path.dirname(filePath), { recursive: true, force: true }).catch(() => {});
+            throw err;
+        }
+        const now = Date.now();
+        return this.remember({
+            id, path: filePath, name: safeName, mime: mime || mimeFromName(safeName), size: stat.size,
+            kind: kindFromName(safeName, mime), principal_id: principalId, created_at: now, expires_at: now + TTL_MS,
+        });
+    }
+
+    /**
+     * A copy of a library file under the name people should see. Delegates to the shared
+     * libraryCopy helper so the chat composer, employee relay, and public API behave identically.
+     */
+    async namedCopy(itemId: string, source: string, name: string): Promise<string> {
+        const target = await createNamedLibraryCopy(this.dir(), itemId, source, name);
+        this.cleanup();
+        return target;
     }
 
     /** Writes the raw request body straight to disk, without keeping the whole file in RAM. */

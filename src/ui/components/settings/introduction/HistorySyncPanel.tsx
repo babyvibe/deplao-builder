@@ -42,7 +42,7 @@ export function HistorySyncPanel() {
           tr('{{v1}} cuộn lên trong hội thoại là tự tải thêm tin cũ (xem cuối trang).', { v1: b(tr('Telegram cá nhân:')) }),
         ]} />
         <Callout tone="info" icon={<InfoIcon className="w-4 h-4" />} title={tr('Tìm nút đồng bộ ở đâu?')}>
-          {tr('Một nút đồng hồ "Tải tin nhắn cũ" trên thanh trên cùng cho mọi kênh, hiện khi đang mở tài khoản Zalo, Facebook, Telegram cá nhân, Instagram hoặc WhatsApp (hoặc khi Gộp trang có tài khoản đó). Nút đỏ: một tài khoản Zalo vừa offline, có thể đã lỡ tin. Đồng bộ chạy trên máy đang đăng nhập tài khoản, máy nhân viên không có nút này.')}
+          {tr('Một nút đồng hồ "Tải tin nhắn cũ" trên thanh trên cùng cho mọi kênh, hiện khi đang mở tài khoản Zalo, Facebook, Telegram cá nhân, Instagram hoặc WhatsApp (hoặc khi Gộp trang có tài khoản đó). Nút đỏ: một tài khoản Zalo vừa mất kết nối từ 2 phút, có thể đã lỡ tin; trên máy Boss, ngay dưới nút có thẻ nhắc để bấm Đồng bộ ngay hoặc Để sau. Đồng bộ chạy trên máy đang đăng nhập tài khoản, máy nhân viên không có nút này.')}
         </Callout>
       </Card>
 
@@ -61,8 +61,12 @@ export function HistorySyncPanel() {
             desc: tr('{{v1}} (mặc định) · {{v2}} (từ ngày → đến ngày) · {{v3}} — toàn bộ lịch sử trên điện thoại, có thể mất nhiều thời gian với tài khoản nhiều tin nhắn.', { v1: b(tr('1 tuần gần nhất')), v2: b(tr('Chọn ngày')), v3: b(tr('Toàn bộ')) }),
           },
           {
+            title: tr('Chọn cách đồng bộ'),
+            desc: tr('{{v1}} (mặc định): như Zalo Web, điện thoại gửi tin của từng hội thoại trong khoảng đã chọn. {{v2}}: điện thoại tạo bản sao lưu rồi gửi sang, chỉ dùng khi cách mới không chạy.', { v1: b(tr('Cách mới')), v2: b(tr('Cách cũ')) }),
+          },
+          {
             title: tr('Bấm "Bắt đầu đồng bộ" rồi xác nhận trên điện thoại'),
-            desc: tr('Mở Zalo trên điện thoại, chọn {{v1}} ở yêu cầu đồng bộ tin nhắn (thiết bị "Web"). Nên xác nhận ngay — để quá khoảng 3 phút thì yêu cầu hết hạn, phải bấm đồng bộ lại.', { v1: b(tr('Đồng ý')) }),
+            desc: tr('Mở Zalo trên điện thoại, chọn {{v1}} ở yêu cầu đồng bộ tin nhắn (thiết bị "Chrome - Windows", với Cách cũ là "Web"). Nên xác nhận ngay: quá khoảng 3 phút yêu cầu hết hạn, phải bấm đồng bộ lại.', { v1: b(tr('Đồng ý')) }),
           },
           {
             title: tr('Giữ Zalo mở trên điện thoại tới khi xong'),
@@ -79,7 +83,7 @@ export function HistorySyncPanel() {
         <Callout tone="warning" icon={<AlertIcon className="w-4 h-4" />} title={tr('Điều kiện để đồng bộ được')}>
           <BulletList items={[
             tr('Tài khoản Zalo đang online trên Deplao.'),
-            tr('Điện thoại có Zalo của chính tài khoản đó, có mạng và mở Zalo trong suốt quá trình. Điện thoại tạm dừng thì app báo — mở lại Zalo để tiếp tục; chờ quá lâu (khoảng 30 phút) phiên sẽ tự dừng.'),
+            tr('Điện thoại có Zalo của chính tài khoản đó, có mạng và mở Zalo trong suốt quá trình. Điện thoại tạm dừng thì app báo, mở lại Zalo để tiếp tục. Chờ quá lâu thì phiên tự dừng: Cách mới sau 1 đến 3 phút, Cách cũ sau khoảng 30 phút.'),
             tr('Mỗi tài khoản chạy một phiên đồng bộ một lúc. Nếu Zalo trên điện thoại đang khôi phục dữ liệu, hãy thử lại sau.'),
           ]} />
         </Callout>
@@ -116,7 +120,7 @@ export function HistorySyncPanel() {
         ]} />
         <BulletList items={[
           tr('Tải nhiều có thể mất vài giờ. Tin đã có được bỏ qua; tin mẫu của Trang trước đây hiện rỗng được sửa lại.'),
-          tr('Hội thoại mã hoá đầu cuối không tải được tin cũ (Facebook không cho thiết bị mới đọc) — chỉ có tin nhận khi Deplao đang chạy.'),
+          tr('Nút này bỏ qua hội thoại mã hoá đầu cuối. Với hội thoại đó: cuộn lên đầu khung chat, bấm "Mở khoá bằng mã PIN", nhập mã PIN bạn đặt cho tin nhắn mã hoá trên Messenger, rồi mở lại hội thoại và cuộn lên để tải tin cũ.'),
           tr('Khi Facebook có dấu hiệu hạn chế, yêu cầu xác minh hoặc phiên hết hạn, đồng bộ tự dừng để bảo vệ tài khoản và tạm ngưng tải lịch sử khoảng 30 phút.'),
           tr('Tài khoản Facebook phải đang kết nối. Nếu báo có hội thoại Facebook chưa trả lời, bấm Đồng bộ lại để thử tiếp.'),
           tr('Cuộn lên đầu một hội thoại Facebook cũng tải thêm tin cũ — dùng chung nhịp tải an toàn ở trên.'),

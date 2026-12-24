@@ -23,7 +23,7 @@ import {
   toDateInput,
   type ScopeAccount,
 } from '../cloudUi';
-import { tr } from '../../../../../shared/i18n';
+import { tr, trc } from '../../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 
 export interface ScopePickerProps {
@@ -215,10 +215,10 @@ export function ScopePicker({ value, onChange, disabled = false, accounts: accou
 
   return (
     <div role="group" aria-label={label} className={cn('space-y-4', className)}>
-      <ScopeRow label={tr('Tài khoản')}>
+      <ScopeRow label={trc('tên mục', 'Tài khoản')}>
         <RadioList
           inline
-          label={tr('Tài khoản')}
+          label={trc('tên mục', 'Tài khoản')}
           className="min-h-8"
           value={picking ? 'pick' : 'all'}
           disabled={disabled}

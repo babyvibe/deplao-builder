@@ -20,7 +20,7 @@ import { usePluginAiProviderLabels } from '@/hooks/plugins/usePluginAiProviders'
 import { AI_MODEL_OPTIONS, type AIModelPlatform } from '../../../shared/ai/aiModelCatalog';
 import { BrandLogo } from '@/components/common/brand/BrandLogo';
 import { aiPlatformBrand, integrationBrand } from '@/components/common/brand/brandLogos';
-import { tr } from '../../../shared/i18n';
+import { tr, trc } from '../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 
 // ─── Catalog definition ───────────────────────────────────────────────────────
@@ -45,7 +45,7 @@ const TABS: { key: TabKey; label: string; icon: React.ReactNode }[] = [
   { key: 'pos',       label: tr('POS / Bán hàng'),    icon: <ShoppingCartIcon className="w-4 h-4" /> },
   { key: 'payment',   label: tr('Thanh toán'),        icon: <CreditCardIcon className="w-4 h-4" /> },
   { key: 'shipping',  label: tr('Vận chuyển'),        icon: <PackageIcon className="w-4 h-4" /> },
-  { key: 'messaging', label: tr('Tin nhắn'),          icon: <ChatIcon className="w-4 h-4" /> },
+  { key: 'messaging', label: trc('tên mục', 'Tin nhắn'),          icon: <ChatIcon className="w-4 h-4" /> },
   { key: 'ai',        label: tr('Trợ lý AI'),         icon: <BotIcon className="w-4 h-4" /> },
 ];
 
@@ -54,7 +54,7 @@ const SECTION_META: Record<string, { label: string; icon: React.ReactNode; color
   pos:       { label: tr('POS / Bán hàng'), icon: <ShoppingCartIcon className="w-4 h-4" />, color: 'bg-orange-500' },
   payment:   { label: tr('Thanh toán'),     icon: <CreditCardIcon className="w-4 h-4" />, color: 'bg-green-600' },
   shipping:  { label: tr('Vận chuyển'),     icon: <PackageIcon className="w-4 h-4" />, color: 'bg-red-500' },
-  messaging: { label: tr('Tin nhắn'),       icon: <ChatIcon className="w-4 h-4" />, color: 'bg-blue-500' },
+  messaging: { label: trc('tên mục', 'Tin nhắn'),       icon: <ChatIcon className="w-4 h-4" />, color: 'bg-blue-500' },
 };
 
 // Platform cards in the All tab when there is no assistant yet. Model names come from the catalog shared with the assistant form (aiModelCatalog), so they do not go stale;
@@ -147,10 +147,17 @@ const CATALOG: Record<string, CatalogItem[]> = {
       type: 'casso', name: 'Casso', priority: 'p0',
       icon: <CreditCardIcon className="w-4 h-4" />, color: 'bg-green-600',
       desc: tr('Nhận webhook khi có giao dịch chuyển khoản VietQR. Tự động xác nhận đơn.'),
+      // API V3 (App ID + App Secret) OR the old API V2 key, which Casso serves until 31/12/2026: CassoAdapter
       credentialFields: [
-        { key: 'apiKey',    label: tr('API Key'), secret: true, placeholder: tr('Casso API Key') },
+        { key: 'appId',     label: tr('App ID (khuyên dùng)'), placeholder: tr('open.casso.vn → tạo App → bật quyền đọc giao dịch, tài khoản'), optional: true },
+        { key: 'appSecret', label: tr('App Secret'), secret: true, placeholder: tr('Đi kèm App ID'), optional: true },
+        { key: 'apiKey',    label: tr('API Key (cách cũ, chỉ còn chạy đến 31/12/2026)'), secret: true, placeholder: tr('Bỏ trống nếu dùng App ID + App Secret'), optional: true },
         // Key set → Deplao only accepts webhooks with a valid signature (X-Casso-Signature / secure-token)
         { key: 'secretKey', label: tr('Secret Key (webhook)'), secret: true, optional: true, placeholder: tr('Key bảo mật của tích hợp Webhook V2 trong Casso (khuyên dùng)') },
+      ],
+      credentialAlternatives: [
+        { label: tr('App ID + App Secret'), keys: ['appId', 'appSecret'] },
+        { label: tr('API Key'), keys: ['apiKey'] },
       ],
     },
     {

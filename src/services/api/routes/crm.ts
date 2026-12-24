@@ -10,6 +10,7 @@
 import { s } from '../schema';
 import { ApiContext, ApiError, route, RouteDef } from '../types';
 import { accountParams, mapConversation, mapMessage, notFound, offsetPage, pageShape } from './common';
+import { hidesPinChats } from '../auth/hiddenConversations';
 import { publicNote } from '../../../shared/crm/noteAttachments';
 import { MAX_RECIPIENT_MESSAGE_CHARS } from '../../../shared/crm/campaignRecipientMessage';
 import { tr } from '../../../shared/i18n';
@@ -78,7 +79,10 @@ export function crmRoutes(): RouteDef[] {
                 const { limit, offset, search, type, sort_by, sort_dir } = ctx.query;
                 const res = await ctx.call('crm:getContacts', {
                     zaloId: acc.id,
-                    opts: { search: search || undefined, contactType: type, sortBy: sort_by, sortDir: sort_dir, limit, offset },
+                    opts: {
+                        search: search || undefined, contactType: type, sortBy: sort_by, sortDir: sort_dir, limit, offset,
+                        ...(hidesPinChats(ctx) ? { excludeHidden: true } : {}),
+                    },
                 });
                 const rows: any[] = res?.contacts || [];
                 // getCRMContacts selects neither the owner nor the channel and names the picture column "avatar".

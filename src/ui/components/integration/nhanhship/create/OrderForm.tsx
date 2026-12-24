@@ -22,7 +22,7 @@ import type {
   RateQuote, ShipChatLocation, ShipOrderView, ShipReceiver,
 } from '../../../../../shared/integrations/nhanhship/types';
 import { pointOf, type GeoPoint } from '../../../../../shared/maps/googleMapsLink';
-import { tr } from '../../../../../shared/i18n';
+import { tr, trc } from '../../../../../shared/i18n';
 import { ChevronDownIcon, PlusIcon } from '@/components/common/icons';
 import { showConfirm } from '@/components/common/ConfirmDialog';
 import AccountSelect from '@/components/common/accounts/AccountSelect';
@@ -735,7 +735,7 @@ export default function OrderForm({
         <FormGroup title={tr('Người nhận')}>
           {showCustomerPicker && pageAccountId ? (
             <FormField
-              label={tr('Khách')}
+              label={trc('người mua', 'Khách')}
               htmlFor={fieldId('customer')}
               hint={tr('Chọn khách để đơn gắn với hội thoại; không chọn thì đơn đứng riêng, không có thẻ trong chat.')}
             >
@@ -888,7 +888,7 @@ export default function OrderForm({
                   <div className="grid grid-cols-3 gap-2">
                     <NumberInput value={length} onChange={setLength} suffix="cm" placeholder={tr('Dài')} aria-label={tr('Dài')} maxDigits={4} />
                     <NumberInput value={width} onChange={setWidth} suffix="cm" placeholder={tr('Rộng')} aria-label={tr('Rộng')} maxDigits={4} />
-                    <NumberInput value={height} onChange={setHeight} suffix="cm" placeholder={tr('Cao')} aria-label={tr('Cao')} maxDigits={4} />
+                    <NumberInput value={height} onChange={setHeight} suffix="cm" placeholder={trc('chiều cao', 'Cao')} aria-label={trc('chiều cao', 'Cao')} maxDigits={4} />
                   </div>
                 </FormField>
                 <FormField

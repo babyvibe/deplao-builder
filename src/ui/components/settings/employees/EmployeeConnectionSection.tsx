@@ -12,7 +12,7 @@ import { navigateSettings } from '../cloud/cloudUi';
 import { SettingsRow, SettingsSection } from '../settingsUi';
 import RelayAddressNotice, { copyWithToast } from './RelayAddressNotice';
 import type { RelayConnection } from './useRelayConnection';
-import { tr } from '../../../../shared/i18n';
+import { tr, trc } from '../../../../shared/i18n';
 
 /** Address as a code + copy button (one block, clicking the whole block also copies). */
 export function AddressChip({ value, label, className }: { value: string; label: string; className?: string }) {
@@ -114,7 +114,7 @@ export default function EmployeeConnectionSection({ connection, internet, online
     <>
     {/* The Internet address just changed (the temporary address restarted…): remind to send it again to remote employees */}
     <RelayAddressNotice status={connection.tunnel} />
-    <SettingsSection title={tr('Kết nối')} footer={tr('Nhân viên chỉ vào được khi Deplao trên máy này đang mở.')}>
+    <SettingsSection title={trc('tên mục', 'Kết nối')} footer={tr('Nhân viên chỉ vào được khi Deplao trên máy này đang mở.')}>
       <SettingsRow
         title={tr('Cho nhân viên kết nối')}
         description={<span className={cn(running && !busy && 'text-success')}>{status}</span>}

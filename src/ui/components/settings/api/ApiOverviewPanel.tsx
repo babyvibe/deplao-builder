@@ -11,7 +11,7 @@ import RelayAddressNotice from '../employees/RelayAddressNotice';
 import PublicAddressCard, { usePublicAddresses } from '@/components/common/cloud/PublicAddressCard';
 import { STOPPED_RELAY_TUNNEL, type RelayTunnelStatus } from '../../../../shared/cloud/tunnelAddress';
 import { Badge, btn, CopyField, Section, Toggle } from './apiUi';
-import { tr } from '../../../../shared/i18n';
+import { tr, trc } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { Button } from '@/components/ui';
 
@@ -220,7 +220,7 @@ export default function ApiOverviewPanel({ status, onRefresh }: Props) {
         )}
       </Section>
 
-      <Section title={tr('Khẩn cấp')} icon={<ShieldIcon className="w-4 h-4" />}>
+      <Section title={trc('tên mục', 'Khẩn cấp')} icon={<ShieldIcon className="w-4 h-4" />}>
         <p className="text-xs text-muted-foreground leading-relaxed">
           {tr('Nghi lộ key? Thu hồi tất cả rồi tạo lại key cho từng hệ thống. Có thể chặn tạm toàn bộ API bằng công tắc "Cho phép gọi API" ở trên.')}
         </p>

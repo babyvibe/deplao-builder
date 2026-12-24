@@ -14,6 +14,7 @@ import { tr } from '../../../src/shared/i18n';
 import { appVersion } from '../../../src/services/api/runtime';
 import { ApiError } from '../../../src/services/api/types';
 import { SendApprovalError } from '../../../src/services/mcp/approval/types';
+import { withChats } from '../../../src/services/mcp/audit/logChats';
 import {
     AutoConfigureError, configureClient, detectClients, isAutoConfigAgent, unconfigureClient,
 } from '../../../src/services/mcp/clients/autoConfigure';
@@ -333,8 +334,9 @@ export function registerMcpIpc(): void {
             limit: finiteNumber(query.limit),
             // An absolute moment (epoch ms: now minus N days), not a duration.
             sinceMs: finiteNumber(query.sinceMs),
+            sent: query.sent === true,
         });
-        return { success: true, logs };
+        return { success: true, logs: withChats(logs) };
     });
 
     // Agents found on this machine: their folder exists, and their config file already has a "deplao" entry or not.

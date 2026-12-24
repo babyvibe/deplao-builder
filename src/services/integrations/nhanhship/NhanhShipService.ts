@@ -17,7 +17,7 @@ import { whenStartupSettled } from '../../../utils/startup/startupSettle';
 import {
   NHANH_SHIP_TYPE,
 } from '../../../shared/integrations/nhanhship/constants';
-import { accountIdOfPage } from '../../../shared/integrations/nhanhship/ids';
+import { accountIdOfPage, shipChannelOf } from '../../../shared/integrations/nhanhship/ids';
 import { feesTotal } from '../../../shared/integrations/nhanhship/rate';
 import { isFinalGroup, SHIP_GROUP_ORDER } from '../../../shared/integrations/nhanhship/status';
 import { cleanReplacedWarehouses, type ReplacedWarehouses } from '../../../shared/integrations/nhanhship/warehouses';
@@ -441,10 +441,14 @@ export class NhanhShipService implements NhanhShipServiceLike {
 
   private toPage(page: NonNullable<ShipConnectionInfo['pages']>[number]): NhanhShipPage {
     const pageId = String(page.pageId || '');
+    const accountId = accountIdOfPage(pageId);
+    // The account's own channel when it is on this machine: older versions attached WhatsApp / Instagram pages as 'zalo',
+    // and saving the page again sends this value back
+    const accountChannel = this.accountChannelOf(accountId);
     return {
       pageId,
-      accountId: accountIdOfPage(pageId),
-      channel: String(page.channel || 'zalo'),
+      accountId,
+      channel: accountChannel ? shipChannelOf(accountChannel) : String(page.channel || 'zalo'),
       defaultSenderAddressId: page.defaultSenderAddressId ?? null,
       notifyCustomer: page.notifyCustomer || null,
     };

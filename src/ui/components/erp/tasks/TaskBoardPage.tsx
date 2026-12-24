@@ -9,7 +9,7 @@ import { ConfirmDialog } from '../shared/ErpDialogs';
 import { ERP_DATE_FILTER_OPTIONS, getDefaultCustomRange, resolveErpDateRange, type ErpDateFilterPreset } from '../shared/erpDateFilters';
 import { EmployeeAvatar, PriorityBadge, StatusBadge } from '../shared/ErpBadges';
 import type { ErpTask, ErpTaskPriority, ErpTaskStatus } from '../../../../models/erp';
-import { tr, appLocale } from '../../../../shared/i18n';
+import { tr, trc, appLocale } from '../../../../shared/i18n';
 import {
   Badge, Button, DateInput, Dialog, DialogBody, DialogClose, DialogFooter, DialogHeader, DialogTitle, DropdownMenu,
   DropdownMenuItem, DropdownMenuSeparator, EmptyState, FormField, Input, SegmentedControl, Select,
@@ -396,7 +396,7 @@ export default function TaskBoardPage({ initialAction, onActionConsumed }: Props
         <div className="flex min-w-0 items-center gap-3">
           <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-info"><BoardI className="size-5" /></span>
           <div className="min-w-0">
-            <h1 className="text-15 font-semibold text-foreground">{tr('Task')}</h1>
+            <h1 className="text-15 font-semibold text-foreground">{trc('tên mục', 'Task')}</h1>
             <p className="text-13 text-muted-foreground">{tr('Quản lý và theo dõi tiến độ công việc')}</p>
           </div>
         </div>
@@ -420,7 +420,7 @@ export default function TaskBoardPage({ initialAction, onActionConsumed }: Props
         <Select controlSize="sm" value={priorityFilter} onChange={e => setPriorityFilter(e.target.value as '' | ErpTaskPriority)} wrapperClassName="w-44 min-w-0">
           <option value="">{tr('Tất cả ưu tiên')}</option>
           <option value="low">{tr('Thấp')}</option>
-          <option value="normal">{tr('Trung bình')}</option>
+          <option value="normal">{tr('Bình thường')}</option>
           <option value="high">{tr('Cao')}</option>
           <option value="urgent">{tr('Khẩn cấp')}</option>
         </Select>

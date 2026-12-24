@@ -25,7 +25,7 @@ export interface AgentConfigResult {
  * Agents with no one-tap install: writing the config is their way in, so the button is the main one. The others (Claude Desktop,
  * Cursor, VS Code, LM Studio) have "Mở … để cài" or the package, and the button is a quiet second way.
  */
-const WRITE_IS_PRIMARY: ReadonlySet<string> = new Set(['claude-code', 'windsurf', 'cline', 'gemini-cli', 'zed', 'codex']);
+const WRITE_IS_PRIMARY: ReadonlySet<string> = new Set(['claude-code', 'windsurf', 'cline', 'gemini-cli', 'antigravity', 'zed', 'codex']);
 
 export function writeConfigIsPrimary(agentId: string): boolean {
   return WRITE_IS_PRIMARY.has(agentId);
@@ -49,11 +49,13 @@ export function restartHint(agentId: string, agentName: string, after: 'connect'
     if (agentId === 'claude-desktop') return tr('Thoát hẳn Claude Desktop (cả biểu tượng ở khay hệ thống) rồi mở lại để áp dụng thay đổi.');
     if (agentId === 'codex') return tr('Thoát hẳn app ChatGPT rồi mở lại để áp dụng thay đổi. Dùng Codex CLI thì mở phiên mới.');
     if (agentId === 'claude-code') return tr('Mở phiên Claude Code mới để áp dụng thay đổi.');
+    if (agentId === 'antigravity') return tr('Trong Antigravity mở MCP Servers rồi bấm Restart ở deplao (hoặc mở lại app) để áp dụng thay đổi. Dùng agy thì mở phiên mới.');
     return tr('Khởi động lại {{name}} để áp dụng thay đổi.', { name: agentName });
   }
   if (agentId === 'claude-desktop') return tr('Thoát hẳn Claude Desktop (cả biểu tượng ở khay hệ thống) rồi mở lại để nhận kết nối.');
   if (agentId === 'codex') return tr('Thoát hẳn app ChatGPT rồi mở lại để nhận kết nối. Dùng Codex CLI thì mở phiên mới.');
   if (agentId === 'claude-code') return tr('Mở phiên Claude Code mới rồi gõ /mcp để xem deplao đã nối chưa.');
+  if (agentId === 'antigravity') return tr('Trong Antigravity mở MCP Servers rồi bấm Restart ở deplao (hoặc mở lại app). Dùng agy thì mở phiên mới.');
   return tr('Khởi động lại {{name}} để nhận kết nối.', { name: agentName });
 }
 

@@ -17,7 +17,7 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { MultiSelect, SegmentedControl, type MultiSelectItem } from '@/components/ui';
 import type { ControlSize } from '@/components/ui/input';
 import { groupChosenLabels, mergeLabelsByName, type LabelLike } from '../../../../shared/crm/labelGroups';
-import { tr } from '../../../../shared/i18n';
+import { tr, trc } from '../../../../shared/i18n';
 
 export interface LabelSelection {
   deplao: number[];
@@ -161,7 +161,7 @@ export default function LabelMultiSelect({
       items={items}
       value={fullKeys}
       onChange={handleChange}
-      placeholder={placeholder ?? tr('Nhãn')}
+      placeholder={placeholder ?? trc('tên mục', 'Nhãn')}
       summary={(count) => tr('Đã chọn {{count}} nhãn', { count })}
       selected={selected}
       header={header}

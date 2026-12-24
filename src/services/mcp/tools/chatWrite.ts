@@ -2,7 +2,7 @@
  * chatWrite.ts: chat tools, write side (docs/mcp/tools.md §3.3).
  *
  *   draft_reply                 getConversation, getDraft, saveDraft
- *   send_message                getConversation, getMessage, uploads, then sendMessage (direct) or the approval service (ask)
+ *   send_message                getConversation, getMessage, uploads, getLibraryItem, then sendMessage (direct) or the approval service (ask)
  *   get_send_status             the approval service
  *   react_to_message            getConversation, listAccounts, addReaction
  *   mark_as_read                getConversation, markConversationRead
@@ -24,6 +24,7 @@ import { defineTool, type McpTool, type McpToolContext } from './defineTool';
 import { McpApiError, McpToolError, explainError } from './errors';
 import { nativeImageResizer, type ImageResizer } from './imageResize';
 import { deplaoLabelId, loadLabels, matchLabels, zaloLabelId, type AccountLabels } from './labels';
+import { parseFileId } from './savedFiles';
 import {
     APPROVAL_WAIT_CAP_MS, READ_ANNOTATIONS, accountRefOf, api, bestEffort, failureCode, loadAccounts, requireConversation, requireMessage,
     sharedApprovals, writeAnnotations,
@@ -33,9 +34,12 @@ import {
 
 const MAX_DRAFT_CHARS = 4000;
 const MAX_SEND_CHARS = 10_000;
-const MAX_ATTACHMENTS = 5;
+/** As many as the sendMessage operation takes, and as one Telegram album holds. */
+const MAX_ATTACHMENTS = 10;
 /** One attachment, decoded. The request itself is limited to 30 MB by the HTTP layer. */
 const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+/** A video of a quick reply: it is copied on this computer, nothing travels through the request. Library files have no limit here. */
+const MAX_QUICK_REPLY_FILE_BYTES = 100 * 1024 * 1024;
 /** The picture on the approval card. */
 const PREVIEW_SIDE = 320;
 const PREVIEW_QUALITY = 70;
@@ -119,6 +123,8 @@ export const draftReplyTool = defineTool({
 // ─── send_message / get_send_status ──────────────────────────────────────────
 
 const attachmentInput = z.object({
+    file_id: z.string().min(1).max(400).optional()
+        .describe('A file the shop already keeps in Deplao (library file or picture of a quick reply): the file_id from list_quick_replies.'),
     url: z.string().max(2048).optional()
         .describe('Public http(s) address of the file. Deplao downloads it. Private network addresses are refused.'),
     data_base64: z.string().optional()
@@ -126,7 +132,7 @@ const attachmentInput = z.object({
     filename: z.string().min(1).max(200).optional().describe('File name with extension. Required with data_base64.'),
     mime_type: z.string().max(100).optional().describe('For example image/jpeg. Optional: guessed from the file name.'),
 })
-    .refine(item => (item.url ? 1 : 0) + (item.data_base64 ? 1 : 0) === 1, { message: 'give exactly one of url or data_base64' })
+    .refine(item => [item.file_id, item.url, item.data_base64].filter(Boolean).length === 1, { message: 'give exactly one of file_id, url or data_base64' })
     .refine(item => !item.data_base64 || !!item.filename, { message: 'filename is required with data_base64', path: ['filename'] });
 
 const sendMessageInput = z.object({
@@ -137,7 +143,7 @@ const sendMessageInput = z.object({
     reply_to_message_id: z.string().min(1).max(200).optional()
         .describe('message_id (from get_conversation) of the message to answer as a reply. It must be in this conversation.'),
     attachments: z.array(attachmentInput).max(MAX_ATTACHMENTS).optional()
-        .describe(`Up to ${MAX_ATTACHMENTS} files, each at most 25 MB, sent before the text. Each is {url} or {data_base64, filename, mime_type}.`),
+        .describe(`Up to ${MAX_ATTACHMENTS} files, sent before the text. Each is {file_id}, {url} or {data_base64, filename, mime_type}; a url or inline file can be up to 25 MB.`),
 })
     .refine(input => nonBlank(input.text ?? '') || (input.attachments?.length ?? 0) > 0, { message: 'give text, attachments, or both', path: ['text'] });
 
@@ -179,12 +185,15 @@ function pickMessageId(res: any): string | null {
     return picked ? String(picked.msg_id) : null;
 }
 
+/** One attachment as the sendMessage operation takes it: a file put in the upload store, or a file the library already has. */
+type OutgoingFile = { upload_id: string } | { library_uuid: string };
+
 interface SendRequest {
     accountId: string;
     threadId: string;
     threadType: 'user' | 'group';
     text: string;
-    uploadIds: string[];
+    files: OutgoingFile[];
     replyTo?: string;
 }
 
@@ -192,7 +201,7 @@ interface SendRequest {
 async function sendNow(ctx: McpToolContext, req: SendRequest): Promise<string | null> {
     const body: Record<string, unknown> = { thread_type: req.threadType };
     if (req.text) body.text = req.text;
-    if (req.uploadIds.length > 0) body.attachments = req.uploadIds.map(uploadId => ({ upload_id: uploadId }));
+    if (req.files.length > 0) body.attachments = req.files;
     if (req.replyTo) body.quote_msg_id = req.replyTo;
     const res = await api(ctx, 'sendMessage', { params: { accountId: req.accountId, threadId: req.threadId }, body });
     return pickMessageId(res);
@@ -204,7 +213,7 @@ export function shortReason(err: unknown, auth?: McpRequestAuth): string {
     switch (explained.code) {
         case 'ACCOUNT_OFFLINE': return 'the account is offline in Deplao';
         case 'CHANNEL_UNSUPPORTED': return 'the channel does not support this kind of message';
-        case 'NOT_FOUND': return 'the conversation or the quoted message was not found';
+        case 'NOT_FOUND': return 'the conversation, the quoted message or a file was not found';
         case 'UPSTREAM_ERROR': return 'the chat channel returned an error';
         case 'TIMEOUT': return 'the chat channel did not answer in time';
         case 'RATE_LIMITED': return 'the rate limit of this connection was reached';
@@ -225,6 +234,12 @@ function uploadFailure(err: unknown, index: number, source: ApiUploadSource): un
     const status = err instanceof McpApiError ? err.status : Number((err as any)?.status) || 0;
     const code = failureCode(err);
     const label = `Attachment ${index + 1}`;
+    if ('quickReply' in source) {
+        if (status === 404) return new McpToolError('FILE_NOT_FOUND', `${label}: this quick reply or its file is no longer in Deplao. Call list_quick_replies for the current ones.`);
+        if (status === 413) return new McpToolError('ATTACHMENT_FAILED', `${label} is larger than 100 MB. The person can send it from Deplao.`);
+        if (status === 415) return new McpToolError('ATTACHMENT_FAILED', `${label}: this file of the quick reply is not a picture or a video, so it was not sent.`);
+        return err;
+    }
     if (status === 413 || code === 'PAYLOAD_TOO_LARGE') {
         return new McpToolError('ATTACHMENT_FAILED', `${label} is larger than 25 MB. Send a smaller file.`);
     }
@@ -240,9 +255,14 @@ function uploadFailure(err: unknown, index: number, source: ApiUploadSource): un
     return err;
 }
 
-/** An attachment argument as something the upload store takes. Local checks only: nothing is downloaded or written here. */
-function toSource(item: z.infer<typeof attachmentInput>, index: number): ApiUploadSource {
+/** An attachment argument as something the upload store takes, or a library file. Local checks only: nothing is downloaded or written here. */
+function toSource(item: z.infer<typeof attachmentInput>, index: number): ApiUploadSource | { library: string } {
     const label = `Attachment ${index + 1}`;
+    if (item.file_id) {
+        const ref = parseFileId(item.file_id);
+        if (!ref) throw new McpToolError('ATTACHMENT_INVALID', `${label}: unknown file_id. Use one exactly as list_quick_replies returned it.`);
+        return ref;
+    }
     if (item.url) {
         let parsed: URL | null = null;
         try { parsed = new URL(item.url); } catch { parsed = null; }
@@ -291,21 +311,59 @@ async function previewOf(resizer: ImageResizer, bytes: Buffer | undefined, mime:
     }
 }
 
-interface PreparedUpload {
-    uploadId: string;
+interface PreparedFile {
+    send: OutgoingFile;
     name: string;
     mime: string;
     size: number;
     previewDataUrl?: string;
 }
 
-async function uploadAll(ctx: McpToolContext, sources: ApiUploadSource[], resizer: ImageResizer, withPreview: boolean): Promise<PreparedUpload[]> {
-    const out: PreparedUpload[] = [];
+/** The picture of a library file for the approval card: its thumbnail, else the file itself when it is small enough. */
+async function libraryPreview(ctx: McpToolContext, uuid: string, resizer: ImageResizer): Promise<string | undefined> {
+    const input = { params: { uuid }, binary: { maxBytes: PREVIEW_SOURCE_MAX_BYTES } };
+    const draw = async (file: any): Promise<string | undefined> =>
+        (file?.base64 ? previewOf(resizer, Buffer.from(String(file.base64), 'base64'), String(file.mime || '')) : undefined);
+    return (await draw(await bestEffort(ctx, api(ctx, 'downloadLibraryThumb', input))))
+        ?? (await draw(await bestEffort(ctx, api(ctx, 'downloadLibraryItem', input))));
+}
+
+/** A library file goes out by its id: Deplao already has it, so nothing is downloaded or copied here. */
+async function prepareLibraryFile(ctx: McpToolContext, uuid: string, index: number, resizer: ImageResizer, withPreview: boolean): Promise<PreparedFile> {
+    const label = `Attachment ${index + 1}`;
+    let item: any;
+    try {
+        item = await api(ctx, 'getLibraryItem', { params: { uuid } });
+    } catch (err) {
+        if (err instanceof McpApiError && err.status === 404) {
+            throw new McpToolError('FILE_NOT_FOUND', `${label}: this file is no longer in the media library. Call list_quick_replies for the current ones.`);
+        }
+        throw err;
+    }
+    if (item?.file_exists === false) {
+        throw new McpToolError('FILE_NOT_FOUND', `${label}: the library still lists this file but it is gone from this computer. Tell the user to add it again.`);
+    }
+    const previewDataUrl = withPreview && item?.type === 'image' ? await libraryPreview(ctx, uuid, resizer) : undefined;
+    return {
+        send: { library_uuid: uuid },
+        name: String(item?.name || 'file'),
+        mime: String(item?.mime_type || ''),
+        size: Number(item?.size) || 0,
+        ...(previewDataUrl ? { previewDataUrl } : {}),
+    };
+}
+
+async function prepareAll(ctx: McpToolContext, sources: Array<ApiUploadSource | { library: string }>, resizer: ImageResizer, withPreview: boolean): Promise<PreparedFile[]> {
+    const out: PreparedFile[] = [];
     for (let index = 0; index < sources.length; index++) {
         const source = sources[index];
+        if ('library' in source) {
+            out.push(await prepareLibraryFile(ctx, source.library, index, resizer, withPreview));
+            continue;
+        }
         let result: ApiUploadResult;
         try {
-            result = await ctx.api.upload(source, MAX_ATTACHMENT_BYTES);
+            result = await ctx.api.upload(source, 'quickReply' in source ? MAX_QUICK_REPLY_FILE_BYTES : MAX_ATTACHMENT_BYTES);
         } catch (err) {
             if (ctx.signal.aborted) throw err;
             throw uploadFailure(err, index, source);
@@ -313,7 +371,7 @@ async function uploadAll(ctx: McpToolContext, sources: ApiUploadSource[], resize
         const bytes = 'data' in source ? source.data : result.content;
         const previewDataUrl = withPreview ? await previewOf(resizer, bytes, result.mime) : undefined;
         out.push({
-            uploadId: result.uploadId,
+            send: { upload_id: result.uploadId },
             name: result.name,
             mime: result.mime,
             size: result.size,
@@ -347,12 +405,12 @@ function makeSendMessageTool(options: ChatWriteOptions): McpTool {
         description:
             'Send a message to an existing conversation as the account owner. Unless this connection may send directly, the person approves each '
             + 'message in Deplao first: the result says what happened. A declined result carries the note of the person: read it and do not send the '
-            + 'same message again. Give text, up to 5 attachments, or both (url, or data_base64 with filename; inline data counts against the 30 MB '
-            + 'request size, so prefer url for big files). reply_to_message_id quotes a message. When the status is pending, call get_send_status '
-            + 'with the approval_id and never send again. Other people see this message.',
+            + 'same message again. Give text, up to 10 attachments, or both. An attachment is a file the shop already has (file_id from '
+            + 'list_quick_replies), a public url, or data_base64 with filename. reply_to_message_id quotes a message. When the status is pending, '
+            + 'call get_send_status with the approval_id and never send again. Other people see this message.',
         toolset: 'chat',
         access: 'send',
-        scopes: ['chat:send', 'media:write', 'chat:read'],
+        scopes: ['chat:send', 'media:write', 'media:read', 'chat:read'],
         annotations: writeAnnotations({ openWorldHint: true }),
         input: sendMessageInput,
         output: sendOutput,
@@ -371,10 +429,10 @@ function makeSendMessageTool(options: ChatWriteOptions): McpTool {
             const directory = (await bestEffort(ctx, loadAccounts(ctx))) || [];
             const account = accountRefOf(directory, accountId);
 
-            const uploads = await uploadAll(ctx, sources, resizer, !direct);
+            const files = await prepareAll(ctx, sources, resizer, !direct);
             if (ctx.signal.aborted) throw new McpToolError('CANCELLED', 'The request was cancelled.');
             const request: SendRequest = {
-                accountId, threadId, threadType, text, uploadIds: uploads.map(u => u.uploadId), replyTo: args.reply_to_message_id,
+                accountId, threadId, threadType, text, files: files.map(file => file.send), replyTo: args.reply_to_message_id,
             };
 
             if (direct) {
@@ -382,21 +440,20 @@ function makeSendMessageTool(options: ChatWriteOptions): McpTool {
                 return finish({
                     text: messageId ? `Sent. message_id=${messageId}.` : 'Sent (the channel did not report a message_id).',
                     data: { status: 'sent' as const, ...(messageId ? { message_id: messageId } : {}) },
-                    audit: { outcome: 'ok' },
+                    audit: { outcome: 'ok', messageId },
                 });
             }
 
-            const attachments: SendApprovalAttachment[] = uploads.map(u => ({
-                name: u.name,
-                mime: u.mime,
-                size: u.size,
-                ...(u.previewDataUrl ? { previewDataUrl: u.previewDataUrl } : {}),
-                payload: u.uploadId,
+            const attachments: SendApprovalAttachment[] = files.map(file => ({
+                name: file.name,
+                mime: file.mime,
+                size: file.size,
+                ...(file.previewDataUrl ? { previewDataUrl: file.previewDataUrl } : {}),
+                payload: file.send,
             }));
             const send = async (finalText: string, sendCtx: SendApprovalSendContext): Promise<{ messageId: string | null }> => {
                 try {
-                    const ids = sendCtx.attachments.map(String);
-                    return { messageId: await sendNow(ctx, { ...request, text: finalText, uploadIds: ids }) };
+                    return { messageId: await sendNow(ctx, { ...request, text: finalText, files: sendCtx.attachments as OutgoingFile[] }) };
                 } catch (err) {
                     // The approval service shows this line to the agent: English, short, no API wording.
                     throw new Error(shortReason(err, ctx.auth));
@@ -450,7 +507,7 @@ function makeSendMessageTool(options: ChatWriteOptions): McpTool {
                             ...(outcome.messageId ? { message_id: outcome.messageId } : {}),
                             ...(edited ? { text: outcome.text } : {}),
                         },
-                        audit: { outcome: 'approved' },
+                        audit: { outcome: 'approved', messageId: outcome.messageId },
                     });
                 }
                 case 'declined':
@@ -470,7 +527,7 @@ function makeSendMessageTool(options: ChatWriteOptions): McpTool {
                         text: `Waiting for the person to approve this message in Deplao (approval_id=${outcome.approvalId}). The request runs out at `
                             + `${formatLocalTime(outcome.expiresAt)}. Call get_send_status with that approval_id to see the answer. Do not send the message again.`,
                         data: { status: 'pending' as const, approval_id: outcome.approvalId, expires_at: formatLocalTime(outcome.expiresAt) },
-                        audit: { outcome: 'pending' },
+                        audit: { outcome: 'pending', approvalId: outcome.approvalId },
                     });
                 case 'expired':
                     return finish({

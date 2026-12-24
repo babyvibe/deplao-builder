@@ -8,6 +8,7 @@
  */
 import { tr } from '../../../shared/i18n';
 import Logger from '../../../utils/Logger';
+import { resolveOriginalLibraryPath } from '../../library/libraryCopy';
 import { normalizeWaJid, waChatType, waPhoneJid, isWaGroupJid, isWaNewsletterJid } from '../../../shared/whatsapp/jid';
 import { toWhatsAppText, type WaRichMention, type WaRichStyle } from '../../../shared/whatsapp/formatting';
 import type { WaMessage, WaMessageRef, WaQuote } from '../../../models/whatsapp';
@@ -143,13 +144,14 @@ const PATH_KEY: Record<string, string> = { image: 'main', sticker: 'main', video
 function rememberLocalFile(accountId: string, threadId: string, msgId: string, kind: string, file: string): void {
   const db = openWaDb();
   if (!db) return;
+  const storedFile = resolveOriginalLibraryPath(file);
   const key = PATH_KEY[kind] || 'file';
   db.run(
     `UPDATE messages SET local_paths = ? WHERE owner_zalo_id = ? AND thread_id = ? AND msg_id = ? AND channel = 'whatsapp'`,
-    [JSON.stringify({ [key]: file }), accountId, threadId, msgId],
+    [JSON.stringify({ [key]: storedFile }), accountId, threadId, msgId],
   );
   // The bubble was announced before the path was known: tell the open chat window.
-  safeEmit('event:localPath', { zaloId: accountId, msgId, threadId, localPaths: { [key]: file } });
+  safeEmit('event:localPath', { zaloId: accountId, msgId, threadId, localPaths: { [key]: storedFile } });
 }
 
 /** Common result of a send for the callers (UI adapter, API, workflow): msgId = messageId = the WhatsApp message id. */

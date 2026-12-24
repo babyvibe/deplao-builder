@@ -32,6 +32,8 @@ export interface LibraryItem {
   created_by: string;
   created_at: number;
   updated_at: number;
+  /** Name of the folder (getItems only). */
+  folder_name?: string | null;
 }
 
 export interface LibraryFolder {
@@ -176,6 +178,9 @@ class LibraryService {
 
   // ─── Query ───────────────────────────────────────────────────────
 
+  /** Name of the folder of a row of media_library_items, as an SQL expression. */
+  private static readonly FOLDER_NAME_SQL = '(SELECT f.name FROM media_library_folders f WHERE f.id = media_library_items.folder_id)';
+
   public getItems(params: {
     zaloId: string;
     /** One or more libraries that may be viewed. Empty = the current zaloId. */
@@ -198,10 +203,12 @@ class LibraryService {
       values.push(type);
     }
 
-    if (search) {
-      conditions.push('(name LIKE ? OR tags LIKE ? OR alt_text LIKE ?)');
-      const q = `%${search}%`;
-      values.push(q, q, q);
+    // Accents and word order do not matter, and the folder counts too: pictures from a phone have names like "z5012.jpg", so
+    // "bảng giá" has to find them by the folder they were put in.
+    const words = search ? db.foldedWordsSql(search, ['name', 'tags', 'alt_text', LibraryService.FOLDER_NAME_SQL]) : null;
+    if (words) {
+      conditions.push(words.sql);
+      values.push(...words.params);
     }
 
     if (folderId !== undefined && folderId !== null) {
@@ -218,7 +225,7 @@ class LibraryService {
 
     const total = db.queryOne<any>(`SELECT COUNT(*) as n FROM media_library_items WHERE ${where}`, values)?.n || 0;
     const items = db.query<any>(
-      `SELECT * FROM media_library_items WHERE ${where} ORDER BY created_at DESC LIMIT ? OFFSET ?`,
+      `SELECT *, ${LibraryService.FOLDER_NAME_SQL} AS folder_name FROM media_library_items WHERE ${where} ORDER BY created_at DESC LIMIT ? OFFSET ?`,
       [...values, limit, offset]
     ) || [];
 

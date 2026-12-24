@@ -1,0 +1,143 @@
+# ─── Thử cập nhật trong app trên Mac ────────────────────────────────────────
+# Packs the app twice (this version and the next one), then on clean Macs installs the first, presses the two buttons of
+# the update popup and waits until the second one runs. Nothing is published.
+#
+# Run it by hand (Actions, "Thử cập nhật trên Mac", Run workflow) before a release that changes the packaging, the signing
+# (scripts/after-pack.js), Electron, or the update code (electron/app/appUpdate.ts, UpdateNotification.tsx).
+# One of the machines checks the opposite: an old version without the signing rule must be refused, and the popup says so.
+# About 30 minutes. The page of the run shows the result of each machine; its files have a screenshot and the logs.
+# ─────────────────────────────────────────────────────────────────────────────
+
+name: Thử cập nhật trên Mac
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  build:
+    name: Đóng gói hai phiên bản
+    runs-on: macos-15
+    timeout-minutes: 45
+    # Same reason as in build-macos.yml: tsc needs more than the default heap of this runner
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+
+    steps:
+      # ── The build steps of build-macos.yml ──
+      - name: 📥 Checkout code
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: 🟢 Setup Node.js 22.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: 🟢 Setup Go (go.mod)
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: src/bridge-e2ee/go.mod
+          cache-dependency-path: |
+            src/bridge-e2ee/go.sum
+            src/bridge-e2ee/login/go.sum
+            src/bridge-*/go.sum
+
+      - name: 📦 Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: 🏗️ Build Go bridges
+        run: npm run build:bridge-e2ee
+        env:
+          DEPLAO_BRIDGE_DARWIN_ARCHS: arm64,amd64
+
+      - name: 🏗️ Compile TypeScript (electron)
+        run: npx tsc -p tsconfig.electron.prod.json
+
+      - name: 🏗️ Build renderer (Vite)
+        run: npx vite build
+        env:
+          NODE_ENV: production
+          BUILD_TARGET: production
+
+      - name: 🔧 Rebuild native modules for Electron
+        run: npm run rebuild:native
+
+      # ── Packed and checked like a release, but two versions per chip ──
+      - name: 📦 Đóng gói bản hiện tại và bản kế tiếp
+        uses: ./.github/actions/pack-mac
+        with:
+          command: node .github/mac-update-test/pack.mjs $CHIP
+          output: mac-test/new
+
+      - name: 📤 Bản cho chip M
+        uses: actions/upload-artifact@v4
+        with:
+          name: deplao-arm64
+          path: |
+            mac-test/*/*-arm64-mac.zip
+            mac-test/new/latest-mac.yml
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: 📤 Bản cho Intel
+        uses: actions/upload-artifact@v4
+        with:
+          name: deplao-x64
+          path: |
+            mac-test/*/*-mac.zip
+            !mac-test/*/*-arm64-mac.zip
+            mac-test/new/latest-mac.yml
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+  update:
+    name: ${{ matrix.name }}
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: 'Chip M, macOS 15', runner: macos-15, chip: arm64 }
+          - { name: 'Chip M, macOS 26', runner: macos-26, chip: arm64 }
+          - { name: 'Intel, macOS 15', runner: macos-15-intel, chip: x64 }
+          - { name: 'Bản cũ không có luật ký, phải bị từ chối', runner: macos-15, chip: arm64, options: --refused }
+
+    steps:
+      - name: 📥 Lấy kịch bản thử
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/mac-update-test
+
+      - name: 🟢 Setup Node.js 22.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: 📥 Lấy hai phiên bản
+        uses: actions/download-artifact@v4
+        with:
+          name: deplao-${{ matrix.chip }}
+          path: deplao
+
+      - name: 🔄 Cài bản cũ, bấm cập nhật, chờ bản mới mở
+        run: node .github/mac-update-test/run.mjs deplao ${{ matrix.options }}
+
+      - name: 📤 Lưu ảnh màn hình và nhật ký
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ket-qua-${{ strategy.job-index }}
+          path: result
+          retention-days: 7
+          if-no-files-found: ignore

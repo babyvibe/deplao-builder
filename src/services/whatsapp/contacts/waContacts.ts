@@ -366,7 +366,7 @@ function setAvatar(accountId: string, id: string, url: string, pictureId: string
   db.run(`UPDATE page_group_member SET avatar = ? WHERE owner_zalo_id = ? AND member_id = ?`, [url, accountId, id]);
   if (changed > 0) safeEmit('db:unreadChanged', { zaloId: accountId, source: 'whatsapp_avatar' });
   if (isWaGroupJid(id) || isWaNewsletterJid(id)) {
-    safeEmit('event:groupInfoUpdate', { zaloId: accountId, groupId: id, avatar: url || undefined, channel: WA_CHANNEL });
+    safeEmit('event:groupInfoUpdate', { zaloId: accountId, groupId: id, avatar: url, channel: WA_CHANNEL });
   }
 }
 

@@ -9,6 +9,8 @@
  *  - Opened from a button in a message / bot menu: session renewal (prolongWebView) every 60 s, closed when the session ends.
  *  - t.me links inside the Mini App open in the app (lib/chat/links/chatLinks), and the Mini App minimizes to a corner (still running),
  *    click it to reopen. A named Mini App (t.me/<bot>/<app>): a new bot / message permission request asks first before opening.
+ *  - A page that refuses to be shown inside another app, or does not load, leaves the frame blank: main reports it
+ *    (electron/app/miniAppFrame) and the window says why, with a button to open the page in the browser or to load it again.
  * Mounted once in App (TelegramMiniAppHost), opened with openTelegramMiniApp() / openTelegramUrlAuth().
  */
 import React from 'react';
@@ -30,6 +32,9 @@ import {
   unsupportedReply, type MiniAppButton, type MiniAppEvent, type MiniAppPopup,
 } from '@/lib/chat/telegram/telegramMiniAppBridge';
 import TelegramUrlAuthDialog from './TelegramUrlAuthDialog';
+import {
+  MINI_APP_FRAME_PREFIX, MINI_APP_PAGE_FAILED_CHANNEL, type MiniAppPageFailure,
+} from '../../../../../shared/telegram/telegramMiniApp';
 import { tr } from '../../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { rem } from '@/lib/app/uiScale';
@@ -68,6 +73,8 @@ function TelegramMiniApp({ request, onClose }: { request: MiniAppRequest; onClos
   const [webView, setWebView] = React.useState<{ url: string; queryId: string } | null>(null);
   const [error, setError] = React.useState('');
   const [ready, setReady] = React.useState(false);
+  /** The page did not open: the frame is taken away and this is explained in its place. */
+  const [failure, setFailure] = React.useState<MiniAppPageFailure | null>(null);
   const [frameKey, setFrameKey] = React.useState(0);
   const [large, setLarge] = React.useState(false);
   const [mainButton, setMainButton] = React.useState<MiniAppButton>(HIDDEN_MINI_APP_BUTTON);
@@ -84,6 +91,9 @@ function TelegramMiniApp({ request, onClose }: { request: MiniAppRequest; onClos
   const [appConfirm, setAppConfirm] = React.useState<{ app: BotAppInfo; allowWrite: boolean } | null>(null);
 
   const iframeRef = React.useRef<HTMLIFrameElement>(null);
+  const frameName = `${MINI_APP_FRAME_PREFIX}${request.key}-${frameKey}`;
+  const frameNameRef = React.useRef(frameName);
+  frameNameRef.current = frameName;
   const bodyRef = React.useRef<HTMLDivElement>(null);
   /** Origin of the page in the frame: only send events to that exact page. */
   const originRef = React.useRef('');
@@ -220,8 +230,8 @@ function TelegramMiniApp({ request, onClose }: { request: MiniAppRequest; onClos
     else onClose();
   }, [onClose]);
 
-  const reload = () => {
-    setReady(false);
+  /** The page in the frame is gone: so are its buttons, its colours and its questions. */
+  const clearPageUi = React.useCallback(() => {
     setMainButton(HIDDEN_MINI_APP_BUTTON);
     setSecondaryButton(HIDDEN_MINI_APP_BUTTON);
     setBackVisible(false);
@@ -231,8 +241,21 @@ function TelegramMiniApp({ request, onClose }: { request: MiniAppRequest; onClos
     setBottomBarColor(null);
     setPrompt(null);
     confirmCloseRef.current = false;
+  }, []);
+
+  const reload = () => {
+    clearPageUi();
+    setFailure(null);
+    setReady(false);
     setFrameKey((key) => key + 1);
   };
+
+  // ── The page refuses to be shown in the app, or did not load ──
+  React.useEffect(() => ipc.on?.(MINI_APP_PAGE_FAILED_CHANNEL, (event: MiniAppPageFailure) => {
+    if (event?.frame !== frameNameRef.current) return;
+    clearPageUi();
+    setFailure(event);
+  }), [clearPageUi]);
 
   const answerPrompt = (buttonId: string | null) => {
     const current = promptRef.current;
@@ -417,10 +440,11 @@ function TelegramMiniApp({ request, onClose }: { request: MiniAppRequest; onClos
         </div>
 
         <div ref={bodyRef} className="relative min-h-0 flex-1">
-          {webView && (
+          {webView && !failure && (
             <iframe
               key={frameKey}
               ref={iframeRef}
+              name={frameName}
               src={webView.url}
               title={title}
               className="absolute inset-0 h-full w-full border-0"
@@ -452,7 +476,15 @@ function TelegramMiniApp({ request, onClose }: { request: MiniAppRequest; onClos
               </div>
             </div>
           )}
-          {!ready && !error && !appConfirm && (
+          {failure && (
+            <MiniAppPageProblem
+              refused={failure.reason === 'refused'}
+              onOpenBrowser={() => { openExternalLink(failure.url); onClose(); }}
+              onReload={reload}
+              onClose={onClose}
+            />
+          )}
+          {!ready && !failure && !error && !appConfirm && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3" style={{ background: bgColor || theme.bg_color }}>
               <span className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
               <span className="text-sm text-muted-foreground">{trx('Đang mở {{title}}…', { title })}</span>
@@ -494,6 +526,34 @@ function TelegramMiniApp({ request, onClose }: { request: MiniAppRequest; onClos
       </div>
     )}
     </>
+  );
+}
+
+/** Shown where the page would be: why it is not there, and what to do about it. */
+export function MiniAppPageProblem({ refused, onOpenBrowser, onReload, onClose }: {
+  /** The page does not let other apps show it; otherwise it did not load. */
+  refused: boolean;
+  onOpenBrowser: () => void;
+  onReload: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-background px-6 text-center">
+      <p className="text-sm font-semibold text-foreground">
+        {refused ? tr('Trang này không cho mở trong Deplao') : tr('Không tải được trang')}
+      </p>
+      <p className="max-w-80 text-sm text-muted-foreground">
+        {refused
+          ? tr('Bot không bị lỗi. Trang vẫn mở bình thường bằng trình duyệt hoặc trong app Telegram.')
+          : tr('Kiểm tra mạng rồi thử lại. Trang web cũng có thể đang lỗi.')}
+      </p>
+      <div className="mt-3 flex flex-wrap justify-center gap-2">
+        <Button variant="secondary" onClick={onClose}>{tr('Đóng')}</Button>
+        {refused
+          ? <Button onClick={onOpenBrowser}>{tr('Mở trong trình duyệt')}</Button>
+          : <Button onClick={onReload}>{tr('Tải lại')}</Button>}
+      </div>
+    </div>
   );
 }
 

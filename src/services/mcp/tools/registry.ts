@@ -250,6 +250,8 @@ export class McpToolRegistry implements McpToolProvider {
                     errorCode: returned.audit?.errorCode ?? null,
                     accountId: returned.audit?.accountId ?? ids.accountId,
                     threadId: returned.audit?.threadId ?? ids.threadId,
+                    ...(returned.audit?.messageId ? { messageId: returned.audit.messageId } : {}),
+                    ...(returned.audit?.approvalId ? { approvalId: returned.audit.approvalId } : {}),
                 },
             };
             return result;

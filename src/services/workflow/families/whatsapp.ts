@@ -6,6 +6,7 @@ import type { WorkflowNodeFamily } from '../WorkflowEngineService';
 import { flattenChannelMessage, matchesChannelMessage, messageIdOf, requireFile, requireText, splitList, targetOf } from './common';
 
 const send = () => require('../../whatsapp/send') as typeof import('../../whatsapp/send');
+const identity = () => require('../../whatsapp/contacts/waIdentity') as typeof import('../../whatsapp/contacts/waIdentity');
 
 /** File kind sent by each media node. */
 const MEDIA_KIND: Record<string, string> = {
@@ -21,6 +22,8 @@ export const whatsappWorkflowFamily: WorkflowNodeFamily = {
   messageTrigger: 'wa.trigger.message',
   matchesTrigger: (_type, cfg, data) => matchesChannelMessage(cfg, data),
   flattenTrigger: (_type, data) => flattenChannelMessage(data, 'whatsapp'),
+  // People who only write in groups have no contact row: their number is the id itself or sits in the LID map
+  senderPhone: (accountId, senderId) => identity().phoneOfPerson(accountId, senderId),
   async execute(node, cfg, ctx) {
     const type = String(node.type);
     const tag = type;

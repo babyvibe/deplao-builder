@@ -58,6 +58,7 @@ export function describeTelegramServiceAction(message: any): string {
     case 'MessageActionChatDeleteUser':
       return tr('Thành viên đã rời nhóm');
     case 'MessageActionPinMessage':
+      // Never translated: the chat window finds this line by its words (window/rows/MessageRow)
       return 'Tin nhắn đã được ghim';
     case 'MessageActionChatMigrateTo':
     case 'MessageActionChannelMigrateFrom':

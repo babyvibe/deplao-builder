@@ -4,7 +4,7 @@ import {
   SendIcon, SlidersIcon, TagIcon, TrendingUpIcon, UserCheckIcon, UserIcon, UsersIcon,
 } from '@/components/common/icons';
 import { BulletList, Card, Paragraph, SectionTitle } from './introUi';
-import { tr } from '../../../../shared/i18n';
+import { tr, trc } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 
 /** Metric tile in the 2-column grid: icon + metric name + short description. */
@@ -36,7 +36,7 @@ export function AnalyticsPanel() {
           {trx('Trang Báo cáo tổng hợp hoạt động của các tài khoản thành số liệu và biểu đồ, chia 8 tab:<0> Tổng quan, Tin nhắn, Liên hệ, Nhãn, Nhân viên, Chiến dịch, Workflow, AI</0> - giúp đánh giá tốc độ chăm sóc khách, hiệu quả chiến dịch và tự động hoá.', { 0: <strong className="text-foreground" /> })}
         </Paragraph>
         <Note title={<>{trx('<0/> Cách mở', { 0: <InfoIcon className="w-3.5 h-3.5" /> })}</>}>
-          {trx('Thanh bên trái → <0>Báo cáo</0>; trong CRM bấm biểu tượng biểu đồ ở góc phải; hoặc nút<1> Tất cả tính năng</1> → nhóm Báo cáo để mở thẳng từng tab. Nút ? (Hướng dẫn báo cáo) giải thích cách tính của tab đang xem, nút Làm mới tải lại số liệu mới nhất.', { 0: <strong className="text-foreground" />, 1: <strong className="text-foreground" /> })}
+          {trx('Menu chính → <0>Báo cáo</0>; trong CRM bấm biểu tượng biểu đồ ở góc phải; hoặc nút<1> Tất cả tính năng</1> → nhóm Báo cáo để mở thẳng từng tab. Nút ? (Hướng dẫn báo cáo) giải thích cách tính của tab đang xem, nút Làm mới tải lại số liệu mới nhất.', { 0: <strong className="text-foreground" />, 1: <strong className="text-foreground" /> })}
         </Note>
       </Card>
 
@@ -66,7 +66,7 @@ export function AnalyticsPanel() {
           <Tile icon={<ChatIcon className="w-3.5 h-3.5" />} title={tr('Tin nhắn hôm nay')} desc={tr('Gửi · nhận, tăng / giảm so với hôm qua')} />
           <Tile icon={<SendIcon className="w-3.5 h-3.5" />} title={tr('Tổng tin nhắn (kỳ)')} desc={tr('Gửi · nhận trong khoảng thời gian đã chọn')} />
           <Tile icon={<UsersIcon className="w-3.5 h-3.5" />} title={tr('Liên hệ')} desc={tr('Tổng liên hệ, kèm số bạn bè')} />
-          <Tile icon={<UsersIcon className="w-3.5 h-3.5" />} title={tr('Nhóm')} desc={tr('Số nhóm đã lưu')} />
+          <Tile icon={<UsersIcon className="w-3.5 h-3.5" />} title={trc('tên mục', 'Nhóm')} desc={tr('Số nhóm đã lưu')} />
           <Tile icon={<CampaignIcon className="w-3.5 h-3.5" />} title={tr('Chiến dịch')} desc={tr('Tổng số và số đang chạy')} />
           <Tile icon={<UserCheckIcon className="w-3.5 h-3.5" />} title={tr('Lời mời KB')} desc={tr('Lời mời kết bạn gửi · nhận trong kỳ')} />
           <Tile icon={<LightningIcon className="w-3.5 h-3.5" />} title={tr('Workflow chạy')} desc={tr('Số lượt chạy và % thành công')} />
@@ -88,6 +88,7 @@ export function AnalyticsPanel() {
           tr('<strong class="text-foreground">Phân bổ thời gian phản hồi:</strong> &lt; 1 phút, 1–5 phút, 5–15 phút … &gt; 24 giờ, kèm % tin được phản hồi trong 15 phút'),
           tr('<strong class="text-foreground">Thời gian phản hồi TB theo giờ trong ngày:</strong> chỉ ra giờ trả lời nhanh nhất và chậm nhất'),
           tr('<strong class="text-foreground">Lượng tin nhắn:</strong> Gửi · Nhận · Tổng theo giờ hoặc theo ngày'),
+          tr('<strong class="text-foreground">Tin gửi đi:</strong> Người nhận · Đã nhận (Zalo, Messenger, WhatsApp) · Đã xem · Đã phản hồi. Chọn từ 2 tài khoản thì có bảng theo từng tài khoản: gửi nhiều mà ít người nhận, ít người xem là dấu hiệu tài khoản bị hạn chế'),
           tr('<strong class="text-foreground">Heatmap giờ cao điểm:</strong> lưới Thứ 2 → Chủ nhật × 24 giờ, ô càng đậm càng nhiều tin - tìm khung giờ khách nhắn nhiều nhất'),
         ]} />
         <Note title={<>{trx('<0/> Cách đo thời gian phản hồi', { 0: <ClockIcon className="w-3.5 h-3.5" /> })}</>}>
@@ -121,7 +122,7 @@ export function AnalyticsPanel() {
           {trx('Dành cho chủ (Boss) theo dõi hiệu suất từng nhân viên trong khoảng thời gian đã chọn. Cần có nhân viên trong <0>Cài đặt → Nhân viên</0>.', { 0: <strong className="text-foreground" /> })}
         </Paragraph>
         <div className="grid grid-cols-2 gap-2">
-          <Tile icon={<UsersIcon className="w-3.5 h-3.5" />} title={tr('Nhân viên')} desc={tr('Số nhân viên và số đang hoạt động')} />
+          <Tile icon={<UsersIcon className="w-3.5 h-3.5" />} title={trc('tên mục', 'Nhân viên')} desc={tr('Số nhân viên và số đang hoạt động')} />
           <Tile icon={<ChatIcon className="w-3.5 h-3.5" />} title={tr('Tổng tin gửi')} desc={tr('Tin nhân viên đã gửi trong kỳ')} />
           <Tile icon={<FolderIcon className="w-3.5 h-3.5" />} title={tr('Hội thoại xử lý')} desc={tr('Số hội thoại khác nhau đã xử lý')} />
           <Tile icon={<ClockIcon className="w-3.5 h-3.5" />} title={tr('TB phản hồi')} desc={tr('Thời gian phản hồi trung bình của team')} />
@@ -131,7 +132,7 @@ export function AnalyticsPanel() {
           tr('<strong class="text-foreground">Bộ lọc Nhân viên:</strong> chọn một hoặc nhiều người để so sánh (ảnh, tên, vai trò Boss / Nhân viên), Tất cả để xem cả team'),
           tr('So sánh tin nhắn &amp; hội thoại; Phân bổ tin nhắn và Phân bổ giờ online (biểu đồ tròn)'),
           tr('Tin nhắn theo ngày và Giờ online theo ngày, mỗi nhân viên một màu'),
-          tr('Xếp hạng tốc độ phản hồi, Phân bổ thời gian phản hồi (&lt;1m … &gt;24h), Hoạt động theo giờ'),
+          tr('Xếp hạng tốc độ phản hồi, Phân bổ thời gian phản hồi (từ dưới 1 phút tới 24 giờ; trả lời sau hơn 24 giờ không tính), Hoạt động theo giờ'),
           tr('So sánh đa chiều (radar): tin gửi, hội thoại, giờ online, tốc độ phản hồi - cần ít nhất 2 nhân viên có dữ liệu'),
           tr('Bảng chi tiết nhân viên có cột Hiệu suất; nút Xuất CSV để gửi báo cáo'),
         ]} />

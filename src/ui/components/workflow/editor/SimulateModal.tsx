@@ -14,7 +14,7 @@ import {
   AlertIcon, CheckIcon, CloseIcon, LightningIcon, PlayIcon, RefreshIcon, SendIcon, SkipForwardIcon, SparklesIcon, UserIcon,
 } from '@/components/common/icons';
 import { getNodeLabel } from '../nodes/workflowConfig';
-import { tr } from '../../../../shared/i18n';
+import { tr, trc } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { Input, Textarea } from '@/components/ui';
 import { useOverlayMotion } from '@/components/ui/dialog';
@@ -136,7 +136,7 @@ export default function SimulateModal({ workflowId, channel, triggerType, trigge
   const errNode = trace.find(n => n.status === 'error');
 
   const branchSummary = useMemo(() => (nr: any) => {
-    if (nr.nodeType === 'logic.if') return nr.output?.result ? tr('Đúng') : 'Sai';
+    if (nr.nodeType === 'logic.if') return nr.output?.result ? tr('Đúng') : tr('Sai');
     if (nr.nodeType === 'logic.switch') return nr.output?.matchedHandle ? tr('→ nhánh "{{matchedHandle}}"', { matchedHandle: nr.output.matchedHandle }) : '';
     if (nr.nodeType === 'logic.stopIf' && nr.output?.stopped) return tr('dừng workflow');
     return '';
@@ -229,7 +229,7 @@ export default function SimulateModal({ workflowId, channel, triggerType, trigge
               <div className="wf-phone__head">
                 <span className="wf-phone__avatar" style={{ background: accent }}>{initial}</span>
                 <div className="min-w-0">
-                  <p className="wf-phone__name truncate">{name || tr('Khách')}</p>
+                  <p className="wf-phone__name truncate">{name || trc('người mua', 'Khách')}</p>
                   <p className="wf-phone__sub">{channelLabel}{triggerLabel ? ` · ${triggerLabel}` : ''}</p>
                 </div>
               </div>

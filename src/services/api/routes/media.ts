@@ -11,7 +11,7 @@ import { UploadStore, parseMultipartFile } from '../UploadStore';
 import { readBodyBuffer } from '../http/http';
 import { getApiSettingNumber } from '../settings';
 import { accountParams, notFound, offsetPage } from './common';
-import { streamFile } from './chat';
+import { libraryFileName, storedFilePath, streamFile } from './chat';
 import { tr } from '../../../shared/i18n';
 
 export interface MediaRouteDeps {
@@ -89,15 +89,19 @@ export function mediaRoutes(deps: MediaRouteDeps): RouteDef[] {
             params: accountParams,
             query: s.object({
                 type: s.enum(['all', 'image', 'video', 'file', 'audio'] as const).default('all'),
-                search: s.string().max(200).optional(),
+                search: s.string().max(200).optional().describe(tr('Tìm theo tên file, thẻ, tên thư mục. Không cần gõ dấu')),
                 folder_id: s.int().optional().describe(tr('-1 = chưa có thư mục')),
+                all_accounts: s.boolean().optional().describe(tr('true = gộp thư viện của mọi tài khoản mà key được dùng (xem `owner_zalo_id` của từng item)')),
                 page: s.int().min(1).default(1),
                 limit: s.int().min(1).max(200).default(50),
             }),
             handler: async ctx => {
                 const acc = await ctx.account(ctx.params.accountId);
                 const q = ctx.query;
-                const r = await ctx.call('library:getItems', { zaloId: acc.id, type: q.type, search: q.search, folderId: q.folder_id, page: q.page, limit: q.limit });
+                const ownerZaloIds = q.all_accounts
+                    ? (await ctx.listAccounts()).map((a: any) => String(a.id)).filter(id => accountAllowed(ctx.principal, id))
+                    : undefined;
+                const r = await ctx.call('library:getItems', { zaloId: acc.id, ownerZaloIds, type: q.type, search: q.search, folderId: q.folder_id, page: q.page, limit: q.limit });
                 return offsetPage((r?.items || []).map(mapLibraryItem), q.limit, (q.page - 1) * q.limit, Number(r?.total) || 0);
             },
         }),
@@ -120,6 +124,16 @@ export function mediaRoutes(deps: MediaRouteDeps): RouteDef[] {
                     tags: ctx.body.tags, folderId: ctx.body.folder_id ?? null, employeeId: '',
                 }, { timeoutMs: 180_000 });
                 return mapLibraryItem(r?.data);
+            },
+        }),
+        route({
+            method: 'GET', path: '/library/items/:uuid', scope: 'media:read', tags, operationId: 'getLibraryItem',
+            summary: tr('Một item của thư viện media'),
+            description: tr('`file_exists` = false: thư viện còn ghi tên nhưng file không còn trên máy, không gửi được.'),
+            params: s.object({ uuid: s.string().min(1).max(100) }),
+            handler: async ctx => {
+                const item = await libraryItem(ctx, ctx.params.uuid);
+                return { ...mapLibraryItem(item), file_exists: !!item._localPath && fs.existsSync(storedFilePath(String(item._localPath))) };
             },
         }),
         route({
@@ -161,7 +175,8 @@ export function mediaRoutes(deps: MediaRouteDeps): RouteDef[] {
             rawResponse: { contentType: 'application/octet-stream', description: tr('Nội dung file'), file: true },
             handler: async ctx => {
                 const item = await libraryItem(ctx, ctx.params.uuid);
-                return streamFile(ctx, String(item._localPath || ''), item.name);
+                const file = String(item._localPath || '');
+                return streamFile(ctx, file, libraryFileName(String(item.name || ''), file));
             },
         }),
         route({
@@ -182,7 +197,7 @@ export function mediaRoutes(deps: MediaRouteDeps): RouteDef[] {
             query: s.object({ type: s.string().max(20).optional() }),
             handler: async ctx => {
                 const acc = await ctx.account(ctx.params.accountId);
-                return (await ctx.call('library:getFolders', { zaloId: acc.id, type: ctx.query.type }))?.folders || [];
+                return (await ctx.call('library:getFolders', { zaloId: acc.id, type: ctx.query.type }))?.items || [];
             },
         }),
         route({
@@ -224,6 +239,6 @@ export function mediaRoutes(deps: MediaRouteDeps): RouteDef[] {
 
 /** The folder must belong to the account (the rename/delete handlers only receive an id). */
 async function ownFolder(ctx: ApiContext, accountId: string, folderId: number): Promise<void> {
-    const folders: any[] = (await ctx.call('library:getFolders', { zaloId: accountId }))?.folders || [];
+    const folders: any[] = (await ctx.call('library:getFolders', { zaloId: accountId }))?.items || [];
     if (!folders.some(f => Number(f.id) === folderId)) notFound(`thư mục ${folderId}`);
 }

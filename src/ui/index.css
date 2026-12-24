@@ -331,6 +331,100 @@ html[data-theme="light"] {
     display: none !important;
   }
 
+  /* Markdown drawn the way GitHub draws it (its .markdown-body): same proportions, the app's font and colours. Sizes in em
+     follow the text size of the block. Tailwind's reset takes the bullets and the heading sizes away, so all of it is
+     said here. The emoji fonts give symbols such as U+1F6E1 their colours; behind the text fonts, never first. */
+  .github-markdown {
+    @apply text-foreground;
+    font-family: var(--app-font-family), 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji';
+    line-height: 1.6;
+    overflow-wrap: break-word;
+  }
+  .github-markdown :is(p, ul, ol, blockquote, pre) {
+    margin-bottom: 1em;
+  }
+  .github-markdown :is(h1, h2, h3, h4, h5, h6) {
+    margin-top: 1.5rem;
+    margin-bottom: 0.75rem;
+    font-weight: 600;
+    line-height: 1.25;
+  }
+  .github-markdown :is(h1, h2) {
+    padding-bottom: 0.3em;
+    border-bottom: 1px solid rgb(var(--border));
+  }
+  .github-markdown h1 {
+    font-size: 1.75em;
+  }
+  .github-markdown h2 {
+    font-size: 1.5em;
+  }
+  .github-markdown h3 {
+    font-size: 1.25em;
+  }
+  .github-markdown h4 {
+    font-size: 1em;
+  }
+  .github-markdown :is(ul, ol) {
+    padding-left: 2em;
+    list-style: disc;
+  }
+  .github-markdown ol {
+    list-style: decimal;
+  }
+  .github-markdown li ul {
+    list-style: circle;
+  }
+  .github-markdown li li ul {
+    list-style: square;
+  }
+  .github-markdown li > :is(ul, ol) {
+    margin-bottom: 0;
+  }
+  .github-markdown li + li,
+  .github-markdown li > :is(p, ul, ol) {
+    margin-top: 0.25em;
+  }
+  .github-markdown :is(strong, b) {
+    font-weight: 600;
+  }
+  .github-markdown a {
+    color: rgb(var(--primary));
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+  .github-markdown :is(code, tt) {
+    padding: 0.2em 0.4em;
+    border-radius: 0.375rem;
+    background: rgb(var(--muted));
+    font-size: 0.85em;
+  }
+  .github-markdown pre {
+    padding: 1em;
+    overflow-x: auto;
+    border-radius: 0.375rem;
+    background: rgb(var(--muted));
+  }
+  .github-markdown pre code {
+    padding: 0;
+    background: none;
+  }
+  .github-markdown blockquote {
+    padding: 0 1em;
+    border-left: 0.25em solid rgb(var(--border));
+    color: rgb(var(--muted-foreground));
+  }
+  .github-markdown hr {
+    margin: 1.5rem 0;
+    border-top: 1px solid rgb(var(--border));
+  }
+  .github-markdown > :first-child {
+    margin-top: 0;
+  }
+  .github-markdown > :last-child {
+    margin-bottom: 0;
+  }
+
   /* Horizontal scroller without a visible scrollbar (kit TabsList). data-fade marks the edge(s) that still have hidden content. */
   .scroll-x-hidden {
     scrollbar-width: none;

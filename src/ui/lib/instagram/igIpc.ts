@@ -54,10 +54,10 @@ export interface IgSendMediaArg extends IgSendArg {
   width?: number;
   height?: number;
   /** Library item on an employee machine (see SendAttachmentParams.libraryUuid). */
-  libraryUuid?: string;
+  _libraryUuid?: string;
 }
 export interface IgSendAlbumArg extends IgSendArg { filePaths: string[]; kind?: string; caption?: string }
-export interface IgSendVoiceArg extends IgSendArg { filePath: string; durationMs?: number; durationSec?: number; waveform?: number[]; libraryUuid?: string }
+export interface IgSendVoiceArg extends IgSendArg { filePath: string; durationMs?: number; durationSec?: number; waveform?: number[]; _libraryUuid?: string }
 
 export interface IgSendOutcome { messageId: string; msgId: string; otid: string; timestamp: number; captionMessageId?: string; captionError?: string }
 export interface IgPathResult { localPath: string; path: string }

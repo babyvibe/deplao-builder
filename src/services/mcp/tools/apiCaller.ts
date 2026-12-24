@@ -6,9 +6,10 @@
  * Phase A: in process, ApiPlatform.invoke(). Phase E (employee machine) swaps in a REST caller without touching a tool.
  */
 import * as fs from 'fs';
-import type { ApiCaller, ApiUploadResult, ApiUploadSource } from '../contracts';
+import type { ApiCaller, ApiUploadResult, ApiUploadSource, QuickReplyFileRef } from '../contracts';
 import type { Principal } from '../../api/types';
 import { McpApiError } from './errors';
+import { quickReplyFiles, sniffMedia, type QuickReplyFile } from './savedFiles';
 
 /** The slice of ApiPlatform an in-process caller needs. Tests pass a fake. */
 export interface ApiInvoker {
@@ -37,6 +38,8 @@ export interface UploadedFile {
 export interface UploadSink {
     saveBuffer(buf: Buffer, name: string, mime: string, principalId: string): Promise<UploadedFile>;
     saveFromUrl(url: string, principalId: string, maxBytes: number, opts: { allowPrivate?: boolean }): Promise<UploadedFile>;
+    /** Copies a file of this machine. The path comes from a stored row, never from a tool. */
+    saveFile(source: string, name: string, mime: string, principalId: string, maxBytes: number): Promise<UploadedFile>;
 }
 
 function platformInvoker(): ApiInvoker {
@@ -50,6 +53,27 @@ function platformUploads(): UploadSink {
 
 /** A downloaded picture of at most this size is handed back, so the tool can draw the preview of the approval card. */
 const PREVIEW_SOURCE_MAX_BYTES = 10 * 1024 * 1024;
+
+/** Where a stored path points to now (relative "media/..." paths, a data folder that moved to another drive). */
+function storedPath(value: string): string {
+    try {
+        return require('../../file/FileStorageService').default.resolveAbsolutePath(value);
+    } catch {
+        return value; // tests: no Electron
+    }
+}
+
+/** The first bytes of a file, enough to tell a picture or a video from anything else. */
+async function headOf(file: string): Promise<Buffer> {
+    const handle = await fs.promises.open(file, 'r');
+    try {
+        const head = Buffer.alloc(32);
+        const { bytesRead } = await handle.read(head, 0, head.length, 0);
+        return head.subarray(0, bytesRead);
+    } finally {
+        await handle.close();
+    }
+}
 
 /** An ApiError of the upload store (it has a status and a code) becomes the error every tool already knows how to explain. */
 function asApiError(err: unknown): unknown {
@@ -79,12 +103,19 @@ export class InProcessApiCaller implements ApiCaller {
         try {
             const uploads = this.resolveUploads();
             if ('url' in source) {
-                const saved = await uploads.saveFromUrl(source.url, principalId, maxBytes, { allowPrivate: false });
-                const result: ApiUploadResult = { uploadId: saved.id, name: saved.name, mime: saved.mime, size: saved.size };
-                if (/^image\//i.test(saved.mime) && saved.size > 0 && saved.size <= PREVIEW_SOURCE_MAX_BYTES) {
-                    try { result.content = await fs.promises.readFile(saved.path); } catch { /* no preview, the upload itself is fine */ }
+                return await this.withContent(await uploads.saveFromUrl(source.url, principalId, maxBytes, { allowPrivate: false }));
+            }
+            if ('quickReply' in source) {
+                const file = await this.quickReplyFile(source.quickReply);
+                if ('url' in file.source) {
+                    return await this.withContent(await uploads.saveFromUrl(file.source.url, principalId, maxBytes, { allowPrivate: false }));
                 }
-                return result;
+                const path = storedPath(file.source.path);
+                const head = await headOf(path).catch(() => null);
+                if (!head) throw new McpApiError(404, 'NOT_FOUND', 'The file of this quick reply is no longer on this computer.');
+                const type = sniffMedia(head);
+                if (!type) throw new McpApiError(415, 'UNSUPPORTED_MEDIA', 'The file of this quick reply is not a picture or a video.');
+                return await this.withContent(await uploads.saveFile(path, file.name, type.mime, principalId, maxBytes));
             }
             if (source.data.length > maxBytes) throw new McpApiError(413, 'PAYLOAD_TOO_LARGE', 'The file is too large.');
             const saved = await uploads.saveBuffer(source.data, source.filename, source.mime, principalId);
@@ -92,6 +123,27 @@ export class InProcessApiCaller implements ApiCaller {
         } catch (err) {
             throw asApiError(err);
         }
+    }
+
+    /** An upload, with its bytes when it is a picture small enough to show. */
+    private async withContent(saved: UploadedFile): Promise<ApiUploadResult> {
+        const result: ApiUploadResult = { uploadId: saved.id, name: saved.name, mime: saved.mime, size: saved.size };
+        if (/^image\//i.test(saved.mime) && saved.size > 0 && saved.size <= PREVIEW_SOURCE_MAX_BYTES) {
+            try { result.content = await fs.promises.readFile(saved.path); } catch { /* no preview, the upload itself is fine */ }
+        }
+        return result;
+    }
+
+    /**
+     * One file of a saved quick reply, read again from the quick reply itself through the API: the account limits of the
+     * connection apply, and a quick reply that was deleted, changed or switched off since it was listed is not used.
+     */
+    private async quickReplyFile(ref: QuickReplyFileRef): Promise<QuickReplyFile> {
+        const rows = unwrapApi<any[]>(await this.call(ref.onZalo ? 'listZaloQuickMessages' : 'listQuickMessages', { params: { accountId: ref.accountId } }));
+        const row = (Array.isArray(rows) ? rows : []).find(item => Number(item?.id) === ref.replyId && item?.isActive !== false);
+        const file = quickReplyFiles(ref.onZalo ? row?.images : row?.media).find(item => item.index === ref.index);
+        if (!file) throw new McpApiError(404, 'NOT_FOUND', 'This quick reply or its file no longer exists.');
+        return file;
     }
 
     call(target: string, input: {

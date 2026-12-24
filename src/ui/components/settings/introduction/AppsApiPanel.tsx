@@ -19,7 +19,7 @@ import {
   WrenchIcon,
 } from '@/components/common/icons';
 import { BulletList, Card, Paragraph, SectionTitle, StepList } from './introUi';
-import { tr } from '../../../../shared/i18n';
+import { tr, trc } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 
 // ─── HTML pieces for BulletList / StepList (HTML strings: use class, not className) ──────
@@ -98,7 +98,7 @@ export function AppsApiPanel() {
           {tr('Một trang gom mọi cách mở Deplao ra bên ngoài: cài thêm Ứng dụng chạy ngay trong Deplao; cho website, phần mềm bán hàng, n8n… đọc dữ liệu và gửi tin qua API; nhận và gửi dữ liệu bằng webhook.')}
         </Paragraph>
         <BulletList items={[
-          tr('{{v1}} thanh điều hướng bên trái → {{v2}} → {{v3}} (hoặc tìm trong bảng Tất cả tính năng). Chỉ có trên máy chủ; máy nhân viên không chạy API.', { v1: bold(tr('Ở đâu:')), v2: bold(tr('Công cụ')), v3: bold(tr('Ứng dụng, API &amp; Webhook')) }),
+          tr('{{v1}} menu chính → {{v2}} → {{v3}} (hoặc tìm trong bảng Tất cả tính năng). Chỉ có trên máy Boss; máy nhân viên không chạy API.', { v1: bold(tr('Ở đâu:')), v2: bold(tr('Công cụ')), v3: bold(tr('Ứng dụng, API &amp; Webhook')) }),
           tr('Ba thẻ: {{v1}} (cài, mở, quản lý ứng dụng) · {{v2}} (server, API key, nhật ký, nâng cao) · {{v3}} (nhận dữ liệu vào, gửi sự kiện ra ngoài).', { v1: bold(tr('Ứng dụng')), v2: bold('API'), v3: bold('Webhook') }),
           tr('Nút {{v1}} và {{v2}} ở đầu trang mở tài liệu trong trình duyệt (API server tự bật nếu đang tắt).', { v1: bold(tr('Tài liệu API')), v2: bold(tr('Tài liệu phát triển ứng dụng')) }),
         ]} />
@@ -110,7 +110,7 @@ export function AppsApiPanel() {
           {trx('API là "cửa" để phần mềm khác làm việc với Deplao như một người dùng: đọc hội thoại, gửi tin, cập nhật khách hàng, chạy workflow… Mỗi hệ thống dùng một <0>API key</0> riêng — giống mật khẩu, kèm danh sách <1>quyền (scope)</1> cho biết key được làm gì.', { 0: <strong className="text-foreground" />, 1: <strong className="text-foreground" /> })}
         </Paragraph>
         <BulletList items={[
-          tr('{{v1}} tài khoản, chat Zalo / Facebook / WhatsApp / Instagram / Telegram, nhóm, nhãn, danh bạ, CRM, workflow, tích hợp, ERP, AI, báo cáo, media, nhân viên.', { v1: bold(tr('Gần 300 thao tác:')) }),
+          tr('{{v1}} tài khoản, chat Zalo / Facebook / WhatsApp / Instagram / Telegram, nhóm (kể cả quản lý nhóm Telegram), nhãn, danh bạ, CRM, workflow, tích hợp, tra giá, tồn kho, đơn và tiền về của shop, ERP, AI, báo cáo, media, nhân viên.', { v1: bold(tr('Hơn 300 thao tác:')) }),
           tr('{{v1}}, cổng mặc định {{v2}} (chung server với kết nối nhân viên). {{v3}} cho tới khi bạn bật; mọi lời gọi đều cần API key do bạn tạo.', { v1: bold(tr('Chạy ngay trên máy cài Deplao')), v2: mono('9900'), v3: bold(tr('Mặc định tắt')) }),
           tr('{{v1}} tin gửi bằng API vẫn hiện trong khung chat, được lưu và kích hoạt workflow như khi bạn tự gửi.', { v1: bold(tr('Đi đúng luồng của app:')) }),
           tr('Gửi key trong header {{v1}} (hoặc {{v2}}).', { v1: mono('Authorization: Bearer dpk_…'), v2: mono('X-Api-Key') }),
@@ -127,7 +127,7 @@ export function AppsApiPanel() {
           },
           {
             title: tr('Tạo API key'),
-            desc: tr('Tab {{v1}} → {{v2}}: đặt tên (vd Website, n8n), chọn {{v3}} (mẫu nhanh Chỉ đọc · Chat bot · Đồng bộ CRM · Toàn quyền, hoặc tick từng quyền), {{v4}}, {{v5}} (IP hoặc dải CIDR, để trống = mọi IP), {{v6}} (30 ngày, 90 ngày, 1 năm hoặc không hết hạn). Tuỳ chọn: giới hạn request/phút (0 = không giới hạn), vai trò ERP, ghi chú.', { v1: bold('API key'), v2: bold(tr('Tạo API key')), v3: bold(tr('Quyền')), v4: bold(tr('Tài khoản được dùng')), v5: bold(tr('IP được phép')), v6: bold(tr('Hết hạn')) }),
+            desc: tr('Tab {{v1}} → {{v2}}: đặt tên (vd Website, n8n), chọn {{v3}} (mẫu nhanh Chỉ đọc · Chat bot · Đồng bộ CRM · Toàn quyền, hoặc tick từng quyền), {{v4}}, {{v5}} (IP hoặc dải CIDR, để trống = mọi IP), {{v6}} (30 ngày, 90 ngày, 1 năm hoặc không hết hạn). Tuỳ chọn: giới hạn request/phút (0 = không giới hạn), vai trò ERP, ghi chú.', { v1: bold('API key'), v2: bold(tr('Tạo API key')), v3: bold(tr('Quyền')), v4: bold(tr('Tài khoản được dùng')), v5: bold(tr('IP được phép')), v6: bold(trc('ô chọn hạn dùng của kết nối', 'Hết hạn')) }),
           },
           {
             title: tr('Sao chép key ngay'),
@@ -216,7 +216,7 @@ export function AppsApiPanel() {
         <StepList steps={[
           {
             title: tr('Cài ứng dụng'),
-            desc: tr('Thẻ {{v1}} → {{v2}} → chọn file {{v3}} nhà cung cấp gửi. Ứng dụng đang phát triển ở dạng thư mục thì dùng nút {{v4}} → {{v5}}.', { v1: bold(tr('Ứng dụng')), v2: bold(tr('Cài ứng dụng')), v3: mono('.zip'), v4: bold(tr('Phát triển ứng dụng')), v5: bold(tr('Thêm thư mục đang phát triển')) }),
+            desc: tr('Thẻ {{v1}} → {{v2}} → chọn ứng dụng rồi bấm {{v3}}. Có sẵn file .zip hoặc link GitHub của nhà cung cấp thì bấm ⋯ → {{v4}} hoặc {{v5}}.', { v1: bold(tr('Ứng dụng')), v2: bold(tr('Kho ứng dụng')), v3: bold(tr('Cài')), v4: bold(tr('Cài từ file .zip…')), v5: bold(tr('Cài từ link GitHub…')) }),
           },
           {
             title: tr('Duyệt quyền'),
@@ -228,14 +228,14 @@ export function AppsApiPanel() {
           },
           {
             title: tr('Cập nhật'),
-            desc: tr('Cài file .zip có phiên bản mới hơn; quyền mới (nhãn "mới") phải duyệt lại.'),
+            desc: tr('Ứng dụng trong kho có bản mới thì hiện nút {{v1}}. Ứng dụng cài từ file .zip thì cài lại bằng file có phiên bản mới hơn. Quyền mới (nhãn "mới") phải duyệt lại.', { v1: bold(tr('Cập nhật lên …')) }),
           },
         ]} />
         <BulletList items={[
           tr('Ứng dụng chỉ làm được trong phạm vi quyền đã duyệt và trên các tài khoản được cấp — mọi lời gọi đi qua API v1 với cùng bước kiểm tra quyền, và hiện trong Nhật ký API.'),
           tr('Ứng dụng loại Dịch vụ ngoài: khi cài, Deplao hiện một lần API key và secret ký request để cấu hình ở server của ứng dụng.'),
           tr('Ứng dụng lỗi nhiều lần liên tiếp sẽ bị Deplao tự tắt (trạng thái "Tắt do lỗi") — xem tab Nhật ký, sửa xong bật lại.'),
-          tr('Nút bánh răng {{v1}}: số ứng dụng bật cùng lúc (mặc định 10 — ứng dụng chạy nền tốn RAM) và request/phút cho mỗi ứng dụng.', { v1: bold(tr('Giới hạn chung cho ứng dụng')) }),
+          tr('Menu ⋯ → {{v1}}: số ứng dụng bật cùng lúc (mặc định 10, ứng dụng chạy nền tốn RAM) và request/phút cho mỗi ứng dụng.', { v1: bold(tr('Giới hạn chung…')) }),
           tr('Gỡ ứng dụng: Deplao hỏi giữ hay xoá dữ liệu riêng của ứng dụng (giữ để cài lại sau). Gỡ ứng dụng dạng thư mục không xoá thư mục code của bạn.'),
         ]} />
       </Card>

@@ -9,8 +9,8 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui';
 import {
-  ArrowLeftIcon, ArrowRightIcon, BarChartIcon, CalendarIcon, CheckIcon, FileTextIcon, LightningIcon, LockIcon, MegaphoneIcon,
-  MessageSquareIcon, PlayIcon, ShieldIcon, SlidersIcon, TerminalIcon, UsersIcon,
+  ArrowLeftIcon, ArrowRightIcon, BarChartIcon, CalendarIcon, CheckIcon, EyeOffIcon, FileTextIcon, LightningIcon, LockIcon, MegaphoneIcon,
+  MessageSquareIcon, PlayIcon, ShieldIcon, SlidersIcon, StoreIcon, TerminalIcon, UsersIcon,
 } from '@/components/common/icons';
 import { cn } from '@/lib/cn';
 import { getMcpAgentOrOther } from '../../../shared/mcp/clientCatalog';
@@ -20,14 +20,16 @@ import { toolLabel } from './labels';
 import { AgentLogo, CopyButton } from './McpUi';
 
 /** Agents shown in the hero, most used first. */
-const HERO_AGENTS = ['claude-desktop', 'codex', 'gemini-cli', 'cursor', 'vscode', 'windsurf', 'cline', 'zed', 'lm-studio', 'n8n', 'jetbrains'];
+const HERO_AGENTS = ['claude-desktop', 'codex', 'gemini-cli', 'antigravity', 'cursor', 'vscode', 'windsurf', 'cline', 'zed', 'lm-studio', 'n8n', 'jetbrains'];
 
 const SLIDE_ICONS: Record<string, React.ReactNode> = {
   unreplied: <MessageSquareIcon className="size-[1.375rem]" />,
   customers: <UsersIcon className="size-[1.375rem]" />,
+  shop: <StoreIcon className="size-[1.375rem]" />,
   workflow: <LightningIcon className="size-[1.375rem]" />,
   campaign: <MegaphoneIcon className="size-[1.375rem]" />,
   groups: <UsersIcon className="size-[1.375rem]" />,
+  files: <FileTextIcon className="size-[1.375rem]" />,
   tasks: <CalendarIcon className="size-[1.375rem]" />,
   report: <BarChartIcon className="size-[1.375rem]" />,
   run: <PlayIcon className="size-[1.375rem]" />,
@@ -52,7 +54,7 @@ function Hero({ cta, note }: { cta: React.ReactNode; note?: React.ReactNode }) {
         {tr('Ra lệnh bằng lời, AI làm việc trong Deplao')}
       </h3>
       <p className="mt-3 max-w-3xl text-15 leading-relaxed text-muted-foreground">
-        {tr('Claude, ChatGPT, Gemini, Cursor… đọc tin nhắn, tra khách, dựng workflow, soạn chiến dịch và làm báo cáo giúp bạn. AI nối thẳng vào Deplao trên máy này, bạn quyết định AI được làm gì.')}
+        {tr('Claude, ChatGPT, Gemini, Cursor… đọc tin nhắn, tra khách, tra đơn hàng, dựng workflow, soạn chiến dịch và làm báo cáo giúp bạn. AI nối thẳng vào Deplao trên máy này, bạn quyết định AI được làm gì.')}
       </p>
       <ul className="mt-5 flex flex-wrap items-center gap-2" aria-label={tr('AI dùng được với Deplao')}>
         {HERO_AGENTS.map((id) => {
@@ -223,16 +225,18 @@ function UseCaseSlides() {
 
 function ControlSection() {
   const items = [
-    { icon: <SlidersIcon className="size-[1.125rem]" />, title: tr('Chọn AI được làm gì'), text: tr('Bật, tắt từng nhóm: chat, khách hàng, công việc, workflow, báo cáo. Chọn cả tài khoản AI được dùng.') },
+    { icon: <SlidersIcon className="size-[1.125rem]" />, title: tr('Chọn AI được làm gì'), text: tr('Bật, tắt từng nhóm: chat, khách hàng, bán hàng, công việc, workflow, báo cáo. Chọn cả tài khoản AI được dùng.') },
     { icon: <ShieldIcon className="size-[1.125rem]" />, title: tr('Duyệt tin nếu muốn'), text: tr('Mặc định AI gửi ngay. Chọn Hỏi trước khi gửi thì mỗi tin hiện một thẻ để bạn duyệt hoặc từ chối.') },
     { icon: <LightningIcon className="size-[1.125rem]" />, title: tr('Thứ AI tạo ra đều tắt sẵn'), text: tr('Workflow AI dựng luôn tắt, chiến dịch AI soạn luôn là nháp. Bạn xem lại rồi mới bật.') },
-    { icon: <FileTextIcon className="size-[1.125rem]" />, title: tr('Nhật ký và ngắt ngay'), text: tr('Mọi việc AI làm đều được ghi lại. Ngắt một AI hay tất cả chỉ với một nút.') },
+    { icon: <FileTextIcon className="size-[1.125rem]" />, title: tr('Nhật ký và ngắt ngay'), text: tr('Tin AI gửi có chữ “AI gửi” cạnh giờ, mọi việc AI làm đều được ghi lại. Ngắt một AI hay tất cả chỉ với một nút.') },
+    { icon: <EyeOffIcon className="size-[1.125rem]" />, title: tr('Hội thoại ẩn vẫn kín'), text: tr('Hội thoại Zalo bạn ẩn bằng mã PIN không hiện ra với AI.') },
     { icon: <LockIcon className="size-[1.125rem]" />, title: tr('Nối thẳng trên máy này'), text: tr('AI nối vào Deplao qua 127.0.0.1, không mở ra Internet. Nội dung AI đọc được gửi tới nhà cung cấp AI bạn dùng.') },
   ];
   return (
     <section>
       <h3 className="text-lg font-semibold leading-tight tracking-[-0.01em] text-foreground">{tr('Bạn luôn nắm quyền')}</h3>
-      <ul className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-4">
+      {/* 30% of the width: at most three in a row, so six cards never end in a half-empty line */}
+      <ul className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,max(16rem,30%)),1fr))] gap-4">
         {items.map((item) => (
           <li key={item.title} className="rounded-xl border border-border/60 bg-card p-5">
             <span aria-hidden="true" className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">{item.icon}</span>

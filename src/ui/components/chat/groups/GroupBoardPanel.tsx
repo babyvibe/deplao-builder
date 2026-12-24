@@ -7,7 +7,7 @@ import { useAppStore } from '@/store/app/appStore';
 import { PollDetailView as SharedPollDetailView } from '../polls/PollView';
 import { Spinner } from '@/components/common/PageLoading';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
-import { tr, appLocale } from '../../../../shared/i18n';
+import { tr, trc, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 
 
@@ -209,7 +209,7 @@ export default function GroupBoardPanel({
       {/* Tabs */}
       <div className="flex border-b border-border bg-card flex-shrink-0">
         {(['all', 'pin', 'note', 'poll'] as Tab[]).map(key => {
-          const label = key === 'all' ? tr('Tất cả') : key === 'pin' ? 'Tin ghim' : key === 'note' ? tr('Ghi chú') : tr('Bình chọn');
+          const label = key === 'all' ? tr('Tất cả') : key === 'pin' ? 'Tin ghim' : key === 'note' ? trc('tên mục', 'Ghi chú') : tr('Bình chọn');
           return (
             <button
               key={key}

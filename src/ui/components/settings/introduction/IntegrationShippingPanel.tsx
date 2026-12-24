@@ -60,7 +60,7 @@ export function IntegrationShippingPanel() {
         <StepList steps={[
           { title: tr('Mở Công cụ → Tích hợp'), desc: tr('Nhóm <strong class="text-foreground">Vận chuyển</strong> → thẻ <strong class="text-foreground">Ship Nhanh.vn</strong> → bấm <strong class="text-foreground">Kết nối Ship Nhanh</strong>.') },
           { title: tr('Đăng nhập và cấp quyền'), desc: tr('Cửa sổ ship.nhanh.vn mở ra, đăng nhập bằng tài khoản Giám đốc rồi bấm đồng ý. Xong là Deplao tự kết nối, không cần quay lại trang này.') },
-          { title: tr('Gắn page chat'), desc: tr('Trong Trung tâm Ship Nhanh → <strong class="text-foreground">Cài đặt</strong>, gắn từng page Zalo / Facebook / Telegram với Ship Nhanh. Sang tab <strong class="text-foreground">Kho lấy hàng</strong> để thêm kho và gắn một kho cho một hoặc nhiều page; mỗi page dùng kho đã gắn khi tạo đơn. Kho khai tên, số điện thoại và địa chỉ 3 cấp Tỉnh / Quận / Phường; ô có dấu * là bắt buộc.') },
+          { title: tr('Gắn page chat'), desc: tr('Trong Trung tâm Ship Nhanh → <strong class="text-foreground">Cài đặt</strong>, gắn từng page (tài khoản chat) với Ship Nhanh. Sang tab <strong class="text-foreground">Kho lấy hàng</strong> để thêm kho và gắn một kho cho một hoặc nhiều page; mỗi page dùng kho đã gắn khi tạo đơn. Kho khai tên, số điện thoại và địa chỉ 3 cấp Tỉnh / Quận / Phường; ô có dấu * là bắt buộc.') },
         ]} />
         <Paragraph>
           {tr('Token của Ship Nhanh có hạn; khi hết hạn Deplao báo trong Trung tâm và cho bấm Kết nối lại, không phải làm lại 3 bước chuẩn bị.')}
@@ -85,7 +85,7 @@ export function IntegrationShippingPanel() {
           tr('Nút <strong class="text-foreground">Tạo vận đơn</strong> ghim sẵn cạnh <em>Gợi ý AI</em> trên thanh ô soạn tin. Form mở ở panel bên phải, page và khách của hội thoại điền sẵn.'),
           tr('Bấm <strong class="text-foreground">Gửi hãng</strong> để tạo đơn; thẻ đơn hiện ngay trong hội thoại và tự đổi trạng thái khi hãng cập nhật.'),
           tr('Địa chỉ người nhận trong form đơn chọn 2 cấp: Tỉnh / Phường (địa chỉ mới).'),
-          tr('<strong class="text-foreground">Gửi cho khách</strong> điền mẫu tin báo khách (mã vận đơn, phí, dự kiến giao) vào ô soạn; sửa lại nếu cần rồi gửi.'),
+          tr('<strong class="text-foreground">Gửi cho khách</strong> điền mẫu tin của trạng thái đơn lúc đó vào ô soạn (mẫu có sẵn gồm tên khách và mã đơn; sửa mẫu ở tab Chăm sóc tự động), xem lại rồi gửi.'),
           tr('Bấm thẻ đơn trong hội thoại để xem chi tiết: Gửi hãng, Huỷ, Khiếu nại, Nhắn khách.'),
           tr('Tab <strong class="text-foreground">Chăm sóc tự động</strong>: sửa một bộ tin rồi gắn cho một hoặc nhiều page; bật <strong class="text-foreground">Tự gửi</strong> cho từng trạng thái, tắt công tắc chung thì tin chỉ gửi tay bằng nút Gửi cho khách.'),
         ]} />

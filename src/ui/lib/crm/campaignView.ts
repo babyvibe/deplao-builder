@@ -461,6 +461,13 @@ export function campaignContactStats(contacts: readonly CampaignContactRow[], no
   };
 }
 
+export type CampaignStatusPart = 'sent' | 'waiting' | 'sending' | 'failed';
+
+/** Status counts that add up to the total: `stats.waiting` also covers the contacts being sent to right now, here each contact is counted once. */
+export function campaignStatusParts(stats: CampaignContactStats): Record<CampaignStatusPart, number> {
+  return { sent: stats.sent, waiting: Math.max(0, stats.waiting - stats.sending), sending: stats.sending, failed: stats.failed };
+}
+
 /** Send status + effect (replied / seen but not replied / not seen / not received: only contacts that were sent to). */
 export type ContactFilter = 'all' | 'waiting' | 'sent' | 'failed' | 'partial' | EngagementFilter;
 

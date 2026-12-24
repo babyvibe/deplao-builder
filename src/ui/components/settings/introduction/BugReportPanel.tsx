@@ -50,11 +50,11 @@ export function BugReportPanel() {
           },
           {
             title: tr('Lấy nhật ký lỗi'),
-            desc: tr('Ngay sau khi lỗi xảy ra (trước khi tắt app): <strong class="text-foreground">Cài đặt → Nhật ký</strong> → chọn "LỖI" (hoặc "CẢNH BÁO"), gõ từ khoá vào ô "Tìm trong log..." nếu cần → bấm <strong class="text-foreground">Copy</strong> để dán vào issue, hoặc <strong class="text-foreground">Xuất file</strong> để đính kèm file .txt.'),
+            desc: tr('Ngay sau khi lỗi xảy ra (trước khi tắt app): <strong class="text-foreground">Cài đặt → Nhật ký</strong> → chọn "Lỗi" (hoặc "Cảnh báo"), gõ từ khoá vào ô "Tìm trong nhật ký..." nếu cần → bấm <strong class="text-foreground">Sao chép</strong> để dán vào issue, hoặc <strong class="text-foreground">Xuất file</strong> để đính kèm file .txt.'),
           },
           {
             title: tr('Ghi thông tin môi trường'),
-            desc: tr('Phiên bản Deplao (cạnh chữ Deplao ở góc trên bên trái, hoặc Cài đặt → Log phiên bản); hệ điều hành (Windows 10/11, macOS Intel / Apple Silicon, Linux); kênh và loại tài khoản gặp lỗi (Zalo cá nhân / Business, Facebook, Telegram, Telegram Bot); dùng trên máy Boss, máy nhân viên hay dùng một mình; tính năng liên quan.'),
+            desc: tr('Phiên bản Deplao (cạnh chữ Deplao ở góc trên bên trái, hoặc Cài đặt → Log phiên bản); hệ điều hành (Windows 10/11, macOS Intel / Apple Silicon, Linux); kênh và loại tài khoản gặp lỗi (Zalo cá nhân / Business, Facebook, Telegram, Telegram Bot, WhatsApp, Instagram); dùng trên máy Boss, máy nhân viên hay dùng một mình; tính năng liên quan.'),
           },
           {
             title: tr('Tạo issue trên GitHub và theo dõi'),
@@ -66,7 +66,7 @@ export function BugReportPanel() {
       <Card>
         <SectionTitle>{trx('<0/> Về Nhật ký (Cài đặt → Nhật ký)', { 0: <ClipboardListIcon className="w-4 h-4 inline" /> })}</SectionTitle>
         <BulletList items={[
-          tr('Ghi lại hoạt động và lỗi của app theo thời gian thực (gửi tin, kết nối tài khoản, đồng bộ, workflow…), lọc theo mức: Tất cả, LỖI, CẢNH BÁO, INFO, LOG, DEBUG.'),
+          tr('Ghi lại hoạt động và lỗi của app theo thời gian thực (gửi tin, kết nối tài khoản, đồng bộ, workflow…), lọc theo mức: Tất cả, Lỗi, Cảnh báo, Info, Log, Debug.'),
           tr('Chỉ giữ khoảng 2.000 dòng gần nhất của lần mở app hiện tại — tắt / mở lại app là mất, nên lấy nhật ký ngay khi vừa gặp lỗi.'),
           tr('App tự che phần lớn mật khẩu, token, cookie trong nhật ký; vẫn nên đọc lại và xoá tên, số điện thoại hay nội dung tin nhắn của khách trước khi gửi.'),
           tr('Lỗi liên quan nhân viên: lấy nhật ký ở cả máy Boss và máy nhân viên.'),
@@ -81,7 +81,7 @@ export function BugReportPanel() {
             <span className="text-foreground font-semibold">{tr('Chiến dịch CRM: Không gửi được tin khi chọn hơn 100 liên hệ')}</span>
           </div>
           <p className="text-muted-foreground leading-relaxed">
-            {trx('<0>Mô tả:</0> Khi chạy chiến dịch gửi tin với hơn 100 người nhận, bấm "Bắt đầu" không có phản hồi. Nhật ký (lọc LỖI) có dòng báo timeout.', { 0: <strong className="text-foreground" /> })}
+            {trx('<0>Mô tả:</0> Khi chạy chiến dịch gửi tin với hơn 100 người nhận, bấm "Bắt đầu" không có phản hồi. Nhật ký (lọc Lỗi) có dòng báo timeout.', { 0: <strong className="text-foreground" /> })}
           </p>
           <div className="text-muted-foreground leading-relaxed space-y-1">
             <p><strong className="text-foreground">{tr('Bước tái hiện:')}</strong></p>
@@ -93,7 +93,7 @@ export function BugReportPanel() {
             </ol>
           </div>
           <p className="text-muted-foreground leading-relaxed">
-            {trx('<0>Môi trường:</0> Deplao v26.12.5, Windows 11, Zalo cá nhân, dùng một mình (không có nhân viên). Đã thử 50 người (bình thường), 100 người (bình thường), 150 người (lỗi). Đính kèm: ảnh chụp + file nhật ký.', { 0: <strong className="text-foreground" /> })}
+            {trx('<0>Môi trường:</0> Deplao v26.12.6, Windows 11, Zalo cá nhân, dùng một mình (không có nhân viên). Đã thử 50 người (bình thường), 100 người (bình thường), 150 người (lỗi). Đính kèm: ảnh chụp + file nhật ký.', { 0: <strong className="text-foreground" /> })}
           </p>
           <div className="bg-success/10 border border-success/30 rounded-lg p-2 mt-2">
             <p className="text-11 text-success">
@@ -107,13 +107,13 @@ export function BugReportPanel() {
         <SectionTitle>{trx('<0/> Các loại lỗi thường gặp', { 0: <SearchIcon className="w-4 h-4 inline" /> })}</SectionTitle>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           {[
-            { icon: <CloseIcon className="w-4 h-4" />, type: 'Lỗi crash / treo app', tips: tr('Ghi thao tác cuối trước khi lỗi, chụp màn hình. Nếu app còn mở được: Cài đặt → Nhật ký → Xuất file.') },
-            { icon: <StarIcon className="w-4 h-4" />, type: 'Lỗi giao diện / hiển thị', tips: tr('Ảnh chụp hiện tại và mong đợi. Ghi giao diện Sáng / Tối, hệ điều hành, độ phân giải, cỡ chữ (nút ⋯ → Cỡ chữ).') },
-            { icon: <WifiIcon className="w-4 h-4" />, type: 'Lỗi kết nối / đồng bộ tài khoản', tips: tr('Ghi kênh (Zalo, Facebook, Telegram) và tài khoản bị lỗi, thời điểm, trạng thái trên Dashboard. Thử kết nối / đăng nhập lại, kiểm tra Proxy nếu có gắn.') },
-            { icon: <UsersIcon className="w-4 h-4" />, type: 'Lỗi kết nối nhân viên', tips: tr('Ghi LAN hay Internet, loại địa chỉ (tạm / cố định), trạng thái trên thanh tiêu đề máy nhân viên và mục Cài đặt → Nhân viên → Kết nối của máy Boss.') },
-            { icon: <LinkIcon className="w-4 h-4" />, type: 'Lỗi tích hợp bên thứ 3', tips: tr('Ghi rõ tích hợp nào (POS, vận chuyển, thanh toán…), thao tác, kết quả mong đợi và thực tế. Không dán API key vào issue.') },
-            { icon: <LightningIcon className="w-4 h-4" />, type: 'Lỗi Workflow không chạy', tips: tr('Chụp sơ đồ workflow, ghi trigger + action; mở "Lịch sử chạy" trong trình sửa workflow để xem bước bị lỗi.') },
-            { icon: <ActivityIcon className="w-4 h-4" />, type: 'Hiệu năng chậm / lag', tips: tr('Ghi quy mô dữ liệu (số tài khoản, hội thoại, nhóm), thao tác bị chậm, so sánh với phiên bản trước.') },
+            { icon: <CloseIcon className="w-4 h-4" />, type: tr('Lỗi crash / treo app'), tips: tr('Ghi thao tác cuối trước khi lỗi, chụp màn hình. Nếu app còn mở được: Cài đặt → Nhật ký → Xuất file.') },
+            { icon: <StarIcon className="w-4 h-4" />, type: tr('Lỗi giao diện / hiển thị'), tips: tr('Ảnh chụp hiện tại và mong đợi. Ghi giao diện Sáng / Tối, hệ điều hành, độ phân giải, cỡ chữ (nút ⋯ → Cỡ chữ).') },
+            { icon: <WifiIcon className="w-4 h-4" />, type: tr('Lỗi kết nối / đồng bộ tài khoản'), tips: tr('Ghi kênh (Zalo, Facebook, Telegram, WhatsApp, Instagram) và tài khoản bị lỗi, thời điểm, trạng thái trên Dashboard. Thử kết nối / đăng nhập lại, kiểm tra Proxy nếu có gắn.') },
+            { icon: <UsersIcon className="w-4 h-4" />, type: tr('Lỗi kết nối nhân viên'), tips: tr('Ghi LAN hay Internet, loại địa chỉ (tạm / cố định), trạng thái trên thanh tiêu đề máy nhân viên và mục Cài đặt → Nhân viên → Kết nối của máy Boss.') },
+            { icon: <LinkIcon className="w-4 h-4" />, type: tr('Lỗi tích hợp bên thứ 3'), tips: tr('Ghi rõ tích hợp nào (POS, vận chuyển, thanh toán…), thao tác, kết quả mong đợi và thực tế. Không dán API key vào issue.') },
+            { icon: <LightningIcon className="w-4 h-4" />, type: tr('Lỗi Workflow không chạy'), tips: tr('Chụp sơ đồ workflow, ghi trigger + action; mở "Lịch sử chạy" trong trình sửa workflow để xem bước bị lỗi.') },
+            { icon: <ActivityIcon className="w-4 h-4" />, type: tr('Hiệu năng chậm / lag'), tips: tr('Ghi quy mô dữ liệu (số tài khoản, hội thoại, nhóm), thao tác bị chậm, so sánh với phiên bản trước.') },
           ].map((item, i) => (
             <div key={i} className="bg-muted rounded-lg p-2.5 border border-input/30">
               <div className="flex items-center gap-1.5 mb-1">
@@ -132,7 +132,7 @@ export function BugReportPanel() {
           tr('Gửi issue chỉ ghi "app bị lỗi" mà không có mô tả chi tiết'),
           tr('Gửi nhiều issue trùng lặp — tìm trong danh sách Issues trước'),
           tr('Đính kèm thông tin nhạy cảm: mã OTP, mật khẩu, API key / token, cookie, số điện thoại hay tin nhắn của khách'),
-          tr('Dùng issue để hỏi cách sử dụng — đọc Cài đặt → Giới thiệu trước, hoặc hỏi qua nút ⋯ → Hỗ trợ trên thanh tiêu đề'),
+          tr('Dùng issue để hỏi cách sử dụng — đọc Cài đặt → Giới thiệu trước, hoặc hỏi qua nút ⋯ → Cộng đồng Telegram trên thanh tiêu đề'),
           tr('Gộp nhiều lỗi khác nhau vào một issue — mỗi issue một lỗi để dễ theo dõi và xác nhận khi đã sửa'),
           tr('Gộp đề xuất tính năng vào báo lỗi — tạo issue riêng cho đề xuất'),
         ]} />

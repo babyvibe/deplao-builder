@@ -9,12 +9,12 @@ CRM · Marketing · ERP · POS · Workflow · AI Assistant — all in one unifie
 
 [Website](https://deplaoapp.com/) · [Tiếng Việt](./README.vi.md)
 
-![Version](https://img.shields.io/badge/version-26.12.5-22c55e)
+![Version](https://img.shields.io/badge/version-26.12.6-22c55e)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Ubuntu-3b82f6)
 ![Electron](https://img.shields.io/badge/Electron-41-47848f?logo=electron&logoColor=white)
 ![React](https://img.shields.io/badge/React-18-61dafb?logo=react&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178c6?logo=typescript&logoColor=white)
-![Node.js](https://img.shields.io/badge/Node.js-18+-339933?logo=node.js&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-22+-339933?logo=node.js&logoColor=white)
 ![License](https://img.shields.io/badge/license-PolyForm%20Shield%201.0.0-f59e0b)
 ![Stars](https://img.shields.io/github/stars/babyvibe/deplao-builder?style=social)
 ![Forks](https://img.shields.io/github/forks/babyvibe/deplao-builder?style=social)
@@ -42,41 +42,41 @@ CRM · Marketing · ERP · POS · Workflow · AI Assistant — all in one unifie
 <tr>
 <td align="center" width="50%">
 
-<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-Setup-26.12.5.exe">
-<img src="https://img.shields.io/badge/Windows_10/11-v26.12.5-0078d4?style=for-the-badge&logo=windows&logoColor=white" alt="Download Windows" />
+<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-Setup-26.12.6.exe">
+<img src="https://img.shields.io/badge/Windows_10/11-v26.12.6-0078d4?style=for-the-badge&logo=windows&logoColor=white" alt="Download Windows" />
 </a>
 
-<big><strong>Deplao-Setup-26.12.5.exe</strong></big>
+<big><strong>Deplao-Setup-26.12.6.exe</strong></big>
 
 </td>
 <td align="center" width="50%">
 
-<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-26.12.5-arm64.dmg">
-<img src="https://img.shields.io/badge/macOS_M1+-v26.12.5-000000?style=for-the-badge&logo=apple&logoColor=white" alt="Download macOS Apple Silicon" />
+<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-26.12.6-arm64.dmg">
+<img src="https://img.shields.io/badge/macOS_M1+-v26.12.6-000000?style=for-the-badge&logo=apple&logoColor=white" alt="Download macOS Apple Silicon" />
 </a>
 
-<big><strong>Deplao-26.12.5-arm64.dmg</strong></big>
+<big><strong>Deplao-26.12.6-arm64.dmg</strong></big>
 
 </td>
 </tr>
 <tr>
 <td align="center" width="50%">
 
-<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-26.12.5.AppImage">
-<img src="https://img.shields.io/badge/Ubuntu_Linux-v26.12.5-e95420?style=for-the-badge&logo=ubuntu&logoColor=white" alt="Download Ubuntu" />
+<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-26.12.6.AppImage">
+<img src="https://img.shields.io/badge/Ubuntu_Linux-v26.12.6-e95420?style=for-the-badge&logo=ubuntu&logoColor=white" alt="Download Ubuntu" />
 </a>
 
-<big><strong>Deplao-26.12.5.AppImage</strong></big><br>
+<big><strong>Deplao-26.12.6.AppImage</strong></big><br>
 <big>works on any distro - <code>chmod +x</code> & run</big>
 
 </td>
 <td align="center" width="50%">
 
-<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-26.12.5.dmg">
-<img src="https://img.shields.io/badge/macOS_Intel-v26.12.5-555555?style=for-the-badge&logo=apple&logoColor=white" alt="Download macOS Intel" />
+<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-26.12.6.dmg">
+<img src="https://img.shields.io/badge/macOS_Intel-v26.12.6-555555?style=for-the-badge&logo=apple&logoColor=white" alt="Download macOS Intel" />
 </a>
 
-<big><strong>Deplao-26.12.5.dmg</strong></big>
+<big><strong>Deplao-26.12.6.dmg</strong></big>
 
 </td>
 </tr>
@@ -155,13 +155,13 @@ At a glance, Deplao is:
 
 - **Multi-account Zalo, Facebook Messenger, WhatsApp, Instagram, Telegram Bot, Telegram User** - unlimited accounts, fast switching
 - **Unified inbox** - merged mode consolidates conversations from multiple accounts into one view
-- **Old message sync** - pull Zalo chat history from your phone into the app by time range; sync Facebook Messenger history by time range
+- **Old message sync** - by time range: pull Zalo and WhatsApp chat history from your phone, and Messenger, Instagram and personal Telegram history from the server
 - **CRM & Campaign** - contacts, labels, internal notes, re-engagement; campaigns for friends and customers who have messaged you, with a chat-style content preview and realtime stats
 - **Workflow automation** - drag-and-drop Trigger → Node → Action or chat with the AI copilot to build flows, test them in Simulation mode, run 24/7 with no code
 - **AI Assistant** - reply suggestions, in-chat AI Q&A, message classification and 24/7 auto-replies
 - **External integrations** - POS, shipping, payments, Google Sheets, Telegram, Email, HTTP Request... usable in chat or workflows
-- **Apps & Public API** - ~300 APIs, webhooks, realtime events and your own apps running inside Deplao
-- **AI Agent Connections (MCP)** - connect AI agents (Claude, ChatGPT, Cursor, VS Code, Gemini CLI, n8n...) to read chats, draft or send replies, look up customers, build workflows, draft campaigns and make reports in Deplao; off by default, each agent with its own permissions
+- **Apps & Public API** - 300+ APIs, webhooks, realtime events and your own apps running inside Deplao
+- **AI Agent Connections (MCP)** - connect AI agents (Claude, ChatGPT, Cursor, VS Code, Gemini CLI, n8n...) to read chats, draft or send replies, look up customers, prices and orders, build workflows, draft campaigns and make reports in Deplao; off by default, each agent with its own permissions
 - **Internet & Cloud** - a fixed Internet address through your own Cloudflare; media plus encrypted DB backup + sync on Cloudflare R2 or Google Drive (Google One), with usage and estimated cost; restore to a new machine
 - **Reports & analytics** - track messages, contacts, labels, employees, campaigns, workflows, AI
 - **Internal ERP** - tasks, calendars, notes and team coordination within the same system
@@ -191,10 +191,11 @@ Deplao is a great fit for:
 - Visual account management dashboard; re-login Facebook Messenger, WhatsApp and Instagram in place when the session expires
 - Merge multiple accounts into one unified inbox
 - Accent-insensitive search by name, nickname, phone number
-- Quick filters: unread, labels (Local / Zalo) and channel
+- Quick filters: unread, unanswered, personal or group, mentions, notes, appointments, labels (Local / Zalo) and channel
+- Sent, delivered and read marks right in the conversation list (Telegram, Facebook Messenger, WhatsApp, Instagram)
 - Quick actions: create groups, join a group by link, add friends, add appointments and notes
-- Mark many conversations as read at once by the time of the last message (runs in the background), synced to Zalo, Telegram, Facebook Messenger, WhatsApp
-- Sync old Zalo messages from your phone by time range; sync Facebook Messenger history per account and time range
+- Mark many conversations as read at once by the time of the last message (runs in the background), synced to Zalo, Telegram, Facebook Messenger, WhatsApp, Instagram
+- Sync old Zalo and WhatsApp messages from your phone; sync Messenger, Instagram and personal Telegram history per account and time range
 - Assign a dedicated proxy per account
 
 ### 2) Full-featured chat
@@ -205,7 +206,8 @@ Deplao is a great fit for:
 - Quick messages: save message templates and trigger them by keyword
 - Unlimited pinned messages, Starred messages, Zalo My Documents, media and file management
 - Correct forwarding for every Zalo message type, date markers while scrolling, photo gallery
-- Telegram: create groups / channels, group / channel management, contacts, call log, Sticker · GIF panel synced with your account
+- Telegram: create groups / channels and manage them (member permissions, admin rights, invite links, join requests, admin log), contacts, call log, Sticker · GIF panel synced with your account
+- Telegram Bot: edit the command menu customers tap, employees reply through the bot
 - WhatsApp: polls, locations, contact cards, view-once media, disappearing messages, edit and unsend, groups, communities and channels, voice messages with waveform
 - Instagram: shared posts, reels and stories, view-once media, voice messages, message requests (accept, delete or block), group chats, edit and unsend
 
@@ -249,7 +251,7 @@ Deplao is a great fit for:
 - Multi-platform AI support: OpenAI, Claude, Gemini, DeepSeek, Grok, … and local AI gateways like 9Router, OpenRouter, etc.
 
 ### 8) Apps, Public API & Webhook
-- Public API v1 with ~300 operations, API keys scoped by permission / account / IP / expiry, request log
+- Public API v1 with more than 300 operations, API keys scoped by permission / account / IP / expiry, request log
 - Realtime events and signed outgoing webhooks, a docs page + OpenAPI
 - Install or write your own apps that run inside Deplao, with an SDK and CLI (see [Public API](#public-api))
 
@@ -257,8 +259,9 @@ Deplao is a great fit for:
 
 ### 9) AI Agent Connections (MCP)
 - Open **Tools → AI Agent Connections (MCP)** with four tabs: **Connect**, **Logs**, **Settings** and **Introduction** (Introduction shows real use cases)
-- Supported agents: Claude Desktop, Claude Code, ChatGPT (app and Codex CLI), Cursor, VS Code (GitHub Copilot), Gemini CLI, Windsurf, Cline, Zed, LM Studio, n8n and JetBrains; Deplao fills in the agent's own config file for you where it can, otherwise shows the config to copy
+- Supported agents: Claude Desktop, Claude Code, ChatGPT (app and Codex CLI), Cursor, VS Code (GitHub Copilot), Gemini CLI, Antigravity, Windsurf, Cline, Zed, LM Studio, n8n and JetBrains; Deplao fills in the agent's own config file for you where it can, otherwise shows the config to copy
 - What an agent can do: read, search and summarize chats and group chats on every channel and account; draft replies into the reply box or send them; reactions, mark as read and labels; look up customers and add notes; create tasks and calendar appointments
+- Sales lookups, view only: prices, stock and a customer's orders in Nhanh.vn, KiotViet, Haravan, Sapo and Pancake POS, payments received in Casso and SePay; agents also open the PDF, Word and Excel files customers send
 - Automation, campaigns and reports: build workflows and run the ones you made; draft campaigns where each customer can get their own message (for example from your spreadsheet); make reports such as message counts, how fast each employee replies, Ship Nhanh delivery orders and cash on delivery
 - Control and safety: off by default and only on this machine (other machines on your network are opt-in); one token and one set of permissions per agent, revoked in one tap
 - Send modes: **Draft**, **Ask before sending** (an approval card for each message or workflow run) or **Send now**; workflows an agent creates stay switched off and its campaigns stay drafts until you check and start them; a log of every call that never stores message text; in an employee workspace the agent never gets more than that employee's permissions
@@ -322,7 +325,7 @@ Deplao is built on the following core technologies:
 ### Requirements
 
 - Windows 10/11, macOS (Apple Silicon / Intel), or Ubuntu 20.04+
-- Node.js 18+ recommended
+- Node.js 22.12 or newer
 - npm 9+
 
 ### Install dependencies
@@ -362,19 +365,19 @@ flowchart LR
         E("electron/\n*.ts")
         S("services/\n*.ts")
         R("src/ui/\n*.tsx")
-        G("bridge-e2ee/\nGo")
+        G("bridge-*/\nGo")
     end
 
     subgraph COMPILE["Compile"]
         TSC("tsc\ntsconfig.electron")
         VITE("vite build\n+ Tailwind CSS")
-        GO("go build\nfbchat-v2 bridge")
+        GO("go build\nMessenger · WhatsApp\nInstagram bridges")
     end
 
     subgraph OUT["Output"]
         DE("dist-electron/\nmain · services · ipc")
         D("dist/\nindex.html · assets")
-        B("bridge-e2ee/build/\nfbchat bridge")
+        B("bridge-*/build/\nbridge binaries")
     end
 
     subgraph PKG["Package"]
@@ -399,9 +402,10 @@ mindmap
   root((Deplao))
     Main Process
       IPC Handlers
-        login · zalo · fb · telegram
+        login · zalo · facebook · telegram
+        whatsapp · instagram
         crm · workflow · erp
-        api · plugins · cloudflare
+        api · mcp · plugins · cloudflare
       Services
         DatabaseService
         WorkspaceManager
@@ -429,10 +433,14 @@ mindmap
       fbchat-v2 · Facebook Messenger
       GramJS · Telegram User
       Bot API · Telegram Bot
+      whatsmeow · WhatsApp
+      instameow · Instagram
     External APIs
       OpenAI · Claude · Gemini
       Google Sheets
-      KiotViet · Haravan · Sapo
+      Nhanh.vn · KiotViet · Haravan
+      Sapo · Pancake POS
+      Casso · SePay
       Ship Nhanh
       Cloudflare Tunnel · R2
       Google Drive
@@ -445,7 +453,7 @@ mindmap
 ```mermaid
 flowchart TB
     subgraph BOSS["BOSS Machine - Local Workspace"]
-        BZ("Zalo / FB / Telegram\nAccounts")
+        BZ("Zalo · Messenger · WhatsApp\nInstagram · Telegram accounts")
         BSV("Services\nCRM · ERP · AI · Workflow · Library")
         BSD[("SQLite DB\n+ Media Files")]
         BRL("Relay Server\nHTTP REST + Socket.IO :9900")
@@ -484,7 +492,7 @@ flowchart TB
     EA --> MC
 ```
 
-> Employees fetch data through the **REST API** (HTTP fetch → Boss) instead of syncing the whole DB. DataAccessor routes automatically: standalone/boss → direct IPC, employee → RestQueryService → Boss. Socket.IO carries realtime events, with automatic reconnects and missed-event catch-up. Media is cached locally with a workspace → Boss → CDN cascade. An employee's Facebook Messenger / Telegram actions run through the Boss machine. Remote employees connect through a fixed Internet address (Cloudflare Tunnel) or ngrok.
+> Employees fetch data through the **REST API** (HTTP fetch → Boss) instead of syncing the whole DB. DataAccessor routes automatically: standalone/boss → direct IPC, employee → RestQueryService → Boss. Socket.IO carries realtime events, with automatic reconnects and missed-event catch-up. Media is cached locally with a workspace → Boss → CDN cascade. Everything an employee does on a chat account runs through the Boss machine, on every channel. Remote employees connect through a fixed Internet address (Cloudflare Tunnel) or ngrok.
 
 ---
 
@@ -497,12 +505,14 @@ flowchart LR
         ZN("Zalo #N\nzca-js")
         FB("Facebook Messenger\nfbchat-v2 bridge")
         TG("Telegram\nUser · Bot")
+        WH("WhatsApp\nwhatsmeow bridge")
+        IG("Instagram\ninstameow bridge")
     end
 
     subgraph STORE["Local Storage"]
         DB[("SQLite\ndeplao-tool.db\nmessages · contacts\ncrm · workflow · erp")]
         MED("FileStorage\n~/media/\nphotos · videos · files")
-        ES("electron-store\ncookies · tokens\nsettings")
+        ES("electron-store\n+ encrypted session files\ncookies · tokens · settings")
     end
 
     subgraph WS["Workspace Manager"]
@@ -516,9 +526,9 @@ flowchart LR
         R2B("DB backups\nencrypted on device")
     end
 
-    Z1 & ZN & FB & TG -->|"messages · contacts"| DB
-    Z1 & ZN & FB & TG -->|"photos · videos · files"| MED
-    ES -->|"cookie session"| Z1 & ZN & FB & TG
+    Z1 & ZN & FB & TG & WH & IG -->|"messages · contacts"| DB
+    Z1 & ZN & FB & TG & WH & IG -->|"photos · videos · files"| MED
+    ES -->|"login sessions"| Z1 & ZN & FB & TG & WH & IG
     DB & ES <-->|"path resolve\nswitch workspace"| WS
     WA & WB & WC -.-|"each WS = own DB"| DB
     MED -.->|"background upload"| R2M
@@ -534,7 +544,7 @@ flowchart LR
 
 ## 🌐 Public API & Extension Apps
 
-Deplao ships a **Public API v1** with ~300 operations (accounts, Zalo / Facebook Messenger / WhatsApp / Instagram / Telegram chat, groups, labels, contacts, CRM, workflows, integrations, ERP, AI, reports, media, employees) to connect your website, n8n, sales software or your own systems. The API runs **on the machine where Deplao is installed** (default port `9900`) and is **off by default** until you enable it. Every call goes through the app's normal flow: a message sent via the API shows up in the chat window, is saved to the DB and triggers workflows just like one you send yourself.
+Deplao ships a **Public API v1** with more than 300 operations (accounts, Zalo / Facebook Messenger / WhatsApp / Instagram / Telegram chat, groups, labels, contacts, CRM, workflows, integrations, ERP, AI, reports, media, employees) to connect your website, n8n, sales software or your own systems. The API runs **on the machine where Deplao is installed** (default port `9900`) and is **off by default** until you enable it. Every call goes through the app's normal flow: a message sent via the API shows up in the chat window, is saved to the DB and triggers workflows just like one you send yourself.
 
 ### Quick start
 

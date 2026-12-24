@@ -35,7 +35,7 @@ import {
 } from '@/lib/analytics/mergeAnalytics';
 import { engagementNotes, engagementPercents, formatRate } from '@/lib/analytics/engagementView';
 import type { OutreachStats } from '../../../shared/analytics/messageEngagement';
-import { tr, appLocale } from '../../../shared/i18n';
+import { tr, trc, appLocale } from '../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { rem, scalePx, useUiScale } from '@/lib/app/uiScale';
 
@@ -261,10 +261,10 @@ function HeatmapGrid({ data }: { data: HeatmapPoint[] }) {
 type TabId = AnalyticsTabId;
 const TABS: { id: TabId; icon: React.ReactNode; label: string }[] = [
   { id: 'overview', icon: <ChartIcon className="w-4 h-4" />, label: tr('Tổng quan') },
-  { id: 'messages', icon: <ChatIcon className="w-4 h-4" />, label: tr('Tin nhắn') },
+  { id: 'messages', icon: <ChatIcon className="w-4 h-4" />, label: trc('tên mục', 'Tin nhắn') },
   { id: 'contacts', icon: <UsersIcon className="w-4 h-4" />, label: tr('Liên hệ') },
-  { id: 'labels', icon: <TagIcon className="w-4 h-4" />, label: tr('Nhãn') },
-  { id: 'employees', icon: <UserIcon className="w-4 h-4" />, label: tr('Nhân viên') },
+  { id: 'labels', icon: <TagIcon className="w-4 h-4" />, label: trc('tên mục', 'Nhãn') },
+  { id: 'employees', icon: <UserIcon className="w-4 h-4" />, label: trc('tên mục', 'Nhân viên') },
   { id: 'campaigns', icon: <CampaignIcon className="w-4 h-4" />, label: tr('Chiến dịch') },
   { id: 'workflow', icon: <LightningIcon className="w-4 h-4" />, label: 'Workflow' },
   { id: 'ai', icon: <BotIcon className="w-4 h-4" />, label: 'AI' },
@@ -309,7 +309,7 @@ const GUIDE_CONTENT: Record<TabId, { title: string; sections: Array<{ heading: s
       { heading: tr('KPI'), content: tr('Tổng liên hệ, Bạn bè, Nhóm và Đã gắn tag (kèm số chưa gắn). Đây là tổng hiện có, không đổi theo khoảng thời gian. Khi chọn nhiều tài khoản, mỗi tài khoản được đếm riêng: một người là liên hệ của 2 tài khoản được tính 2 lần.') },
       { heading: tr('Tăng trưởng liên hệ'), content: tr('Số hội thoại 1-1 theo ngày: mỗi hội thoại được tính một lần, vào ngày có tin nhắn đầu tiên trong khoảng thời gian đang chọn.') },
       { heading: tr('Phân loại liên hệ'), content: tr('Biểu đồ tròn chia liên hệ thành Bạn bè, Người lạ và Nhóm.') },
-      { heading: tr('Lời mời kết bạn'), content: tr('Số lời mời kết bạn Đã gửi và Đã nhận trong khoảng thời gian, kèm biểu đồ theo ngày (tối đa 14 ngày gần nhất có lời mời).') },
+      { heading: trc('tên mục', 'Lời mời kết bạn'), content: tr('Số lời mời kết bạn Đã gửi và Đã nhận trong khoảng thời gian, kèm biểu đồ theo ngày (tối đa 14 ngày gần nhất có lời mời).') },
     ],
   },
   labels: {
@@ -562,7 +562,7 @@ export default function AnalyticsPage() {
   if (accounts.length === 0) {
     return (
       <div className="flex-1 flex items-center justify-center text-muted-foreground text-sm">
-        {tr('Chưa có tài khoản nào. Hãy thêm tài khoản Zalo trước.')}
+        {tr('Chưa có tài khoản nào. Thêm tài khoản ở Dashboard để xem báo cáo.')}
       </div>
     );
   }
@@ -591,7 +591,7 @@ export default function AnalyticsPage() {
           onValueChange={setPeriod}
           items={(['today', 'yesterday', '7d', '30d', '90d', 'custom'] as TimePeriod[]).map(p => ({
             value: p,
-            label: p === 'today' ? tr('Hôm nay') : p === 'yesterday' ? tr('Hôm qua') : p === '7d' ? tr('7 ngày') : p === '30d' ? tr('30 ngày') : p === '90d' ? tr('90 ngày') : tr('Tuỳ chọn'),
+            label: p === 'today' ? tr('Hôm nay') : p === 'yesterday' ? tr('Hôm qua') : p === '7d' ? tr('7 ngày') : p === '30d' ? tr('30 ngày') : p === '90d' ? tr('90 ngày') : trc('khoảng ngày tự chọn', 'Tuỳ chọn'),
           }))}
         />
 
@@ -602,7 +602,7 @@ export default function AnalyticsPage() {
             aria-label={tr('Loại hội thoại')}
             value={contactType}
             onValueChange={setContactType}
-            items={([['all', tr('Tất cả')], ['user', tr('Cá nhân')], ['group', tr('Nhóm')]] as [ContactType, string][]).map(([ct, label]) => ({ value: ct, label }))}
+            items={([['all', tr('Tất cả')], ['user', tr('Cá nhân')], ['group', trc('tên mục', 'Nhóm')]] as [ContactType, string][]).map(([ct, label]) => ({ value: ct, label }))}
           />
         </div>
 
@@ -740,7 +740,7 @@ function OverviewTab({ loading, overview, todayTrend, friendReqs, workflowData, 
           sub={tr('{{totalSent}} gửi · {{totalReceived}} nhận', { totalSent: overview.totalSent, totalReceived: overview.totalReceived })} color="purple" />
         <KPICard icon={<UsersIcon className="w-4 h-4" />} label={tr('Liên hệ')} value={overview.totalContacts}
           sub={tr('{{totalFriends}} bạn bè', { totalFriends: overview.totalFriends })} color="green" />
-        <KPICard icon={<UsersIcon className="w-4 h-4" />} label={tr('Nhóm')} value={overview.totalGroups} color="cyan" />
+        <KPICard icon={<UsersIcon className="w-4 h-4" />} label={trc('tên mục', 'Nhóm')} value={overview.totalGroups} color="cyan" />
         <KPICard icon={<CampaignIcon className="w-4 h-4" />} label={tr('Chiến dịch')} value={overview.totalCampaigns}
           sub={overview.activeCampaigns > 0 ? tr('{{activeCampaigns}} đang chạy', { activeCampaigns: overview.activeCampaigns }) : tr('Không có đang chạy')}
           color={overview.activeCampaigns > 0 ? 'green' : 'yellow'} />
@@ -873,7 +873,7 @@ function AccountBreakdown({ rows, accountsById, periodLabel }: {
               <th className="text-right py-2 px-2 font-medium">{tr('Hôm nay')}</th>
               <th className="text-right py-2 px-2 font-medium">{tr('Liên hệ')}</th>
               <th className="text-right py-2 px-2 font-medium">{tr('Bạn bè')}</th>
-              <th className="text-right py-2 px-2 font-medium">{tr('Nhóm')}</th>
+              <th className="text-right py-2 px-2 font-medium">{trc('tên mục', 'Nhóm')}</th>
               <th className="text-left py-2 px-2 font-medium w-36">{tr('Tỷ trọng tin nhắn')}</th>
             </tr>
           </thead>
@@ -1247,7 +1247,7 @@ function ContactsTab({ loading, overview, segmentation, pieData, tagPieData, con
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <KPICard icon={<UsersIcon className="w-4 h-4" />} label={tr('Tổng liên hệ')} value={overview.totalContacts} color="green" />
           <KPICard icon={<UserCheckIcon className="w-4 h-4" />} label={tr('Bạn bè')} value={overview.totalFriends} color="blue" />
-          <KPICard icon={<UsersIcon className="w-4 h-4" />} label={tr('Nhóm')} value={overview.totalGroups} color="cyan" />
+          <KPICard icon={<UsersIcon className="w-4 h-4" />} label={trc('tên mục', 'Nhóm')} value={overview.totalGroups} color="cyan" />
           <KPICard icon={<TagIcon className="w-4 h-4" />} label={tr('Đã gắn tag')} value={segmentation?.tagged ?? 0}
             sub={segmentation ? tr('{{untagged}} chưa gắn', { untagged: segmentation.untagged }) : ''} color="purple" />
         </div>

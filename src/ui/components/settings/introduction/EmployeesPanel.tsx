@@ -1,12 +1,12 @@
 import React from 'react';
 import { BotIcon, ChartIcon, ChatIcon, ClipboardListIcon, CrownIcon, FolderIcon, GlobeIcon, HomeIcon, LightningIcon, LinkIcon, LockIcon, RefreshIcon, SettingsIcon, SmartphoneIcon, TrendingUpIcon, UsersIcon } from '@/components/common/icons';
 import { Badge, BulletList, Card, Paragraph, SectionTitle, StepList } from './introUi';
-import { tr } from '../../../../shared/i18n';
+import { tr, trc } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 
 /** The items in the "Quyền dùng" (Usage permissions) row (Settings → Employees, under each employee's name; same names as EMPLOYEE_MODULES). */
 const MODULES = [
-  { icon: <ChatIcon className="w-4 h-4" />, mod: tr('Tin nhắn'), desc: tr('Đọc, trả lời tin') },
+  { icon: <ChatIcon className="w-4 h-4" />, mod: trc('tên mục', 'Tin nhắn'), desc: tr('Đọc, trả lời tin') },
   { icon: <UsersIcon className="w-4 h-4" />, mod: tr('Bạn bè'), desc: tr('Danh bạ, lời mời kết bạn') },
   { icon: <ChartIcon className="w-4 h-4" />, mod: tr('Khách hàng'), desc: tr('CRM, nhãn, chiến dịch') },
   { icon: <ClipboardListIcon className="w-4 h-4" />, mod: tr('Công việc'), desc: tr('Việc, lịch, ghi chú') },
@@ -56,6 +56,8 @@ export function EmployeesPanel() {
           tr('<strong class="text-foreground">Realtime hai chiều:</strong> tin mới, tin sửa, thu hồi / xoá và cảm xúc hiện ngay trên cả máy Boss lẫn máy nhân viên.'),
           tr('<strong class="text-foreground">Ảnh lấy từ máy Boss:</strong> ảnh Zalo máy Boss chưa lưu (tin đồng bộ lịch sử, Boss tắt máy lúc nhận) thì Boss tự tải về khi nhân viên mở xem, link Zalo hết hạn vẫn còn ảnh.'),
           tr('<strong class="text-foreground">Zalo, Facebook, WhatsApp, Instagram, Telegram đều chạy qua máy Boss:</strong> nhân viên gửi tin, thả cảm xúc, thao tác nhóm… như bình thường; thêm, đăng nhập lại hay xoá tài khoản chỉ làm trên máy Boss.'),
+          tr('<strong class="text-foreground">Trả lời khách qua bot Telegram:</strong> nhân viên được giao tài khoản bot gửi được chữ, ảnh, album, video, tệp, ghi âm, sticker, bình chọn; trả lời trích dẫn, sửa, xoá, ghim, thả cảm xúc, chuyển tiếp. Thêm, bật, tắt bot và Menu của bot chỉ làm trên máy Boss. Hai máy nên dùng cùng phiên bản Deplao.'),
+          tr('<strong class="text-foreground">Gọi Zalo:</strong> nhân viên có quyền Tin nhắn và được giao tài khoản thì gọi đi được từ máy mình. Muốn nhân viên nhận cuộc gọi đến, Boss vào Cài đặt → Cuộc gọi → <em>Gửi cuộc gọi đến cho nhân viên</em> và chọn Tất cả nhân viên hoặc Chỉ nhân viên được chọn (mặc định Không gửi).'),
           tr('<strong class="text-foreground">Biết ai đã trả lời:</strong> tin do nhân viên gửi có ảnh đại diện nhỏ của nhân viên bên cạnh (rê chuột để xem "Gửi bởi: …").'),
         ]} />
       </Card>
@@ -77,7 +79,7 @@ export function EmployeesPanel() {
           },
           {
             title: tr('Nhân viên đăng nhập'),
-            desc: tr('Trên máy nhân viên: Dashboard → <strong class="text-foreground">Đăng nhập dành cho nhân viên</strong> (khi máy chưa có tài khoản nào), hoặc <strong class="text-foreground">Cài đặt → Workspace → Thêm workspace</strong> → loại "Remote (Nhân viên)". Nhập địa chỉ Boss (IP + Port, hoặc địa chỉ Internet), tên đăng nhập, mật khẩu → Đăng nhập.'),
+            desc: tr('Trên máy nhân viên: Dashboard → <strong class="text-foreground">Đăng nhập dành cho nhân viên</strong> (khi máy chưa có tài khoản nào), hoặc <strong class="text-foreground">Cài đặt → Workspace → Thêm workspace</strong> → loại "Kết nối máy chủ". Nhập địa chỉ máy chủ và cổng (hoặc địa chỉ Internet), tên đăng nhập, mật khẩu Boss gửi.'),
           },
           {
             title: tr('Bắt đầu làm việc'),
@@ -95,12 +97,12 @@ export function EmployeesPanel() {
           {[
             {
               icon: <HomeIcon className="w-4 h-4" />,
-              mode: 'LAN — cùng mạng nội bộ',
+              mode: tr('LAN: cùng mạng nội bộ'),
               desc: tr('Nhanh, ổn định, không đi qua Internet. Nhân viên nhập IP:cổng của máy Boss. Nên đặt IP tĩnh cho máy Boss để địa chỉ không đổi sau mỗi lần khởi động lại.'),
             },
             {
               icon: <GlobeIcon className="w-4 h-4" />,
-              mode: 'Internet — làm việc từ xa',
+              mode: tr('Internet: làm việc từ xa'),
               desc: tr('Không cần mở cổng router, IP tĩnh hay VPS. Địa chỉ chỉ được tạo và bật / tắt ở Cài đặt → Internet & Cloud → Địa chỉ Internet; trang Nhân viên chỉ hiển thị lại.'),
             },
           ].map((m, i) => (
@@ -149,7 +151,7 @@ export function EmployeesPanel() {
           tr('<strong class="text-foreground">Đổi quyền hoặc tài khoản được giao:</strong> áp dụng ngay trên máy nhân viên đang online; trang không còn quyền sẽ tự chuyển về Dashboard.'),
           tr('<strong class="text-foreground">Khoá, xoá, đổi mật khẩu hoặc "Đăng xuất khỏi máy nhân viên"</strong> (nút ⋯) → phiên đăng nhập bị thu hồi ngay, nhân viên đang online bị ngắt kèm lý do.'),
           tr('<strong class="text-foreground">Đăng xuất tất cả nhân viên</strong> (mục Bảo mật cuối trang): dùng khi nghi lộ tài khoản, mọi máy nhân viên kể cả đang offline phải đăng nhập lại.'),
-          tr('<strong class="text-foreground">Giả lập nhân viên:</strong> nút ⋯ → "Giả lập nhân viên này" cho Boss thấy đúng giao diện của người đó (thanh tiêu đề hiện "Đang giả lập: …"); bấm Thoát giả lập để quay lại.'),
+          tr('<strong class="text-foreground">Giả lập nhân viên:</strong> nút ⋯ → "Giả lập nhân viên này" cho Boss thấy đúng giao diện của người đó, kèm dải vàng "Đang giả lập: …" ngay dưới thanh tiêu đề; bấm Thoát giả lập ở dải đó để quay lại.'),
         ]} />
       </Card>
 
@@ -172,10 +174,10 @@ export function EmployeesPanel() {
           {tr('Mỗi workspace có cơ sở dữ liệu, thư mục ảnh / file, tài khoản và cài đặt riêng — dùng để tách từng cửa hàng, công ty, hoặc vừa làm Boss vừa đăng nhập làm nhân viên ở nơi khác trên cùng một máy. Tối đa 5 workspace.')}
         </Paragraph>
         <BulletList items={[
-          tr('<strong class="text-foreground">Local (Boss / Standalone):</strong> chạy trực tiếp trên máy này, đăng nhập tài khoản và có thể bật kết nối cho nhân viên.'),
-          tr('<strong class="text-foreground">Remote (Nhân viên):</strong> nối tới máy Boss bằng địa chỉ + tài khoản nhân viên, có tuỳ chọn "Tự động kết nối khi mở app".'),
-          tr('Quản lý ở <strong class="text-foreground">Cài đặt → Workspace</strong>: Thêm workspace, Chuyển, Chỉnh sửa, Xoá. Từ 2 workspace trở lên, thanh tiêu đề có nút chọn workspace để chuyển nhanh, kèm số tin chưa đọc ở workspace khác.'),
-          tr('Xoá workspace Local là <strong class="text-foreground">xoá vĩnh viễn</strong> dữ liệu của nó; xoá workspace Remote chỉ ngắt kết nối tới Boss. Workspace mặc định không xoá được.'),
+          tr('<strong class="text-foreground">Trên máy này:</strong> đăng nhập tài khoản chat ngay trên máy này (chủ shop, dùng một mình), bật được kết nối cho nhân viên.'),
+          tr('<strong class="text-foreground">Kết nối máy chủ:</strong> máy nhân viên nối tới máy Boss bằng địa chỉ máy chủ và tài khoản được cấp, có tuỳ chọn "Tự kết nối khi mở app".'),
+          tr('Quản lý ở <strong class="text-foreground">Cài đặt → Workspace</strong>: Thêm workspace, Chuyển sang, Sửa, Xoá. Từ 2 workspace trở lên, thanh tiêu đề có nút chọn workspace để chuyển nhanh, kèm số tin chưa đọc ở workspace khác.'),
+          tr('Xoá workspace "Trên máy này" là <strong class="text-foreground">xoá vĩnh viễn</strong> dữ liệu của nó; xoá workspace "Kết nối máy chủ" chỉ ngắt kết nối tới Boss. Workspace mặc định không xoá được.'),
           tr('Chuyển dữ liệu sang ổ khác (D:, E:…): <strong class="text-foreground">Cài đặt → Lưu trữ → Chọn thư mục khác</strong> — dữ liệu được sao chép sang và áp dụng ngay. Máy nhân viên chỉ có bộ nhớ đệm nên không cần chuyển.'),
         ]} />
       </Card>

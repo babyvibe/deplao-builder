@@ -6,7 +6,7 @@ import React from 'react';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import { displayReactionEmoji } from '../../messages/reactions/ReactionComponents';
-import { formatBubbleTime, formatFullDateTime } from '../../messages/MessageTime';
+import { AgentMark, formatBubbleTime, formatFullDateTime } from '../../messages/MessageTime';
 import { formatTelegramPostCount } from './telegramPostLayout';
 import { tr, appLocale } from '../../../../../shared/i18n';
 
@@ -45,7 +45,7 @@ export function TelegramPostReactions({ counts, myEmoji, onToggle }: {
   );
 }
 
-/** Post footer like Telegram: author, 👁 views, "đã sửa" (edited), time, aligned right. */
+/** Post footer like Telegram: author, 👁 views, "đã sửa" (edited), time, aligned right ("AI gửi" before the time when an AI agent sent it). */
 export function TelegramPostFooter({ postAuthor, views, edited, timestamp }: {
   postAuthor?: string;
   views: number;
@@ -65,6 +65,7 @@ export function TelegramPostFooter({ postAuthor, views, edited, timestamp }: {
         </span>
       )}
       {edited && <span className="shrink-0">{tr('đã sửa')}</span>}
+      <AgentMark />
       <span className="shrink-0 cursor-default" title={formatFullDateTime(timestamp)}>{formatBubbleTime(timestamp)}</span>
     </div>
   );

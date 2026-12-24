@@ -19,7 +19,7 @@ import { CheckIcon, GiftIcon, MarsIcon, VenusIcon } from '@/components/common/ic
 import type { Channel } from '../../../../configs/channels/channelConfig';
 import { waPhoneDigits } from '../../../../shared/crm/campaignPhones';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
-import { tr, appLocale } from '../../../../shared/i18n';
+import { tr, trc, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { DateInput, Select, Input } from '@/components/ui';
 
@@ -468,7 +468,7 @@ export default function CRMContactDetailPanel({ contact, channel = CHANNEL.ZALO,
                   )}
                 </>}
 
-                <p className="text-xs text-muted-foreground font-medium">{tr('Ghi chú')}</p>
+                <p className="text-xs text-muted-foreground font-medium">{trc('tên mục', 'Ghi chú')}</p>
 
                 {/* Tab switcher: only shown for groups */}
                 {isZalo && isGroup && (

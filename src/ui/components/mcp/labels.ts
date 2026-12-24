@@ -45,6 +45,7 @@ export function toolsetLabel(id: McpToolsetId): string {
   switch (id) {
     case 'chat': return tr('Chat');
     case 'contacts': return tr('Khách hàng');
+    case 'shop': return tr('Bán hàng');
     case 'erp': return tr('Công việc và lịch');
     case 'workflow': return tr('Workflow');
     case 'reports': return tr('Báo cáo');
@@ -67,7 +68,7 @@ export interface McpWriteSwitch {
   description: string;
 }
 
-/** Keys of the write switches under a toolset, in the order the form lists them (reports has none). */
+/** Keys of the write switches under a toolset, in the order the form lists them (shop and reports have none). */
 export function toolsetWriteKeys(id: McpToolsetId): (keyof McpWritePermissions)[] {
   return (Object.keys(WRITE_SWITCH_TOOLSET) as (keyof McpWritePermissions)[]).filter((key) => WRITE_SWITCH_TOOLSET[key] === id);
 }
@@ -115,7 +116,7 @@ const TOOL_LABELS: Record<string, () => string> = {
   search_messages: () => tr('Tìm tin nhắn'),
   get_attachment: () => tr('Xem tệp đính kèm'),
   list_labels: () => tr('Xem nhãn'),
-  list_quick_replies: () => tr('Xem tin nhắn nhanh'),
+  list_quick_replies: () => tr('Xem tin nhắn nhanh và thư viện'),
   draft_reply: () => tr('Soạn nháp trả lời'),
   send_message: () => tr('Gửi tin nhắn'),
   get_send_status: () => tr('Xem trạng thái gửi'),
@@ -125,6 +126,7 @@ const TOOL_LABELS: Record<string, () => string> = {
   search_contacts: () => tr('Tìm khách hàng'),
   get_contact: () => tr('Xem hồ sơ khách'),
   add_contact_note: () => tr('Thêm ghi chú khách'),
+  shop_lookup: () => tr('Tra cứu thông tin shop'),
   list_tasks: () => tr('Xem công việc'),
   get_task: () => tr('Xem chi tiết công việc'),
   create_task: () => tr('Tạo công việc'),

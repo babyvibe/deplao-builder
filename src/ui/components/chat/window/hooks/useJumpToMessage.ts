@@ -9,6 +9,7 @@ import { MESSAGE_AROUND_LIMIT } from '@/lib/chat/constants';
 import { compareMessagesChronologically, getMessageCacheKey, useChatStore } from '@/store/chat/chatStore';
 import type { MessageWindowState } from '@/lib/chat/messages/messageWindow';
 import { mergeNewestPage } from '@/lib/chat/messages/messagePage';
+import { JUMP_WAIT_MS, takeWaitingJump, type JumpRequest } from '@/lib/chat/messages/jumpToMessage';
 import DataAccessor from '@/lib/data/DataAccessor';
 import { chatWindowChannel } from '../channels';
 import type { MessageListState } from './useMessageListState';
@@ -186,9 +187,15 @@ export function useJumpToMessage(list: MessageListState, deps: {
   };
 
   // Jump to a message in a DIFFERENT conversation (starred messages): if that conversation is open → jump once it has loaded
-  const pendingJumpRef = useRef<{ accountId: string; threadId: string; messageId: string; at: number } | null>(null);
+  const pendingJumpRef = useRef<JumpRequest | null>(null);
+  useEffect(() => {
+    // Asked on another page, before this window was there (calendar, AI agent log…)
+    const waiting = takeWaitingJump();
+    if (waiting) pendingJumpRef.current = waiting;
+  }, []);
   useEffect(() => {
     const handleJumpRequest = (event: Event) => {
+      takeWaitingJump(); // the same request: this window answers it now
       const detail = (event as CustomEvent<{ accountId?: string; threadId?: string; messageId?: string }>).detail;
       if (!detail?.messageId) return;
       if (detail.accountId !== activeAccountId || detail.threadId !== activeThreadId || !threadReady) {
@@ -208,7 +215,7 @@ export function useJumpToMessage(list: MessageListState, deps: {
     if (!pending || !threadReady || !initialScrollDone || messagesLoading) return;
     if (pending.accountId !== activeAccountId || pending.threadId !== activeThreadId) return;
     pendingJumpRef.current = null;
-    if (Date.now() - pending.at > 20_000) return;
+    if (Date.now() - pending.at > JUMP_WAIT_MS) return;
     const timer = setTimeout(() => { void handleScrollToMsg(pending.messageId); }, 60);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps

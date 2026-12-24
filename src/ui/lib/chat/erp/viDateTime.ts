@@ -131,8 +131,11 @@ function foldKeepLength(lower: string): string {
 }
 
 const L = '\\p{L}\\p{N}';
-/** Word boundary (a letter with a diacritic counts as a letter). */
-const word = (body: string) => new RegExp(`(?<![${L}])(?:${body})(?![${L}])`, 'gu');
+/**
+ * Word boundary (a letter with a diacritic counts as a letter). Words joined by "_" are one name, not a date: the command
+ * "/khuyen_mai", a hashtag, a file name.
+ */
+const word = (body: string) => new RegExp(`(?<![${L}]|[${L}]_)(?:${body})(?![${L}]|_[${L}])`, 'gu');
 
 interface Rules {
   durations: RegExp[];

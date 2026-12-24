@@ -10,6 +10,7 @@ import MessageInput from './components/chat/composer/MessageInput';
 import { TelegramPostDiscussionHost } from './components/chat/telegram/posts/TelegramPostDiscussion';
 import { TelegramMiniAppHost } from './components/chat/telegram/miniapp/TelegramMiniApp';
 import { ChatLinkHost } from './components/chat/links/ChatLinkHost';
+import { BotMenuDialogHost } from './components/settings/accounts/botMenu/BotMenuDialogHost';
 import ConversationInfo from './components/chat/info/ConversationInfo';
 import { RenderErrorBoundary } from './components/app/RenderErrorBoundary';
 import GroupBoardPanel from './components/chat/groups/GroupBoardPanel';
@@ -2122,6 +2123,8 @@ export default function App() {
       <TelegramMiniAppHost />
       {/* Zalo / Telegram group links and bot ?start links tapped in a message: Join / Start box (lib/chat/links/chatLinks) */}
       <ChatLinkHost />
+      {/* Command menu of a Telegram bot, opened from the + menu, a bot just added or a workflow trigger */}
+      <BotMenuDialogHost />
 
       {/* Friend Request In-App Notification - show one at a time from queue */}
       {friendRequestQueue.length > 0 && (

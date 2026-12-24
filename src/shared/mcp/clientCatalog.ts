@@ -133,7 +133,7 @@ function jsonCode(value: unknown, label?: string): McpInstallCode {
     return { label, language: 'json', code: JSON.stringify(value, null, 2) };
 }
 
-/** `{ url, headers }`: the server entry of Cursor, LM Studio, Windsurf, Zed and JetBrains (the others add keys to it). */
+/** `{ url, headers }`: the server entry of Cursor, LM Studio, Windsurf, Zed and JetBrains (the others add keys to it; Antigravity uses `serverUrl`). */
 function httpServerEntry(ctx: McpInstallContext): { url: string; headers: { Authorization: string } } {
     return { url: ctx.url, headers: { Authorization: bearer(ctx) } };
 }
@@ -154,6 +154,7 @@ const CONFIG_ROOT_KEYS: Readonly<Record<string, string>> = {
     cursor: 'mcpServers',
     vscode: 'mcpServers',
     'gemini-cli': 'mcpServers',
+    antigravity: 'mcpServers',
     windsurf: 'mcpServers',
     cline: 'mcpServers',
     zed: 'context_servers',
@@ -181,6 +182,9 @@ export function mcpServerEntry(agentId: string, ctx: McpInstallContext): Record<
         case 'gemini-cli':
             // `gemini mcp add` writes { url, type: "http", headers }; "httpUrl" is the old key.
             return { type: 'http', ...httpServerEntry(ctx) };
+        case 'antigravity':
+            // Antigravity uses `serverUrl` with no `type` key ("httpUrl" is not supported).
+            return { serverUrl: ctx.url, headers: { Authorization: bearer(ctx) } };
         case 'claude-code':
             // What `claude mcp add --transport http --scope user ... --header ...` puts into ~/.claude.json.
             return { type: 'http', ...httpServerEntry(ctx) };
@@ -508,6 +512,40 @@ const geminiCli: McpAgent = {
     },
 };
 
+const antigravity: McpAgent = {
+    id: 'antigravity',
+    name: 'Antigravity',
+    brand: 'antigravity',
+    kind: 'json',
+    badges: ['paste_config'],
+    buildGuide(ctx) {
+        // Shared by the Antigravity App, the IDE and the `agy` CLI: ~/.gemini/config/mcp_config.json.
+        // Older builds read ~/.gemini/antigravity/mcp_config.json. Entry uses `serverUrl`, no `type` key.
+        return guide('Antigravity', [
+            {
+                text: tr('Mở tệp {{path}} (chưa có thì tạo mới) và dán đoạn này:', { path: homePath(ctx.os, '.gemini/config/mcp_config.json') }),
+                code: jsonCode(configDocument('antigravity', ctx), tr('Cấu hình')),
+                hint: tr('Tệp đã có server khác thì chỉ thêm mục "deplao" vào trong "mcpServers". Trong Antigravity, mở MCP Servers rồi chọn View raw config để mở đúng tệp.'),
+            },
+            {
+                text: tr('Hoặc chạy lệnh này nếu máy có Antigravity CLI (agy):'),
+                code: {
+                    label: tr('Lệnh'),
+                    language: 'bash',
+                    code: `agy mcp add --type http -H "Authorization: ${bearer(ctx)}" ${ctx.serverName} ${ctx.url}`,
+                },
+            },
+            {
+                text: tr('Trong Antigravity mở MCP Servers rồi bấm Restart ở deplao (hoặc mở lại app).'),
+                hint: tr('Dùng agy thì gõ /mcp hoặc chạy "agy mcp list".'),
+            },
+        ], [
+            tr('App, IDE và CLI (agy) của Antigravity dùng chung tệp này, thêm một lần là cả ba đều thấy.'),
+            tr('Bản Antigravity cũ dùng tệp {{path}} với cùng cấu trúc.', { path: homePath(ctx.os, '.gemini/antigravity/mcp_config.json') }),
+        ]);
+    },
+};
+
 // The Codex app is now part of the ChatGPT desktop app (the id stays 'codex': saved connections use it). The CLI is still
 // `codex`, and one ~/.codex/config.toml serves the app, the CLI and the IDE extension. When ~/.codex is on the computer,
 // Deplao writes the table itself ("Ghi cấu hình vào ChatGPT…"); these steps are the way by hand.
@@ -733,7 +771,7 @@ const claudeWeb: McpAgent = {
  * "Khác" last among the usable ones; disabled agents go in their own group at the end).
  */
 export const MCP_AGENTS: readonly McpAgent[] = [
-    claudeDesktop, claudeCode, cursor, vscode, geminiCli, codex, windsurf, cline, zed, lmStudio, n8n, jetbrains,
+    claudeDesktop, claudeCode, cursor, vscode, geminiCli, antigravity, codex, windsurf, cline, zed, lmStudio, n8n, jetbrains,
     other,
     chatgpt, claudeWeb,
 ];

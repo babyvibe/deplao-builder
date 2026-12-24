@@ -4,11 +4,11 @@
  */
 import type { AccountInfo } from '@/store/accounts/accountStore';
 
-export type AccountProfileChanges = Partial<Pick<AccountInfo, 'is_business' | 'avatar_url' | 'full_name'>>;
+export type AccountProfileChanges = Partial<Pick<AccountInfo, 'is_business' | 'avatar_url' | 'full_name' | 'username'>>;
 
 /** The fields of the event that differ from the account in the store; null when nothing changes. */
 export function accountProfileChanges(
-  account: Pick<AccountInfo, 'is_business' | 'avatar_url' | 'full_name'>,
+  account: Pick<AccountInfo, 'is_business' | 'avatar_url' | 'full_name' | 'username'>,
   data: unknown,
 ): AccountProfileChanges | null {
   const event = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
@@ -21,6 +21,9 @@ export function accountProfileChanges(
   }
   if (typeof event.full_name === 'string' && event.full_name.trim() && event.full_name !== account.full_name) {
     changes.full_name = event.full_name;
+  }
+  if (typeof event.username === 'string' && event.username.trim() && event.username !== account.username) {
+    changes.username = event.username;
   }
   return Object.keys(changes).length ? changes : null;
 }

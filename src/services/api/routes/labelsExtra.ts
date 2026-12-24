@@ -24,11 +24,16 @@ async function localQuickMessages(ctx: ApiContext, accountId: string): Promise<a
 }
 
 function mapZaloQuickMessage(i: any): any {
+    const pictures: any[] = Array.isArray(i?.media?.items) ? i.media.items : [];
     return {
         id: Number(i?.id),
         keyword: i?.keyword || '',
         title: i?.message?.title || '',
         has_media: !!i?.media,
+        /** Pictures on Zalo's server, the largest size of each. */
+        images: pictures
+            .map(p => ({ url: String(p?.hdUrl || p?.rawUrl || p?.normalUrl || p?.thumbUrl || ''), width: Number(p?.width) || 0, height: Number(p?.height) || 0 }))
+            .filter(p => /^https?:/i.test(p.url)),
         updated_at: Number(i?.lastModified || i?.createdTime || 0),
     };
 }

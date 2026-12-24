@@ -61,7 +61,7 @@ import type { CampaignSendOptions } from '../../../../shared/crm/campaignSendPla
 import { stopAfterFailuresLabel } from '../../../../shared/crm/campaignAutoStop';
 import { recipientMessageOf } from '../../../../shared/crm/campaignRecipientMessage';
 import type { Channel } from '../../../../configs/channels/channelConfig';
-import { tr, appLocale } from '../../../../shared/i18n';
+import { tr, trc, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 
 interface LocalLabelItem {
@@ -543,7 +543,7 @@ export default function CampaignDetail({ campaign, zaloId, channel, allLabels, l
       return (
         <EmptyState icon={<UsersIcon className="h-6 w-6" />} title={tr('Chưa có liên hệ nào')}
           description={editable ? tr('Thêm liên hệ từ CRM, nhãn hoặc danh sách số điện thoại để chiến dịch có người nhận.') : undefined}
-          action={editable ? <Button size="sm" leftIcon={<PlusIcon className="h-4 w-4" />} disabled={!contactsReady || loadError} title={!contactsReady || loadError ? tr('Chưa tải được danh sách liên hệ của chiến dịch — thử lại trước khi thêm') : undefined} onClick={() => setShowTargetSelector(true)}>{tr('Thêm liên hệ')}</Button> : undefined} />
+          action={editable ? <Button size="sm" leftIcon={<PlusIcon className="h-4 w-4" />} disabled={!contactsReady || loadError} title={!contactsReady || loadError ? tr('Chưa tải được danh sách liên hệ của chiến dịch — thử lại trước khi thêm') : undefined} onClick={() => setShowTargetSelector(true)}>{trc('chiến dịch', 'Thêm liên hệ')}</Button> : undefined} />
       );
     }
     if (filtered.length === 0) {
@@ -643,7 +643,7 @@ export default function CampaignDetail({ campaign, zaloId, channel, allLabels, l
         {contactsReady && contacts.length === 0 ? (
           <EmptyState icon={<UsersIcon className="h-6 w-6" />} title={tr('Chưa có liên hệ nào')}
             description={editable ? tr('Thêm liên hệ từ CRM, nhãn hoặc danh sách số điện thoại để chiến dịch có người nhận.') : undefined}
-            action={<Button size="sm" leftIcon={editable ? <PlusIcon className="h-4 w-4" /> : undefined} onClick={() => { if (editable) setShowTargetSelector(true); else setTab('contacts'); }}>{editable ? tr('Thêm liên hệ') : tr('Danh sách gửi')}</Button>} />
+            action={<Button size="sm" leftIcon={editable ? <PlusIcon className="h-4 w-4" /> : undefined} onClick={() => { if (editable) setShowTargetSelector(true); else setTab('contacts'); }}>{editable ? trc('chiến dịch', 'Thêm liên hệ') : tr('Danh sách gửi')}</Button>} />
         ) : (
         <div className="space-y-5 p-5">
           <div className={cn('grid gap-2', wideTiles ? 'grid-cols-4' : 'grid-cols-2')}>
@@ -735,7 +735,7 @@ export default function CampaignDetail({ campaign, zaloId, channel, allLabels, l
                 {editable && (
                   <Button variant="secondary" size="sm" leftIcon={<PlusIcon className="h-4 w-4" />} disabled={!contactsReady || loadError} title={!contactsReady || loadError ? tr('Chưa tải được danh sách liên hệ của chiến dịch — thử lại trước khi thêm') : undefined} onClick={() => setShowTargetSelector(true)}
                     className="ml-1 shrink-0">
-                    {tr('Thêm liên hệ')}
+                    {trc('chiến dịch', 'Thêm liên hệ')}
                   </Button>
                 )}
               </div>

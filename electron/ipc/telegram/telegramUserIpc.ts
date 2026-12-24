@@ -20,6 +20,8 @@ import { employeeRoutedIpcMain } from '../network/proxyHelper';
 import { tr } from '../../../src/shared/i18n';
 import { cancelHistoryRangeSync, getHistoryRangeSyncStatus, startHistoryRangeSync } from '../../../src/services/chat/history/historyRangeSyncActions';
 import { telegramHistoryDriverFor } from '../../../src/services/telegram/messages/telegramRangeSync';
+import type { TelegramAdminRights, TelegramInviteDraft, TelegramMemberPermissions, TelegramSettingChange } from '../../../src/shared/telegram/groupManage';
+import type { TelegramAdminLogFilter } from '../../../src/shared/telegram/adminLog';
 
 /**
  * Employee mode: `ipcMain.handle` in this file registers handlers wrapped by the employeeChannelRoutes table
@@ -424,8 +426,9 @@ export function registerTelegramUserIpc(): void {
     catch (err: any) { return { success: false, error: err.message }; }
   });
 
-  ipcMain.handle('telegramUser:deleteChatUser', async (_event, params: { accountId: string; chatId: string; userId: string; revokeHistory?: boolean }) => {
-    try { return await TelegramUser.deleteChatUser(params.accountId, params.chatId, params.userId, params.revokeHistory); }
+  // `allowReturn`: remove without keeping the person out (a supergroup / channel blocks a removed person by default)
+  ipcMain.handle('telegramUser:deleteChatUser', async (_event, params: { accountId: string; chatId: string; userId: string; revokeHistory?: boolean; allowReturn?: boolean }) => {
+    try { return await TelegramUser.deleteChatUser(params.accountId, params.chatId, params.userId, params.revokeHistory, { allowReturn: params.allowReturn === true }); }
     catch (err: any) { return { success: false, error: err.message }; }
   });
 
@@ -577,6 +580,143 @@ export function registerTelegramUserIpc(): void {
 
   ipcMain.handle('telegramUser:inviteUsers', async (_event, params: { accountId: string; chatId: string; userIds: string[] }) => {
     try { return await TelegramUser.inviteUsers(params.accountId, params.chatId, params.userIds || []); }
+    catch (err: any) { return { success: false, error: err.message }; }
+  });
+
+  // ── Group / channel management: settings, invite links, requests, admins, restricted members, recent actions ──
+  // (src/services/telegram/channels/manage; every function returns { success, error } itself)
+  ipcMain.handle('telegramUser:updateChatSetting', async (_event, params: { accountId: string; chatId: string; change: TelegramSettingChange }) => {
+    try { return await TelegramUser.groupManage.updateChatSetting(params.accountId, params.chatId, params.change); }
+    catch (err: any) { return { success: false, error: err.message }; }
+  });
+
+  ipcMain.handle('telegramUser:getReactionCatalog', async (_event, params: { accountId: string }) => {
+    try { return await TelegramUser.groupManage.getReactionCatalog(params.accountId); }
+    catch (err: any) { return { success: false, error: err.message }; }
+  });
+
+  ipcMain.handle('telegramUser:upgradeGroup', async (_event, params: { accountId: string; chatId: string }) => {
+    try { return await TelegramUser.groupManage.upgradeGroup(params.accountId, params.chatId); }
+    catch (err: any) { return { success: false, error: err.message }; }
+  });
+
+  ipcMain.handle('telegramUser:getInviteLinks', async (_event, params: { accountId: string; chatId: string; adminId?: string; revoked?: boolean; offset?: { date: number; link: string } | null; limit?: number }) => {
+    try {
+      return await TelegramUser.groupManage.getInviteLinks(params.accountId, params.chatId, {
+        adminId: params.adminId, revoked: params.revoked, offset: params.offset, limit: params.limit,
+      });
+    }
+    catch (err: any) { return { success: false, error: err.message }; }
+  });
+
+  ipcMain.handle('telegramUser:getInviteLinkAdmins', async (_event, params: { accountId: string; chatId: string }) => {
+    try { return await TelegramUser.groupManage.getInviteLinkAdmins(params.accountId, params.chatId); }
+    catch (err: any) { return { success: false, error: err.message }; }
+  });
+
+  // `link` empty = a new link
+  ipcMain.handle('telegramUser:saveInviteLink', async (_event, params: { accountId: string; chatId: string; link?: string; draft: TelegramInviteDraft; permanent?: boolean }) => {
+    try {
+      return params.link
+        ? await TelegramUser.groupManage.editInviteLink(params.accountId, params.chatId, params.link, { ...params.draft, permanent: !!params.permanent })
+        : await TelegramUser.groupManage.createInviteLink(params.accountId, params.chatId, params.draft);
+    }
+    catch (err: any) { return { success: false, error: err.message }; }
+  });
+
+  ipcMain.handle('telegramUser:stopInviteLink', async (_event, params: { accountId: string; chatId: string; link: string }) => {
+    try { return await TelegramUser.groupManage.revokeInviteLink(params.accountId, params.chatId, params.link); }
+    catch (err: any) { return { success: false, error: err.message }; }
+  });
+
+  // `link` empty = every revoked link of the admin
+  ipcMain.handle('telegramUser:deleteInviteLink', async (_event, params: { accountId: string; chatId: string; link?: string; adminId?: string }) => {
+    try { return await TelegramUser.groupManage.deleteInviteLink(params.accountId, params.chatId, { link: params.link, adminId: params.adminId }); }
+    catch (err: any) { return { success: false, error: err.message }; }
+  });
+
+  ipcMain.handle('telegramUser:getInviteLinkMembers', async (_event, params: { accountId: string; chatId: string; link: string; offset?: { date: number; userId: string } | null; limit?: number }) => {
+    try { return await TelegramUser.groupManage.getInviteLinkMembers(params.accountId, params.chatId, params.link, { offset: params.offset, limit: params.limit }); }
+    catch (err: any) { return { success: false, error: err.message }; }
+  });
+
+  ipcMain.handle('telegramUser:getJoinRequests', async (_event, params: { accountId: string; chatId: string; query?: string; link?: string; offset?: { date: number; userId: string } | null; limit?: number }) => {
+    try {
+      return await TelegramUser.groupManage.getJoinRequests(params.accountId, params.chatId, {
+        query: params.query, link: params.link, offset: params.offset, limit: params.limit,
+      });
+    }
+    catch (err: any) { return { success: false, error: err.message }; }
+  });
+
+  // `userIds` missing = everyone waiting
+  ipcMain.handle('telegramUser:reviewJoinRequests', async (_event, params: { accountId: string; chatId: string; userIds?: string[]; approve: boolean; link?: string }) => {
+    try {
+      return await TelegramUser.groupManage.reviewJoinRequests(params.accountId, params.chatId, {
+        userIds: Array.isArray(params.userIds) ? params.userIds.map(String) : undefined, approve: params.approve === true, link: params.link,
+      });
+    }
+    catch (err: any) { return { success: false, error: err.message }; }
+  });
+
+  ipcMain.handle('telegramUser:getGroupAdminDetails', async (_event, params: { accountId: string; chatId: string }) => {
+    try { return await TelegramUser.groupManage.getGroupAdminDetails(params.accountId, params.chatId); }
+    catch (err: any) { return { success: false, error: err.message }; }
+  });
+
+  ipcMain.handle('telegramUser:getGroupMemberStatus', async (_event, params: { accountId: string; chatId: string; userId: string }) => {
+    try { return await TelegramUser.groupManage.getGroupMemberStatus(params.accountId, params.chatId, params.userId); }
+    catch (err: any) { return { success: false, error: err.message }; }
+  });
+
+  // `rights` null = no longer an admin, 'default' = what Telegram gives a new admin; `rank` missing = keep the title
+  ipcMain.handle('telegramUser:setAdminRights', async (_event, params: { accountId: string; chatId: string; userId: string; rights: Partial<TelegramAdminRights> | 'default' | null; rank?: string }) => {
+    try { return await TelegramUser.groupManage.setAdminRights(params.accountId, params.chatId, params.userId, params.rights, params.rank); }
+    catch (err: any) { return { success: false, error: err.message }; }
+  });
+
+  ipcMain.handle('telegramUser:setMemberRank', async (_event, params: { accountId: string; chatId: string; userId: string; rank: string }) => {
+    try { return await TelegramUser.groupManage.setMemberRank(params.accountId, params.chatId, params.userId, params.rank || ''); }
+    catch (err: any) { return { success: false, error: err.message }; }
+  });
+
+  ipcMain.handle('telegramUser:getRestrictedMembers', async (_event, params: { accountId: string; chatId: string; kind: 'restricted' | 'removed'; query?: string; offset?: number; limit?: number }) => {
+    try {
+      return await TelegramUser.groupManage.getRestrictedMembers(params.accountId, params.chatId, {
+        kind: params.kind === 'removed' ? 'removed' : 'restricted', query: params.query, offset: params.offset, limit: params.limit,
+      });
+    }
+    catch (err: any) { return { success: false, error: err.message }; }
+  });
+
+  // `permissions` null = lift the restriction
+  ipcMain.handle('telegramUser:restrictMember', async (_event, params: { accountId: string; chatId: string; userId: string; permissions: Partial<TelegramMemberPermissions> | null; untilDate?: number }) => {
+    try { return await TelegramUser.groupManage.restrictMember(params.accountId, params.chatId, params.userId, { permissions: params.permissions, untilDate: params.untilDate }); }
+    catch (err: any) { return { success: false, error: err.message }; }
+  });
+
+  ipcMain.handle('telegramUser:unblockGroupMember', async (_event, params: { accountId: string; chatId: string; userId: string; addBack?: boolean }) => {
+    try { return await TelegramUser.groupManage.unblockMember(params.accountId, params.chatId, params.userId, !!params.addBack); }
+    catch (err: any) { return { success: false, error: err.message }; }
+  });
+
+  ipcMain.handle('telegramUser:deleteMemberMessages', async (_event, params: { accountId: string; chatId: string; userId: string }) => {
+    try { return await TelegramUser.groupManage.deleteMemberMessages(params.accountId, params.chatId, params.userId); }
+    catch (err: any) { return { success: false, error: err.message }; }
+  });
+
+  // The two-step password is used once for the proof Telegram asks for: never log these params
+  ipcMain.handle('telegramUser:transferOwnership', async (_event, params: { accountId: string; chatId: string; userId: string; password?: string }) => {
+    try { return await TelegramUser.groupManage.transferOwnership(params.accountId, params.chatId, params.userId, params.password || ''); }
+    catch (err: any) { return { success: false, error: err.message }; }
+  });
+
+  ipcMain.handle('telegramUser:getAdminLog', async (_event, params: { accountId: string; chatId: string; filters?: TelegramAdminLogFilter[]; adminIds?: string[]; query?: string; beforeId?: string; limit?: number }) => {
+    try {
+      return await TelegramUser.groupManage.getAdminLog(params.accountId, params.chatId, {
+        filters: params.filters, adminIds: params.adminIds, query: params.query, beforeId: params.beforeId, limit: params.limit,
+      });
+    }
     catch (err: any) { return { success: false, error: err.message }; }
   });
 

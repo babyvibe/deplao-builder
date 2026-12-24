@@ -13,8 +13,9 @@ import { AlertIcon, ImageIcon, PlayIcon } from '@/components/common/icons';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { rem } from '@/lib/app/uiScale';
-import { Textarea, Input, Button, Dialog, DialogHeader, DialogTitle, DialogBody, DialogFooter } from '@/components/ui';
+import { Textarea, Input, Button, Dialog, DialogHeader, DialogTitle, DialogBody, DialogFooter, isInLayerAbove } from '@/components/ui';
 import { useOverlayMotion } from '@/components/ui/dialog';
+import { addMissingQuickMessages, saveLocalQuickMessage, type QuickMessageKeywordOwner } from '@/lib/chat/composer/quickMessageSave';
 
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -46,6 +47,15 @@ export type QuickMessage = {
 
 export type QuickMessageMode = 'zalo' | 'local';
 
+/** What the dialog hands over to save. Zalo mode: mediaPath (one picture); local mode: localFiles, or the pictures synced from Zalo. */
+type QuickMessageForm = {
+  keyword: string;
+  title: string;
+  mediaPath?: string;
+  localFiles?: LocalMediaFile[];
+  zaloMedia?: QuickMessage['media'];
+};
+
 // ─── Zalo API cache (1h TTL) ──────────────────────────────────────────────────
 const CACHE_TTL = 60 * 60 * 1000;
 const zaloCache: Record<string, { data: QuickMessage[]; ts: number }> = {};
@@ -74,13 +84,17 @@ export function invalidateZaloQuickMessageCache(accountId: string) {
 }
 
 // ─── Local DB helpers ─────────────────────────────────────────────────────────
-async function fetchLocalQuickMessages(zaloId: string): Promise<QuickMessage[]> {
+export function filterActiveQuickMessages<T extends { isActive?: boolean }>(items: T[]): T[] {
+  return items.filter(r => r.isActive !== false);
+}
+
+export async function fetchLocalQuickMessages(zaloId: string): Promise<QuickMessage[]> {
   const res = await DataAccessor.getLocalQuickMessages({ zaloId });
   // A read error (employee mode: BOSS connection lost) ≠ "không có tin nhắn nhanh" (no quick messages): throws → the caller keeps the current list
   // (previously returned [] → a reload triggered by an event / reconnect wiped the list in the composer)
   if (isReadFailure(res)) throw new Error(readFailureMessage(res));
   if (!res?.success) return [];
-  return (res.items || []).map((r: any) => {
+  return filterActiveQuickMessages(res.items || []).map((r: any) => {
     const mediaObj = r.media || null;
     const localFiles: LocalMediaFile[] | undefined =
       mediaObj?.localFiles?.length ? mediaObj.localFiles : undefined;
@@ -121,7 +135,8 @@ function QuickMessageDialog({
 }: {
   initial?: QuickMessage;
   onClose: () => void;
-  onSave: (keyword: string, title: string, mediaPath?: string, localMediaFiles?: LocalMediaFile[]) => Promise<void>;
+  /** Resolves to the message that already has the keyword when nothing was saved because of it (local mode). */
+  onSave: (form: QuickMessageForm, overwrite: boolean) => Promise<QuickMessageKeywordOwner | void>;
   mode: QuickMessageMode;
 }) {
   const [keyword, setKeyword] = useState(initial?.keyword || '');
@@ -135,8 +150,14 @@ function QuickMessageDialog({
   const [localMediaFiles, setLocalMediaFiles] = useState<LocalMediaFile[]>(
     initial?._localMedia || []
   );
+  // Local mode: pictures of a message synced from Zalo, kept until removed or replaced by local files (same rule as Settings)
+  const [zaloMedia, setZaloMedia] = useState<QuickMessage['media']>(initial?.media?.items?.length ? initial.media : null);
+  const keptZaloMedia = localMediaFiles.length ? null : zaloMedia;
+  const zaloThumb = keptZaloMedia?.items?.[0];
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [takenBy, setTakenBy] = useState<QuickMessageKeywordOwner | null>(null);
+  const keywordRef = useRef<HTMLInputElement>(null);
   const { showNotification } = useAppStore();
 
   // ── Zalo mode: single image ────────────────────────────────────────────────
@@ -185,12 +206,20 @@ function QuickMessageDialog({
     setLocalMediaFiles(prev => prev.filter(f => f.path !== path));
   };
 
-  const handleSave = async () => {
+  const handleSave = async (overwrite = false) => {
     if (!keyword.trim() || !title.trim()) return;
     setSaving(true);
     setSaveError(null);
     try {
-      await onSave(keyword.trim(), title.trim(), mediaPath, localMediaFiles.length > 0 ? localMediaFiles : undefined);
+      const owner = await onSave({
+        keyword: keyword.trim(), title: title.trim(), mediaPath,
+        localFiles: localMediaFiles.length > 0 ? localMediaFiles : undefined, zaloMedia: keptZaloMedia,
+      }, overwrite);
+      if (owner) {
+        setTakenBy(owner);
+        keywordRef.current?.focus();
+        return;
+      }
       onClose();
     } catch (e: any) {
       const msg = extractApiError(e, e?.message || tr('Lưu thất bại'));
@@ -202,8 +231,7 @@ function QuickMessageDialog({
   };
 
   return (
-    // data-qm-overlay: the panel's outside-click handler ignores clicks inside this dialog
-    <Dialog open data-qm-overlay onOpenChange={(next) => { if (!next) onClose(); }} size="sm"
+    <Dialog open onOpenChange={(next) => { if (!next) onClose(); }} size="sm"
       dirty={!initial && (keyword !== '' || title !== '')}>
       <DialogHeader>
         <DialogTitle>
@@ -212,12 +240,24 @@ function QuickMessageDialog({
       </DialogHeader>
       <DialogBody>
           {/* Keyword */}
-          <Input autoFocus value={keyword}
-            onChange={e => setKeyword(e.target.value.replace(/\s/g, '').slice(0, 20))}
+          <Input ref={keywordRef} autoFocus value={keyword} invalid={!!takenBy}
+            onChange={e => { setKeyword(e.target.value.replace(/\s/g, '').slice(0, 20)); setTakenBy(null); }}
             placeholder="ten_phim_tat"
             leftIcon={<span className="font-bold text-foreground/80">/</span>}
             rightSlot={<span className="text-xs text-muted-foreground">{keyword.length}/20</span>}
           />
+          {takenBy && (
+            <div role="alert" className="flex flex-col items-start gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3.5 py-3">
+              <p className="text-13 font-medium text-foreground">
+                <AlertIcon className="size-3.5 inline-block align-[-0.125em] mr-1.5 text-warning" />
+                {takenBy.isActive
+                  ? tr('Phím tắt /{{keyword}} đang dùng cho tin khác', { keyword: takenBy.keyword })
+                  : tr('Phím tắt /{{keyword}} đang dùng cho một tin đã tắt', { keyword: takenBy.keyword })}
+              </p>
+              {takenBy.title && <p className="max-w-full text-13 text-foreground/80 line-clamp-2 [overflow-wrap:anywhere]">{takenBy.title}</p>}
+              <Button variant="secondary" size="sm" disabled={saving} onClick={() => handleSave(true)}>{tr('Ghi đè bằng bản này')}</Button>
+            </div>
+          )}
           {/* Title */}
           <Textarea value={title} onChange={e => setTitle(e.target.value)}
             placeholder={tr('Nội dung tin nhắn nhanh...')} rows={4}
@@ -247,11 +287,21 @@ function QuickMessageDialog({
             <div className="flex flex-col gap-2">
               <div className="flex items-center gap-2">
                 <span className="text-xs text-muted-foreground font-medium">{tr('Media đính kèm')}</span>
-                <span className="text-xs text-muted-foreground">{trx('({{count}} file)', { count: localMediaFiles.length })}</span>
+                <span className="text-xs text-muted-foreground">{trx('({{count}} file)', { count: localMediaFiles.length + (zaloThumb ? 1 : 0) })}</span>
               </div>
               {/* Previews grid */}
-              {localMediaFiles.length > 0 && (
+              {(localMediaFiles.length > 0 || zaloThumb) && (
                 <div className="flex flex-wrap gap-2">
+                  {zaloThumb && (
+                    <div className="relative group flex-shrink-0" title={tr('Ảnh đồng bộ từ Zalo')}>
+                      <img src={zaloThumb.thumbUrl || zaloThumb.normalUrl} alt=""
+                        className="w-20 h-20 rounded-xl object-cover border border-input" />
+                      <span className="absolute bottom-1 left-1 text-9 bg-black/70 text-white px-1 py-0.5 rounded font-medium z-10">Zalo</span>
+                      <button
+                        onClick={() => setZaloMedia(null)}
+                        className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-red-500 hover:bg-red-600 rounded-full flex items-center justify-center text-white text-xs font-bold shadow transition-colors z-20 opacity-0 group-hover:opacity-100 press-sm">✕</button>
+                    </div>
+                  )}
                   {localMediaFiles.map(f => {
                     const fileUrl = toLocalMediaUrl(f.path);
                     return (
@@ -318,7 +368,7 @@ function QuickMessageDialog({
       </DialogBody>
       <DialogFooter>
         <Button variant="secondary" onClick={onClose}>{tr('Hủy')}</Button>
-        <Button onClick={handleSave} loading={saving} disabled={!keyword.trim() || !title.trim()}>{tr('Lưu')}</Button>
+        <Button onClick={() => handleSave()} loading={saving} disabled={!keyword.trim() || !title.trim()}>{tr('Lưu')}</Button>
       </DialogFooter>
     </Dialog>
   );
@@ -431,12 +481,11 @@ export function QuickMessageManagerPanel({ onClose, onSelect }: { onClose: () =>
     if (!canUseZaloQuickMessages && mode !== 'local') setMode('local');
   }, [canUseZaloQuickMessages, mode]);
 
-  // Close on outside click - only when clicking truly outside both panel AND dialog
+  // Close on outside click: not on a click in the create / edit form or the delete question on top of the panel
   useEffect(() => {
     const handler = (e: MouseEvent) => {
-      const target = e.target as HTMLElement;
-      if (panelRef.current && panelRef.current.contains(target)) return;
-      if (target.closest?.('[data-qm-overlay]')) return;
+      if (panelRef.current && panelRef.current.contains(e.target as Node)) return;
+      if (isInLayerAbove(e.target, panelRef.current)) return;
       onClose();
     };
     const t = setTimeout(() => document.addEventListener('mousedown', handler), 200);
@@ -512,11 +561,10 @@ export function QuickMessageManagerPanel({ onClose, onSelect }: { onClose: () =>
         await DataAccessor.bulkReplaceLocalQuickMessages({ zaloId: activeAccountId, items: mapped });
         showNotification(tr('Đã thay thế bằng {{count}} tin nhắn từ Zalo!', { count: zaloItems.length }), 'success');
       } else {
-        // merge: upsert each item, keep local items that were not deleted
-        for (const item of mapped) {
-          await DataAccessor.upsertLocalQuickMessage({ zaloId: activeAccountId, item });
-        }
-        showNotification(tr('Đã thêm {{count}} tin nhắn từ Zalo vào Local!', { count: zaloItems.length }), 'success');
+        const added = await addMissingQuickMessages(DataAccessor, activeAccountId, mapped);
+        showNotification(added > 0
+          ? tr('Đã thêm {{count}} tin nhắn từ Zalo vào Local!', { count: added })
+          : tr('Local đã có đủ các tin này, không thêm tin nào'), 'success');
       }
       // Switch to local tab to show result
       switchMode('local');
@@ -527,7 +575,27 @@ export function QuickMessageManagerPanel({ onClose, onSelect }: { onClose: () =>
     }
   };
 
-  const handleCreate = async (keyword: string, title: string, mediaPath?: string, localMediaFiles?: LocalMediaFile[]) => {
+  /** Local mode, for a new message and for the opened one (editItem). */
+  const saveLocal = async (
+    { keyword, title, localFiles, zaloMedia }: QuickMessageForm,
+    overwrite: boolean,
+    text: { failed: string; done: string },
+  ): Promise<QuickMessageKeywordOwner | void> => {
+    if (!activeAccountId) return;
+    const { takenBy } = await callApi(
+      () => saveLocalQuickMessage(DataAccessor, activeAccountId, {
+        keyword, title, localFiles, zaloMedia,
+        storedPaths: editItem?._localMedia?.map(f => f.path),
+      }, { editingId: editItem?.id, overwrite }),
+      text.failed
+    );
+    if (takenBy) return takenBy;
+    await load(true);
+    showNotification(text.done, 'success');
+  };
+
+  const handleCreate = async (form: QuickMessageForm, overwrite: boolean) => {
+    const { keyword, title, mediaPath } = form;
     const auth = getAuth();
     if (!auth || !activeAccountId) return;
     if (mode === CHANNEL.ZALO && canUseZaloQuickMessages) {
@@ -539,20 +607,16 @@ export function QuickMessageManagerPanel({ onClose, onSelect }: { onClose: () =>
       await load(true);
       showNotification(tr('Đã tạo tin nhắn nhanh!'), 'success');
     } else {
-      const mediaObj = localMediaFiles && localMediaFiles.length > 0
-        ? { localFiles: localMediaFiles }
-        : undefined;
-      await callApi(
-        () => DataAccessor.upsertLocalQuickMessage({ zaloId: activeAccountId, item: { keyword, title, media: mediaObj } }),
-        tr('Tạo tin nhắn nhanh local thất bại')
-      );
-      await load(true);
-      showNotification(tr('Đã tạo tin nhắn nhanh local!'), 'success');
+      return saveLocal(form, overwrite, {
+        failed: tr('Tạo tin nhắn nhanh local thất bại'),
+        done: tr('Đã tạo tin nhắn nhanh local!'),
+      });
     }
   };
 
-  const handleUpdate = async (keyword: string, title: string, mediaPath?: string, localMediaFiles?: LocalMediaFile[]) => {
+  const handleUpdate = async (form: QuickMessageForm, overwrite: boolean) => {
     if (!editItem || !activeAccountId) return;
+    const { keyword, title, mediaPath } = form;
     const auth = getAuth();
     if (!auth) return;
     if (mode === CHANNEL.ZALO && canUseZaloQuickMessages) {
@@ -564,15 +628,10 @@ export function QuickMessageManagerPanel({ onClose, onSelect }: { onClose: () =>
       await load(true);
       showNotification(tr('Đã cập nhật!'), 'success');
     } else {
-      const mediaObj = localMediaFiles && localMediaFiles.length > 0
-        ? { localFiles: localMediaFiles }
-        : undefined;
-      await callApi(
-        () => DataAccessor.upsertLocalQuickMessage({ zaloId: activeAccountId, item: { keyword, title, media: mediaObj } }),
-        tr('Cập nhật tin nhắn nhanh local thất bại')
-      );
-      await load(true);
-      showNotification(tr('Đã cập nhật tin nhắn nhanh local!'), 'success');
+      return saveLocal(form, overwrite, {
+        failed: tr('Cập nhật tin nhắn nhanh local thất bại'),
+        done: tr('Đã cập nhật tin nhắn nhanh local!'),
+      });
     }
   };
 
@@ -794,58 +853,48 @@ export function QuickMessageManagerPanel({ onClose, onSelect }: { onClose: () =>
 }
 
 // ─── Quick Message Dropdown (shown when typing "/" at start of input) ─────────
+/**
+ * Shows exactly the messages it is given, in that order (matchQuickMessages): the text box takes the lit one by its position.
+ * One row is lit at a time, moved by the arrow keys and by the pointer.
+ */
 export function QuickMessageDropdown({
   items,
-  filter,
   selectedIdx,
+  onHover,
   onSelect,
   onManage,
 }: {
   items: QuickMessage[];
-  filter: string;
   selectedIdx: number;
+  onHover: (idx: number) => void;
   onSelect: (item: QuickMessage) => void;
   onManage: () => void;
 }) {
-  const filtered = filter
-    ? items.filter(i =>
-        i.keyword.toLowerCase().startsWith(filter.toLowerCase()) ||
-        i.keyword.toLowerCase().includes(filter.toLowerCase()) ||
-        i.message.title.toLowerCase().includes(filter.toLowerCase())
-      ).sort((a, b) => {
-        const fl = filter.toLowerCase();
-        const aKw = a.keyword.toLowerCase();
-        const bKw = b.keyword.toLowerCase();
-        // Priority: keyword starts with filter > keyword contains filter > title contains filter
-        const aStarts = aKw.startsWith(fl) ? 0 : 1;
-        const bStarts = bKw.startsWith(fl) ? 0 : 1;
-        if (aStarts !== bStarts) return aStarts - bStarts;
-        const aKwInc = aKw.includes(fl) ? 0 : 1;
-        const bKwInc = bKw.includes(fl) ? 0 : 1;
-        if (aKwInc !== bKwInc) return aKwInc - bKwInc;
-        return 0;
-      })
-    : items;
-
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    listRef.current?.children[selectedIdx]?.scrollIntoView({ block: 'nearest' });
+  }, [selectedIdx, items]);
 
   return (
     <div className="bg-card border border-input rounded-2xl shadow-2xl overflow-hidden"
       style={{ maxHeight: '20rem', display: 'flex', flexDirection: 'column' }}>
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-2.5 border-b border-border flex-shrink-0">
-        <span className="text-xs font-semibold text-foreground">{trx('Tin nhắn nhanh ({{count}})', { count: filtered.length })}</span>
+        <span className="text-xs font-semibold text-foreground">{trx('Tin nhắn nhanh ({{count}})', { count: items.length })}</span>
         <button onMouseDown={e => { e.preventDefault(); onManage(); }}
           className="text-xs text-blue-400 hover:text-blue-300 font-semibold transition-colors">{tr('Quản lý')}</button>
       </div>
 
       {/* Items */}
-      <div className="overflow-y-auto flex-1">
-        {filtered.length === 0 ? (
+      <div ref={listRef} className="overflow-y-auto flex-1">
+        {items.length === 0 ? (
           <p className="text-xs text-muted-foreground text-center py-4">{tr('Không tìm thấy tin nhắn nhanh')}</p>
         ) : (
-          filtered.map((item, idx) => (
-            <button key={item.id} onMouseDown={e => { e.preventDefault(); onSelect(item); }}
-              className={`w-full text-left px-4 py-3 transition-colors border-b border-border/40 last:border-0 ${idx === selectedIdx ? 'bg-muted' : 'hover:bg-muted/60'}`}>
+          items.map((item, idx) => (
+            <button key={item.id} onMouseDown={e => { e.preventDefault(); if (e.button === 0) onSelect(item); }}
+              // Not mouseenter: a pointer that only rests where the list opens must not change what Enter takes
+              onMouseMove={() => onHover(idx)}
+              className={`w-full text-left px-4 py-3 border-b border-border/40 last:border-0 ${idx === selectedIdx ? 'bg-accent' : ''}`}>
               <div className="flex items-start gap-3">
                 <div className="flex-1 min-w-0">
                   <span className="inline-block bg-muted text-foreground text-xs font-semibold px-2 py-0.5 rounded-md mb-1">/{item.keyword}</span>

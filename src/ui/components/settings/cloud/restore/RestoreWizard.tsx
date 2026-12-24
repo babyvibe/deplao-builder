@@ -126,7 +126,12 @@ const CHANNEL_INFO: Record<string, { label: string; how: string }> = {
   facebook: { label: 'Facebook Messenger', how: tr('Cần đăng nhập lại tài khoản Facebook') },
   telegram_user: { label: 'Telegram', how: tr('Cần đăng nhập lại bằng số điện thoại') },
   telegram_bot: { label: 'Telegram bot', how: tr('Cần dán lại token bot') },
+  whatsapp: { label: 'WhatsApp', how: tr('Cần quét lại mã QR hoặc nhập mã ghép nối') },
+  instagram: { label: 'Instagram', how: tr('Cần đăng nhập lại tài khoản Instagram') },
 };
+
+/** Channels whose login window opens with the proxy the account used before (same as the Dashboard card). */
+const PROXY_LOGIN_CHANNELS = new Set(['facebook', 'whatsapp', 'instagram']);
 
 function channelInfo(channel: string) {
   return CHANNEL_INFO[channel] ?? { label: channel || 'Zalo', how: tr('Cần đăng nhập lại') };
@@ -554,7 +559,7 @@ export function RestoreWizard({
     setLoginPending(true);
     sawLoginModal.current = false;
     if (account.channel === 'zalo') openAddAccount(true);
-    else openAddAccount(true, account.channel, account.channel === 'facebook' ? account.proxyId : null);
+    else openAddAccount(true, account.channel, PROXY_LOGIN_CHANNELS.has(account.channel) ? account.proxyId : null);
   };
 
   const rehydrate = async () => {

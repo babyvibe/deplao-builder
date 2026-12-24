@@ -366,6 +366,8 @@ const motionRef = useOverlayMotion('drawer-right', overlayRef); // overlayRef: n
 <div ref={motionRef} className="fixed inset-0 z-[9999]">…</div>
 ```
 
+Bảng hoặc menu nổi tự viết mà tự đóng khi bấm ra ngoài (`document.addEventListener('mousedown', …)`): hộp thoại, lịch, danh sách chọn mở từ nó được vẽ trong `body`, nên phải hỏi `isInLayerAbove(e.target, panelRef.current)` (`layers.ts`) trước khi đóng, nếu không chọn một ngày hay bấm Xoá là cả bảng biến mất.
+
 ### DropdownMenu (`dropdown-menu.tsx`)
 
 `DropdownMenu({ trigger, align?: 'start' | 'end', side?: 'bottom' | 'top', open?, onOpenChange?, className?, triggerClassName? })`.

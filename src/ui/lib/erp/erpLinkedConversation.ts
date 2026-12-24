@@ -3,6 +3,7 @@
  * like clicking the notification), then jumps to the message added to the calendar. Used in the reminder popup (App.tsx) and the calendar detail (CalendarPage).
  */
 import ipc from '@/lib/ipc';
+import { jumpToMessage } from '@/lib/chat/messages/jumpToMessage';
 import { useChatStore } from '@/store/chat/chatStore';
 import type { ErpCalendarEvent } from '../../../models/erp/CalendarEvent';
 
@@ -18,10 +19,6 @@ export function openLinkedConversation(event: LinkedEvent): void {
   if (!accountId || !threadId) return;
   const contact = (useChatStore.getState().contacts[accountId] || []).find(c => c.contact_id === threadId);
   ipc.app?.openThread({ zaloId: accountId, threadId, threadType: contact?.contact_type === 'group' ? 1 : 0 });
-  if (event.linked_msg_id) {
-    // ChatWindow waits for the conversation to finish loading before jumping (pendingJumpRef)
-    window.dispatchEvent(new CustomEvent('chat:jumpToMessage', {
-      detail: { accountId, threadId, messageId: String(event.linked_msg_id) },
-    }));
-  }
+  // Waits until the chat page is there and the conversation has loaded (this can be clicked on the calendar page)
+  if (event.linked_msg_id) jumpToMessage({ accountId, threadId, messageId: String(event.linked_msg_id) });
 }

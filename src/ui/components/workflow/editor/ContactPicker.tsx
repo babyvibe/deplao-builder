@@ -16,7 +16,7 @@ import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import GroupAvatar from '@/components/common/avatars/GroupAvatar';
 import { CloseIcon, PlusIcon, SearchIcon, UserIcon, UsersIcon } from '@/components/common/icons';
 import { CHANNEL_NAME, ChannelMark, NodeChannel } from '../nodes/nodeVisuals';
-import { tr, appLocale } from '../../../../shared/i18n';
+import { tr, trc, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { Input } from '@/components/ui';
 import { useOverlayMotion } from '@/components/ui/dialog';
@@ -258,7 +258,7 @@ function ContactPickerModal({
   const tabs: Array<{ id: ContactType; label: string; icon: React.ReactNode; count: number }> = [
     { id: 'all', label: tr('Tất cả'), icon: null, count: counts.all },
     { id: 'user', label: tr('Cá nhân'), icon: <UserIcon className="w-3.5 h-3.5" />, count: counts.user },
-    { id: 'group', label: tr('Nhóm'), icon: <UsersIcon className="w-3.5 h-3.5" />, count: counts.group },
+    { id: 'group', label: trc('tên mục', 'Nhóm'), icon: <UsersIcon className="w-3.5 h-3.5" />, count: counts.group },
   ];
   const selectedChips = contactMode === 'multi' ? value : [];
   const chipName = (id: string) => (isTemplate(id) ? id : (seen[id] || knownItems[id])?.name || id);

@@ -17,7 +17,9 @@ import { IS_DEV_BUILD } from "../../../configs/app/BuildConfig";
 import { AlertIcon, ChartIcon, ClipboardListIcon, CloseIcon, CreditCardIcon, DollarIcon, EditIcon, FileTextIcon, GlobeIcon, LightningIcon, LinkIcon, MapPinIcon, PackageIcon, PinIcon, PluginIcon, SearchIcon, SettingsIcon, ShoppingCartIcon, StarIcon, StoreIcon, TagIcon, TargetIcon, TruckIcon, TruckPlusIcon, UserIcon , CheckIcon } from '@/components/common/icons';
 import { BrandLogo } from '@/components/common/brand/BrandLogo';
 import { integrationBrand } from '@/components/common/brand/brandLogos';
-import { tr, appLocale } from '../../../shared/i18n';
+import { tr, trc, appLocale } from '../../../shared/i18n';
+import { nhanhOrderStatus } from '../../../shared/integrations/pos/nhanhOrderStatus';
+import type { OrderStage } from '../../../shared/integrations/pos/orderStage';
 import { PIN_ICON_IDS, renderPinIcon } from './pinIcons';
 import { trx } from '@/lib/i18n/trx';
 import { useAccountStore } from '@/store/accounts/accountStore';
@@ -481,22 +483,37 @@ function normalizeOrderItem(item: any) {
   };
 }
 
-// ── Nhanh.vn numeric status codes ──────────────────────────────────────────
-const NHANH_STATUS_MAP: Record<number, { text: string; color: string }> = {
-  1:  { text: tr('Mới'),             color: 'bg-blue-900/50 text-blue-400' },
-  3:  { text: tr('Xác nhận'),        color: 'bg-cyan-900/50 text-cyan-400' },
-  5:  { text: tr('Đang đóng gói'),   color: 'bg-yellow-900/50 text-yellow-400' },
-  7:  { text: tr('Đóng gói xong'),   color: 'bg-yellow-900/50 text-yellow-400' },
-  9:  { text: tr('Đang giao hàng'),  color: 'bg-yellow-900/50 text-yellow-400' },
-  11: { text: tr('Giao thành công'), color: 'bg-green-900/50 text-green-400' },
-  13: { text: tr('Hoàn tất'),        color: 'bg-green-900/50 text-green-400' },
-  15: { text: tr('Đã hủy'),          color: 'bg-red-900/50 text-red-700 dark:text-red-400' },
-  42: { text: tr('Đã đóng gói'),     color: 'bg-yellow-900/50 text-yellow-400' },
-  54: { text: tr('Chờ xác nhận'),    color: 'bg-blue-900/50 text-blue-400' },
-  59: { text: tr('Trả hàng'),        color: 'bg-orange-900/50 text-orange-700 dark:text-orange-400' },
-  64: { text: tr('Đã hủy'),          color: 'bg-red-900/50 text-red-700 dark:text-red-400' },
-  68: { text: tr('Đã hủy'),          color: 'bg-red-900/50 text-red-700 dark:text-red-400' },
-  72: { text: tr('Đã giao'),         color: 'bg-green-900/50 text-green-400' },
+// ── Nhanh.vn order status (codes and names: shared/integrations/pos/nhanhOrderStatus.ts) ──
+const NHANH_STATUS_LABELS: Record<string, string> = {
+  'Đơn mới': tr('Đơn mới'),
+  'Đang xác nhận': tr('Đang xác nhận'),
+  'Chờ khách xác nhận': tr('Chờ khách xác nhận'),
+  'Đã xác nhận': tr('Đã xác nhận'),
+  'Đang đóng gói': tr('Đang đóng gói'),
+  'Đã đóng gói': tr('Đã đóng gói'),
+  'Chờ thu gom': tr('Chờ thu gom'),
+  'Đổi kho xuất hàng': tr('Đổi kho xuất hàng'),
+  'Đang chuyển': tr('Đang chuyển'),
+  'Thành công': tr('Thành công'),
+  'Đang chuyển hoàn': tr('Đang chuyển hoàn'),
+  'Xác nhận hoàn': tr('Xác nhận hoàn'),
+  'Đã chuyển hoàn': tr('Đã chuyển hoàn'),
+  'Hãng vận chuyển hủy đơn': tr('Hãng vận chuyển hủy đơn'),
+  'Khách hủy': tr('Khách hủy'),
+  'Hệ thống hủy': tr('Hệ thống hủy'),
+  'Thất bại': tr('Thất bại'),
+  'Hết hàng': tr('Hết hàng'),
+};
+
+const STAGE_COLORS: Record<OrderStage, string> = {
+  new: 'bg-blue-900/50 text-blue-400',
+  processing: 'bg-cyan-900/50 text-cyan-400',
+  shipping: 'bg-yellow-900/50 text-yellow-400',
+  completed: 'bg-green-900/50 text-green-400',
+  returning: 'bg-orange-900/50 text-orange-700 dark:text-orange-400',
+  returned: 'bg-orange-900/50 text-orange-700 dark:text-orange-400',
+  canceled: 'bg-red-900/50 text-red-700 dark:text-red-400',
+  failed: 'bg-red-900/50 text-red-700 dark:text-red-400',
 };
 
 function formatUnixTimestamp(ts: number | string | undefined): string {
@@ -541,10 +558,10 @@ function normalizeOrderStatus(rawStatus: any, numericStatus: any): { text: strin
     ? `#${numericStatus}`
     : '-';
 
-  if (['completed', 'complete', 'delivered'].includes(normalizedKey) || numericStatus === 1) {
+  if (['completed', 'complete', 'delivered', 'hoàn thành'].includes(normalizedKey) || numericStatus === 1) {
     return { text, color: 'bg-green-900/50 text-green-400' };
   }
-  if (['cancelled', 'canceled', 'removed', 'failed'].includes(normalizedKey) || numericStatus === 2) {
+  if (['cancelled', 'canceled', 'removed', 'failed', 'đã hủy', 'đã huỷ'].includes(normalizedKey) || numericStatus === 2) {
     return { text, color: 'bg-red-900/50 text-red-700 dark:text-red-400' };
   }
   if (['pending', 'processing', 'unpaid', 'waiting_for_payment', 'shipping', 'delivering', 'draft'].includes(normalizedKey) || numericStatus === 0) {
@@ -572,8 +589,8 @@ function normalizeOrderForDisplay(order: any) {
     const payment = order.payment ?? {};
     const products: any[] = order.products || [];
 
-    const nhanhStatus = NHANH_STATUS_MAP[info?.status as number];
-    const statusResult = nhanhStatus ?? {
+    const nhanhStatus = nhanhOrderStatus(info?.status);
+    const statusResult = nhanhStatus ? { text: NHANH_STATUS_LABELS[nhanhStatus.name] || nhanhStatus.name, color: STAGE_COLORS[nhanhStatus.stage] } : {
       text: info?.status != null ? `#${info.status}` : '-',
       color: 'bg-muted text-muted-foreground',
     };
@@ -609,7 +626,12 @@ function normalizeOrderForDisplay(order: any) {
 
   // ── Generic / other platforms ─────────────────────────────────────────────
   const items = firstNonEmptyArray(order?.items, order?.orderDetails, order?.line_items, order?.invoiceDetails).map(normalizeOrderItem);
-  const status = normalizeOrderStatus(order?.statusText || order?.status_name || order?.statusName || order?.status, order?.statusValue ?? (typeof order?.status === 'number' ? order.status : undefined));
+  // KiotViet: `statusValue` is the text ("Hoàn thành"), `status` its code (3): the text wins, a code alone says nothing here
+  const statusText = typeof order?.statusValue === 'string' ? order.statusValue : '';
+  const status = normalizeOrderStatus(
+    order?.statusText || order?.status_name || order?.statusName || statusText || order?.status,
+    statusText ? undefined : order?.statusValue ?? (typeof order?.status === 'number' ? order.status : undefined),
+  );
   const customerName = firstNonEmptyString(
     order?.customerName,
     order?.bill_full_name,
@@ -772,7 +794,7 @@ function OrderCard({ o }: { o: any }) {
 
   const PAY_LABEL: Record<string, string> = {
     cod: 'COD', cash: tr('Tiền mặt'), bank_transfer: tr('Chuyển khoản'),
-    card: tr('Thẻ'), momo: 'MoMo', zalopay: 'ZaloPay', vnpay: 'VNPay', qrpay: 'QRPay',
+    card: trc('cách trả tiền', 'Thẻ'), momo: 'MoMo', zalopay: 'ZaloPay', vnpay: 'VNPay', qrpay: 'QRPay',
   };
   const hasDetail =
     normalized.items.length > 0 ||

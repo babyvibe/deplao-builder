@@ -4,8 +4,7 @@
  * realtime intact. Renderer: getTelegramForwardMeta (ui/lib/media/mediaResolver).
  */
 import { getPeerId } from 'telegram/Utils';
-
-export type TelegramForwardSource = 'user' | 'channel' | 'chat' | 'hidden';
+import type { TelegramForwardCard } from '../../../shared/telegram/telegramForward';
 
 /** Display name of a GramJS User / Channel / Chat. */
 export function telegramEntityName(entity: any): string {
@@ -20,11 +19,11 @@ export function telegramEntityName(entity: any): string {
  * fwdFrom → the forward card. The original sender / channel name comes from `message.forward` (GramJS Forward: the entity is already in the update
  * / history + cache, NO network call); an account that hides itself when forwarding only has `fromName`. No fwdFrom → null.
  */
-export function getTelegramForwardAttachment(message: any): Record<string, any> | null {
+export function getTelegramForwardAttachment(message: any): TelegramForwardCard | null {
   const header = message?.fwdFrom;
   if (!header || typeof header !== 'object') return null;
   const fromPeer = header.fromId;
-  const source: TelegramForwardSource = !fromPeer ? 'hidden'
+  const source: TelegramForwardCard['from_type'] = !fromPeer ? 'hidden'
     : fromPeer.className === 'PeerUser' ? 'user'
       : fromPeer.className === 'PeerChannel' ? 'channel'
         : 'chat';

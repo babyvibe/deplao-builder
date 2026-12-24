@@ -4,7 +4,7 @@
  * Pure, unit-tested in src/__tests__/chat/conversations/autoMarkRead.test.ts; the runner lives in store/chat/autoReadStore.
  */
 
-import { tr } from '../../../../shared/i18n';
+import { tr, trc } from '../../../../shared/i18n';
 
 export type AutoReadPreset = 'all' | 'today' | '7d' | '30d' | 'older7d' | 'custom';
 
@@ -14,7 +14,7 @@ export const AUTO_READ_PRESETS: Array<{ id: AutoReadPreset; label: string }> = [
   { id: '7d', label: tr('7 ngày qua') },
   { id: '30d', label: tr('30 ngày qua') },
   { id: 'older7d', label: tr('Cũ hơn 7 ngày') },
-  { id: 'custom', label: tr('Tuỳ chọn') },
+  { id: 'custom', label: trc('khoảng ngày tự chọn', 'Tuỳ chọn') },
 ];
 
 /** Range of the last message time, ms, inclusive; a missing bound = open. */

@@ -37,6 +37,8 @@ type ScopeSource = Pick<McpConnectionView, 'toolsets' | 'write' | 'sendMode'>;
  *  - contacts toolset: crm:read, contacts:read (+ crm:write with write.contacts or write.campaign_drafts)
  *  - erp toolset: erp:read (+ erp:write with write.erp)
  *  - workflow toolset: workflow:read (+ workflow:run with write.workflow, + workflow:write with write.workflow_drafts)
+ *  - shop toolset: shop:read (prices, stock, orders, money received), shop:info (what the shop wrote for its AI assistant); the shop
+ *    has no write scope
  *  - reports toolset: analytics:read
  * The drafts switches only reach create_workflow / create_campaign: no tool switches a workflow on or starts a campaign,
  * and campaigns:run stays forbidden below.
@@ -58,6 +60,10 @@ export function deriveMcpScopes(conn: ScopeSource): Set<ApiScope> {
         wanted.add('crm:read');
         wanted.add('contacts:read');
         if (write.contacts === true || write.campaign_drafts === true) wanted.add('crm:write');
+    }
+    if (toolsets.has('shop')) {
+        wanted.add('shop:read');
+        wanted.add('shop:info');
     }
     if (toolsets.has('erp')) {
         wanted.add('erp:read');

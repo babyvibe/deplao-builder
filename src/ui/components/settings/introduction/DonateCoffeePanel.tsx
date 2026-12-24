@@ -16,7 +16,7 @@ export function DonateCoffeePanel() {
         <div>
           <h3 className="text-foreground font-bold text-base">{tr('Donate & Ủng hộ')}</h3>
           <p className="text-muted-foreground text-xs mt-0.5 leading-relaxed">
-            {trx('Dự án phát triển bởi <0>Deplao</0> với mục tiêu mang công cụ all-in-one tất cả mọi thứ người dùng cần để quản lý và marketing trên Zalo, Facebook, Telegram đến mọi cá nhân và doanh nghiệp nhỏ hoàn toàn <1>miễn phí</1>. Mỗi ly cà phê của bạn giúp tụi mình có thêm token AI, duy trì server và phát triển tính năng mới.', { 0: <strong className="text-foreground" />, 1: <strong className="text-success" /> })}
+            {trx('Dự án phát triển bởi <0>Deplao</0> với mục tiêu mang công cụ all-in-one tất cả mọi thứ người dùng cần để quản lý và marketing trên Zalo, Facebook, Telegram, WhatsApp, Instagram đến mọi cá nhân và doanh nghiệp nhỏ hoàn toàn <1>miễn phí</1>. Mỗi ly cà phê của bạn giúp tụi mình có thêm token AI, duy trì server và phát triển tính năng mới.', { 0: <strong className="text-foreground" />, 1: <strong className="text-success" /> })}
           </p>
         </div>
       </div>

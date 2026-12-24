@@ -9,7 +9,7 @@ import ipc from '@/lib/ipc';
 import { useNhanhShipStore } from '@/store/integrations/nhanhShipStore';
 import { formatShipDate } from '@/lib/integrations/nhanhship/format';
 import { NHANH_SHIP_WEB } from '../../../../../shared/integrations/nhanhship/constants';
-import { tr } from '../../../../../shared/i18n';
+import { tr, trc } from '../../../../../shared/i18n';
 import {
   ActivityIcon, CalendarIcon, CheckCircleIcon, ExternalLinkIcon, UsersIcon,
 } from '@/components/common/icons';
@@ -47,7 +47,7 @@ export default function SettingsSection({ ctx }: ShipCenterSectionProps) {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatTile
           icon={CheckCircleIcon}
-          label={tr('Kết nối')}
+          label={trc('tên mục', 'Kết nối')}
           value={connectionLabel}
           tone={connectionTone}
           hint={state.businessId ? tr('Doanh nghiệp {{businessId}}', { businessId: state.businessId }) : undefined}

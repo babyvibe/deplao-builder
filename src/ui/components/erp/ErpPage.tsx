@@ -12,7 +12,7 @@ import HrmPage from './hrm/HrmPage';
 import ErpReportsPage from './reports/ErpReportsPage';
 import ErpSettingsPage from './settings/ErpSettingsPage';
 import { SettingsIcon } from '@/components/common/icons';
-import { tr } from '../../../shared/i18n';
+import { tr, trc } from '../../../shared/i18n';
 
 type ErpSubView = 'overview' | 'inbox' | 'tasks' | 'calendar' | 'notes' | 'hrm' | 'reports' | 'settings';
 
@@ -68,7 +68,7 @@ export default function ErpPage() {
     },
     {
       id: 'tasks',
-      label: tr('Task'),
+      label: trc('tên mục', 'Task'),
       icon: (
         <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
           <path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
@@ -88,7 +88,7 @@ export default function ErpPage() {
     },
     {
       id: 'notes',
-      label: tr('Note'),
+      label: trc('tên mục', 'Note'),
       icon: (
         <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
           <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>

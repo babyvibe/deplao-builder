@@ -1,7 +1,7 @@
 /**
  * "Thao tác nhanh" (Quick actions) button next to the conversation search box: create a group (Zalo / Telegram / Messenger / WhatsApp / Instagram), join a group by link,
  * add a friend (Zalo / Telegram), add an appointment + quick note (Task management). Telegram accounts get extra items
- * like Telegram's own menu: New channel, Contacts, Calls.
+ * like Telegram's own menu: New channel, Contacts, Calls. With a Telegram bot connected: the menu customers see in that bot.
  * The account is picked right in the menu: normal → the open account; merged inbox → the account being filtered / open / the first
  * of the merged inbox (rules in quickActions.ts).
  */
@@ -9,12 +9,15 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow';
 import { useAppStore } from '@/store/app/appStore';
 import { useAccountStore, type AccountInfo } from '@/store/accounts/accountStore';
+import { useEmployeeStore } from '@/store/employee/employeeStore';
+import { openBotMenuDialog } from '@/store/telegram/botMenuDialogStore';
 import { useVisibleAccounts } from '@/hooks/accounts/useVisibleAccounts';
 import { useQuickErpAccess } from '@/hooks/erp/useQuickErpAccess';
+import { isTelegramBot } from '@/lib/channels/channelHelper';
 import { cn } from '@/lib/cn';
 import { DropdownMenu, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from '@/components/ui';
 import {
-  ArrowLeftIcon, BookIcon, CalendarIcon, CheckIcon, ChevronDownIcon, FileTextIcon, LinkIcon, PhoneIcon, PlusIcon,
+  ArrowLeftIcon, BookIcon, CalendarIcon, CheckIcon, ChevronDownIcon, FileTextIcon, LinkIcon, MenuIcon, PhoneIcon, PlusIcon,
   UserPlusIcon, UsersIcon,
 } from '@/components/common/icons';
 import { CreateGroupModal } from '../groups/GroupModals';
@@ -65,7 +68,7 @@ function ActionItem({ icon, title, hint, reason, onSelect }: {
     <DropdownMenuItem icon={icon} disabled={!!reason} onSelect={onSelect} className="py-2">
       <span className="block truncate text-13">{title}</span>
       {/* The lock reason wraps onto new lines (text is not cut): the user needs to read all of it */}
-      <span className={cn('block text-11 leading-4', reason ? 'whitespace-normal text-warning' : 'truncate text-muted-foreground')}>{reason || hint}</span>
+      <span className={cn('block text-11 leading-4', reason ? 'whitespace-normal text-foreground' : 'truncate text-muted-foreground')}>{reason || hint}</span>
     </DropdownMenuItem>
   );
 }
@@ -83,6 +86,8 @@ export default function QuickActionsButton({ activeThread, onOpenConversation }:
     mergedInboxFilterAccount: s.mergedInboxFilterAccount,
   })));
   const erp = useQuickErpAccess();
+  // The bot token is only on the owner's machine: employees (and the preview of what one sees) have no bot menu to edit
+  const ownerView = useEmployeeStore(s => s.mode !== 'employee' && !s.previewEmployeeId);
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [view, setView] = useState<'main' | 'accounts'>('main');
@@ -127,6 +132,12 @@ export default function QuickActionsButton({ activeThread, onOpenConversation }:
   const friendReason = supportReason('addFriend', selected);
   const friendLabel = ADD_FRIEND_LABEL[channel] || { title: tr('Thêm bạn'), hint: '' };
   const hasMergedSection = entries.some(entry => entry.inMerged);
+  const botSelected = isTelegramBot(selected?.channel);
+  /** Another account is selected: the dialog opens on the first bot and has its own picker. */
+  const botMenuItem = ownerView && accounts.some(account => isTelegramBot(account.channel)) && (
+    <ActionItem icon={<MenuIcon />} title={tr('Cài đặt menu cho bot')} hint={tr('Bảng giá, Đặt hàng… để khách bấm chọn')}
+      onSelect={() => openBotMenuDialog({ accountId: botSelected && selected ? selected.zalo_id : null })} />
+  );
 
   return (
     <>
@@ -223,6 +234,7 @@ export default function QuickActionsButton({ activeThread, onOpenConversation }:
 
               {accounts.length > 0 && (
                 <>
+                  {botSelected && botMenuItem && <>{botMenuItem}<DropdownMenuSeparator /></>}
                   <ActionItem icon={<UsersIcon />} title={createLabel.title} hint={createLabel.hint} reason={createReason}
                     onSelect={() => { if (selected) open({ kind: 'createGroup', account: selected }); }} />
                   {selected && quickActionVisible('createChannel', channel) && (
@@ -248,6 +260,7 @@ export default function QuickActionsButton({ activeThread, onOpenConversation }:
                       )}
                     </>
                   )}
+                  {!botSelected && botMenuItem && <><DropdownMenuSeparator />{botMenuItem}</>}
                 </>
               )}
 

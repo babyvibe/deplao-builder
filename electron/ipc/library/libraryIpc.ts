@@ -3,8 +3,11 @@
  * Boss uses IPC directly, employees use the REST API.
  */
 
+import * as fs from 'fs';
 import { ipcMain } from 'electron';
 import LibraryService from '../../../src/services/library/LibraryService';
+import { cleanupExpiredLibraryCopies, getLibrarySendPath, storedFilePath } from '../../../src/services/library/libraryCopy';
+import { whenStartupSettled } from '../../../src/utils/startup/startupSettle';
 import DatabaseService from '../../../src/services/database/DatabaseService';
 import WorkspaceManager from '../../../src/utils/app/WorkspaceManager';
 import Logger from '../../../src/utils/Logger';
@@ -76,6 +79,30 @@ export function registerLibraryIpc(): void {
       const item: any = lib().getItem(String(params?.uuid || ''));
       if (!item) return { success: true, item: null };
       return { success: true, item: toBossUiItem(item) };
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  });
+
+  // ── Get send path (named copy for documents) ────────────────
+  ipcMain.handle('library:getSendPath', async (_event, params: { uuid: string }) => {
+    try {
+      if (isEmployeeMode()) return { success: false, error: 'Employee mode' };
+      const item: any = lib().getItem(String(params?.uuid || ''));
+      if (!item || !item.file_path) {
+        return { success: false, error: 'Library item not found' };
+      }
+      const source = storedFilePath(String(item.file_path));
+      try {
+        const filePath = await getLibrarySendPath(item);
+        return { success: true, filePath };
+      } catch (copyErr: any) {
+        Logger.warn(`[libraryIpc] getSendPath fallback to stored file for uuid=${params?.uuid}: ${copyErr?.message || copyErr}`);
+        if (source && fs.existsSync(source)) {
+          return { success: true, filePath: source, fallback: true };
+        }
+        return { success: false, error: copyErr?.message || String(copyErr) };
+      }
     } catch (err: any) {
       return { success: false, error: err.message };
     }
@@ -184,6 +211,12 @@ export function registerLibraryIpc(): void {
       return { success: false, error: err.message };
     }
   });
+
+  if (!isEmployeeMode()) {
+    whenStartupSettled(() => {
+      void cleanupExpiredLibraryCopies(undefined, true);
+    });
+  }
 
   Logger.log('[libraryIpc] Registered');
 }

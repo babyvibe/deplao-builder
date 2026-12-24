@@ -10,7 +10,7 @@
  */
 // Loop body rules shared with the engine (pure, no dependency on Node / Electron)
 import { FOR_EACH_DONE_HANDLE, forEachBodyNodeIds, forEachVariableName } from '../../../../services/workflow/forEachLoop';
-import { tr } from '../../../../shared/i18n';
+import { tr, trc } from '../../../../shared/i18n';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -50,7 +50,7 @@ const FIELDS: Record<string, FieldDef> = {
   body:           { label: tr('Nội dung (body)'), description: tr('Văn bản của tin nhắn (giống "Nội dung tin nhắn").') },
   fromId:         { label: tr('ID người gửi'), description: tr('Mã định danh của người gửi - dùng để trả lời riêng hoặc tra cứu.'), example: '"123456789"' },
   fromName:       { label: tr('Tên người gửi'), description: tr('Tên hiển thị của người gửi.'), example: tr('"Nguyễn Văn A"') },
-  fromPhone:      { label: tr('SĐT người gửi'), description: tr('Số điện thoại đã lưu của người gửi (bạn bè có số, SĐT nhập ở Thông tin hội thoại / CRM; Telegram: liên hệ đã chia sẻ số). Webhook phần mềm bán hàng: SĐT khách của đơn. Chưa có → trống.'), example: '"0901234567"' },
+  fromPhone:      { label: tr('SĐT người gửi'), description: tr('Số điện thoại của người gửi: số lưu ở Thông tin hội thoại / CRM, số của bạn bè Zalo, số khách Telegram đã chia sẻ, số WhatsApp (có sẵn). Webhook phần mềm bán hàng: SĐT khách của đơn. Chưa có → trống.'), example: '"0901234567"' },
   threadId:       { label: tr('ID hội thoại'), description: tr('Mã hội thoại chứa tin nhắn - dùng để trả lời đúng hội thoại.'), example: '"987654321"' },
   chatId:         { label: tr('ID cuộc trò chuyện'), description: tr('Mã chat/nhóm Telegram nơi có sự kiện - dùng để trả lời đúng chat.'), example: '"-1001234567890"' },
   threadType:     { label: tr('Loại hội thoại (0/1)'), description: tr('0 = cá nhân, 1 = nhóm.'), example: '"0"' },
@@ -70,7 +70,7 @@ const FIELDS: Record<string, FieldDef> = {
   message:        { label: tr('Lời nhắn kèm lời mời'), description: tr('Nội dung người gửi viết kèm lời mời kết bạn.') },
   groupId:        { label: tr('ID nhóm'), description: tr('Mã nhóm nơi sự kiện xảy ra.') },
   eventType:      { label: tr('Loại sự kiện'), description: tr('Loại sự kiện nhóm (join, leave, remove_member, update, add_admin, remove_admin...).'), example: '"join"' },
-  actorName:      { label: tr('Người thực hiện'), description: tr('Tên người thực hiện hành động trong nhóm.') },
+  actorName:      { label: trc('sự kiện nhóm', 'Người thực hiện'), description: tr('Tên người thực hiện hành động trong nhóm.') },
   actorId:        { label: tr('ID người thực hiện'), description: tr('Mã người thực hiện hành động.') },
   targetNames:    { label: tr('Thành viên bị tác động'), description: tr('Tên các thành viên chịu ảnh hưởng (cách nhau dấu phẩy).') },
   systemText:     { label: tr('Thông báo hệ thống'), description: tr('Câu thông báo do Zalo tạo, VD "A đã thêm B vào nhóm".') },
@@ -133,10 +133,10 @@ const FIELDS: Record<string, FieldDef> = {
 
 /** Fields per trigger type, in display order. */
 const ZALO_MESSAGE = ['content', 'fromName', 'fromId', 'threadId', 'isGroup', 'groupName', 'threadType', 'msgId', 'cliMsgId', 'images', 'images[0]', 'fromPhone', 'timestamp', 'isSelf', 'zaloId'];
-const FB_MESSAGE = ['content', 'fromName', 'fromId', 'threadId', 'messageId', 'attachments', 'msgType', 'typeChat', 'isSelf', 'timestamp', 'fbAccountId'];
+const FB_MESSAGE = ['content', 'fromName', 'fromId', 'threadId', 'messageId', 'attachments', 'msgType', 'typeChat', 'fromPhone', 'isSelf', 'timestamp', 'fbAccountId'];
 const TG_MESSAGE = ['content', 'fromName', 'fromId', 'chatId', 'threadId', 'isGroup', 'messageId', 'msgType', 'caption', 'preview', 'attachments', 'fromPhone', 'isSelf', 'timestamp', 'accountId'];
-const CHANNEL_MESSAGE = ['content', 'fromName', 'fromId', 'chatId', 'threadId', 'isGroup', 'messageId', 'msgType', 'preview', 'attachments', 'isSelf', 'timestamp', 'accountId'];
-const TGBOT_MESSAGE = ['content', 'fromName', 'fromId', 'chatId', 'chatType', 'chatTitle', 'messageId', 'isSelf', 'timestamp', 'accountId'];
+const CHANNEL_MESSAGE = ['content', 'fromName', 'fromId', 'chatId', 'threadId', 'isGroup', 'messageId', 'msgType', 'preview', 'attachments', 'fromPhone', 'isSelf', 'timestamp', 'accountId'];
+const TGBOT_MESSAGE = ['content', 'fromName', 'fromId', 'chatId', 'chatType', 'chatTitle', 'messageId', 'fromPhone', 'isSelf', 'timestamp', 'accountId'];
 
 const TRIGGER_FIELDS: Record<string, string[]> = {
   'trigger.message':        ZALO_MESSAGE,
@@ -167,7 +167,7 @@ const TRIGGER_FIELDS: Record<string, string[]> = {
   'tgbot.trigger.message':       TGBOT_MESSAGE,
   'tgbot.trigger.command':       ['command', 'args', ...TGBOT_MESSAGE],
   'tgbot.trigger.editedMessage': TGBOT_MESSAGE,
-  'tgbot.trigger.callback':      ['callbackData', 'callbackQueryId', 'fromName', 'fromId', 'chatId', 'messageId', 'accountId', 'timestamp'],
+  'tgbot.trigger.callback':      ['callbackData', 'callbackQueryId', 'fromName', 'fromId', 'chatId', 'messageId', 'fromPhone', 'accountId', 'timestamp'],
   'tgbot.trigger.join':          ['eventType', 'chatId', 'chatTitle', 'chatType', 'actorName', 'actorId', 'accountId', 'timestamp'],
   'tgbot.trigger.joinRequest':   ['fromName', 'fromId', 'chatId', 'chatTitle', 'accountId', 'timestamp'],
   'tgbot.trigger.memberUpdate':  ['eventType', 'memberName', 'memberId', 'memberUsername', 'chatId', 'chatTitle', 'actorName', 'actorId', 'accountId', 'timestamp'],

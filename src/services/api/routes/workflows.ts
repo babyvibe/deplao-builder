@@ -8,7 +8,7 @@
  * read-only); can only edit/run a workflow when every account it applies to is within the key's scope.
  */
 import { s } from '../schema';
-import { API_CHANNELS, ApiContext, ApiError, Principal, route, RouteDef } from '../types';
+import { API_CHANNELS, ApiContext, ApiError, IpcCallOptions, Principal, route, RouteDef } from '../types';
 import { accountAllowed } from '../auth/ApiAuth';
 import { notFound } from './common';
 import { tr } from '../../../shared/i18n';
@@ -52,6 +52,9 @@ async function loadWorkflow(ctx: ApiContext, id: string, forWrite: boolean): Pro
     }
     return wf;
 }
+
+/** A copy only works on an account of the same channel: refused by the handler, 422 for the caller. */
+const CLONE_OPTIONS: IpcCallOptions = { codeMap: { OTHER_CHANNEL: [422, 'CHANNEL_UNSUPPORTED'] } };
 
 const workflowBody = s.object({
     name: s.string().min(1).max(200),
@@ -154,12 +157,13 @@ export function workflowRoutes(): RouteDef[] {
         route({
             method: 'POST', path: '/workflows/:workflowId/clone', scope: 'workflow:write', tags, operationId: 'cloneWorkflow',
             summary: tr('Nhân bản workflow sang tài khoản khác'),
+            description: tr('Bản sao giữ nguyên các bước, ở trạng thái tắt và có link webhook riêng. Tài khoản đích phải cùng kênh với workflow, khác kênh trả 422.'),
             params: wfParams,
             body: s.object({ target_account_id: s.id() }),
             handler: async ctx => {
                 await loadWorkflow(ctx, ctx.params.workflowId, false);
                 await ctx.account(ctx.body.target_account_id);
-                const res = await ctx.call('workflow:clone', { id: ctx.params.workflowId, targetZaloId: ctx.body.target_account_id });
+                const res = await ctx.call('workflow:clone', { id: ctx.params.workflowId, targetZaloId: ctx.body.target_account_id }, CLONE_OPTIONS);
                 return { id: res?.id ?? res?.newId ?? null };
             },
         }),
@@ -255,14 +259,14 @@ export function workflowRoutes(): RouteDef[] {
         route({
             method: 'POST', path: '/accounts/:accountId/workflows/clone', scope: 'workflow:write', tags, operationId: 'cloneAccountWorkflows',
             summary: tr('Sao chép mọi workflow của tài khoản này sang tài khoản khác'),
-            description: tr('Như "Sao chép workflow sang tài khoản" trong app: bản sao áp dụng cho tài khoản đích, giữ trạng thái bật/tắt.'),
+            description: tr('Như nút "Clone tất cả" trong app: bản sao áp dụng cho tài khoản đích, ở trạng thái tắt và có link webhook riêng. Hai tài khoản phải cùng kênh, khác kênh trả 422.'),
             params: s.object({ accountId: s.id() }),
             body: s.object({ to_account_id: s.id() }),
             handler: async ctx => {
                 const from = await ctx.account(ctx.params.accountId);
                 const to = await ctx.account(ctx.body.to_account_id);
                 if (from.id === to.id) throw new ApiError(400, 'VALIDATION_ERROR', tr('Hai tài khoản phải khác nhau'));
-                const r = await ctx.call('workflow:cloneAll', { sourceZaloId: from.id, targetZaloId: to.id });
+                const r = await ctx.call('workflow:cloneAll', { sourceZaloId: from.id, targetZaloId: to.id }, CLONE_OPTIONS);
                 return { cloned: Number(r?.count) || 0 };
             },
         }),

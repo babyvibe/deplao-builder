@@ -34,13 +34,13 @@ export const BUNDLED_CATALOG: PluginCatalogEntry[] = [
         id: LOCAL_AI_PLUGIN_ID,
         name: 'Trợ lý AI trên máy',
         repo: 'babyvibe/local-ai-deplao-app',
-        summary: 'Dùng ChatGPT hoặc Claude Code bạn đã có làm trợ lý AI cho Deplao, không cần API key.',
+        summary: 'Dùng ChatGPT, Claude Code hoặc Google Antigravity bạn đã có làm trợ lý AI cho Deplao, không cần API key.',
         author: 'babyvibe',
         category: 'ai',
         featured: true,
         i18n: {
-            en: { name: 'On-device AI assistant', summary: "Use the ChatGPT or Claude Code you already have as Deplao's AI assistant, no API key needed." },
-            'zh-CN': { name: '本机 AI 助手', summary: '把你已有的 ChatGPT 或 Claude Code 用作 Deplao 的 AI 助手，无需 API 密钥。' },
+            en: { name: 'On-device AI assistant', summary: "Use the ChatGPT, Claude Code or Google Antigravity you already have as Deplao's AI assistant, no API key needed." },
+            'zh-CN': { name: '本机 AI 助手', summary: '把你已有的 ChatGPT、Claude Code 或 Google Antigravity 用作 Deplao 的 AI 助手，无需 API 密钥。' },
         },
     },
     {

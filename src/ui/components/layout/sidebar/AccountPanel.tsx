@@ -239,7 +239,7 @@ export default function AccountPanel({ onAddAccount }: AccountPanelProps) {
             const unread = unreadCounts[id] || 0;
             const listenerDead = account.isConnected && account.listenerActive === false;
             const name = account.full_name || id;
-            const status = listenerDead ? tr('Listener chết') : account.isConnected ? '' : tr('Chưa kết nối');
+            const status = listenerDead ? tr('Mất kết nối nhận tin') : account.isConnected ? '' : tr('Chưa kết nối');
             const secondary = secondaryLine(account);
             const label = [name, status, unread > 0 ? tr('{{count}} hội thoại chưa đọc', { count: unread }) : '']
               .filter(Boolean).join(', ');
@@ -433,7 +433,7 @@ export default function AccountPanel({ onAddAccount }: AccountPanelProps) {
                   </div>
                   {/* Status indicator */}
                   {listenerDead ? (
-                    <span className="absolute -top-0.5 -right-0.5 w-3 h-3 bg-red-500 rounded-full border-2" style={{ borderColor: BADGE_RING_COLOR }} title={tr('Listener chết')} />
+                    <span className="absolute -top-0.5 -right-0.5 w-3 h-3 bg-red-500 rounded-full border-2" style={{ borderColor: BADGE_RING_COLOR }} title={tr('Mất kết nối nhận tin')} />
                   ) : account.isConnected ? (
                     <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-green-500 rounded-full border-2" style={{ borderColor: BADGE_RING_COLOR }} title={tr('Đã kết nối')} />
                   ) : (
@@ -463,7 +463,7 @@ export default function AccountPanel({ onAddAccount }: AccountPanelProps) {
                       <span className="shrink-0 text-10 font-medium text-destructive">{tr('Chưa kết nối')}</span>
                     )}
                     {listenerDead && (
-                      <span className="shrink-0 flex items-center gap-0.5 text-10 font-medium text-destructive"><AlertIcon className="size-3 shrink-0" />{tr('Listener')}</span>
+                      <span className="shrink-0 flex items-center gap-0.5 text-10 font-medium text-destructive"><AlertIcon className="size-3 shrink-0" />{tr('Mất kết nối')}</span>
                     )}
                   </div>
                 </div>

@@ -22,7 +22,7 @@ import EmployeeCard, { type EmployeeLoginTarget } from './EmployeeCard';
 import EmployeeConnectionSection, { useInternetAddress } from './EmployeeConnectionSection';
 import EmployeeCreateDialog from './EmployeeCreateDialog';
 import { useRelayConnection } from './useRelayConnection';
-import { tr } from '../../../../shared/i18n';
+import { tr, trc } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 
 /** From how many employees on the search box is shown. */
@@ -122,7 +122,7 @@ export default function EmployeeSettings() {
 
   return (
     <SettingsPage
-      title={tr('Nhân viên')}
+      title={trc('tên mục', 'Nhân viên')}
       description={tr('Nhân viên dùng Deplao trên máy riêng, chỉ thấy tài khoản và mục được giao.')}
       actions={(
         <Button size="sm" onClick={() => setCreating(true)} leftIcon={<PlusIcon className="h-4 w-4" />}>

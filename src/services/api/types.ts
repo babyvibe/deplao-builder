@@ -33,6 +33,8 @@ export const API_SCOPES = [
     { id: 'integrations:read', group: 'Tích hợp', label: tr('Xem tích hợp (không lộ credential)') },
     { id: 'integrations:execute', group: 'Tích hợp', label: tr('Gọi action của tích hợp (POS, vận chuyển...)') },
     { id: 'integrations:manage', group: 'Tích hợp', label: tr('Thêm, sửa credential, bật/tắt, xoá tích hợp') },
+    { id: 'shop:read', group: 'Bán hàng', label: tr('Tra giá, tồn kho, đơn hàng, tiền về (chỉ xem)') },
+    { id: 'shop:info', group: 'Bán hàng', label: tr('Đọc thông tin shop đã viết cho trợ lý AI (đổi trả, phí ship, cách xưng hô)') },
     { id: 'erp:read', group: 'ERP', label: tr('Xem công việc, dự án, lịch, ghi chú, nhân sự') },
     { id: 'erp:write', group: 'ERP', label: tr('Tạo/sửa công việc, dự án, lịch, ghi chú') },
     { id: 'ai:use', group: 'AI', label: tr('Chat với trợ lý AI, gợi ý trả lời') },
@@ -61,7 +63,7 @@ export function isApiScope(v: string): v is ApiScope {
 export const SCOPE_PRESETS: Record<string, { label: string; scopes: ApiScope[] }> = {
     readonly: {
         label: tr('Chỉ đọc'),
-        scopes: ['accounts:read', 'chat:read', 'contacts:read', 'crm:read', 'workflow:read', 'integrations:read', 'erp:read', 'media:read', 'analytics:read', 'events:subscribe'],
+        scopes: ['accounts:read', 'chat:read', 'contacts:read', 'crm:read', 'workflow:read', 'integrations:read', 'shop:read', 'erp:read', 'media:read', 'analytics:read', 'events:subscribe'],
     },
     chatbot: {
         label: 'Chat bot',
@@ -125,7 +127,9 @@ export const ERROR_CODES: Record<string, { status: number; description: string }
     FORBIDDEN_ACCOUNT: { status: 403, description: tr('Key không được cấp tài khoản này') },
     FORBIDDEN_IP: { status: 403, description: tr('IP gọi không nằm trong danh sách cho phép của key') },
     FORBIDDEN_ERP: { status: 403, description: tr('Vai trò ERP của key không đủ quyền') },
+    FORBIDDEN_GROUP: { status: 403, description: tr('Tài khoản không có quyền này trong nhóm Telegram (cần làm quản trị viên hoặc chủ nhóm)') },
     PATH_FORBIDDEN: { status: 403, description: tr('Đường dẫn file nằm ngoài thư mục được phép (media của Deplao, dữ liệu của ứng dụng)') },
+    CONVERSATION_HIDDEN: { status: 403, description: tr('Hội thoại ẩn bằng mã PIN trên Zalo: chỉ chặn AI Agent (MCP), key API không bị ảnh hưởng') },
     AI_SHARED_USE_DISABLED: { status: 403, description: tr('Trợ lý này dùng gói AI cá nhân trên máy Boss, chưa bật cho nhân viên và phần mềm ngoài') },
     NOT_FOUND: { status: 404, description: tr('Không tìm thấy endpoint hoặc dữ liệu') },
     METHOD_NOT_ALLOWED: { status: 405, description: 'Sai HTTP method' },
@@ -164,6 +168,8 @@ export interface Pagination {
     next_before?: number | null;
     /** Event polling: pass it as ?since= next time. */
     next_since?: number | null;
+    /** Lists paged by position (Telegram invite links, join requests, admin log): pass it as ?cursor= for the next page. */
+    next_cursor?: string | null;
 }
 
 /** The handler returns `{ data, pagination }` instead of bare data when pagination is needed. */

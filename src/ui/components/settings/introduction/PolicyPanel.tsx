@@ -18,14 +18,14 @@ export function PolicyPanel() {
       <Card>
         <SectionTitle>{tr('1. Mục đích sử dụng hợp pháp')}</SectionTitle>
         <Paragraph>
-          {trx('Deplao là phần mềm hỗ trợ quản lý giao tiếp trên các nền tảng Zalo, Facebook, Telegram dành cho mục đích<0> kinh doanh hợp pháp</0>, chăm sóc khách hàng và Tự động hoá quy trình làm việc. Phần mềm <1>không được thiết kế</1> và <2>không khuyến khích sử dụng</2> cho các hành vi:', { 0: <strong className="text-foreground font-semibold" />, 1: <strong className={"text-foreground"} />, 2: <strong className={"text-foreground"} /> })}
+          {trx('Deplao là phần mềm hỗ trợ quản lý giao tiếp trên các nền tảng Zalo, Facebook, Telegram, WhatsApp, Instagram dành cho mục đích<0> kinh doanh hợp pháp</0>, chăm sóc khách hàng và Tự động hoá quy trình làm việc. Phần mềm <1>không được thiết kế</1> và <2>không khuyến khích sử dụng</2> cho các hành vi:', { 0: <strong className="text-foreground font-semibold" />, 1: <strong className={"text-foreground"} />, 2: <strong className={"text-foreground"} /> })}
         </Paragraph>
         <BulletList items={[
           tr('Gửi tin nhắn spam, quảng cáo hàng loạt không có sự đồng ý của người nhận'),
           tr('Thu thập thông tin cá nhân trái phép'),
           tr('Phát tán nội dung vi phạm pháp luật, nội dung khiêu dâm, bạo lực'),
           tr('Lừa đảo, gian lận, hoặc bất kỳ hành vi vi phạm pháp luật Việt Nam nào'),
-          tr('Vi phạm Điều khoản dịch vụ của Zalo, Facebook, Telegram'),
+          tr('Vi phạm Điều khoản dịch vụ của Zalo, Facebook, Telegram, WhatsApp, Instagram'),
         ]} />
       </Card>
 

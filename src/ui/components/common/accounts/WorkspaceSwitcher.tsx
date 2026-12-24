@@ -8,7 +8,7 @@ import { CheckIcon, ChevronDownIcon, HomeIcon, PlusIcon, SettingsIcon, UserIcon 
 import { cn } from '@/lib/cn';
 import WorkspaceIcon from './WorkspaceIcon';
 import { tr } from '../../../../shared/i18n';
-import { Button, Dialog, DialogBody, DialogClose, DialogFooter, DialogHeader, DialogTitle, FormField, Input, Select } from '@/components/ui';
+import { Button, Dialog, DialogBody, DialogClose, DialogFooter, DialogHeader, DialogTitle, FormField, Input, Select, isInLayerAbove } from '@/components/ui';
 import { useOverlayMotion } from '@/components/ui/dialog';
 
 
@@ -67,8 +67,8 @@ export default function WorkspaceSwitcher() {
     // ─── Click outside to close ──────────────────────────────────────
     useEffect(() => {
         const handler = (e: MouseEvent) => {
-            const target = e.target as Element;
-            if (dropdownRef.current && !dropdownRef.current.contains(target) && !target.closest?.('[data-ws-create]')) {
+            const menu = dropdownRef.current;
+            if (menu && !menu.contains(e.target as Node) && !isInLayerAbove(e.target, menu)) {
                 setOpen(false);
                 setShowCreateForm(false);
             }
@@ -331,7 +331,6 @@ function CreateWorkspaceDialog({ onCreated, onCancel }: { onCreated: () => void;
             onOpenChange={(next) => { if (!next) onCancel(); }}
             size="sm"
             dirty={[name, ip, username, password].some((value) => value.trim() !== '')}
-            data-ws-create="true"
         >
             <DialogHeader>
                 <DialogTitle>{tr('Thêm workspace')}</DialogTitle>
@@ -352,8 +351,8 @@ function CreateWorkspaceDialog({ onCreated, onCancel }: { onCreated: () => void;
                     value={type}
                     onChange={e => setType(e.target.value as any)}
                 >
-                    <option value="local"><HomeIcon className="w-4 h-4 inline" /> Local (Boss)</option>
-                    <option value="remote"><UserIcon className="w-4 h-4 inline" /> Remote (Nhân viên)</option>
+                    <option value="local"><HomeIcon className="w-4 h-4 inline" /> {tr('Trên máy này')}</option>
+                    <option value="remote"><UserIcon className="w-4 h-4 inline" /> {tr('Kết nối máy chủ')}</option>
                 </Select>
                 {type === 'remote' && (
                     <>

@@ -96,7 +96,7 @@ export default function AIAssistantPage() {
             {localAi.state === 'install' || localAi.state === 'enable' || localAi.state === 'setup' ? (
               <div className="flex flex-wrap items-center justify-center gap-3">
                 <Button size="lg" loading={localAi.busy} onClick={() => void localAi.run()}>
-                  {localAi.state === 'install' ? tr('Dùng gói ChatGPT / Claude (không cần API key)') : localAiActionLabel(localAi.state, localAi.percent)}
+                  {localAi.state === 'install' ? tr('Dùng gói ChatGPT / Claude / Google (không cần API key)') : localAiActionLabel(localAi.state, localAi.percent)}
                 </Button>
                 <Button size="lg" variant="outline" onClick={() => setCreating(true)}>{tr('Dùng API key (OpenAI, Gemini, DeepSeek…)')}</Button>
               </div>

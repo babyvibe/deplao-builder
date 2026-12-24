@@ -26,7 +26,9 @@ import { syncFacebookMute } from '@/lib/chat/facebook/facebookThreadSync';
 import { Spinner } from '@/components/common/PageLoading';
 import * as channelIpc from '@/lib/channels/channelIpc';
 import { getAdapter } from '@/lib/channels/adapters/registry';
-import TelegramChatSettings from '../telegram/quick/TelegramChatSettings';
+import TelegramManagePanel from '../telegram/manage/TelegramManagePanel';
+import { TelegramMemberMenu, useTelegramMemberActions } from '../telegram/manage/TelegramMemberMenu';
+import { useTelegramManage } from '@/hooks/telegram/useTelegramManage';
 import ZaloAutoDeleteSection from '../zalo/ZaloAutoDeleteSection';
 import { useGroupMemberSync } from '@/hooks/chat/useGroupMemberSync';
 import { useHiddenScanConsent } from '@/lib/crm/hiddenScanConsent';
@@ -40,7 +42,7 @@ import {
 import { groupAdminRole, groupOwnerRole, groupRoleKind, groupRoleLabel, myGroupRoleKind } from '../../../../shared/chat/groupMemberRoles';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
 import { PendingMembersSection, PendingPanel, fetchPendingMembers } from './GroupPendingMembers';
-import { tr } from '../../../../shared/i18n';
+import { tr, trc } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { scalePx } from '@/lib/app/uiScale';
 import {
@@ -48,7 +50,11 @@ import {
 } from '@/components/ui';
 
 
-type PanelView = 'info' | 'members' | 'manage' | 'media' | 'pending' | 'topics';
+/** 'telegramRequests' = the management screen, straight at the people waiting to join. */
+type PanelView = 'info' | 'members' | 'manage' | 'media' | 'pending' | 'topics' | 'telegramRequests';
+
+/** Settings of a Telegram group for this panel: read once the group stays open, again after five minutes; people asking to join arrive live. */
+const TELEGRAM_MANAGE_READ = { maxAgeMs: 5 * 60_000, delayMs: 800 };
 
 function formatTelegramMemberStatus(member: GroupMember): string {
   if (member.statusText === 'Đang online') return member.statusText;
@@ -731,6 +737,15 @@ export default function GroupInfoPanel() {
       .catch(() => {});
   }, [groupInfo, activeThreadId, activeAccountId, channelCap.supportsPendingApproval]);
 
+  // Telegram: how many people wait to join (null = this account does not approve them, or anyone may join)
+  const telegramManage = useTelegramManage(
+    { accountId: activeAccountId || '', chatId: activeThreadId || '', channel: channelCap.id },
+    { ...TELEGRAM_MANAGE_READ, enabled: isTelegramCh(channelCap.id) && canManageGroup(groupInfo, activeAccountId, channelCap.id) },
+  );
+  const telegramRequests = telegramManage.manage && telegramManage.access?.joinRequests.show
+    && (telegramManage.manage.joinRequest || telegramManage.manage.requestsPending > 0)
+    ? telegramManage.manage.requestsPending : null;
+
   if (!activeThreadId) return null;
 
   const contactList2 = activeAccountId ? (contacts[activeAccountId] || []) : [];
@@ -775,6 +790,19 @@ export default function GroupInfoPanel() {
     );
   }
 
+  if (panelView === 'telegramRequests' && isTelegramCh(channelCap.id)) {
+    return (
+      <TelegramManagePanel
+        key={`${activeAccountId}:${activeThreadId}`}
+        accountId={activeAccountId || ''}
+        chatId={activeThreadId}
+        channel={channelCap.id}
+        initialPage="requests"
+        onBack={() => setPanelView('info')}
+      />
+    );
+  }
+
   if (panelView === 'media') {
     return (
       <MediaDetailPanel
@@ -814,6 +842,9 @@ export default function GroupInfoPanel() {
   }
 
 
+
+  const showsPending = channelCap.supportsPendingApproval && !!groupInfo && canManageGroup(groupInfo, activeAccountId, channelCap.id);
+  const pendingPeople = telegramRequests ?? pendingCount ?? 0;
 
   // ─── Main info view ───────────────────────────────────────────────────────
   return (
@@ -943,10 +974,10 @@ export default function GroupInfoPanel() {
         </button>
       )}
 
-      {/* Join requests pending approval: shown only to admin/owner and for Zalo channels */}
-      {channelCap.supportsPendingApproval && groupInfo && canManageGroup(groupInfo, activeAccountId, channelCap.id) && (
+      {/* People waiting to join: only for whoever may let them in */}
+      {(showsPending || telegramRequests !== null) && (
         <button
-          onClick={() => setPanelView('pending')}
+          onClick={() => setPanelView(telegramRequests !== null ? 'telegramRequests' : 'pending')}
           className="w-full flex items-center justify-between px-4 py-3 border-b border-border hover:bg-muted/40 transition-colors group"
         >
           <div className="flex items-center gap-2 text-sm text-foreground">
@@ -956,10 +987,10 @@ export default function GroupInfoPanel() {
               <line x1="19" y1="8" x2="19" y2="14"/>
               <line x1="22" y1="11" x2="16" y2="11"/>
             </svg>
-            <span>{tr('Chờ duyệt vào nhóm')}</span>
-            {pendingCount != null && pendingCount > 0 && (
+            <span>{isTelegramChannel ? tr('Chờ duyệt vào kênh') : tr('Chờ duyệt vào nhóm')}</span>
+            {pendingPeople > 0 && (
               <span className="text-11 bg-yellow-500/20 text-yellow-400 px-1.5 py-0.5 rounded-full font-semibold">
-                {pendingCount}
+                {pendingPeople}
               </span>
             )}
           </div>
@@ -1260,7 +1291,7 @@ function MembersPanel({ groupInfo, groupId, onBack, onRefresh, onApiSync, myAcco
   // First time opening a group's members → call the API once (marked on success); after that read from DB only.
   // A sync already running for this group is awaited (joinGroupMembersApiSync), and the spinner has an upper limit.
   useEffect(() => {
-    const apiCapable = isZaloCh(channel) || channel === 'telegram_user' || isFacebookCh(channel);
+    const apiCapable = isZaloCh(channel) || isTelegramCh(channel) || isFacebookCh(channel);
     if (!myAccountId || !groupId || !apiCapable || !shouldSyncGroupMembers(myAccountId, groupId, channel)) {
       setApiSyncing(false);
       setFirstMembersSync(false);
@@ -1345,7 +1376,7 @@ function MembersPanel({ groupInfo, groupId, onBack, onRefresh, onApiSync, myAcco
   const applyMemberChange = async (member: GroupMember, change: { removed: true } | { role: number }) => {
     if ('removed' in change) {
       // Telegram keeps the row and marks the person left in main; deleting it here would hide "Đã rời nhóm".
-      if (channel !== 'telegram_user') {
+      if (!isTelegramCh(channel)) {
         await DataAccessor.removeGroupMember({ zaloId: myAccountId, groupId, memberId: member.userId }).catch(() => {});
       }
     } else {
@@ -1377,8 +1408,15 @@ function MembersPanel({ groupInfo, groupId, onBack, onRefresh, onApiSync, myAcco
       void reloadList();
     }
     // Telegram: re-read so the person now comes back at the bottom marked "Đã rời nhóm" (no cache → already reloaded above).
-    if ('removed' in change && channel === 'telegram_user' && cache) void reloadList();
+    if ('removed' in change && isTelegramCh(channel) && cache) void reloadList();
   };
+
+  // Telegram: what may be done with a member depends on the rights of this account, read from Telegram
+  const isTelegram = isTelegramCh(channel);
+  /** Telegram channel (broadcast): "người theo dõi" / "kênh" instead of "thành viên" / "nhóm" */
+  const broadcast = isTelegram && (groupInfo as any)?.peerType === 'channel';
+  const telegramManage = useTelegramManage({ accountId: myAccountId, chatId: groupId, channel }, { enabled: isTelegram });
+  const telegramActions = useTelegramMemberActions(telegramManage, (member, change) => { void applyMemberChange(member, change); });
 
   const handleRemoveMember = async (member: GroupMember) => {
     const ok = await showConfirm({
@@ -1465,11 +1503,12 @@ function MembersPanel({ groupInfo, groupId, onBack, onRefresh, onApiSync, myAcco
   const officialCount = Number(groupInfo?.memberCount || 0);
   const shownTotal = total ?? 0;
   const activeTotal = Math.max(0, shownTotal - leftTotal);
-  const leftSuffix = !query && leftTotal > 0 ? ` · ${tr('{{count}} đã rời nhóm', { count: leftTotal })}` : '';
+  const leftSuffix = !query && leftTotal > 0 ? ` · ${broadcast ? tr('{{count}} đã bỏ theo dõi', { count: leftTotal }) : tr('{{count}} đã rời nhóm', { count: leftTotal })}` : '';
+  const shownCount = officialCount > activeTotal ? `${activeTotal} / ${officialCount}` : activeTotal;
   const countLabel = (query
     // While searching, people who left are still listed: count every match, not only the active ones
     ? tr('Kết quả tìm kiếm ({{shownTotal}})', { shownTotal })
-    : tr('Danh sách thành viên ({{v1}})', { v1: officialCount > activeTotal ? `${activeTotal} / ${officialCount}` : activeTotal })) + leftSuffix;
+    : broadcast ? tr('Người theo dõi ({{count}})', { count: shownCount }) : tr('Danh sách thành viên ({{v1}})', { v1: shownCount })) + leftSuffix;
   const hasMore = total !== null && rows.length < total;
 
   return (
@@ -1478,11 +1517,11 @@ function MembersPanel({ groupInfo, groupId, onBack, onRefresh, onApiSync, myAcco
         <button onClick={onBack} className="p-1 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors flex-shrink-0 press-sm">
           <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="15 18 9 12 15 6"/></svg>
         </button>
-        <span className="text-sm font-semibold text-foreground flex-1 text-center">{tr('Thành viên')}</span>
+        <span className="text-sm font-semibold text-foreground flex-1 text-center">{broadcast ? tr('Người theo dõi') : tr('Thành viên')}</span>
         {/* Add member */}
         {((channelCap?.supportsInviteToGroup ?? true) || isFacebookCh(channelCap?.id)) && (
           <button
-            title={tr('Thêm thành viên')}
+            title={broadcast ? tr('Mời người theo dõi') : tr('Thêm thành viên')}
             onClick={() => setAddMemberOpen(true)}
             className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-muted text-muted-foreground hover:text-foreground transition-colors flex-shrink-0 press-sm"
           >
@@ -1510,7 +1549,7 @@ function MembersPanel({ groupInfo, groupId, onBack, onRefresh, onApiSync, myAcco
 
       <div className="px-3 pb-2 pt-2">
         <Input value={search} onChange={e => setSearch(e.target.value)}
-          placeholder={tr('Tìm thành viên...')}
+          placeholder={broadcast ? tr('Tìm người theo dõi...') : tr('Tìm thành viên...')}
           className="w-full" />
       </div>
 
@@ -1549,7 +1588,7 @@ function MembersPanel({ groupInfo, groupId, onBack, onRefresh, onApiSync, myAcco
         {visibleRows.map(m => {
           const kind = groupRoleKind(m.role, channel);
           const hasLeft = !!m.leftAt;
-          const statusText = hasLeft ? tr('Đã rời nhóm') : getStatusText(m);
+          const statusText = hasLeft ? (broadcast ? tr('Đã bỏ theo dõi') : tr('Đã rời nhóm')) : getStatusText(m);
           const avatarSrc = m.avatar ? toLocalMediaUrl(m.avatar) : '';
           return (
             <div key={m.userId} className="flex items-center gap-2 px-3 py-2 hover:bg-muted transition-colors group">
@@ -1574,13 +1613,17 @@ function MembersPanel({ groupInfo, groupId, onBack, onRefresh, onApiSync, myAcco
                 )}
                 {!hasLeft && kind !== 'member' && (
                   <div className="flex items-center gap-1">
-                    {kind === 'owner' && <span className="text-11 bg-yellow-600/30 text-yellow-400 px-1.5 rounded">{groupRoleLabel(kind, channel)}</span>}
+                    {kind === 'owner' && <span className="text-11 bg-yellow-600/30 text-yellow-400 px-1.5 rounded">{broadcast ? tr('Chủ kênh') : groupRoleLabel(kind, channel)}</span>}
                     {kind === 'admin' && <span className="text-11 bg-blue-600/30 text-blue-400 px-1.5 rounded">{groupRoleLabel(kind, channel)}</span>}
                   </div>
                 )}
               </div>
+              {isTelegram && !hasLeft && m.userId !== myAccountId && (
+                <TelegramMemberMenu view={telegramManage} member={m}
+                  onProfile={(x, y) => onShowProfile?.(m.userId, x, y)} onAction={telegramActions.run} />
+              )}
               {/* Context menu - admin only, not for group owner or people who already left */}
-              {!hasLeft && isAdmin && (channelCap?.supportsGroupAdmin ?? true) && kind !== 'owner' && m.userId !== myAccountId && (
+              {!isTelegram && !hasLeft && isAdmin && (channelCap?.supportsGroupAdmin ?? true) && kind !== 'owner' && m.userId !== myAccountId && (
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
@@ -1640,6 +1683,8 @@ function MembersPanel({ groupInfo, groupId, onBack, onRefresh, onApiSync, myAcco
         </div>
       )}
 
+      {telegramActions.forms}
+
       {addMemberOpen && (
         <AddMemberToGroupModal
           groupId={groupId}
@@ -1696,9 +1741,8 @@ export function ManagePanel({ groupInfo, groupId, onBack, myAccountId, asModal, 
     || res?.response?.info?.group_link
     || '';
 
-  // Auto-load the group link on mount (Telegram: TelegramChatSettings loads the link and settings in one request)
+  // Auto-load the group link on mount. The other channels read theirs in their own panel: never ask the Zalo API for it
   useEffect(() => {
-    // WhatsApp loads its own link in WaGroupManagePanel; never ask the Zalo API for it
     if (!groupId || isTelegram || isWhatsAppCh(ch) || isInstagramCh(ch)) return;
     setLoadingLink(true);
     const auth = getAuth();
@@ -1752,33 +1796,21 @@ export function ManagePanel({ groupInfo, groupId, onBack, myAccountId, asModal, 
   const handleGetGroupLink = async () => {
     setLoadingLink(true);
     try {
-      if (isTelegram) {
-        const { getAdapter } = await import('@/lib/channels/adapters/registry');
-        const adapter = getAdapter(ch as any);
-        const res = await (adapter as any).getGroupLink({ accountId: myAccountId, threadId: groupId });
-        if (res?.link) setGroupLink(res.link);
-        else showNotification(tr('Lấy link nhóm thất bại'), 'error');
-      } else {
-        const auth = getAuth();
-        if (!auth) { setLoadingLink(false); return; }
-        const res = await ipc.zalo?.getGroupLinkDetail({ auth, groupId });
-        const link = extractLink(res);
-        if (link) { setGroupLink(link); }
-        else {
-          const enRes = await ipc.zalo?.enableGroupLink({ auth, groupId });
-          const newLink = extractLink(enRes);
-          setGroupLink(newLink || tr('Không lấy được link'));
-        }
+      const auth = getAuth();
+      if (!auth) { setLoadingLink(false); return; }
+      const res = await ipc.zalo?.getGroupLinkDetail({ auth, groupId });
+      const link = extractLink(res);
+      if (link) { setGroupLink(link); }
+      else {
+        const enRes = await ipc.zalo?.enableGroupLink({ auth, groupId });
+        const newLink = extractLink(enRes);
+        setGroupLink(newLink || tr('Không lấy được link'));
       }
     } catch (e: any) { showNotification(extractApiError(e, tr('Lấy link nhóm thất bại')), 'error'); }
     finally { setLoadingLink(false); }
   };
 
   const handleDisable = async () => {
-    if (isTelegram) {
-      showNotification(tr('Telegram không hỗ trợ tắt link nhóm'), 'info');
-      return;
-    }
     const auth = getAuth();
     if (!auth) return;
     try {
@@ -1789,10 +1821,6 @@ export function ManagePanel({ groupInfo, groupId, onBack, myAccountId, asModal, 
   };
 
   const handleDisperseGroup = async () => {
-    if (isTelegram) {
-      showNotification(tr('Telegram không hỗ trợ giải tán nhóm'), 'info');
-      return;
-    }
     const ok = await showConfirm({
       title: tr('Giải tán nhóm này?'),
       message: tr('Hành động này không thể hoàn tác. Toàn bộ thành viên sẽ bị xóa khỏi nhóm.'),
@@ -1826,19 +1854,7 @@ export function ManagePanel({ groupInfo, groupId, onBack, myAccountId, asModal, 
   }
 
   if (isTelegram) {
-    const telegramChannel = (useChatStore.getState().contacts[myAccountId] || [])
-      .find(c => c.contact_id === groupId)?.telegram_peer_type === 'channel';
-    return (
-      <div className={asModal ? 'flex flex-col w-full h-full overflow-y-auto' : 'w-72 h-full flex-shrink-0 bg-card border-l border-border flex flex-col overflow-y-auto'}>
-        <div className="flex items-center gap-2 px-3 py-3 border-b border-border">
-          <button onClick={onBack} aria-label={tr('Quay lại')} className="p-1 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground press-sm">
-            <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="15 18 9 12 15 6"/></svg>
-          </button>
-          <span className="text-sm font-semibold text-foreground flex-1 text-center pr-6">{telegramChannel ? tr('Quản lý kênh') : tr('Quản lý nhóm')}</span>
-        </div>
-        <TelegramChatSettings accountId={myAccountId} chatId={groupId} onDeleted={onBack} />
-      </div>
-    );
+    return <TelegramManagePanel key={`${myAccountId}:${groupId}`} accountId={myAccountId} chatId={groupId} channel={ch} onBack={onBack} asModal={asModal} />;
   }
 
   const SETTINGS_LIST = isZalo ? [
@@ -1847,9 +1863,6 @@ export function ManagePanel({ groupInfo, groupId, onBack, myAccountId, asModal, 
     { key: 'lockCreatePost',  label: tr('Tạo mới ghi chú, nhắc hẹn'),                              inverted: true  },
     { key: 'lockCreatePoll',  label: tr('Tạo mới bình chọn'),                                      inverted: true  },
     { key: 'lockSendMsg',     label: tr('Gửi tin nhắn'),                                           inverted: true  },
-  ] : isTelegram ? [
-    // Telegram: settings handled via restrictChatMember, not group-level toggles
-    // These are informational only — actual restriction is per-member
   ] : [];
 
   return (
@@ -1942,9 +1955,7 @@ export function ManagePanel({ groupInfo, groupId, onBack, myAccountId, asModal, 
             <Input controlSize="sm" value={groupLink} readOnly className="flex-1 truncate" />
             <button onClick={() => { navigator.clipboard.writeText(groupLink); showNotification(tr('Đã sao chép link'), 'success'); }}
               className="text-xs bg-blue-600 hover:bg-blue-700 text-white px-2 py-1 rounded-lg press">{tr('Sao chép')}</button>
-            {!isTelegram && (
-              <button onClick={handleDisable} className="text-xs bg-muted hover:bg-accent text-foreground/80 px-2 py-1 rounded-lg press">{tr('Tắt')}</button>
-            )}
+            <button onClick={handleDisable} className="text-xs bg-muted hover:bg-accent text-foreground/80 px-2 py-1 rounded-lg press">{trc('nút', 'Tắt')}</button>
           </div>
         ) : (
           <button onClick={handleGetGroupLink} disabled={loadingLink}

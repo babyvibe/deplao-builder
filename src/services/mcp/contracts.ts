@@ -44,6 +44,10 @@ export interface McpAuditEntry {
     tookMs: number;
     /** Name of the agent that made this call (protocol/agentNames.ts), null when it never said. */
     clientName?: string | null;
+    /** The message that went out (send_message), when the channel named it. */
+    messageId?: string | null;
+    /** The request this call left waiting for the person: its answer updates the row (McpAuditLog.settle). */
+    approvalId?: string | null;
 }
 
 export interface McpAuditSink {
@@ -77,16 +81,32 @@ export interface ApiCaller {
     }): Promise<{ status: number; payload: any }>;
     /**
      * Puts a file where `sendMessage` finds it as `upload_id` (the temporary upload store). The id belongs to the caller's
-     * connection: no other principal can use it. A URL is downloaded by Deplao and never from a private network.
-     * Rejects with a McpApiError (400 URL refused, 413 too big, 504 timeout, 502 the other server failed).
+     * connection: no other principal can use it. A URL is downloaded by Deplao and never from a private network. A file of a
+     * saved quick reply is looked up again from the quick reply (a tool can name the row, never a path) and copied only when it
+     * really is a picture or a video.
+     * Rejects with a McpApiError (400 URL refused, 404 quick reply or its file gone, 413 too big, 415 not a picture or video,
+     * 504 timeout, 502 the other server failed).
      */
     upload(source: ApiUploadSource, maxBytes: number): Promise<ApiUploadResult>;
 }
 
-/** A file for an upload: a public http(s) URL that Deplao downloads, or the bytes themselves. `mime` may be empty (guessed from the name). */
+/**
+ * A file for an upload: a public http(s) URL that Deplao downloads, the bytes themselves (`mime` may be empty: guessed from the
+ * name), or a picture / video of a saved quick reply.
+ */
 export type ApiUploadSource =
     | { url: string }
-    | { data: Buffer; filename: string; mime: string };
+    | { data: Buffer; filename: string; mime: string }
+    | { quickReply: QuickReplyFileRef };
+
+/** The n-th file of a saved quick reply. */
+export interface QuickReplyFileRef {
+    accountId: string;
+    replyId: number;
+    index: number;
+    /** true: a quick reply kept on Zalo's server (shared with the phone), false: one of Deplao. */
+    onZalo: boolean;
+}
 
 export interface ApiUploadResult {
     /** Pass as `upload_id` of a message attachment. */
@@ -96,8 +116,8 @@ export interface ApiUploadResult {
     mime: string;
     size: number;
     /**
-     * The bytes of a downloaded picture of at most 10 MB, so the tool can draw a small preview for the approval card.
-     * Only set for a `url` source that turned out to be a picture; a `data` source is already in the tool's hands.
+     * The bytes of a picture of at most 10 MB, so the tool can show it (get_attachment) or draw a small preview for the approval
+     * card. Set for a `url` or `quickReply` source that turned out to be a picture; a `data` source is already in the tool's hands.
      */
     content?: Buffer;
 }
@@ -137,6 +157,10 @@ export interface McpToolResultAudit {
     errorCode?: string | null;
     accountId?: string | null;
     threadId?: string | null;
+    /** The message that went out. */
+    messageId?: string | null;
+    /** Only for a call that ends while the person has not answered yet, or while the approved run still goes on. */
+    approvalId?: string | null;
 }
 
 export interface McpToolResult {

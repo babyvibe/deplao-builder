@@ -176,7 +176,9 @@ let startQueued = false;
  */
 export function initMcpRuntime(app: McpRuntimeHost, options: McpRuntimeOptions = {}): void {
     host = app;
-    configureSendApprovalService({ emit: pushApprovalEvent, onPendingCountChanged: onPendingApprovalsChanged });
+    configureSendApprovalService({
+        emit: pushApprovalEvent, onPendingCountChanged: onPendingApprovalsChanged, onAnsweredLate: done => auditLog().settle(done),
+    });
     if (startQueued) return;
     startQueued = true;
     (options.whenSettled || whenStartupSettled)(() => { void startAfterSettle(); });

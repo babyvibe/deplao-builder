@@ -20,7 +20,7 @@ export const INTEGRATION_TYPES: Array<{ type: string; name: string; category: st
     { type: 'sapo', name: 'Sapo', category: 'pos', credentials: ['storeDomain', 'apiKey', 'apiSecret', 'accessToken', 'webhookSecret'] },
     { type: 'nhanh', name: 'Nhanh.vn', category: 'pos', credentials: ['appId', 'businessId', 'accessToken', 'webhookSecret'] },
     { type: 'pancake', name: 'Pancake POS', category: 'pos', credentials: ['accessToken', 'shopId', 'webhookSecret'] },
-    { type: 'casso', name: 'Casso', category: 'payment', credentials: ['apiKey', 'secretKey'] },
+    { type: 'casso', name: 'Casso', category: 'payment', credentials: ['appId', 'appSecret', 'apiKey', 'secretKey'] },
     { type: 'sepay', name: 'SePay', category: 'payment', credentials: ['apiKey', 'webhookSecretKey'] },
     { type: 'telegram_bot', name: 'Telegram Bot', category: 'messaging', credentials: ['botToken'], settings: ['defaultChatId'] },
 ];

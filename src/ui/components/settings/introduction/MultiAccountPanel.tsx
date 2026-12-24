@@ -32,12 +32,12 @@ export function MultiAccountPanel() {
       <Card>
         <SectionTitle>{trx('<0/> Thêm tài khoản Zalo, Messenger, WhatsApp, Instagram, Telegram', { 0: <UserPlusIcon className="w-4 h-4 inline" /> })}</SectionTitle>
         <Paragraph>
-          {trx('Deplao cho phép đăng nhập <0>không giới hạn tài khoản</0> Zalo (cá nhân / Business), Facebook Messenger, WhatsApp, Instagram, Telegram (tài khoản cá nhân) và Telegram Bot trong một giao diện. Mỗi tài khoản có phiên đăng nhập riêng (Zalo, Facebook gắn được proxy riêng) và hoạt động độc lập với nhau.', { 0: <strong className="text-foreground font-semibold" /> })}
+          {trx('Deplao cho phép đăng nhập <0>không giới hạn tài khoản</0> Zalo (cá nhân / Business), Facebook Messenger, WhatsApp, Instagram, Telegram (tài khoản cá nhân) và Telegram Bot trong một giao diện. Mỗi tài khoản có phiên đăng nhập riêng (Zalo, Facebook, WhatsApp, Instagram gắn được proxy riêng) và hoạt động độc lập với nhau.', { 0: <strong className="text-foreground font-semibold" /> })}
         </Paragraph>
         <StepList steps={[
           { title: tr('Mở hộp "Thêm tài khoản"'), desc: tr('Bấm <strong class="text-foreground">Thêm tài khoản</strong> trên Dashboard, hoặc nút <strong class="text-foreground">+</strong> (viền nét đứt) dưới danh sách avatar ở thanh bên trái.') },
           { title: tr('Chọn kênh'), desc: tr('<strong class="text-foreground">Zalo cá nhân</strong> (QR Code hoặc Cookie) · <strong class="text-foreground">Facebook Messenger</strong> (đăng nhập tài khoản) · <strong class="text-foreground">WhatsApp</strong> (quét QR hoặc mã ghép nối) · <strong class="text-foreground">Instagram</strong> (tài khoản và mật khẩu) · <strong class="text-foreground">Telegram</strong> (số điện thoại) · <strong class="text-foreground">Telegram Bot</strong> (Bot Token).') },
-          { title: tr('Chọn proxy (Zalo, Facebook)'), desc: tr('Ở bước <em>Chọn Proxy (tuỳ chọn)</em>: chọn proxy đã lưu rồi bấm <em>Test ngay</em>, hoặc chọn <em>Không dùng proxy</em> để kết nối trực tiếp. Bỏ qua cũng được: thêm hoặc đổi proxy sau ở Cài đặt → Tài khoản. Telegram không có bước này.') },
+          { title: tr('Chọn proxy (Zalo, Facebook, WhatsApp, Instagram)'), desc: tr('Ở bước <em>Chọn Proxy (tuỳ chọn)</em>: chọn proxy đã lưu rồi bấm <em>Test ngay</em>, hoặc chọn <em>Không dùng proxy</em> để kết nối trực tiếp. Bỏ qua cũng được: thêm hoặc đổi proxy sau ở Cài đặt → Tài khoản. Telegram không có bước này.') },
           { title: tr('Đăng nhập'), desc: tr('Làm theo hướng dẫn từng kênh ở mục bên dưới. Xong, tài khoản hiện trên Dashboard và thanh bên trái, tin nhắn mới bắt đầu về.') },
           { title: tr('Dùng tiếp những lần sau'), desc: tr('Phiên đăng nhập được lưu trên máy: mở app là tự kết nối lại, không phải đăng nhập lại (trừ khi phiên hết hạn). Khi mất mạng, app tự thử kết nối lại.') },
           { title: tr('Chuyển tài khoản'), desc: tr('Bấm avatar ở thanh bên trái, hoặc giữ <strong class="text-foreground">Ctrl</strong> và nhấn <strong class="text-foreground">Tab</strong> để chọn rồi thả Ctrl (Shift+Tab: đi ngược, Esc: huỷ). Ở màn Chat, nút <strong class="text-foreground">»</strong> trên cùng danh sách tài khoản mở rộng danh sách kèm ô tìm kiếm.') },
@@ -53,7 +53,7 @@ export function MultiAccountPanel() {
             tr('Không cần và không lưu mật khẩu Zalo.'),
           ]} />
           <ChannelLogin title="Facebook Messenger" note={tr('tài khoản cá nhân')} items={[
-            tr('<strong class="text-foreground">Đăng nhập tài khoản</strong> (khuyên dùng): nhập email / tên người dùng và mật khẩu Facebook, rồi làm bước xác minh nếu Facebook yêu cầu - mã 6 số từ ứng dụng xác thực, mã SMS / WhatsApp / email, mã dự phòng, captcha, thử thách trong <em>cửa sổ xác minh</em>, hoặc đồng ý trên thiết bị khác (app tự đi tiếp khi bạn đồng ý). Muốn đổi cách xác minh: <em>Thử cách xác minh khác</em>.'),
+            tr('<strong class="text-foreground">Đăng nhập tài khoản</strong>: nhập email / tên người dùng và mật khẩu Facebook, rồi làm bước xác minh nếu Facebook yêu cầu - mã 6 số từ ứng dụng xác thực, mã SMS / WhatsApp / email, mã dự phòng, captcha, thử thách trong <em>cửa sổ xác minh</em>, hoặc đồng ý trên thiết bị khác (app tự đi tiếp khi bạn đồng ý). Muốn đổi cách xác minh: <em>Thử cách xác minh khác</em>.'),
             tr('App chưa hỗ trợ xác minh bằng tài khoản Google: hãy thêm ứng dụng xác thực hoặc SMS làm xác thực hai lớp cho Facebook.'),
             tr('Mật khẩu chỉ dùng lúc đăng nhập, app không lưu lại. App tự quản lý phiên đăng nhập, bạn không phải tự thay cookie.'),
           ]} />
@@ -70,12 +70,13 @@ export function MultiAccountPanel() {
           ]} />
           <ChannelLogin title="Telegram" note={tr('tài khoản cá nhân')} items={[
             tr('Chọn mã quốc gia (mặc định +84), nhập số điện thoại → <em>Gửi mã OTP</em>.'),
-            tr('Nhập mã 5 chữ số được gửi vào ứng dụng Telegram của bạn → <em>Xác nhận</em>.'),
+            tr('Nhập mã 5 hoặc 6 chữ số được gửi vào ứng dụng Telegram của bạn → <em>Xác nhận</em>.'),
             tr('Tài khoản có bật xác thực 2 lớp: nhập thêm mật khẩu cloud (cloud password) của Telegram.'),
           ]} />
           <ChannelLogin title="Telegram Bot" note={tr('kết nối bằng Bot Token')} items={[
             tr('Trong Telegram, mở <strong class="text-foreground">@BotFather</strong> → gửi lệnh <strong class="text-foreground">/newbot</strong> → làm theo hướng dẫn và copy Bot Token.'),
             tr('Dán token → <em>Kiểm tra Token</em> → <em>Kết nối Bot</em>.'),
+            tr('Deplao đọc luôn menu đang có của bot. Đặt các mục như Bảng giá, Đặt hàng và câu trả lời ở Cài đặt → Tài khoản → chọn bot → <em>Menu của bot</em>, hoặc nút + cạnh ô tìm hội thoại.'),
             tr('Bot chỉ thấy tin nhắn từ lúc khách bấm "Start", không có lịch sử cũ. Dùng bot trong nhóm: tắt Privacy Mode ở BotFather để bot thấy hết tin nhắn.'),
           ]} />
         </div>
@@ -83,14 +84,14 @@ export function MultiAccountPanel() {
 
       <Card>
         <SectionTitle>{trx('<0/> Proxy riêng cho từng tài khoản', { 0: <GlobeIcon className="w-4 h-4 inline" /> })}</SectionTitle>
-        <Highlight>{tr('Mỗi tài khoản Zalo / Facebook gắn được một proxy riêng - tách IP giữa các tài khoản.')}</Highlight>
+        <Highlight>{tr('Mỗi tài khoản Zalo, Facebook, WhatsApp, Instagram gắn được một proxy riêng - tách IP giữa các tài khoản.')}</Highlight>
         <Paragraph>
           {tr('Dùng khi cần tách IP cho từng tài khoản, dùng proxy của công ty, hoặc đăng nhập tài khoản từ vùng địa lý khác.')}
         </Paragraph>
         <BulletList items={[
           tr('<strong class="text-foreground">Tạo proxy:</strong> Cài đặt → Proxy → <em>Thêm proxy</em> → nhập Tên proxy, Giao thức (HTTP · HTTPS · SOCKS4 · SOCKS5), Host / IP, Port, Username / Password nếu có → <em>Lưu proxy</em>. Bấm <em>Thử kết nối</em> để kiểm tra.'),
           tr('<strong class="text-foreground">Gán khi đăng nhập:</strong> ở bước <em>Chọn Proxy (tuỳ chọn)</em>, chọn proxy → <em>Test ngay</em> → <em>Tiếp tục với proxy</em>. Proxy lỗi thì đăng nhập sẽ thất bại - sửa proxy hoặc tiếp tục không dùng proxy.'),
-          tr('<strong class="text-foreground">Thêm, đổi, bỏ proxy về sau:</strong> Cài đặt → Tài khoản → dòng <em>Proxy</em> dưới tài khoản → chọn proxy (hoặc <em>Không dùng proxy</em>) → <em>Áp dụng</em>. Hoặc Cài đặt → Proxy → dòng <em>Tài khoản</em> dưới mỗi proxy → tick tài khoản. Deplao thử proxy trước, rồi tài khoản tự kết nối lại qua proxy mới, không cần đăng nhập lại. Proxy không phản hồi thì giữ nguyên như cũ.'),
+          tr('<strong class="text-foreground">Thêm, đổi, bỏ proxy về sau:</strong> Cài đặt → Tài khoản → chọn tài khoản → mục <em>Proxy</em> → chọn proxy (hoặc <em>Không dùng proxy</em>) → <em>Áp dụng</em>. Hoặc Cài đặt → Proxy → dòng <em>Tài khoản</em> dưới mỗi proxy → tick tài khoản. Deplao thử proxy trước, rồi tài khoản tự kết nối lại qua proxy mới, không cần đăng nhập lại. Proxy không phản hồi thì giữ nguyên như cũ.'),
           tr('<strong class="text-foreground">Theo dõi:</strong> Cài đặt → Proxy ghi tài khoản đang dùng dưới mỗi proxy. Sửa thông tin proxy thì các tài khoản đó kết nối lại ngay với thông tin mới; xoá proxy thì các tài khoản đó kết nối lại không qua proxy.'),
           tr('Telegram hiện chưa có bước chọn proxy.'),
         ]} />
@@ -113,9 +114,9 @@ export function MultiAccountPanel() {
         <SectionTitle>{trx('<0/> Mất kết nối, hết phiên: đăng nhập lại', { 0: <RefreshIcon className="w-4 h-4 inline" /> })}</SectionTitle>
         <BulletList items={[
           tr('<strong class="text-foreground">Dấu hiệu:</strong> thẻ tài khoản trên Dashboard viền đỏ kèm biểu tượng cảnh báo; avatar ở thanh bên trái chuyển xám (chưa kết nối) hoặc có dấu <strong class="text-foreground">!</strong> đỏ. Facebook hết phiên còn hiện thông báo "đã hết phiên đăng nhập".'),
-          tr('<strong class="text-foreground">Thử trước:</strong> bấm <em>Reconnect</em> trên thẻ để kết nối lại bằng phiên đang lưu.'),
+          tr('<strong class="text-foreground">Thử trước:</strong> bấm <em>Kết nối lại</em> trên thẻ để kết nối lại bằng phiên đang lưu.'),
           tr('<strong class="text-foreground">Zalo:</strong> nếu vẫn lỗi, bấm <em>Quét QR mới</em> (mở hộp Thêm tài khoản) → chọn Zalo và quét bằng đúng tài khoản Zalo đó.'),
-          tr('<strong class="text-foreground">Facebook, Instagram, Telegram:</strong> bấm <em>Đăng nhập lại</em> → mở thẳng bước đăng nhập của kênh đó; Facebook chọn sẵn proxy đang dùng. Facebook không còn nút "Cập nhật cookie" - hết phiên thì đăng nhập lại (bằng tài khoản).'),
+          tr('<strong class="text-foreground">Facebook, Instagram, Telegram:</strong> bấm <em>Đăng nhập lại</em> → mở thẳng bước đăng nhập của kênh đó; Facebook chọn sẵn proxy đang dùng.'),
           tr('<strong class="text-foreground">WhatsApp:</strong> bấm <em>Đăng nhập lại</em> rồi quét QR hoặc nhập mã ghép nối bằng đúng số điện thoại cũ.'),
           tr('Đăng nhập lại bằng <strong class="text-foreground">đúng tài khoản cũ</strong> thì hội thoại, tin nhắn và dữ liệu CRM được giữ nguyên - không cần xoá tài khoản rồi thêm lại.'),
         ]} />
@@ -131,7 +132,7 @@ export function MultiAccountPanel() {
           tr('WhatsApp, Instagram: dùng như một người thật, đừng gửi dồn dập. Nếu bị khoá tạm hoặc yêu cầu xác minh, app báo ngay và chiến dịch tự dừng.'),
           tr('Facebook: đồng bộ lịch sử tin nhắn gửi nhiều yêu cầu, vẫn có rủi ro bị checkpoint (Facebook yêu cầu xác minh hoặc tạm khoá) - chỉ tải khoảng thời gian cần thiết.'),
           tr('Gộp tài khoản: tài khoản chưa kết nối vẫn nằm trong danh sách gộp (avatar xám) nhưng không nhận tin mới cho tới khi kết nối lại.'),
-          tr('Chuyển sang máy mới: nếu máy cũ đã bật Đồng bộ dữ liệu (Cài đặt → Internet &amp; Cloud), ở máy mới bấm <em>Khôi phục dữ liệu từ Cloudflare</em> trong hộp Thêm tài khoản để lấy lại dữ liệu từ bản sao trên Cloudflare R2 hoặc Google Drive, rồi đăng nhập lại các kênh được yêu cầu.'),
+          tr('Chuyển sang máy mới: nếu máy cũ đã bật Đồng bộ dữ liệu (Cài đặt → Internet &amp; Cloud), ở máy mới bấm <em>Khôi phục dữ liệu từ đám mây</em> trong hộp Thêm tài khoản để lấy lại dữ liệu từ bản sao trên Cloudflare R2 hoặc Google Drive, rồi đăng nhập lại các kênh được yêu cầu.'),
         ]} />
       </Card>
     </div>

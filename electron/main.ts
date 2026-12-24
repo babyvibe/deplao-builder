@@ -1,8 +1,9 @@
-import { app, BrowserWindow, ipcMain, shell, Tray, Menu, nativeImage, protocol, net, Notification, safeStorage, powerMonitor, webContents } from 'electron';
+import { app, autoUpdater as nativeAutoUpdater, BrowserWindow, ipcMain, shell, Tray, Menu, nativeImage, protocol, net, Notification, safeStorage, powerMonitor, webContents } from 'electron';
 // Public API v1: record every IPC handler so the API/plugins call the same logic as the UI (must come before the IPC imports).
 import { ipcHandlerRegistry } from './ipc/handlerRegistry';
 import * as path from 'path';
 import * as fs from 'fs';
+import * as os from 'os';
 import { Readable } from 'stream';
 import { autoUpdater } from 'electron-updater';
 import * as cron from 'node-cron';
@@ -21,6 +22,7 @@ import { registerEmployeeIpc } from './ipc/employee/employeeIpc';
 import { registerRelayIpc } from './ipc/network/relayIpc';
 import { registerWorkspaceIpc } from './ipc/workspace/workspaceIpc';
 import { registerChannelIpcs, registerDefaultChannelRuntimes } from './app/channelRuntimes';
+import { startAppUpdates } from './app/appUpdate';
 import { notifyChannelsResume, quitChannelRuntimes, startChannelConnectors } from '../src/services/accounts/channelRuntime';
 import type { Channel } from '../src/configs/channels/channelConfig';
 import { registerProxyIpc } from './ipc/network/proxyIpc';
@@ -56,10 +58,18 @@ import { SHOW_DEV_TOOLS, IS_DEV_BUILD } from '../src/configs/app/BuildConfig';
 import Logger from '../src/utils/Logger';
 import { armStartupSettleFallback, settleWhenMainIdle } from '../src/utils/startup/startupSettle';
 import { startMainThreadWatchdog } from '../src/utils/startup/mainThreadWatchdog';
-import { noteSystemPower, onSystemPower, startWakeWatch } from '../src/utils/startup/systemIdle';
+import { lastSystemWakeAt, noteSystemPower, onSystemPower, startWakeWatch } from '../src/utils/startup/systemIdle';
 import { classifyDevLoadFailure, devRecoveryExpired, devRendererRetryDelay } from './app/devRendererRecovery';
 import { WAKE_PAINT_DONE, createWakePaintCheck, disabledChromiumFeatures } from './app/wakeRepaint';
 import { createHungWindowGuard } from './app/hungWindow';
+import {
+  BLANK_ANSWER_GRACE_MS, BLANK_CHECK_EVERY_MS, BLANK_FRAMES, BLANK_USER_IDLE_S, PAINT_TICK_MS,
+  createBlankWindowGuard, paintProbeScript, type PagePaint,
+} from './app/blankWindow';
+import {
+  USER_RELOAD_FRAMES, USER_RELOAD_GRACE_MS, USER_RELOAD_TICKS, createRendererReplacer, reloadShortcut,
+} from './app/rendererReplace';
+import { answerWithin, describePageMemory, processUsage } from './app/pageHealth';
 import { BOOT_PROBE_TIMEOUT_MS, createBootWatchdog } from './app/bootWatchdog';
 import { createProcessLabeler } from './app/processLabels';
 import { noteWindowHidden, noteWindowShown, startMemoryMonitor } from '../src/utils/startup/memoryMonitor';
@@ -75,6 +85,7 @@ import { localMediaUrlToPath } from '../src/shared/media/localMediaUrl';
 import { isFacebookVideoStreamUrl } from '../src/shared/facebook/facebookVideoStream';
 import { facebookAccountAgent, streamFacebookVideo } from '../src/services/facebook/media/facebookVideoStream';
 import { isExternalUrl, isInAppChatLink, mainFrameNavigation } from './app/mainWindowLinks';
+import { watchMiniAppFrame } from './app/miniAppFrame';
 import { createAutoLaunch, type AutoLaunch } from '../src/utils/startup/autoLaunch';
 import { tr } from '../src/shared/i18n';
 
@@ -178,13 +189,6 @@ function loadIcons() {
   }
 }
 
-
-// ─── Disable remote debugging as soon as it loads (before app.whenReady) ────────
-if (!isDev) {
-  app.commandLine.appendSwitch('remote-debugging-port', '0');
-  app.commandLine.appendSwitch('--inspect',     '0');
-  app.commandLine.appendSwitch('--inspect-brk', '0');
-}
 
 // ─── Force the Vietnamese locale → input[type="date"] shows dd/mm/yyyy ────────
 app.commandLine.appendSwitch('lang', 'vi-VN');
@@ -329,16 +333,105 @@ async function probeAppStarted(): Promise<string | null> {
   if (!mainWindow || mainWindow.isDestroyed()) return null;
   const answer = mainWindow.webContents
     .executeJavaScript("document.documentElement.dataset.deplaoApp || ''", true)
-    .then((value: unknown) => String(value ?? ''))
-    .catch(() => null);
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  const timeout = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), BOOT_PROBE_TIMEOUT_MS); });
+    .then((value: unknown) => String(value ?? ''));
+  return answerWithin(answer, BOOT_PROBE_TIMEOUT_MS);
+}
+
+/** The main window's page as it is now; null when the window is closed or the page crashed. */
+function mainPage() {
+  if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isCrashed()) return null;
+  return mainWindow.webContents.mainFrame;
+}
+
+/** Process id of the main window's page; 0 = it has none (crashed, or just ended by us). */
+const mainPagePid = () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents.getOSProcessId() : 0);
+
+/** Whether the main window's page still draws (app/blankWindow, PagePaint). */
+async function probePagePaint(ticks: number, frames: number, graceMs: number): Promise<PagePaint> {
   try {
-    return await Promise.race([answer, timeout]);
-  } finally {
-    if (timer) clearTimeout(timer);
+    // mainFrame: webContents.executeJavaScript waits for the page to finish loading, which a stuck page never does
+    const page = mainPage();
+    if (!page) return 'gone';
+    const token = page.frameToken;
+    const answer = page.executeJavaScript(paintProbeScript(ticks, frames)) as Promise<PagePaint>;
+    const paint = await answerWithin(answer, ticks * PAINT_TICK_MS + graceMs);
+    return paint ?? (mainPage()?.frameToken === token ? null : 'gone');
+  } catch {
+    return 'gone'; // the page went away in the meantime
   }
 }
+
+/** Whether the main window's page answers anything within `ms`; null = closed, crashed or loaded again in the meantime. */
+async function pageAnswers(ms: number): Promise<boolean | null> {
+  try {
+    const page = mainPage();
+    if (!page) return null;
+    const token = page.frameToken;
+    const answered = await answerWithin(page.executeJavaScript('1').then(() => true, () => true), ms);
+    return mainPage()?.frameToken === token ? answered === true : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Free RAM and how much of the page is in RAM, for the log (app/pageHealth). */
+function pageMemory(): string {
+  try {
+    return describePageMemory(app.getAppMetrics(), mainPagePid(), os.freemem(), os.totalmem());
+  } catch {
+    return 'không đọc được bộ nhớ';
+  }
+}
+
+/** Loads the app page again after its process ended (dev: as soon as the dev server answers). */
+function loadMainPage(reason: string): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (isDev) {
+    devRendererReloadAttempts = 0;
+    devRendererRecoveryStartedAt = 0;
+    loadDevRenderer(reason, 0);
+    return;
+  }
+  mainWindow.loadFile(path.join(__dirname, '../../dist/index.html')).catch((err: any) => {
+    Logger.warn(`[main] Tải lại giao diện lỗi: ${err?.message || err}`);
+  });
+}
+
+/** Moves a page that hangs or draws nothing to a new process; a reload would keep the broken one (app/rendererReplace). */
+const rendererReplacer = createRendererReplacer({
+  now: () => Date.now(),
+  log: (message) => Logger.log(message),
+  warn: (message) => Logger.warn(message),
+  setTimer: (fn, ms) => { setTimeout(fn, ms); },
+  rendererPid: mainPagePid,
+  endProcess: (pid) => { process.kill(pid, 'SIGKILL'); },
+  loadPage: loadMainPage,
+  probe: () => probePagePaint(USER_RELOAD_TICKS, USER_RELOAD_FRAMES, USER_RELOAD_GRACE_MS),
+  memory: pageMemory,
+  reload: (ignoreCache) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (ignoreCache) mainWindow.webContents.reloadIgnoringCache();
+    else mainWindow.webContents.reload();
+  },
+});
+
+/** Notices a main window that is in use but black or frozen, whether its page still runs or not (app/blankWindow). */
+const blankWindow = createBlankWindowGuard({
+  now: () => Date.now(),
+  log: (message) => Logger.log(message),
+  warn: (message) => Logger.warn(message),
+  setTimer: (fn, ms) => { (setTimeout(fn, ms) as any).unref?.(); },
+  inFront: () => !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized() && mainWindow.isFocused(),
+  userPresent: () => ['active', 'unknown'].includes(powerMonitor.getSystemIdleState(BLANK_USER_IDLE_S)),
+  lastWakeAt: lastSystemWakeAt,
+  probe: (ticks) => probePagePaint(ticks, BLANK_FRAMES, BLANK_ANSWER_GRACE_MS),
+  answers: pageAnswers,
+  usage: () => processUsage(app.getAppMetrics(), mainPagePid(), Date.now()),
+  memory: pageMemory,
+  debugging: () => !!mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.isDevToolsFocused(),
+  repaint: () => mainWindow?.webContents.invalidate(),
+  replace: (reason) => rendererReplacer.replace(reason),
+});
 
 /** The dev server answers HTTP. Loading the page before it does fails and leaves an empty dark window. */
 async function devServerReachable(): Promise<boolean> {
@@ -415,21 +508,16 @@ function recoverDevRendererAfterWake(source: string): void {
 
 /**
  * No paint 20 s after a wake (app/wakeRepaint): when the app never started on the page (blank page or boot screen:
- * html[data-deplao-app] empty) there is no UI to lose, so the page is loaded again. A running app that is only slow, or a
- * page that does not answer (busy: the hung-window guard owns it), is left alone.
+ * html[data-deplao-app] empty) there is no UI to lose, so the page is loaded again. A running app and a page that does not
+ * answer are up to the blank-window guard (app/blankWindow).
  */
 async function reloadIfAppNotStarted(reason: string): Promise<void> {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   if ((await probeAppStarted()) !== '') return;
   if (!mainWindow || mainWindow.isDestroyed()) return;
   Logger.warn(`[Khởi động] ${reason}: app chưa chạy trên trang, tự tải lại`);
-  if (isDev) {
-    devRendererReloadAttempts = 0;
-    devRendererRecoveryStartedAt = 0;
-    loadDevRenderer(reason, 0);
-  } else {
-    mainWindow.webContents.reload();
-  }
+  if (isDev) loadMainPage(reason);
+  else rendererReplacer.replace(reason);
 }
 
 function createWindow() {
@@ -486,6 +574,14 @@ function createWindow() {
     });
     mainWindow.webContents.on('context-menu', (e) => e.preventDefault());
   }
+
+  // Ctrl+R / F5: caught before the page and Electron's default menu, so the keys also bring back a page that hangs or is black
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    const shortcut = reloadShortcut(input, process.platform);
+    if (!shortcut) return;
+    event.preventDefault();
+    if (!input.isAutoRepeat) void rendererReplacer.userReload(shortcut.ignoreCache);
+  });
 
   let initialWindowShown = false;
   mainWindow.once('ready-to-show', () => {
@@ -549,6 +645,8 @@ function createWindow() {
       if (shouldBlockPluginFrameNavigation(current, target)) details.preventDefault();
     } catch {}
   });
+  // Telegram Mini App page that refuses to be shown, or does not load: the UI only sees a blank frame, so it is told why
+  watchMiniAppFrame(mainWindow.webContents);
 
   // A successful full page load means Vite is reachable again. Reset the
   // bounded retry budget so a later laptop suspend can recover independently.
@@ -566,6 +664,8 @@ function createWindow() {
   // Fix: automatically reload the renderer; if it still crashes → quit completely.
   let crashCount = 0;
   mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    hungWindow.pageGone();
+    if (rendererReplacer.processGone()) return; // ended by us: the page loads again, not a crash
     // Logger (not console): visible in Settings → Logs of the installed build
     Logger.error(`[main] Renderer process gone: ${details.reason} (exitCode=${details.exitCode})`);
     crashCount++;
@@ -587,8 +687,8 @@ function createWindow() {
     }
   });
 
-  // Window hung (unresponsive): wait for 'responsive' and reload only if it stays hung (app/hungWindow). Right after the
-  // laptop wakes a paged-out renderer can be busy for tens of seconds; reloading at once dropped the UI on screen.
+  // Window hung (unresponsive): wait for 'responsive', move the page to a new process only if it stays hung (app/hungWindow).
+  // Right after the laptop wakes a paged-out renderer can be busy for tens of seconds and then recover with its UI.
   const hungWindow = createHungWindowGuard({
     now: () => Date.now(),
     log: (message) => Logger.log(message),
@@ -596,7 +696,7 @@ function createWindow() {
     setTimer: (fn, ms) => setTimeout(fn, ms),
     clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
     alive: () => !!mainWindow && !mainWindow.isDestroyed(),
-    reload: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.reload(); },
+    replace: (reason) => rendererReplacer.replace(reason),
   });
   mainWindow.on('unresponsive', () => hungWindow.unresponsive());
   mainWindow.on('responsive', () => hungWindow.responsive());
@@ -699,6 +799,7 @@ function createWindow() {
     // macOS: cancel dock bounce via stored ID; Windows/Linux: cancel flashFrame
     cancelDockBounce();
     mainWindow?.webContents.send('app:windowFocus', true);
+    blankWindow.checkSoon();
   });
   mainWindow.on('blur', () => mainWindow?.webContents.send('app:windowFocus', false));
   // Hidden / minimized for a long time: release the window's image cache + write RAM to the Log (utils/startup/memoryMonitor.ts)
@@ -871,7 +972,10 @@ function registerWindowControls() {
   Logger.installConsoleHook();
   // Forward each new log entry to the Log tab (no throttling, the buffer is capped at 2000 lines)
   Logger.onEntry((entry) => {
-    try { mainWindow?.webContents.send('log:entry', entry); } catch { /* window already closed */ }
+    try {
+      // A page whose process is gone reads nothing, and Electron would write an error line for every line sent to it
+      if (mainWindow && !mainWindow.webContents.isCrashed()) mainWindow.webContents.send('log:entry', entry);
+    } catch { /* window already closed */ }
   });
   ipcMain.handle('log:getBuffer', () => Logger.getBuffer());
   ipcMain.handle('log:clear', () => { Logger.clearBuffer(); return true; });
@@ -1353,8 +1457,13 @@ app.whenReady().then(async () => {
     log: (message) => Logger.log(message),
     warn: (message) => Logger.warn(message),
     setTimer: (fn, ms) => { (setTimeout(fn, ms) as any).unref?.(); },
-    onNoPaint: () => { void reloadIfAppNotStarted('Không vẽ lại sau khi máy thức dậy'); },
+    onNoPaint: () => {
+      void reloadIfAppNotStarted('Không vẽ lại sau khi máy thức dậy');
+      void blankWindow.check();
+    },
   });
+  // A window that goes black or freezes while it stays focused sends no event
+  setInterval(() => { void blankWindow.check(); }, BLANK_CHECK_EVERY_MS).unref();
   ipcMain.on(WAKE_PAINT_DONE, (event, id) => {
     if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return;
     wakePaint.painted(id);
@@ -1644,7 +1753,7 @@ app.whenReady().then(async () => {
   ipcMain.on('app:bootRetry', (event, info: { waitedMs?: number } = {}) => {
     if (event.sender !== mainWindow?.webContents || !mainWindow || mainWindow.isDestroyed()) return;
     Logger.warn(`[Khởi động] Người dùng bấm Tải lại sau ${Math.round(Number(info.waitedMs || 0) / 1000)} s`);
-    mainWindow.webContents.reload();
+    void rendererReplacer.userReload();
   });
   // Once the UI has loaded the conversation list → heavy background work only starts when the main thread is idle (catch-up sync of old messages
   // Telegram…) - see src/utils/startup/startupSettle.ts. Running it right at app launch makes the app stutter.
@@ -1765,6 +1874,13 @@ registerCallSettingsIpc();
     } catch (err: any) {
       console.error('[main] telegram sent timestamp repair schedule error:', err?.message || err);
     }
+    try {
+      if (require('../src/utils/app/AppModeManager').default.getInstance().getMode() !== 'employee') {
+        require('../src/services/ai/assistantFileRepair').scheduleAssistantFileRepair();
+      }
+    } catch (err: any) {
+      console.error('[main] assistant file repair schedule error:', err?.message || err);
+    }
     // Ordered startup: relay + Zalo for local workspaces, then remote workspaces.
     setTimeout(() => startupAllWorkspaces().catch(err => {
       console.error('[main] startupAllWorkspaces error:', err.message);
@@ -1869,72 +1985,15 @@ registerCallSettingsIpc();
   });
   console.log('[MediaCleanup] Scheduler initialized - runs daily at 3:00 AM');
 
-  // Check for updates: wait for the renderer to be ready first
   if (!isDev) {
-    autoUpdater.autoDownload = false;
-    autoUpdater.autoInstallOnAppQuit = false;
-
-    // Wait for the renderer to finish loading before checking for updates (avoids a race condition)
-    // IPC: the renderer reports it is ready to receive update events
-    ipcMain.once('update:renderer-ready', () => {
-      console.log('[AutoUpdate] Renderer ready — checking for updates');
-      autoUpdater.checkForUpdates();
-    });
-    // Fallback: if the renderer does not report back after 10s, check on its own
-    setTimeout(() => {
-      autoUpdater.checkForUpdates();
-    }, 10_000);
-    setInterval(() => autoUpdater.checkForUpdates(), 4 * 60 * 60 * 1000);
-
-    autoUpdater.on('update-available', (info) => {
-      mainWindow?.webContents.send('update:available', {
-        version: info.version,
-        releaseNotes: info.releaseNotes,
-      });
-    });
-
-    autoUpdater.on('download-progress', (progress) => {
-      mainWindow?.webContents.send('update:progress', {
-        percent: Math.round(progress.percent),
-        bytesPerSecond: progress.bytesPerSecond,
-        total: progress.total,
-        transferred: progress.transferred,
-      });
-    });
-
-    autoUpdater.on('update-downloaded', (info) => {
-      mainWindow?.webContents.send('update:downloaded', {
-        version: info.version,
-      });
-    });
-
-    autoUpdater.on('update-not-available', () => {
-      mainWindow?.webContents.send('update:not-available');
-    });
-
-    autoUpdater.on('error', (err) => {
-      console.error('[AutoUpdate] Error:', err.message);
-      mainWindow?.webContents.send('update:error', {
-        message: err.message,
-        platform: process.platform,
-      });
+    startAppUpdates({
+      updater: autoUpdater,
+      ipc: ipcMain,
+      send: (channel, data) => mainWindow?.webContents.send(channel, data),
+      onBeforeQuitForUpdate: (listener) => { nativeAutoUpdater.on('before-quit-for-update', listener); },
+      allowQuit: () => { isQuitting = true; },
     });
   }
-
-  // IPC from the renderer: trigger check for update
-  ipcMain.on('update:check', () => {
-    if (!isDev) autoUpdater.checkForUpdates();
-  });
-
-  // IPC from the renderer: trigger download (user confirmed)
-  ipcMain.on('update:download', () => {
-    if (!isDev) autoUpdater.downloadUpdate();
-  });
-
-  // IPC from the renderer: install and restart
-  ipcMain.on('update:install', () => {
-    if (!isDev) autoUpdater.quitAndInstall(false, true);
-  });
 });
 
 app.on('window-all-closed', () => {

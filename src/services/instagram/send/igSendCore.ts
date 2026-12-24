@@ -9,6 +9,7 @@
  */
 import { tr } from '../../../shared/i18n';
 import Logger from '../../../utils/Logger';
+import { resolveOriginalLibraryPath } from '../../library/libraryCopy';
 import type { IgWireMessage } from '../ingest/igMessageMap';
 import { igDeps, requireDb, type IgDb } from '../ingest/igIngestDeps';
 import { ensureIgTables, igSelfId } from '../ingest/igSchema';
@@ -191,7 +192,7 @@ export function saveSentMessage(accountId: string, threadId: string, res: IgSend
 }
 
 function rememberLocalFile(db: IgDb, accountId: string, threadId: string, msgId: string, file: string): void {
-  const rel = igDeps().toRelativePath(file);
+  const rel = igDeps().toRelativePath(resolveOriginalLibraryPath(file));
   db.run(
     `UPDATE messages SET local_paths = ? WHERE owner_zalo_id = ? AND thread_id = ? AND msg_id = ? AND channel = 'instagram'`,
     [JSON.stringify({ main: rel, att_0: rel }), accountId, threadId, msgId],

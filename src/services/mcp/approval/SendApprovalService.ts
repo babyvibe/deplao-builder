@@ -28,14 +28,14 @@ import { cleanError, cleanNote, oneLine, toAttachmentView } from './text';
 import { DeadlineTimer, unrefTimer, withTimeout } from './timers';
 import {
     SendApprovalError,
-    type SendApprovalDecisionResult, type SendApprovalDeps, type SendApprovalDisplay, type SendApprovalErrorCode,
+    type LateApproval, type SendApprovalDecisionResult, type SendApprovalDeps, type SendApprovalDisplay, type SendApprovalErrorCode,
     type SendApprovalHooks, type SendApprovalInput, type SendApprovalOptions, type SendApprovalOutcome,
     type SendApprovalSettings, type SendApprovalStatusView, type WorkflowApprovalInput,
 } from './types';
 
 export { SendApprovalError } from './types';
 export type {
-    SendApprovalAttachment, SendApprovalDecisionResult, SendApprovalDeps, SendApprovalDisplay, SendApprovalErrorCode,
+    LateApproval, SendApprovalAttachment, SendApprovalDecisionResult, SendApprovalDeps, SendApprovalDisplay, SendApprovalErrorCode,
     SendApprovalHooks, SendApprovalInput, SendApprovalOptions, SendApprovalOutcome, SendApprovalSendContext,
     SendApprovalSettings, SendApprovalStatusView, WorkflowApprovalInput, WorkflowApprovalRunResult,
 } from './types';
@@ -538,6 +538,12 @@ export class SendApprovalService {
     ): void {
         if (entry.state !== 'pending' && entry.state !== 'sending') return;
         const wasPending = entry.state === 'pending';
+        // Nobody waits any more: the agent's call ended with 'pending' (or was cut off), so it cannot log how this ended.
+        const late: LateApproval | null = entry.waiters.size > 0 ? null : {
+            approvalId: entry.id, kind: entry.kind, connectionId: entry.connectionId,
+            accountId: entry.view?.accountId || null, threadId: entry.view?.threadId || null,
+            status, messageId: details.messageId ?? null, errorCode: details.code ?? null, requestedAt: entry.view?.createdAt ?? this.now(),
+        };
         entry.state = status;
         entry.finishedAt = this.now();
         Object.assign(entry, details);
@@ -552,6 +558,7 @@ export class SendApprovalService {
         Logger.debug(`[MCP] approval ${entry.id} ${status}${entry.code ? ` (${entry.code})` : ''}`);
         const outcome = this.outcomeOf(entry);
         for (const settle of [...entry.waiters]) settle(outcome);
+        if (late) this.notifyAnsweredLate(late);
     }
 
     /** Expires what ran out of time and forgets finished results older than an hour. Cheap: the maps hold a few dozen entries. */
@@ -628,6 +635,15 @@ export class SendApprovalService {
         }
     }
 
+    private notifyAnsweredLate(done: LateApproval): void {
+        if (this.disposed || !this.deps.onAnsweredLate) return;
+        try {
+            this.deps.onAnsweredLate(done);
+        } catch (err) {
+            Logger.debug(`[MCP] approval log hook failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+    }
+
     private notifyPendingCount(): void {
         if (this.disposed || !this.deps.onPendingCountChanged) return;
         try {
@@ -663,7 +679,7 @@ let wiring: SendApprovalHooks = {};
 
 /**
  * Attaches the app's side of the service: the renderer events (mcp:approvalRequested / mcp:approvalResolved), the pending
- * count (taskbar flash, tray tooltip) and, if wanted, another connection check. Safe to call before or after the first
+ * count (taskbar flash, tray tooltip), the activity log and, if wanted, another connection check. Safe to call before or after the first
  * getSendApprovalService(); later calls replace only the parts they pass.
  */
 export function configureSendApprovalService(hooks: SendApprovalHooks): void {
@@ -676,6 +692,7 @@ export function getSendApprovalService(): SendApprovalService {
         shared = new SendApprovalService({
             emit: (channel, payload) => wiring.emit?.(channel, payload),
             onPendingCountChanged: count => wiring.onPendingCountChanged?.(count),
+            onAnsweredLate: done => wiring.onAnsweredLate?.(done),
             isConnectionValid: connectionId => (wiring.isConnectionValid ?? defaultIsConnectionValid)(connectionId),
         });
     }

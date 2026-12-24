@@ -121,6 +121,7 @@ function forbiddenErpText(auth?: McpRequestAuth): string {
 const GUIDANCE: Record<string, string> = {
     ACCOUNT_OFFLINE: 'The account is offline in Deplao right now. Ask the user to reconnect it in Deplao, then try again. Do not retry in a loop.',
     CHANNEL_UNSUPPORTED: 'This channel does not support that action. Look at the channel of the account (list_accounts) and use an action that channel supports.',
+    CONVERSATION_HIDDEN: 'This chat is hidden with a PIN on Zalo, so AI agents cannot read it or write to it. Tell the user; only they can unhide it. Do not retry.',
     NOT_FOUND: 'Nothing found for that id. Use ids that came from an earlier tool result (account_id, thread_id, message_id) and do not guess them.',
     TIMEOUT: 'The operation took too long. It may still finish inside Deplao, so check the current state before you try again.',
     RATE_LIMITED: 'Rate limit of this connection reached. Wait a little, then try again with fewer calls.',

@@ -6,7 +6,8 @@
  * Messages older than 5 minutes (history sync) do not emit an event.
  */
 import { mapConversation, mapMessage, publicMessage } from '../routes/common';
-import { threadTypeName } from '../channels/ChannelActions';
+import { messageText, threadTypeName } from '../channels/ChannelActions';
+import { messageCard } from '../../../shared/chat/messageCard';
 
 export interface PartialEvent {
     type: string;
@@ -74,15 +75,18 @@ export async function normalizeEvent(source: string, data: any, h: NormalizeHelp
             const msgId = str(d.msgId || d.globalMsgId || m.msgId);
             const threadId = str(m.threadId || d.idTo || d.threadId);
             const channel = str(data.channel || m.channel || d.channel) || await h.accountChannel(accountId);
+            // The same reading as a saved row (mapMessage)
+            const row = {
+                msg_type: str(d.msgType || 'text'), channel, is_self: !!m.isSelf, attachments: d.attachments,
+                content: typeof d.content === 'string' ? d.content : JSON.stringify(d.content ?? ''),
+            };
             const fallback = {
                 msg_id: msgId, cli_msg_id: d.cliMsgId ? str(d.cliMsgId) : null, account_id: accountId, channel,
                 thread_id: threadId, thread_type: threadTypeName(m.type), sender_id: str(d.uidFrom), sender_name: d.dName ?? null,
-                is_self: !!m.isSelf, msg_type: str(d.msgType || 'text'),
-                content: typeof d.content === 'string' ? d.content : JSON.stringify(d.content ?? ''),
-                text: typeof d.content === 'string' ? d.content : str(d.content?.title || d.content?.msg),
+                is_self: row.is_self, msg_type: row.msg_type, content: row.content, text: messageText(row), card: messageCard(row),
                 timestamp: tsOf(d.ts) || h.now(), status: null, is_recalled: false, is_edited: false,
                 topic_id: d.topicId ?? null, reply_to_id: d.replyToId ?? null, attachments: Array.isArray(d.attachments) ? d.attachments : [],
-                quote: d.quoteData ?? null, reactions: {}, has_local_media: false, handled_by_employee: null,
+                quote: d.quoteData ?? null, reactions: {}, has_local_media: false, handled_by_employee: null, sent_by_agent: null,
             };
             return messageEvent(accountId, channel, msgId, threadId, fallback, h);
         }
@@ -94,10 +98,10 @@ export async function normalizeEvent(source: string, data: any, h: NormalizeHelp
             const fallback = {
                 msg_id: msgId, cli_msg_id: null, account_id: accountId, channel: 'facebook', thread_id: threadId,
                 thread_type: m.isGroup ? 'group' : 'user', sender_id: str(m.senderID || m.userID || m.senderId), sender_name: data.contactName ?? null,
-                is_self: !!m.isSelf, msg_type: m.attachments?.length ? 'file' : 'text', content: str(m.body), text: str(m.body),
+                is_self: !!m.isSelf, msg_type: m.attachments?.length ? 'file' : 'text', content: str(m.body), text: str(m.body), card: null,
                 timestamp: tsOf(m.timestamp) || h.now(), status: null, is_recalled: false, is_edited: false, topic_id: null,
                 reply_to_id: m.replyToMessageId ?? null, attachments: Array.isArray(m.attachments) ? m.attachments : [],
-                quote: m.quote_data ?? null, reactions: {}, has_local_media: false, handled_by_employee: null,
+                quote: m.quote_data ?? null, reactions: {}, has_local_media: false, handled_by_employee: null, sent_by_agent: null,
             };
             return messageEvent(accountId, 'facebook', msgId, threadId, fallback, h);
         }

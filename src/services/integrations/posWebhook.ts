@@ -26,6 +26,7 @@
  */
 import * as crypto from 'crypto';
 import { WebhookHeaders, headerValue, safeEqual } from './paymentWebhook';
+import { nhanhOrderStatus } from '../../shared/integrations/pos/nhanhOrderStatus';
 import { tr } from '../../shared/i18n';
 
 export type PosWebhookType = 'kiotviet' | 'haravan' | 'sapo' | 'nhanh' | 'pancake';
@@ -181,12 +182,6 @@ export function posEntityOf(event: string): PosEntity {
   return 'other';
 }
 
-/** Nhanh.vn order status (numeric code): same table as Quick integration. */
-const NHANH_ORDER_STATUS: Record<number, string> = {
-  1: 'Mới', 3: 'Xác nhận', 5: 'Đang đóng gói', 7: 'Đóng gói xong', 9: 'Đang giao hàng', 11: 'Giao thành công',
-  13: 'Hoàn tất', 15: 'Đã hủy', 42: 'Đã đóng gói', 54: 'Chờ xác nhận', 59: 'Trả hàng', 64: 'Đã hủy', 68: 'Đã hủy', 72: 'Đã giao',
-};
-
 function personName(person: any): string {
   if (!person || typeof person !== 'object') return '';
   return first(person.name, [person.first_name, person.last_name].map(str).filter(Boolean).join(' '), person.full_name);
@@ -224,10 +219,9 @@ function shopifyLikeFields(d: any, entity: PosEntity): Fields {
 /** Nhanh.vn v3: order { info: { id, status }, shippingAddress: { name, mobile }, payment }, customer { name, mobile }. */
 function nhanhFields(d: any): Fields {
   const info = d?.info && typeof d.info === 'object' ? d.info : d;
-  const statusCode = Number(info?.status);
   return {
     code: first(info?.id, d?.id),
-    status: Number.isFinite(statusCode) && NHANH_ORDER_STATUS[statusCode] ? NHANH_ORDER_STATUS[statusCode] : first(info?.statusName, info?.status),
+    status: first(nhanhOrderStatus(info?.status)?.name, info?.statusName, info?.status),
     customerName: first(d?.shippingAddress?.name, d?.customer?.name, d?.name),
     customerPhone: first(d?.shippingAddress?.mobile, d?.shippingAddress?.phone, d?.customer?.mobile, d?.mobile),
     total: first(d?.payment?.businessPayment, d?.payment?.codAmount, d?.payment?.totalAmount),

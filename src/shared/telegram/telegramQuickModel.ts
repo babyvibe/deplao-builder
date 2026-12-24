@@ -6,6 +6,7 @@
 import type { TelegramPeerType } from '../../models/telegram/telegram';
 import { describeLastSeen } from '../chat/presenceText';
 import { tr } from '../i18n';
+import type { TelegramManageState } from './groupManage';
 
 // ─── Public link t.me/<name> (channel / supergroup) ────────────────────────────
 
@@ -287,6 +288,8 @@ export interface TelegramChatSettings {
   ttlPeriod: number;
   /** Joining through the link needs admin approval. */
   joinRequest: boolean;
+  /** Everything else that can be managed, and who may (missing: an older Boss, or the chat could not be read). */
+  manage?: TelegramManageState;
 }
 
 export interface TelegramContactItem {

@@ -16,7 +16,7 @@ import { rem } from '@/lib/app/uiScale';
 import { EmployeeAvatar, StatusBadge } from '../shared/ErpBadges';
 import { useOverviewTasks } from './useOverviewTasks';
 import { useFrameRem } from '@/hooks/layout/useFrameRem';
-import { tr, appLocale } from '../../../../shared/i18n';
+import { tr, trc, appLocale } from '../../../../shared/i18n';
 
 type ErpTarget = 'tasks' | 'calendar' | 'notes' | 'hrm' | 'reports' | 'settings';
 
@@ -253,13 +253,13 @@ export default function ErpOverviewPage() {
                   <XAxis dataKey="label" tick={{ fontSize: rem(10), fill: '#9ca3af' }} axisLine={false} tickLine={false} interval="preserveStartEnd" minTickGap={24} />
                   <YAxis tick={{ fontSize: rem(9), fill: '#6b7280' }} axisLine={false} tickLine={false} allowDecimals={false} />
                   <Tooltip content={<ChartTooltip />} />
-                  <Area type="monotone" dataKey="created" name={tr('Tạo mới')} stroke="#3b82f6" fill="url(#ovCreated)" strokeWidth={2} isAnimationActive={false} />
+                  <Area type="monotone" dataKey="created" name={trc('chú thích biểu đồ', 'Tạo mới')} stroke="#3b82f6" fill="url(#ovCreated)" strokeWidth={2} isAnimationActive={false} />
                   <Area type="monotone" dataKey="completed" name={tr('Hoàn thành')} stroke="#10b981" fill="url(#ovDone)" strokeWidth={2} isAnimationActive={false} />
                 </AreaChart>
               </ResponsiveContainer>
             </div>
             <div className="flex items-center gap-4 text-13 text-muted-foreground">
-              <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-[#3b82f6]" />{tr('Tạo mới')}</span>
+              <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-[#3b82f6]" />{trc('chú thích biểu đồ', 'Tạo mới')}</span>
               <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-[#10b981]" />{tr('Hoàn thành')}</span>
             </div>
           </SectionCard>

@@ -164,7 +164,7 @@ async function confirmSyncChange(
   const evicted = media.totals.evicted;
   const strands = media.enabled && evicted > 0 && !(after.mode !== 'off' && after.includeMedia);
   const strandText = strands
-    ? tr('{{v1}} file đã dọn khỏi máy (chỉ còn trên {{label}}) sẽ không mở được cho tới khi bật lại, nên tải về máy trước: Nâng cao → Tải lại toàn bộ file đã dọn.', { v1: fmtNum(evicted), label })
+    ? tr('{{v1}} file đã dọn khỏi máy (chỉ còn trên {{label}}) sẽ không mở được cho tới khi bật lại, nên tải về máy trước: tab Kho lưu → Tải lại toàn bộ file đã dọn.', { v1: fmtNum(evicted), label })
     : '';
   const join = (...parts: string[]) => parts.filter(Boolean).join(' ');
 

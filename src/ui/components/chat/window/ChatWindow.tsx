@@ -260,49 +260,52 @@ export default function ChatWindow() {
           contactMap={contactMap} getAuth={getAuth} messagesContainerRef={messagesContainerRef} />
       )}
 
-      {/* ── Floating button: scroll down / back to the latest message ── */}
-      {/* z-30: above the message's reaction chip (absolute z-20, comes AFTER the button in the DOM, so it used to cover the button); below the reaction
-          picker and the "Đang tải..." (Loading...) layer (z-30, later in the DOM), the file drop layer (z-40), dialogs (z-50). Card background + border +
-          shadow clearly visible on the conversation background in both themes (the old bg-muted/80 was almost the same color as the light background #eceef3). */}
-      {threadReady && (!atBottom || hasNewer) && (
-        <ScrollToLatestButton isViewingHistory={isViewingHistory} handleReturnToLatest={handleReturnToLatest}
-          bottomRef={bottomRef} loadingLatest={loadingLatest} detached={hasNewer}
-          unreadCount={Number(activeContact?.unread_count) || 0} />
-      )}
-
       {/* Messages container: always rendered when a thread is active, the skeleton shows inside while loading */}
       {/* Avoids a "double flash" caused by the container mounting / unmounting when switching threads */}
       {activeAccountId && activeThreadId && (
-      // chat-scroll-area: the wallpaper of Cài đặt → Hội thoại (index.css [data-chat-wallpaper]) paints here.
-      // Copying text selected over several messages: only what they say, one message per line (lib/chat/messages/messageSelectionCopy);
-      // data-message-list: where the right-click Sao chép looks for the selection
-      <div ref={messagesContainerRef} data-message-list="" className="chat-scroll-area flex-1 overflow-y-auto [overflow-anchor:auto] relative" style={{ willChange: 'scroll-position' }}
-        onCopy={copyMessagesSelection}>
-        <StickyDayPill containerRef={messagesContainerRef} />
-        {/* "Đang tải..." (Loading...) layer when opening a conversation: z-30, above the reaction chip / 👍 button (z-20), the sticky date label (z-20) and the scroll-down button
-            (z-30, earlier in the DOM); below the composer popup (z-30, later in the DOM), the file drop layer (z-40), dialogs (z-50).
-            Mouse events do not pass through: hovering / clicking does not hit the messages hidden underneath (the reaction bar at z-30 cannot open while loading).
-            The spinner only appears when loading takes longer than ~300 ms (chat-loading-reveal): messages on this machine open almost at once → no flicker of
-            "Đang tải..." on each conversation switch; the background layer still covers at once so the list is not seen before scrolling to the bottom. */}
-        {loadingSpinner && <div className="absolute inset-0 z-30 flex items-center justify-center bg-background"><div className="chat-loading-reveal flex flex-col items-center gap-3"><div className="w-8 h-8 border-4 border-blue-400 border-t-transparent rounded-full animate-spin"></div><p className="text-sm text-muted-foreground">{tr('Đang tải...')}</p></div></div>}
-        <div ref={messagesContentRef} className="p-4 chat-msg-stack">
-        {/* Load More Button: shown on the first (oldest) message. Only when loading is slow, on error, or when older messages are known to remain
-            - "có thể còn" (may have more, the default on open) does not show it: scrolling near the top loads them automatically. */}
-        {msgs.length > 0 && (loadError || loadingMore || (hasMore && olderKnown)) && (
-          <LoadOlderButton handleLoadMore={handleLoadMore} loadingMore={loadingMore} loadError={loadError} />
+      <div className="relative flex-1 min-h-0 flex flex-col">
+        {/* ── Floating button: scroll down / back to the latest message ── */}
+        {/* Anchored to the message list area so it never covers SelectionBar or the typing / "Đã xem" rows below.
+            z-30: above the message's reaction chip (absolute z-20, comes AFTER the button in the DOM, so it used to cover the button); below the reaction
+            picker and the "Đang tải..." (Loading...) layer (z-30, later in the DOM), the file drop layer (z-40), dialogs (z-50). Card background + border +
+            shadow clearly visible on the conversation background in both themes (the old bg-muted/80 was almost the same color as the light background #eceef3). */}
+        {threadReady && (!atBottom || hasNewer) && (
+          <ScrollToLatestButton isViewingHistory={isViewingHistory} handleReturnToLatest={handleReturnToLatest}
+            bottomRef={bottomRef} loadingLatest={loadingLatest} detached={hasNewer}
+            unreadCount={Number(activeContact?.unread_count) || 0} />
         )}
 
-        {/* Empty state - no messages yet */}
-        {msgs.length === 0 && !initialLoading && !messagesLoading && <EmptyMessages />}
+        {/* chat-scroll-area: the wallpaper of Cài đặt → Hội thoại (index.css [data-chat-wallpaper]) paints here.
+            Copying text selected over several messages: only what they say, one message per line (lib/chat/messages/messageSelectionCopy);
+            data-message-list: where the right-click Sao chép looks for the selection */}
+        <div ref={messagesContainerRef} data-message-list="" className="chat-scroll-area flex-1 min-h-0 overflow-y-auto [overflow-anchor:auto] relative" style={{ willChange: 'scroll-position' }}
+          onCopy={copyMessagesSelection}>
+          <StickyDayPill containerRef={messagesContainerRef} />
+          {/* "Đang tải..." (Loading...) layer when opening a conversation: z-30, above the reaction chip / 👍 button (z-20), the sticky date label (z-20) and the scroll-down button
+              (z-30, earlier in the DOM); below the composer popup (z-30, later in the DOM), the file drop layer (z-40), dialogs (z-50).
+              Mouse events do not pass through: hovering / clicking does not hit the messages hidden underneath (the reaction bar at z-30 cannot open while loading).
+              The spinner only appears when loading takes longer than ~300 ms (chat-loading-reveal): messages on this machine open almost at once → no flicker of
+              "Đang tải..." on each conversation switch; the background layer still covers at once so the list is not seen before scrolling to the bottom. */}
+          {loadingSpinner && <div className="absolute inset-0 z-30 flex items-center justify-center bg-background"><div className="chat-loading-reveal flex flex-col items-center gap-3"><div className="w-8 h-8 border-4 border-blue-400 border-t-transparent rounded-full animate-spin"></div><p className="text-sm text-muted-foreground">{tr('Đang tải...')}</p></div></div>}
+          <div ref={messagesContentRef} className="p-4 chat-msg-stack">
+          {/* Load More Button: shown on the first (oldest) message. Only when loading is slow, on error, or when older messages are known to remain
+              - "có thể còn" (may have more, the default on open) does not show it: scrolling near the top loads them automatically. */}
+          {msgs.length > 0 && (loadError || loadingMore || (hasMore && olderKnown)) && (
+            <LoadOlderButton handleLoadMore={handleLoadMore} loadingMore={loadingMore} loadError={loadError} />
+          )}
 
-        <ChatHistoryList items={msgs} bottomRef={bottomRef} renderItem={(msg, idx) => (
-          <MessageRowItem key={rowKeys[idx]} ctx={stableRowCtx} msg={msg} idx={idx}
-            threadDeps={rowThreadDeps} rowDeps={messageRowDeps(rowCtx, msg, idx)} />
-        )} />
-        {/* Newer page loading below a slice that does not reach the newest message (only when the page is slow) */}
-        {hasNewer && loadingNewer && (
-          <div className="flex justify-center py-3"><Spinner size={4} /></div>
-        )}
+          {/* Empty state - no messages yet */}
+          {msgs.length === 0 && !initialLoading && !messagesLoading && <EmptyMessages />}
+
+          <ChatHistoryList items={msgs} bottomRef={bottomRef} renderItem={(msg, idx) => (
+            <MessageRowItem key={rowKeys[idx]} ctx={stableRowCtx} msg={msg} idx={idx}
+              threadDeps={rowThreadDeps} rowDeps={messageRowDeps(rowCtx, msg, idx)} />
+          )} />
+          {/* Newer page loading below a slice that does not reach the newest message (only when the page is slow) */}
+          {hasNewer && loadingNewer && (
+            <div className="flex justify-center py-3"><Spinner size={4} /></div>
+          )}
+          </div>
         </div>
       </div>
       )}

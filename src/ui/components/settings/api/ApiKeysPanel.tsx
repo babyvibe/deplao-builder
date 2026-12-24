@@ -341,7 +341,7 @@ export function KeyForm({ open, scopes, presets, accounts, onCancel, onCreated }
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <Field label={tr('Hết hạn')}>
+          <Field label={trc('ô chọn hạn dùng của kết nối', 'Hết hạn')}>
             <Select value={expiryDays} onChange={e => setExpiryDays(Number(e.target.value))}>
               {EXPIRY_OPTIONS.map(o => <option key={o.days} value={o.days}>{o.label}</option>)}
             </Select>

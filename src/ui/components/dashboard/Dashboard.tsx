@@ -13,7 +13,7 @@ import { beginAccountDrag, endAccountDrag } from '@/lib/accounts/accountBump';
 import PageLoading from '@/components/common/PageLoading';
 import { RestoreStateBanner } from '../settings/cloud/restore/RestoreStateBanner';
 import { BugIcon, HomeIcon, RefreshIcon, SunIcon, TargetIcon, UserIcon, UsersIcon } from '@/components/common/icons';
-import { tr } from '../../../shared/i18n';
+import { tr, trc } from '../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import LanguagePicker from '@/components/common/i18n/LanguagePicker';
 import { Button, Input } from '@/components/ui';
@@ -122,7 +122,7 @@ export default function Dashboard() {
         {isSimulating ? (
           <>
             <p className="text-lg font-medium">{tr('Nhân viên này chưa được gán tài khoản')}</p>
-            <p className="text-sm">{tr('Quay lại Cài đặt → Quản lý nhân viên để gán tài khoản Zalo cho nhân viên.')}</p>
+            <p className="text-sm">{tr('Quay lại Cài đặt → Nhân viên để gán tài khoản cho nhân viên này.')}</p>
             <button
               onClick={() => useEmployeeStore.getState().setPreviewEmployeeId(null)}
               className="flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white transition-colors press"
@@ -392,7 +392,7 @@ export default function Dashboard() {
       {/* Separator */}
       {!q && accounts.length > 0 && (
         <div className="flex items-center gap-2 mt-6 mb-3">
-          <h3 className="text-sm font-semibold text-foreground/80"> {tr('Tài khoản')}</h3>
+          <h3 className="text-sm font-semibold text-foreground/80"> {trc('tên mục', 'Tài khoản')}</h3>
           <span className="text-10 text-muted-foreground bg-muted/50 px-2 py-0.5 rounded-full">{accounts.length}</span>
           <div className="flex-1 border-t border-border/50" />
         </div>

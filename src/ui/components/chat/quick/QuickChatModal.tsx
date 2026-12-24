@@ -15,6 +15,7 @@ import ipc, { buildZaloAuth } from '@/lib/ipc';
 import { CloseIcon, ImageIcon, MessageCircleIcon, SmileIcon, ThumbsUpIcon, VideoIcon } from '@/components/common/icons';
 import DataAccessor from '@/lib/data/DataAccessor';;
 import { liveReadSync } from '@/lib/chat/read/liveReadSync';
+import { matchQuickMessages } from '@/lib/chat/composer/composerLists';
 import { messageQueue, generateTempId, type SendResult } from '@/lib/chat/send/MessageQueue';
 import { openConversation } from '@/lib/chat/conversations/openConversation';
 import {
@@ -125,22 +126,7 @@ function QuickMsgPicker({ getAuth, accountId, channel, onSelect, onClose }: {
     fetchQuickMessages(auth, accountId, mode).then(setItems).catch(() => setItems([])).finally(() => setLoading(false));
   }, [accountId, channel]);
 
-  const filtered = filter.trim()
-    ? items.filter(i => i.keyword.toLowerCase().includes(filter.toLowerCase()) || i.message.title.toLowerCase().includes(filter.toLowerCase()))
-      .sort((a, b) => {
-        const fl = filter.toLowerCase().trim();
-        const aKw = a.keyword.toLowerCase();
-        const bKw = b.keyword.toLowerCase();
-        // Priority: keyword starts with filter > keyword contains filter > title contains filter
-        const aStarts = aKw.startsWith(fl) ? 0 : 1;
-        const bStarts = bKw.startsWith(fl) ? 0 : 1;
-        if (aStarts !== bStarts) return aStarts - bStarts;
-        const aKwInc = aKw.includes(fl) ? 0 : 1;
-        const bKwInc = bKw.includes(fl) ? 0 : 1;
-        if (aKwInc !== bKwInc) return aKwInc - bKwInc;
-        return 0;
-      })
-    : items;
+  const filtered = matchQuickMessages(items, filter);
 
   return (
     <div ref={ref}
