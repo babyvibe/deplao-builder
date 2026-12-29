@@ -30,6 +30,7 @@ import { parseTelegramLink, type TelegramLink } from '../../../../shared/telegra
 import { FORUM_GENERAL_TOPIC_ID, forumTopicHasId, type ForumTopicRow } from '../../../../shared/telegram/forumTopics';
 import { setChatLinkOpener } from '../messages/messageParser';
 import { tr } from '../../../../shared/i18n';
+import type { TelegramInlineButton } from '../../../../shared/telegram/inlineButtons';
 
 export interface ChatLinkContext {
   /** Account of the conversation / Mini App where the link was tapped. */
@@ -415,12 +416,7 @@ export function openChatLink(url: string, ctx: ChatLinkContext = {}): boolean {
 
 // ── Inline buttons of a Telegram bot message ──
 
-export interface TelegramInlineButton {
-  text: string;
-  type: string;
-  url?: string;
-  buttonId?: number;
-}
+export type { TelegramInlineButton };
 
 /**
  * A button that is not a link (callback, game, copy, open profile...): main re-reads the button at [row][column] from the message on Telegram, then
@@ -428,10 +424,16 @@ export interface TelegramInlineButton {
  * notification; has a link (game...) → open it like a link in the message.
  */
 async function pressTelegramInlineButton(
-  accountId: string, chatId: string, msgId: number, row: number, col: number, botName?: string,
+  accountId: string, chatId: string, msgId: number, row: number, col: number, shown: TelegramInlineButton, botName?: string,
 ): Promise<void> {
   try {
-    const res = await ipc.telegramUser?.pressInlineButton?.({ accountId, chatId, msgId, row, col });
+    const res = await ipc.telegramUser?.pressInlineButton?.({
+      accountId, chatId, msgId, row, col, text: shown.text, ...(shown.key ? { key: shown.key } : {}),
+    });
+    if (res?.changed) {
+      notify(res.error || tr('Bot vừa đổi nút của tin này, hãy xem lại rồi bấm'), 'warning');
+      return;
+    }
     const action = res?.success ? res.action : undefined;
     if (!action) {
       notify(res?.error || tr('Bấm nút không được'));
@@ -497,7 +499,7 @@ export function handleTelegramInlineButton(
   }
   if (button.type === 'callback' && accountId && peerId && realMessage && position
     && Number.isInteger(position.row) && Number.isInteger(position.col)) {
-    return pressTelegramInlineButton(accountId, peerId, msgId, position.row, position.col, botName);
+    return pressTelegramInlineButton(accountId, peerId, msgId, position.row, position.col, button, botName);
   }
 }
 

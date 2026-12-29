@@ -1,6 +1,6 @@
 /**
  * The standard single-account picker of the app. The trigger is the kit Select trigger (same height and look) showing the account
- * picture + name. The list is drawn in the kit Popover, grouped by channel (Zalo, Facebook, Telegram); each row has the picture with a
+ * picture + name. The list is drawn in the kit Popover, grouped by channel (Zalo, Facebook, Facebook Page, Telegram…); each row has the picture with a
  * channel badge, the name and one secondary line (phone, @username or UID). Over 7 accounts a search box finds by name, phone or UID.
  * Disconnected accounts stay selectable and show "Chưa kết nối" under the name; `lockDisconnected` locks them instead. The "tất cả" (all) row sits at the top
  * (`allLabel`, picking it → null). `note` is a short note after each name (e.g. "riêng" (private)).
@@ -10,7 +10,7 @@ import { cn } from '@/lib/cn';
 import { rem } from '@/lib/app/uiScale';
 import { matchAccountSearch } from '@/lib/accounts/accountSearch';
 import type { AccountInfo } from '@/store/accounts/accountStore';
-import { isFacebook, isTelegram, isZalo, isWhatsApp, isInstagram } from '@/lib/channels/channelHelper';
+import { isFacebook, isFacebookPage, isTelegram, isZalo, isWhatsApp, isInstagram } from '@/lib/channels/channelHelper';
 import { CheckIcon, ChevronDownIcon, UsersIcon } from '@/components/common/icons';
 import type { ControlSize } from '@/components/ui/input';
 import { Popover, type PopoverPlacement } from '@/components/ui/popover';
@@ -30,6 +30,7 @@ import {
   useListKeys,
 } from '@/components/ui/select';
 import { getChannelLabel, resolveAccountChannel } from '../../../../configs/channels/channelConfig';
+import { fbpPageId } from '../../../../shared/facebookPage/ids';
 import { AccountAvatar } from './AccountAvatar';
 import { tr } from '../../../../shared/i18n';
 
@@ -52,11 +53,11 @@ export function accountSelectDetail(account: SelectableAccount): string {
   return channel;
 }
 
-/** Secondary line of a list row: phone, else @username, else the UID. */
+/** Secondary line of a list row: phone, else @username, else the UID (a Facebook Page: the id Facebook shows). */
 export function accountSecondaryLine(account: SelectableAccount): string {
   if (account.phone) return account.phone;
   if (account.username) return `@${account.username}`;
-  return account.zalo_id;
+  return fbpPageId(account.zalo_id) || account.zalo_id;
 }
 
 /** True only when the live state says the account is disconnected (unknown counts as connected). */
@@ -79,11 +80,12 @@ export function AccountStatusLine() {
   );
 }
 
-/** Grouped by channel, in the order Zalo → Facebook → Telegram (personal + bot) → other channels; keeps the account order within a group. */
+/** Grouped by channel, in the order Zalo → Facebook → Facebook Page → Telegram (personal + bot) → other channels; keeps the account order within a group. */
 export function groupAccountsByChannel<T extends SelectableAccount>(accounts: readonly T[]): Array<{ label: string; accounts: T[] }> {
   const groups: Array<{ label: string; test: (channel?: string) => boolean; accounts: T[] }> = [
     { label: getChannelLabel('zalo'), test: (channel) => isZalo(channel as any), accounts: [] },
     { label: getChannelLabel('facebook'), test: (channel) => isFacebook(channel as any), accounts: [] },
+    { label: getChannelLabel('facebook_page'), test: (channel) => isFacebookPage(channel as any), accounts: [] },
     { label: getChannelLabel('telegram_user'), test: (channel) => isTelegram(channel as any), accounts: [] },
     { label: getChannelLabel('whatsapp'), test: (channel) => isWhatsApp(channel as any), accounts: [] },
     { label: getChannelLabel('instagram'), test: (channel) => isInstagram(channel as any), accounts: [] },

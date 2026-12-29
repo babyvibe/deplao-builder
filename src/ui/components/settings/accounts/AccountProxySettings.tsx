@@ -1,5 +1,5 @@
 /**
- * "Proxy" of one Zalo / Facebook account (Settings → Accounts, right side), always open: the proxy in use and the other
+ * "Proxy" of one account (Settings → Accounts, right side), always open: the proxy in use and the other
  * choices. "Áp dụng" (Apply) shows once the choice changes; it tests the proxy, saves it and reconnects the account
  * without logging in again (issue #73, previously the proxy could only be picked at login). Up to 4 choices are radio
  * buttons, more go into a list (form kit).
@@ -7,6 +7,7 @@
 import React, { useEffect, useState } from 'react';
 import type { AccountInfo } from '@/store/accounts/accountStore';
 import { useApplyAccountProxy } from '@/hooks/accounts/useAccountProxy';
+import { isFacebookPage } from '@/lib/channels/channelHelper';
 import { GlobeIcon } from '@/components/common/icons';
 import { Button, RadioGroup, Select } from '@/components/ui';
 import { AccountSettingSection } from './AccountSettingSection';
@@ -68,7 +69,11 @@ export default function AccountProxySettings({ account, proxies }: {
   };
 
   const choices = [
-    { id: null as number | null, name: tr('Không dùng proxy'), detail: tr('Kết nối thẳng bằng mạng của máy') },
+    {
+      id: null as number | null, name: tr('Không dùng proxy'),
+      // A Page without a proxy of its own goes the way of the Messenger account that opens it
+      detail: isFacebookPage(account.channel) ? tr('Theo proxy của tài khoản Messenger, nếu có') : tr('Kết nối thẳng bằng mạng của máy'),
+    },
     ...(proxies ?? []).map((p) => ({ id: p.id as number | null, name: p.name, detail: `${p.type.toUpperCase()} · ${p.host}:${p.port}` })),
   ];
   const pick = (key: string) => {

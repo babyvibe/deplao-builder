@@ -12,7 +12,7 @@ hội thoại, ô soạn tin, panel thông tin…) xem `../README.md`.
 | `hooks/` | Logic, mỗi việc một hook (xem bảng dưới) |
 | `rows/` | Một hàng tin: `MessageRow.tsx` (bố cục bong bóng) + từng phần của hàng |
 | `parts/` | Phần giao diện nhỏ của khung (nút cuộn, thanh chọn nhiều tin, đang nhập, đã xem, popup) |
-| `channels/` | Phần riêng từng kênh (Telegram, Zalo, Facebook) |
+| `channels/` | Phần riêng từng kênh (Telegram, Zalo, Facebook, Facebook Page, WhatsApp, Instagram) |
 
 Logic thuần dùng chung nằm ở `src/ui/lib/chat/`: `messages/messageGrouping.ts` (album, chuỗi sticker, bình chọn trùng,
 loại tin), `forward/forwardSend.ts` (chuyển tiếp / Lưu vào My Documents).
@@ -100,9 +100,10 @@ Test: `src/__tests__/database/unreadWindow.test.ts`, `src/__tests__/chat/message
    - `fetchGroupMembers` / `membersNeedRefresh`: thành viên nhóm từ server
    - `resolveUnknownSenders`: tên + ảnh người gửi chưa biết
 
-   Kênh không đăng ký: khung chat chỉ đọc DB (không mượn phần của Zalo). WhatsApp / Instagram đã có mục `DB_ONLY` ghi rõ trong `channels/index.ts`.
+   Kênh không đăng ký: khung chat chỉ đọc DB (không mượn phần của Zalo).
 4. Việc riêng khi mở hội thoại (nếu có): hook trong `channels/<kênh>/`, gọi trong `useChannelThreadSync`
-   (`channels/index.ts`). Hook luôn được gọi và tự bỏ qua khi không phải kênh của mình.
+   (`channels/index.ts`). Hook luôn được gọi và tự bỏ qua khi không phải kênh của mình. Facebook Page dùng chỗ này để tải tin mới nhất
+   của hội thoại mở lần đầu (lần đồng bộ đầu chỉ có danh sách hội thoại).
 5. Loại tin riêng của kênh: cờ trong `rows/messageKind.ts` + nhánh vẽ ở `SharedMessageContent` / `rows/MessageRow.tsx`.
 6. Không viết nhánh "không phải Facebook / Telegram thì là Zalo" (hoặc ngược lại). Mỗi chỗ rẽ kênh dùng đúng một trong ba cách: cờ khả năng
    (`channelSupports`, `getCapability`), adapter (`getAdapter(kênh)`, `channelIpc`), hoặc kiểm tra kênh cụ thể (`isZalo`, `isFacebook`…) kèm

@@ -9,7 +9,7 @@ import { buildStarredSnapshot, starKey } from '@/lib/chat/messages/starredMessag
 import { myDocumentsThreadId } from '@/lib/chat/zalo/myDocuments';
 import { buildPinFromMsg } from '../../messages/PinnedMessages';
 import * as channelIpc from '../../../../lib/channels/channelIpc';
-import { CHANNEL, isFacebook, isInstagram, isNonZalo, isWhatsApp, isZalo } from '@/lib/channels/channelHelper';
+import { CHANNEL, isFacebook, isFacebookPage, isInstagram, isNonZalo, isWhatsApp, isZalo } from '@/lib/channels/channelHelper';
 import { EMOJI_TO_REACTION } from '@/lib/chat/messages/emojiUtils';
 import { markLocalReaction } from '@/lib/chat/reactions/localReactionRegistry';
 import { changeTelegramPin } from '@/lib/chat/telegram/telegramPins';
@@ -104,7 +104,7 @@ export function useMessageActions(deps: {
         const res = await ipc.fb?.deleteMessageForMe({ accountId: activeAccountId, threadId: msg.thread_id, messageId: msg.msg_id });
         if (res && res.success === false) throw new Error(res.error || tr('Messenger từ chối'));
       } else if (isZalo(ch)) {
-      // Other channels (Telegram / WhatsApp / Instagram): hidden in Deplao only, never sent through the Zalo API
+      // Other channels (Telegram / WhatsApp / Instagram / Facebook Page): hidden in Deplao only, never sent through the Zalo API
       const auth = getAuth();
       if (!auth) return;
       const messagePayload = JSON.stringify({
@@ -150,6 +150,15 @@ export function useMessageActions(deps: {
     return '';
   };
 
+  /** Facebook refused a reaction change of a Page: my previous reaction comes back on screen (the DB still has it) and the user is told. */
+  const revertPageReaction = (msg: any, accId: string, previous: string, removing: boolean, error?: string) => {
+    const store = useChatStore.getState();
+    store.updateMessageReaction(accId, msg.thread_id, msg.msg_id, accId, '');
+    if (previous) store.updateMessageReaction(accId, msg.thread_id, msg.msg_id, accId, previous, 'set');
+    const reason = error || tr('lỗi không xác định');
+    showNotification(removing ? tr('Không gỡ được cảm xúc: {{v1}}', { v1: reason }) : tr('Không thả được cảm xúc: {{v1}}', { v1: reason }), 'error');
+  };
+
   /** Messenger refused a reaction change: my previous reaction comes back (screen + DB) and the user is told. */
   const revertFacebookReaction = (msg: any, accId: string, previous: string, removing: boolean, error?: string) => {
     const store = useChatStore.getState();
@@ -171,18 +180,18 @@ export function useMessageActions(deps: {
 
       // Optimistic update: show reaction immediately in UI
       const accId = activeAccountId || '';
-      const previousOwn = isFacebook(ch) ? ownReactionOf(msg, accId) : '';
+      const previousOwn = isFacebook(ch) || isFacebookPage(ch) ? ownReactionOf(msg, accId) : '';
       // Telegram: SendReaction REPLACES your own reaction (one per person) and the counts are the totals Telegram returns, main
       // process saves the official counts from the send result. It does not add into the DB the way Zalo does (it used to add onto a message
       // with the same ID in another conversation → "1 đống icon" (a pile of icons)).
       const isTelegramUserMsg = ch === 'telegram_user';
-      // Telegram (user and bot), Messenger, Instagram, WhatsApp: one reaction per person, a new one REPLACES it; Zalo: every tap adds +1
-      const replacesOwn = isTelegramUserMsg || ch === 'telegram_bot' || isFacebook(ch) || isInstagram(ch) || isWhatsApp(ch);
+      // Telegram (user and bot), Messenger, Facebook Page, Instagram, WhatsApp: one reaction per person, a new one REPLACES it; Zalo: every tap adds +1
+      const replacesOwn = isTelegramUserMsg || ch === 'telegram_bot' || isFacebook(ch) || isFacebookPage(ch) || isInstagram(ch) || isWhatsApp(ch);
       useChatStore.getState().updateMessageReaction(accId, msg.thread_id, msg.msg_id, accId, emoji, replacesOwn ? 'set' : 'accumulate');
 
-      // Instagram, WhatsApp: the main process saves it once the platform took it (one per person; Instagram's removal needs the stored
-      // reaction) and sends the result back. Saving it here as well added +1 on top of that copy.
-      if (!isTelegramUserMsg && !isInstagram(ch) && !isWhatsApp(ch)) {
+      // Instagram, WhatsApp, Facebook Page: the main process saves it once the platform took it (one per person; Instagram's removal needs
+      // the stored reaction) and sends the result back. Saving it here as well added +1 on top of that copy.
+      if (!isTelegramUserMsg && !isInstagram(ch) && !isWhatsApp(ch) && !isFacebookPage(ch)) {
         // Persist the reaction to the DB immediately (so it survives a conversation switch); the Zalo echo of this click is ignored
         markLocalReaction(accId, msg.msg_id, emoji);
         const save = (value: string) =>
@@ -201,6 +210,7 @@ export function useMessageActions(deps: {
           action: 'add',
         });
         if (isFacebook(ch) && res?.success === false) revertFacebookReaction(msg, accId, previousOwn, false, res.error);
+        if (isFacebookPage(ch) && res?.success === false) revertPageReaction(msg, accId, previousOwn, false, res.error);
       } else if (isZalo(ch)) {
         const auth = getAuth();
         if (!auth) return;
@@ -224,11 +234,11 @@ export function useMessageActions(deps: {
 
       // Optimistic update: remove reaction immediately in UI
       const accId = activeAccountId || '';
-      const previousOwn = isFacebook(ch) ? ownReactionOf(msg, accId) : '';
+      const previousOwn = isFacebook(ch) || isFacebookPage(ch) ? ownReactionOf(msg, accId) : '';
       useChatStore.getState().updateMessageReaction(accId, msg.thread_id, msg.msg_id, accId, '');
       // Always save the removal (it used to be skipped, so reopening the conversation brought the reaction back). A repeated removal with the Zalo echo is harmless.
-      // Telegram: the main process saves the official counts from the send result. Instagram, WhatsApp: the main process saves it too.
-      if (ch !== 'telegram_user' && !isInstagram(ch) && !isWhatsApp(ch)) {
+      // Telegram: the main process saves the official counts from the send result. Instagram, WhatsApp, Facebook Page: the main process saves it too.
+      if (ch !== 'telegram_user' && !isInstagram(ch) && !isWhatsApp(ch) && !isFacebookPage(ch)) {
         DataAccessor.updateReaction?.({ zaloId: accId, msgId: msg.msg_id, threadId: msg.thread_id, userId: accId, emoji: '' }).catch(() => {});
       }
 
@@ -241,6 +251,7 @@ export function useMessageActions(deps: {
           action: 'remove',
         });
         if (isFacebook(ch) && res?.success === false) revertFacebookReaction(msg, accId, previousOwn, true, res.error);
+        if (isFacebookPage(ch) && res?.success === false) revertPageReaction(msg, accId, previousOwn, true, res.error);
       } else if (isZalo(ch)) {
         const auth = getAuth();
         if (!auth) return;
@@ -351,8 +362,8 @@ export function useMessageActions(deps: {
     const overLimit = isZalo(ch) && !alreadyPinned && pins.length >= 3;
     // Messenger accepts no pin from Deplao (its pin mutation is refused): the pin is kept in Deplao only
     const facebookLocalOnly = isFacebook(ch);
-    // WhatsApp / Instagram: no server pin wired yet, kept in Deplao only
-    const localOnlyPinChannel = isWhatsApp(ch) || isInstagram(ch);
+    // WhatsApp / Instagram: no server pin wired yet, a Facebook Page has none: kept in Deplao only
+    const localOnlyPinChannel = isWhatsApp(ch) || isInstagram(ch) || isFacebookPage(ch);
 
     try {
       // Server-side pin for Telegram

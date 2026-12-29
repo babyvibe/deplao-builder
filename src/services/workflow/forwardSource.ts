@@ -4,8 +4,8 @@
  * looks the paths up.
  *
  * Rows differ per channel. Zalo keeps JSON in `content` and its own type names ('chat.photo', 'share.file'…); Zalo, Messenger,
- * Instagram and Telegram bots store "media/<account>/…" paths, relative to the data folder; Messenger and Telegram bots store a
- * label ("🖼️ Hình ảnh") for a file without words; a Messenger or Instagram message can hold several photos (att_0, att_1…).
+ * Instagram, Facebook Pages and Telegram bots store "media/<account>/…" paths, relative to the data folder; Messenger and Telegram bots store a
+ * label ("🖼️ Hình ảnh") for a file without words; a Messenger, Instagram or Page message can hold several photos (att_0, att_1…).
  */
 import { messageCard, type CardContact } from '../../shared/chat/messageCard';
 import { facebookMessageWords } from '../../shared/facebook/fbMediaLabel';
@@ -102,9 +102,12 @@ const PATH_KEYS: Record<ForwardFileKind, string[]> = {
 
 const IMAGE_FILE_RE = /\.(jpe?g|png|webp|gif|heic|bmp)$/i;
 
-/** Positions of the files in the attachment list (Instagram's download index), for the channels that keep one path per file. */
+/** Channels that keep one path per file (att_0, att_1…). */
+const PATH_PER_FILE = new Set(['facebook', 'instagram', 'facebook_page']);
+
+/** Positions of the files in the attachment list (the download index of Instagram and Facebook Pages), for those channels. */
 export function forwardFileIndexes(row: ForwardRow | null | undefined): number[] {
-  if (!row || (row.channel !== 'facebook' && row.channel !== 'instagram')) return [];
+  if (!row || !PATH_PER_FILE.has(String(row.channel))) return [];
   return listOf(row.attachments)
     .map((item, index) => (FILE_KIND[attachmentType(item)] ? index : -1))
     .filter(index => index >= 0);
@@ -182,7 +185,7 @@ function zaloWords(row: ForwardRow, raw: string): string {
 export function forwardWords(row: ForwardRow | null | undefined, targetChannel = ''): string {
   if (!row || NO_WORDS.has(typeOf(row))) return '';
   const attachments = listOf(row.attachments);
-  if (attachments.some(item => item.type === 'ig.unsupported')) return '';
+  if (attachments.some(item => item.type === 'ig.unsupported' || item.type === 'fbp.unavailable')) return '';
   const card = messageCard(row);
   if (card && NOT_FORWARDABLE_CARDS.has(card.kind)) return '';
   if (card?.kind === 'location') return [`📍 ${card.title || tr('Vị trí')}`, card.url].filter(Boolean).join('\n');

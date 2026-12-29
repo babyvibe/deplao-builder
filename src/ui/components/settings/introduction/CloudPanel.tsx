@@ -376,7 +376,7 @@ export function CloudPanel() {
           },
           {
             title: tr('Đăng nhập lại kênh'),
-            desc: tr('Lịch sử đã về; đăng nhập lại từng tài khoản (Zalo, WhatsApp quét QR; Facebook, Instagram bằng tài khoản và mật khẩu; Telegram bằng số điện thoại; bot dán lại token). Ảnh, file tự tải từ kho khi mở, hoặc bấm Tải hết media về máy.'),
+            desc: tr('Lịch sử đã về; đăng nhập lại từng tài khoản (Zalo, WhatsApp quét QR; Facebook, Instagram bằng tài khoản và mật khẩu; Telegram bằng số điện thoại; bot dán lại token; Facebook Page tự mở lại sau khi đăng nhập Messenger quản trị Page). Ảnh, file tự tải từ kho khi mở, hoặc bấm Tải hết media về máy.'),
           },
           {
             title: tr('Bật lại tự động hoá'),

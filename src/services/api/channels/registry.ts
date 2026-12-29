@@ -5,6 +5,7 @@
  * (WhatsApp, Instagram…) brings ONE module exporting a ChannelActionModule and adds ONE line to ./modules.ts.
  * An action the module does not implement answers with the API's usual 422 CHANNEL_UNSUPPORTED error.
  */
+import type { AccountInfo, ApiContext } from '../types';
 import type * as Builtin from './ChannelActions';
 
 /** Actions a channel module may implement; same signatures as the built-in functions of ChannelActions.ts. */
@@ -21,6 +22,11 @@ export interface ChannelActionModule {
     /** Channel id as stored in accounts.channel ('whatsapp', 'instagram'…). */
     channel: string;
     actions: ChannelActionSet;
+    /**
+     * Brings file number `index` of a stored message to this machine and returns its path, '' when the message has no such file.
+     * For a channel that fetches videos and documents only when somebody asks for them.
+     */
+    fetchMedia?: (ctx: ApiContext, acc: AccountInfo, row: any, index: number) => Promise<string>;
 }
 
 /** Channels whose flows live in ChannelActions.ts; they cannot be registered again. */

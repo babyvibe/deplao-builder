@@ -203,6 +203,13 @@ function markMediaExpired(accountId: string, threadId: string, msgId: string): v
   safeEmit('event:messagesRepaired', { zaloId: accountId, threadId, items: [{ msgId, mediaExpired: true }] });
 }
 
+/** WhatsApp no longer has this file, and neither does the phone. */
+export function isWaMediaExpired(accountId: string, threadId: string, msgId: string): boolean {
+  return !!openWaDb()?.queryOne(
+    `SELECT 1 AS x FROM messages WHERE owner_zalo_id = ? AND thread_id = ? AND msg_id = ? AND channel = 'whatsapp' AND media_expired = 1`,
+    [accountId, threadId, msgId]);
+}
+
 /** mediaRetry { target, ok, directPath? }: store the new directPath and download again (once). */
 export function handleMediaRetry(accountId: string, data: any): void {
   const target = data?.target;

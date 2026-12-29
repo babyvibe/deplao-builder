@@ -876,7 +876,7 @@ export class NhanhShipAdapter extends IntegrationAdapter {
     }
     const q = String(params.q || '').trim();
     if (q && looksLikeLocalSearch(q)) {
-      const rows = searchLocal(this.db(), q, {
+      const rows = await searchLocal(this.db(), q, {
         pageIds: scope.isEmployee ? pageIds : params.pageId ? [String(params.pageId)] : null,
         accountIds: scope.isEmployee ? scope.accountIds : null,
         limit: params.limit || 50,
@@ -1099,7 +1099,9 @@ export class NhanhShipAdapter extends IntegrationAdapter {
     if (!threadId) return { location: null };
     const since = Date.now() - CHAT_LOCATION_DAYS * 24 * 60 * 60 * 1000;
     const types = [...LOCATION_MSG_TYPES];
-    const rows = this.db().query<{
+    const db = this.db();
+    const read = (db.queryAsync ?? db.query).bind(db) as typeof db.query;
+    const rows = await read<{
       msg_id: string; msg_type: string | null; content: string | null; attachments: string | null; timestamp: number;
     }>(
       `SELECT msg_id, msg_type, content, attachments, timestamp FROM messages

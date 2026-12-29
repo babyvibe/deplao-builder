@@ -641,14 +641,15 @@ class FileStorageService {
     /**
      * Delete the entire media folder of one account (including all its child files).
      */
-    public static deleteAccountMedia(zaloId: string): void {
+    public static async deleteAccountMedia(zaloId: string): Promise<void> {
         const accountDir = path.join(this.getBaseDir(), zaloId);
         if (!fs.existsSync(accountDir)) {
             Logger.log(`[FileStorageService] Account media dir not found: ${accountDir}`);
             return;
         }
         try {
-            fs.rmSync(accountDir, { recursive: true, force: true });
+            // Off the main thread: tens of thousands of photos and videos take a while
+            await fs.promises.rm(accountDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
             Logger.log(`[FileStorageService] Deleted media for account: ${zaloId}`);
         } catch (error: any) {
             Logger.error(`[FileStorageService] Failed to delete media for account ${zaloId}: ${error.message}`);
@@ -660,7 +661,7 @@ class FileStorageService {
      * Structure: {baseDir}/{zaloId}/{YYYY-MM-DD}/files
      * @returns number of day folders deleted
      */
-    public static cleanupOldMedia(zaloId: string, olderThanDays: number): number {
+    public static async cleanupOldMedia(zaloId: string, olderThanDays: number): Promise<number> {
         // Media is stored to R2, AND "free up disk space" is on, AND the account is within the storage scope: only delete files that are verified
         // on R2 (runs in the background, HEAD before deleting). Files not yet backed up are kept, instead of deleting the whole day folder as before. Returns 0
         // because nothing is deleted at this point. Otherwise (R2 off, files kept on the machine: the default, or the account is out of scope) → clean up as before.
@@ -674,24 +675,17 @@ class FileStorageService {
         let deletedCount = 0;
 
         try {
-            const entries = fs.readdirSync(accountDir);
+            const entries = await fs.promises.readdir(accountDir, { withFileTypes: true });
             for (const entry of entries) {
-                const fullPath = path.join(accountDir, entry);
+                if (!entry.isDirectory()) continue;
+                // Folder name in the YYYY-MM-DD format
+                const dirDate = new Date(entry.name + 'T00:00:00');
+                if (isNaN(dirDate.getTime()) || dirDate.getTime() >= cutoff) continue;
                 try {
-                    const stat = fs.statSync(fullPath);
-                    if (!stat.isDirectory()) continue;
-
-                    // Folder name in the YYYY-MM-DD format
-                    const dirDate = new Date(entry + 'T00:00:00');
-                    if (isNaN(dirDate.getTime())) continue;
-
-                    if (dirDate.getTime() < cutoff) {
-                        fs.rmSync(fullPath, { recursive: true, force: true });
-                        deletedCount++;
-                    }
+                    await fs.promises.rm(path.join(accountDir, entry.name), { recursive: true, force: true });
+                    deletedCount++;
                 } catch {
-                    // Skip entries we can't stat
-                    continue;
+                    // A file in it is open: the next cleanup tries again
                 }
             }
         } catch (error: any) {

@@ -33,6 +33,26 @@ export const ChatIcon = ({ className, size }: IconProps) => (
   </svg>
 );
 
+/** A comment under a post: a bubble with lines, so that it is not taken for a chat message. */
+export const CommentIcon = ({ className, size }: IconProps) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={toSize(className, size)}>
+    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /><path d="M8 8h8M8 12h5" />
+  </svg>
+);
+
+export const AdIcon = ({ className, size }: IconProps) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={toSize(className, size)}>
+    <path d="M4 9.5h4L17 5v14l-9-4.5H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1z" /><path d="M7.5 14.5V19h3v-3M20.5 10v4" />
+  </svg>
+);
+
+/** A post of a Page: picture and text. */
+export const PostIcon = ({ className, size }: IconProps) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={toSize(className, size)}>
+    <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 8h4v4H7zM15 8h2M15 12h2M7 16h10" />
+  </svg>
+);
+
 export const MessageSquareIcon = ({ className, size }: IconProps) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={toSize(className, size)}>
     <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />

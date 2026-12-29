@@ -1,14 +1,18 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import ipc from '@/lib/ipc';
 import type { ChannelCapability } from '@/../configs/channels/channelConfig';
-import { CalendarIcon, CheckSquareIcon, ClipboardListIcon, CloudIcon, FileTextIcon, GlobeIcon, HeartIcon, ReplyIcon, StarIcon } from '@/components/common/icons';
+import { CalendarIcon, CheckSquareIcon, ClipboardListIcon, CloudIcon, FileTextIcon, GlobeIcon, HeartIcon, MessageCircleIcon, ReplyIcon, StarIcon } from '@/components/common/icons';
 import { getForwardBlockReason } from '@/lib/chat/forward/forwardSupport';
 import { copyImageToClipboard } from '@/lib/chat/media/copyImage';
 import { writeClipboardText } from '@/lib/app/clipboard';
 import Logger from '../../../../utils/Logger';
 import { fileOnThisMachine } from '@/lib/media/employeeMediaSync';
 import { ensureMessageImage } from '@/lib/media/ensureMessageImage';
-import { isZalo } from '@/lib/channels/channelHelper';
+import { isFacebookPage, isZalo } from '@/lib/channels/channelHelper';
+import { downloadFbpFile, fbpFiles } from '@/lib/facebookPage/fbpFiles';
+import { isFbpCommentThread } from '@/lib/facebookPage/fbpComments';
+import { FbpCommentMenuItems } from '../facebookPage/comments/FbpCommentMenuItems';
+import { showInPost, targetOfMessage, writeInPrivate } from '../facebookPage/comments/fbpCommentActions';
 import TelegramReadReceipts, { type ReadReceiptPerson } from '../telegram/messages/TelegramReadReceipts';
 import { ReactionGrid } from './reactions/ReactionPicker';
 import { displayReactionEmoji } from './reactions/ReactionComponents';
@@ -24,6 +28,7 @@ import { canEditIgMessage } from '../instagram/igMessageView';
 import {
   canCopyImage, isLinkMsg, menuCopyText, menuDefaultFilename, menuLocalPath, menuMediaKind, menuRemoteUrl,
 } from './messageMenuMedia';
+import { MessageMenuItem as MenuItem } from './MessageMenuItem';
 
 
 interface MessageContextMenuProps {
@@ -109,7 +114,39 @@ export default function MessageContextMenu({
   };
   // Actions synced to the platform (react, reply, forward, pin, edit, recall, delete on Zalo…)
   const platform = !recalled && !readOnlyNote;
+  // A comment under a post of a Facebook Page: public, with actions of its own
+  const isComment = isFacebookPage(msg?.channel) && isFbpCommentThread(msg.thread_id);
+  const comment = isComment && platform ? targetOfMessage(msg) : null;
   const menuRef = useRef<HTMLDivElement>(null);
+  const saveTriggerRef = useRef<HTMLButtonElement>(null);
+  const saveCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [saveMenuPos, setSaveMenuPos] = useState<{ left: number; top: number } | null>(null);
+  const clearSaveTimer = () => {
+    if (saveCloseTimerRef.current) {
+      clearTimeout(saveCloseTimerRef.current);
+      saveCloseTimerRef.current = null;
+    }
+  };
+  const openSaveMenu = () => {
+    clearSaveTimer();
+    const rect = saveTriggerRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const subWidth = scalePx(224);
+    const subHeight = scalePx(176);
+    const gap = scalePx(4);
+    const pad = scalePx(8);
+    const fitsRight = rect.right + gap + subWidth + pad <= window.innerWidth;
+    const left = fitsRight
+      ? rect.right + gap
+      : Math.max(pad, rect.left - gap - subWidth);
+    const topPos = Math.max(pad, Math.min(rect.top - scalePx(4), window.innerHeight - subHeight - pad));
+    setSaveMenuPos({ left, top: topPos });
+  };
+  const scheduleCloseSaveMenu = () => {
+    clearSaveTimer();
+    saveCloseTimerRef.current = setTimeout(() => setSaveMenuPos(null), 140);
+  };
+  useEffect(() => () => clearSaveTimer(), []);
   // Image actions (copy / save / folder) and the star target the right-clicked album photo
   const target = mediaMsg || msg;
   // "Dịch" / "Ẩn bản dịch" (Cài đặt → Hội thoại → Dịch tin nhắn): the translation shows under the text or the caption
@@ -159,6 +196,14 @@ export default function MessageContextMenu({
   const copyImage = canCopyImage(target, kind);
   const shownImage = isMedia ? imageSrc : undefined;
 
+  /** The copy on this machine. A Facebook Page file that is not here yet is brought first: Facebook's link runs out. */
+  const localCopy = async (): Promise<string> => {
+    if (localPath || !kind || !isFacebookPage(target?.channel)) return localPath;
+    if (kind !== 'image') showNotification?.(tr('Đang tải tệp từ Facebook…'), 'info');
+    const got = await downloadFbpFile(msg, target.fbp_file_index ?? fbpFiles(msg)[0]?.index ?? 0);
+    return 'path' in got ? got.path : '';
+  };
+
   // Copy: the selection, the text sent with a picture / video / file, or the text of a text / link message
   const copyText = menuCopyText(msg, { target, albumMsgs, selectionText });
   const handleCopy = () => {
@@ -197,7 +242,7 @@ export default function MessageContextMenu({
     onClose();
     if (!localPath && !remoteUrl && !shownImage) { showNotification?.(tr('Không có ảnh để sao chép'), 'error'); return; }
     try {
-      await copyImageToClipboard({ localPath: localPath || undefined, remoteUrl: remoteUrl || undefined, fallbackSrc: shownImage || undefined });
+      await copyImageToClipboard({ localPath: await localCopy() || undefined, remoteUrl: remoteUrl || undefined, fallbackSrc: shownImage || undefined });
       showNotification?.(tr('Đã sao chép ảnh vào clipboard'), 'success');
     } catch (e: any) {
       showNotification?.(tr('Không thể sao chép ảnh: {{v1}}', { v1: (e?.message || tr('Lỗi không xác định')) }), 'error');
@@ -208,7 +253,7 @@ export default function MessageContextMenu({
   // ask the Boss to save it first: before, this showed "File chưa được tải về máy" (File not downloaded to this machine).
   const handleShowInFolder = async () => {
     onClose();
-    let path = localPath;
+    let path = await localCopy();
     if (!path && isMedia && isZalo(target?.channel)) {
       const saved = await ensureMessageImage(target);
       if (saved.success && saved.newLocalPath) path = saved.newLocalPath;
@@ -224,10 +269,11 @@ export default function MessageContextMenu({
   // Save to this machine via dialog
   const handleSaveAs = async () => {
     onClose();
+    const path = await localCopy();
     // Nothing saved here and no link that opens (a Telegram file not downloaded yet, WhatsApp's encrypted link)
-    if (!localPath && !remoteUrl) { showNotification?.(tr('File chưa được tải về máy'), 'info'); return; }
+    if (!path && !remoteUrl) { showNotification?.(tr('File chưa được tải về máy'), 'info'); return; }
     try {
-      const res = await ipc.file?.saveAs({ localPath: localPath || undefined, remoteUrl: remoteUrl || undefined, defaultName });
+      const res = await ipc.file?.saveAs({ localPath: path || undefined, remoteUrl: remoteUrl || undefined, defaultName });
       if (res?.canceled) return;
       if (res?.success) {
         showNotification?.(tr('Đã lưu file thành công'), 'success');
@@ -241,10 +287,10 @@ export default function MessageContextMenu({
 
   return (
     <div ref={menuRef} style={style}
-      className="bg-popover border border-border rounded-xl shadow-2xl py-1 text-sm select-none">
+      className="max-h-[calc(100vh-1rem)] overflow-y-auto bg-popover border border-border rounded-xl shadow-2xl py-1 text-sm select-none">
       {(recalled || readOnlyNote) && (
         <div className="px-4 py-2 text-11 leading-snug text-muted-foreground border-b border-border">
-          {recalled ? tr('Tin đã thu hồi · chỉ thao tác trên máy này') : readOnlyNote}
+          {!recalled ? readOnlyNote : isComment ? tr('Bình luận đã bị xoá · chỉ thao tác trên máy này') : tr('Tin đã thu hồi · chỉ thao tác trên máy này')}
         </div>
       )}
       {/* Quick reactions per channel; Telegram: the ⌄ button opens the full reaction grid of the conversation */}
@@ -303,6 +349,12 @@ export default function MessageContextMenu({
 
       {platform && (channelCap?.supportsReply ?? true) && (
         <MenuItem icon={<ReplyIcon className="w-4 h-4" />} label={tr('Trả lời')} onClick={() => { onReply(msg); onClose(); }} />
+      )}
+      {comment?.privateReply === 'can' && (
+        <MenuItem
+          icon={<MessageCircleIcon className="size-4" />} label={tr('Nhắn riêng')} title={tr('Gửi một tin vào Messenger của khách, không ai khác thấy')}
+          onClick={() => { writeInPrivate(comment); onClose(); }}
+        />
       )}
       {/* Calls, polls, notification cards, OA news, system messages… cannot be forwarded (Zalo does not allow it either) */}
       {platform && (channelCap?.supportsForward ?? true) && !getForwardBlockReason(msg) && (
@@ -414,20 +466,52 @@ export default function MessageContextMenu({
         />
       )}
 
-      {/* Task management: task (text + images of the message become the content) / appointment (reads the date and time in the message, reminder when due) /
-          note from the message */}
-      {onCreateTask && (
-        <MenuItem icon={<CheckSquareIcon className="w-4 h-4" />} label={tr('Tạo task')} onClick={() => { onCreateTask(msg); onClose(); }} />
-      )}
-      {onAddToCalendar && (
-        <MenuItem icon={<CalendarIcon className="w-4 h-4" />} label={tr('Thêm vào lịch')} onClick={() => { onAddToCalendar(msg); onClose(); }} />
-      )}
-      {onAddToConversationNote && (
-        <MenuItem icon={<FileTextIcon className="w-4 h-4" />} label={tr('Thêm vào ghi chú hội thoại')} onClick={() => { onAddToConversationNote(msg); onClose(); }} />
-      )}
-      {onSaveToNote && (
-        <MenuItem icon={<FileTextIcon className="w-4 h-4" />} label={tr('Lưu vào ghi chú công việc')} onClick={() => { onSaveToNote(msg); onClose(); }} />
-      )}
+      {/* Task management & notes: grouped into a single submenu when 2+ actions are available */}
+      {(() => {
+        const saveItems: Array<{ key: string; icon: React.ReactNode; label: string; onClick: () => void }> = [];
+        if (onCreateTask) saveItems.push({ key: 'task', icon: <CheckSquareIcon className="w-4 h-4" />, label: tr('Tạo task'), onClick: () => { onCreateTask(msg); onClose(); } });
+        if (onAddToCalendar) saveItems.push({ key: 'calendar', icon: <CalendarIcon className="w-4 h-4" />, label: tr('Thêm vào lịch'), onClick: () => { onAddToCalendar(msg); onClose(); } });
+        if (onAddToConversationNote) saveItems.push({ key: 'conv-note', icon: <FileTextIcon className="w-4 h-4" />, label: tr('Thêm vào ghi chú hội thoại'), onClick: () => { onAddToConversationNote(msg); onClose(); } });
+        if (onSaveToNote) saveItems.push({ key: 'work-note', icon: <FileTextIcon className="w-4 h-4" />, label: tr('Lưu vào ghi chú công việc'), onClick: () => { onSaveToNote(msg); onClose(); } });
+        if (saveItems.length === 0) return null;
+        if (saveItems.length === 1) {
+          const only = saveItems[0];
+          return <MenuItem icon={only.icon} label={only.label} onClick={only.onClick} />;
+        }
+        return (
+          <div onMouseEnter={openSaveMenu} onMouseLeave={scheduleCloseSaveMenu}>
+            <button
+              ref={saveTriggerRef}
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={!!saveMenuPos}
+              onClick={() => (saveMenuPos ? setSaveMenuPos(null) : openSaveMenu())}
+              className={`w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-13 transition-colors ${saveMenuPos ? 'bg-muted text-foreground' : 'text-foreground/90 hover:bg-muted'}`}
+            >
+              <span className="w-5 flex items-center justify-center flex-shrink-0 text-muted-foreground">
+                <ClipboardListIcon className="w-4 h-4" />
+              </span>
+              <span className="flex-1 truncate">{tr('Lưu vào…')}</span>
+              <svg className="size-3.5 shrink-0 text-muted-foreground" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <polyline points="9 18 15 12 9 6" />
+              </svg>
+            </button>
+            {saveMenuPos && (
+              <div
+                role="menu"
+                onMouseEnter={clearSaveTimer}
+                onMouseLeave={scheduleCloseSaveMenu}
+                style={{ position: 'fixed', left: saveMenuPos.left, top: saveMenuPos.top, width: scalePx(224), zIndex: 10000 }}
+                className="bg-popover border border-border rounded-xl shadow-2xl py-1 text-sm select-none"
+              >
+                {saveItems.map(item => (
+                  <MenuItem key={item.key} icon={item.icon} label={item.label} onClick={item.onClick} />
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Edit message: only for sent text messages on channels that support it */}
       {platform && isSent && onEdit && (channelCap?.supportsEdit ?? false) && (msg.msg_type === 'text' || msg.msg_type === 'chat.text') && !kind
@@ -455,7 +539,8 @@ export default function MessageContextMenu({
           danger
         />
       )}
-      {platform && <MenuItem icon="↺" label={tr('Xóa (chỉ mình tôi)')} onClick={() => { onDelete(msg); onClose(); }} danger />}
+      {comment && <FbpCommentMenuItems target={comment} onShowPost={() => showInPost(comment)} onEdit={onEdit && (() => onEdit(msg))} onClose={onClose} />}
+      {platform && !isComment && <MenuItem icon="↺" label={tr('Xóa (chỉ mình tôi)')} onClick={() => { onDelete(msg); onClose(); }} danger />}
       {onDeleteFromDb && (
         <MenuItem
           icon={
@@ -475,19 +560,5 @@ export default function MessageContextMenu({
       {readReceipts && <TelegramReadReceipts accountId={readReceipts.accountId} msg={msg} resolvePerson={readReceipts.resolvePerson} />}
       </>)}
     </div>
-  );
-}
-
-function MenuItem({ icon, label, onClick, danger }: {
-  icon: React.ReactNode; label: string; onClick: () => void; danger?: boolean;
-}) {
-  return (
-    <button onClick={onClick}
-      className={`w-full flex items-center gap-3 px-4 py-2.5 hover:bg-muted transition-colors text-left ${
-        danger ? 'text-red-400' : 'text-foreground'
-      }`}>
-      <span className="w-4 h-4 flex items-center justify-center flex-shrink-0">{icon}</span>
-      <span>{label}</span>
-    </button>
   );
 }

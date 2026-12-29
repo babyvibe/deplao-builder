@@ -12,6 +12,7 @@ import DataAccessor, { isReadFailure, refreshLibraryCache } from '../../lib/data
 import { useEmployeeResync } from '../accounts/useEmployeeResync';
 import { LIBRARY_CHANGED_EVENT, LOCAL_PIN_CHANGED_EVENT, THREAD_LABELS_CHANGED_EVENT } from '@/lib/chat/realtime/relayUiEvents';
 import { reloadAccountContacts } from '@/lib/chat/conversations/accountContacts';
+import { createListRefresher, saysListChanged } from '@/lib/chat/conversations/listRefresh';
 import { messageQueue } from '@/lib/chat/send/MessageQueue';
 import { fetchAllAliases } from '../../lib/zalo/zaloAliasUtils';
 import { channelSupports, type Channel } from '@/../configs/channels/channelConfig';
@@ -33,16 +34,21 @@ import { extractUserProfile } from "../../../utils/zalo/profileUtils";
 import { BellIcon, ChartIcon, EditIcon, ImageIcon, LinkIcon, SendIcon, UserCheckIcon, WaveIcon, WifiIcon } from '@/components/common/icons';
 import { groupAdminRole, groupOwnerRole } from '../../../shared/chat/groupMemberRoles';
 import { zaloReactionIconToEmoji } from '../../../shared/zalo/zaloReactions';
-import { replyStateForIncoming } from '../../../shared/chat/replyState';
+import { countsForReplyState, replyStateForIncoming } from '../../../shared/chat/replyState';
 import { formatLastOutgoing } from '../../../shared/chat/lastOutgoing';
 import { zinstantPreviewText } from '../../../shared/zalo/zaloZinstant';
 import { stripPreviewEmoji } from '@/lib/chat/messages/previewEmoji';
 import { useMessageTranscriptStore } from '@/store/chat/messageTranscriptStore';
 import { botDisconnectMessage } from '../../../shared/telegram/telegramBotStatus';
+import { isFbpAccountId, isFbpCommentThread } from '../../../shared/facebookPage/ids';
+import { COMMENT_CHAT_TYPE } from '../../../shared/chat/commentChat';
 import { tr } from '../../../shared/i18n';
 import { accountProfileChanges } from '@/lib/accounts/accountProfileEvent';
 import { bumpAccountOnMessage } from '@/lib/accounts/bumpAccountOnMessage';
 import { applyDraftChanged } from '@/lib/chat/composer/externalDraft';
+import { newPersonDetails, showPersonDetails } from '@/lib/chat/info/personDetails';
+import { applyConversationMove } from '@/lib/chat/conversations/movedConversation';
+import { resolveMovedThread } from '@/lib/chat/conversations/movedThreadIds';
 
 // ─── Contact fetch cache (7 days) ────────────────────────────────────────────
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -59,6 +65,16 @@ function setContactFetchTime(key: string) {
 function isContactCacheFresh(key: string): boolean {
   const t = getContactFetchTimes()[key];
   return !!t && (Date.now() - t) < CACHE_TTL_MS;
+}
+
+// ─── Members of every group, loaded from the DB when an account connects ──
+/** Tens of thousands of rows for an account with many groups: a weak network reconnects every few minutes, do not read them again each time. */
+const GROUP_MEMBERS_FRESH_MS = 30 * 60 * 1000;
+const groupMembersLoadedAt = new Map<string, number>();
+function areGroupMembersFresh(zaloId: string): boolean {
+  // Switching workspace empties the cache
+  if (!useAppStore.getState().groupInfoCache[zaloId]) return false;
+  return Date.now() - (groupMembersLoadedAt.get(zaloId) || 0) < GROUP_MEMBERS_FRESH_MS;
 }
 
 // ─── Alias refresh cache (24 hours) ───────────────────────────────────────────
@@ -829,8 +845,10 @@ export function useZaloEvents() {
   // ── Handle notification click → open the right conversation ──────────────
   useEffect(() => {
     const unsub = ipc.on('app:openThread', (data: any) => {
-      const { zaloId, threadId, threadType } = data;
-      if (!zaloId || !threadId) return;
+      const { zaloId, threadType } = data;
+      if (!zaloId || !data.threadId) return;
+      // A toast shown before a merge still holds the old id
+      const threadId: string = resolveMovedThread(zaloId, data.threadId);
 
       // Special case: click on a friend request notification
       if (threadId === '__friend_requests__') {
@@ -1119,6 +1137,7 @@ export function useZaloEvents() {
     // ─── Pending employee sender map (must be before event:message handler) ───
     const pendingEmployeeSenders = new Map<string, { employee_id: string; employee_name: string; employee_avatar: string }>();
     const contactRefreshTimers = new Map<string, ReturnType<typeof setTimeout>>();
+    const listRefresher = createListRefresher();
     // Electron delivers the IPC notifications independently. A tiny Telegram
     // sticker can finish downloading and emit event:localPath before the
     // preceding event:message has reached this renderer. Keep that path until
@@ -1182,6 +1201,8 @@ export function useZaloEvents() {
     const handleIncomingMessage = (data: any) => {
       const { zaloId, message } = data;
       const isGroup = message.type === 1;
+      // 'event:comment': written under a post, everybody can read it (Facebook Page)
+      const isComment = isFbpCommentThread(message.threadId);
       const isSelf: boolean = message.isSelf === true;
       const isSilent: boolean = message._silent === true; // Old messages - no sound/notification
       const suppressNotification: boolean = message._silentNotification === true; // Telegram difference/reconnect recovery
@@ -1333,6 +1354,10 @@ export function useZaloEvents() {
         is_sent: isSelf ? 1 : 0,
         status: 'received',
         ...(liveAttachments.length ? { attachments: JSON.stringify(liveAttachments) } : {}),
+        // Absent (a resent copy, another channel) must not clear buttons already shown
+        ...(messageChannel === 'telegram_user' && Array.isArray((message.data as any)?.inlineButtons)
+          ? { inline_buttons: JSON.stringify((message.data as any).inlineButtons) }
+          : {}),
         ...(isSelf ? { send_status: 'received' as const } : {}),
         ...(quote_data ? { quote_data } : {}),
         ...(empInfo?.employee_id ? { handled_by_employee: empInfo.employee_id } : {}),
@@ -1428,7 +1453,8 @@ export function useZaloEvents() {
         : undefined;
       const profileUnchanged = !!knownProfile && knownProfile.display_name === realName
         && (!senderAvatar || knownProfile.avatar_url === senderAvatar);
-      if (!isSelf && !isGroup && realName && !isEmployeeMode() && !profileUnchanged) {
+      // A comment conversation is stored with name and picture by the channel itself, and its customer is no contact yet
+      if (!isSelf && !isGroup && !isComment && realName && !isEmployeeMode() && !profileUnchanged) {
         DataAccessor.updateContactProfile({
           zaloId, contactId: threadId, displayName: realName, avatarUrl: senderAvatar,
         }).catch(() => {});
@@ -1459,7 +1485,7 @@ export function useZaloEvents() {
           : replyState === 0
             ? { last_outgoing: null }
             : {}),
-        contact_type: isGroup ? 'group' : 'user',
+        contact_type: isGroup ? 'group' : isComment ? COMMENT_CHAT_TYPE : 'user',
         channel: msgChannel as any,
         last_message: lastMsgPreview,
         last_message_time: timestamp,
@@ -1532,7 +1558,7 @@ export function useZaloEvents() {
         if (!isActiveThread || !isWindowFocused || readingOlder) {
         // Other thread (or other account), OR the active thread but the window is minimized / hidden / lost focus, OR the active thread
         // scrolled away from its newest message → still counts as unread
-        incrementUnread(zaloId, threadId);
+        incrementUnread(zaloId, threadId, { waits: replyState !== 1 && countsForReplyState(rawMsgType) });
         // More than 5 accounts: the account that just got a new message moves to the top of the list (setting in Cài đặt → Tài khoản)
         bumpAccountOnMessage(zaloId, { threadId, msgType, timestamp, silent: suppressNotification, onScreen: quietReadingOlder });
 
@@ -1568,7 +1594,8 @@ export function useZaloEvents() {
               const ctact = contacts.find(c => c.contact_id === threadId);
               const contactName = nameOverride || ctact?.alias || ctact?.display_name || alias || realName || threadId;
               const contactAvatar = avatarOverride || ctact?.avatar_url || undefined;
-              const fullPreview = buildMessagePreview(contentRaw, rawMsgType, isImage, content);
+              const preview = buildMessagePreview(contentRaw, rawMsgType, isImage, content);
+              const fullPreview = isComment ? tr('Bình luận: {{text}}', { text: preview }) : preview;
               // The OS popup takes plain text only: no kind mark (the in-app card above draws it as an icon)
               const msgPreview = stripPreviewEmoji(fullPreview).slice(0, 120);
               if (showToast) {
@@ -1688,7 +1715,7 @@ export function useZaloEvents() {
     // Catch-up messages after being offline (silent) for a conversation that is NOT open: batched together and processed in small parts (catchUpEventBatcher.ts)
     // instead of one redraw per message. Regular messages and the open conversation are handled right away, once the pending messages are done.
     const catchUpMessages = createCatchUpBatcher(handleIncomingMessage);
-    const unsubMessage = ipc.on('event:message', (data: any) => {
+    const takeMessage = (data: any) => {
       const chatNow = useChatStore.getState();
       const active = { accountId: useAccountStore.getState().activeAccountId, threadId: chatNow.activeThreadId };
       if (isDeferrableCatchUpMessage(data, active)) {
@@ -1697,7 +1724,11 @@ export function useZaloEvents() {
       }
       catchUpMessages.flush();
       handleIncomingMessage(data);
-    });
+    };
+    const unsubMessage = ipc.on('event:message', takeMessage);
+    // A comment under a post of a Page: the same message in a conversation of its own. Main announces it apart from messages, so that
+    // nothing that answers messages by itself writes in public.
+    const unsubComment = ipc.on('event:comment', takeMessage);
     /** Other events (edit / delete / reaction / reload unread count...) only run after the pending catch-up messages are in the store. */
     const afterCatchUp = {
       on: (channel: string, handler: (data: any) => void): (() => void) =>
@@ -1831,6 +1862,7 @@ export function useZaloEvents() {
         if (item.msgType) patch.msg_type = item.msgType;
         if (typeof item.senderId === 'string' && item.senderId) patch.sender_id = item.senderId;
         if (Array.isArray(item.attachments)) patch.attachments = JSON.stringify(item.attachments);
+        if (Array.isArray(item.inlineButtons)) patch.inline_buttons = JSON.stringify(item.inlineButtons);
         if ('topicId' in item) patch.topic_id = item.topicId ?? null;
         if ('replyToId' in item) {
           patch.reply_to_id = item.replyToId ?? null;
@@ -1973,9 +2005,10 @@ export function useZaloEvents() {
         void loadAliases(data.zaloId);
         // After contacts loaded, bulk-load group members from DB → populate groupInfoCache
         // so GroupAvatarSmall renders immediately without needing an API call
-        return DataAccessor.getAllGroupMembers(data.zaloId);
+        return areGroupMembersFresh(data.zaloId) ? null : DataAccessor.getAllGroupMembers(data.zaloId);
       }).then((gmRes: any) => {
         if (!gmRes?.rows?.length) return;
+        groupMembersLoadedAt.set(data.zaloId, Date.now());
         // Group rows by group_id
         const byGroup: Record<string, any[]> = {};
         for (const row of gmRes.rows) {
@@ -1983,13 +2016,15 @@ export function useZaloEvents() {
           byGroup[row.group_id].push(row);
         }
         const contacts = useChatStore.getState().contacts[data.zaloId] || [];
+        const contactsById = new Map(contacts.map((c) => [c.contact_id, c]));
         const appStore = useAppStore.getState();
+        const loaded: CachedGroupInfo[] = [];
         for (const [groupId, members] of Object.entries(byGroup)) {
           // Skip if cache already has fresh data (fetched < 30 min ago)
           const existing = (appStore.groupInfoCache[data.zaloId] || {})[groupId];
           if (existing && Date.now() - existing.fetchedAt < 30 * 60 * 1000) continue;
-          const contact = contacts.find(c => c.contact_id === groupId);
-          appStore.setGroupInfo(data.zaloId, groupId, {
+          const contact = contactsById.get(groupId);
+          loaded.push({
             groupId,
             name: contact?.display_name || groupId,
             avatar: contact?.avatar_url || '',
@@ -2007,6 +2042,7 @@ export function useZaloEvents() {
             fetchedAt: members[0]?.updated_at || Date.now(),
           });
         }
+        appStore.setGroupInfos(data.zaloId, loaded);
       }).catch(() => {});
     });
 
@@ -2092,7 +2128,7 @@ export function useZaloEvents() {
       }
       // Zalo read on another machine up to one message, then a new message arrived (main services/zalo/zaloReadElsewhere): the new message count is still correct.
       // Read part of the way through unread messages (Deplao on this or another machine, read_progress): the count only goes down
-      if (zaloId && data?.contactId && (data?.source === 'zalo_read_elsewhere' || data?.source === 'read_progress') && Number(data?.unread) > 0) {
+      if (zaloId && data?.contactId && ['zalo_read_elsewhere', 'instagram_read_elsewhere', 'read_progress'].includes(data?.source) && Number(data?.unread) > 0) {
         const contactId = String(data.contactId);
         const unread = Number(data.unread);
         const contact = (useChatStore.getState().contacts[zaloId] || []).find((item) => item.contact_id === contactId);
@@ -2100,6 +2136,10 @@ export function useZaloEvents() {
           useChatStore.getState().updateContact(zaloId, { contact_id: contactId, unread_count: unread });
           ipc.app?.setBadge(getFilteredUnreadCount());
         }
+        return;
+      }
+      if (zaloId && saysListChanged(data, useEmployeeStore.getState().mode === 'employee')) {
+        listRefresher.request(String(zaloId));
         return;
       }
       const account = useAccountStore.getState().accounts.find((item) => item.zalo_id === zaloId);
@@ -2153,6 +2193,8 @@ export function useZaloEvents() {
     });
 
     const unsubDisconnected = afterCatchUp.on('event:disconnected', (data: any) => {
+      // A Facebook Page tells its own state, with the reason in words (useFacebookPageEvents)
+      if (isFbpAccountId(data?.zaloId)) return;
       updateAccountStatus(data.zaloId, false, false);
       if (data?.reason === 'session_invalid') {
         // The provider rejected the login itself (e.g. Telegram AUTH_KEY_DUPLICATED):
@@ -2180,6 +2222,7 @@ export function useZaloEvents() {
     // ─── Listener dead (max retries or fatal token error) ──────────────
     const unsubListenerDead = afterCatchUp.on('event:listenerDead', (data: any) => {
       const { zaloId, reason } = data;
+      if (isFbpAccountId(zaloId)) return;
       updateAccountStatus(zaloId, false, false);
       updateListenerActive(zaloId, false);
       const reasonText = reason === 'max_retries' ? tr('Không thể tự kết nối lại') : tr('Lỗi: {{reason}}', { reason });
@@ -2536,7 +2579,9 @@ export function useZaloEvents() {
       pendingLocalPathTimers.clear();
       pendingLocalPaths.clear();
       for (const timer of contactRefreshTimers.values()) clearTimeout(timer);
+      listRefresher.cancel();
       unsubMessage();
+      unsubComment();
       catchUpMessages.close();
       unsubReaction();
       unsubTelegramReaction();
@@ -2635,6 +2680,23 @@ export function useZaloEvents() {
           useChatStore.getState().updateContact(zaloId, { contact_id: contactId, has_mention: hasMention } as any);
         }
       }
+      // Marked unread on the phone, or that taken back (WhatsApp, Instagram); the count comes along when it changed with the mark. The
+      // conversation on screen stays unread too: reading it here at once would take the mark off the phone again
+      if (flags.marked_unread !== undefined) {
+        const contact = (useChatStore.getState().contacts[zaloId] || []).find((item) => item.contact_id === contactId);
+        if (contact) {
+          useChatStore.getState().updateContact(zaloId, {
+            contact_id: contactId, marked_unread: Number(flags.marked_unread) ? 1 : 0,
+            ...(flags.unread_count !== undefined ? { unread_count: Number(flags.unread_count) || 0 } : {}),
+          });
+        }
+      }
+      if (flags.marked_unread !== undefined || flags.is_in_others !== undefined) ipc.app?.setBadge(getFilteredUnreadCount());
+      // The customer of a Facebook Page turned out to come from an ad
+      if (flags.ad_ids !== undefined) {
+        const contact = (useChatStore.getState().contacts[zaloId] || []).find((item) => item.contact_id === contactId);
+        if (contact) useChatStore.getState().updateContact(zaloId, { contact_id: contactId, ad_ids: String(flags.ad_ids || '') });
+      }
       if (flags.zalo_auto_delete_ttl !== undefined) {
         const ttl = Number(flags.zalo_auto_delete_ttl) || 0;
         const contact = (useChatStore.getState().contacts[zaloId] || []).find((item) => item.contact_id === contactId);
@@ -2673,11 +2735,13 @@ export function useZaloEvents() {
         const contactId = String(item?.contactId || '');
         const contact = contactId ? known.get(contactId) : undefined;
         if (!contact) continue;
-        const patch: { display_name?: string; avatar_url?: string; phone?: string } = {};
+        const patch: { display_name?: string; avatar_url?: string } = {};
         if (item.displayName && item.displayName !== contact.display_name) patch.display_name = String(item.displayName);
         if (item.avatarUrl && item.avatarUrl !== contact.avatar_url) patch.avatar_url = String(item.avatarUrl);
-        if (item.phone && item.phone !== (contact as any).phone) patch.phone = String(item.phone);
         if (Object.keys(patch).length > 0) useChatStore.getState().updateContact(zaloId, { contact_id: contactId, ...patch });
+        // Phone, gender, birthday: also when somebody has taken them back
+        const details = newPersonDetails(contact, item);
+        if (Object.keys(details).length > 0) showPersonDetails(zaloId, contactId, details);
       }
     }));
     // Conversation deleted on another machine → removed from the list + message memory; if open, it is closed (as when deleting it yourself)
@@ -2685,6 +2749,13 @@ export function useZaloEvents() {
       const zaloId = accountOf(data);
       const contactId = String(data?.contactId || data?.threadId || '');
       if (!zaloId || !contactId) return;
+      // Merged into another conversation (WhatsApp phone → LID), not deleted: the open chat stays
+      if (data?.mergedInto) {
+        applyConversationMove(zaloId, contactId, String(data.mergedInto));
+        void useStarredStore.getState().reloadLoaded();
+        ipc.app?.setBadge(getFilteredUnreadCount());
+        return;
+      }
       const chat = useChatStore.getState();
       const known = (chat.contacts[zaloId] || []).some((item) => item.contact_id === contactId)
         || getMessageCacheKeysForThread(chat.messages, zaloId, contactId).length > 0;

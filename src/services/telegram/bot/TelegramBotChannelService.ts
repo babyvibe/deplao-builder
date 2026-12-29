@@ -1971,7 +1971,7 @@ export function startBot(account: TelegramBotAccount): void {
   // Reconnect with a new token: remove the registration of the old token
   if (registered) detachBot(account.accountId);
   registeredAccounts.set(account.accountId, account);
-  DatabaseService.getInstance()?.repairTelegramLastMessagePreviews(account.accountId, 'telegram_bot');
+  void DatabaseService.getInstance()?.repairTelegramLastMessagePreviews(account.accountId, 'telegram_bot');
 
   // Store consumer reference for cleanup
   (account as any)._inboxConsumer = createInboxConsumer();

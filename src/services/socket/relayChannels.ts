@@ -17,6 +17,7 @@ import { BOSS_URL_CHANGED_EVENT } from '../../shared/cloud/tunnelAddress';
 export const RELAY_CHANNELS: readonly string[] = Object.freeze([
   // ─── Messages / conversations (Zalo, Telegram: account id = zaloId) ───────────
   'event:message',
+  'event:comment', // a comment under a post of a Facebook Page: never event:message, nothing may answer in public by itself
   'event:callRecording', // local call recording message saved by the Boss (never sent to Zalo)
   'event:messageTranscript', // AI transcript of a voice message / call recording (Boss → windows / employees)
   'event:zaloCall', // Zalo voip events forwarded to employees (their own call window handles an outgoing call)
@@ -68,9 +69,10 @@ export const RELAY_CHANNELS: readonly string[] = Object.freeze([
   'fb:onConnectionStatus',
   'fb:onThreadsSynced', // conversations saved by the bridge inbox / history sync → reload the list
   'fb:onMessagePatch', // a stored Facebook message changed (poll votes, refreshed media links)
-  // WhatsApp / Instagram: one event channel each ({ type, accountId, data }, src/services/*/waEvents.ts / igEvents.ts)
+  // WhatsApp / Instagram / Facebook Page: one event channel each ({ type, accountId, data }, src/services/*/waEvents.ts / igEvents.ts / fbpEvents.ts)
   'wa:event',
   'ig:event',
+  'fbp:event',
   // ─── Conversation settings / labels / quick messages / CRM ─────────────────────
   'db:localLabelChanged',
   'db:localLabelThreadChanged',
@@ -159,7 +161,7 @@ export const BOSS_ONLY_CHANNELS: Readonly<Record<string, string>> = Object.freez
   'event:mobileSync': 'Tiến độ "Đồng bộ từ điện thoại" chạy trên máy Boss; xong thì nhân viên tải lại qua event:messagesSynced',
   'event:zaloOfflineGap': 'Nhắc "Đồng bộ từ điện thoại" khi Zalo vừa offline: chỉ máy Boss giữ kết nối Zalo và có nút đồng bộ',
   'event:fbHistorySync': 'Tiến độ "Tải tin nhắn cũ" và tự tải tin Facebook bị lỡ chạy trên máy Boss; xong thì nhân viên tải lại qua event:messagesSynced',
-  'event:historySync': 'Tiến độ "Tải tin nhắn cũ" Telegram / Instagram / WhatsApp chạy trên máy Boss; xong thì nhân viên tải lại qua event:messagesSynced',
+  'event:historySync': 'Tiến độ "Tải tin nhắn cũ" Telegram / Instagram / WhatsApp / Facebook Page chạy trên máy Boss; xong thì nhân viên tải lại qua event:messagesSynced',
   'event:mediaProgress': 'Nhịp tiến độ tải video ("2.1 / 5.0 MB") trên máy Boss đang tải; file xong tới nhân viên qua event:localPath',
   'event:telegramBotEditedMessage': 'Chỉ làm trigger workflow trên Boss (renderer không nghe)',
   'event:telegramBotJoinRequest': 'Chỉ làm trigger workflow trên Boss (renderer không nghe)',
@@ -172,6 +174,7 @@ export const BOSS_ONLY_CHANNELS: Readonly<Record<string, string>> = Object.freez
   'integration:webhook': 'Trigger workflow trên Boss; payload webhook thô, renderer không nghe → không gửi mọi nhân viên',
   'integration:posWebhook': 'Trigger workflow trên Boss; đơn / khách hàng từ phần mềm bán hàng, renderer không nghe → không gửi mọi nhân viên',
   'crm:tagChanged': 'Thẻ CRM (crm_tags) không còn UI nào hiển thị (Nhãn Local thay thế)',
+  'db:trouble': 'File dữ liệu của máy này không lưu được (ổ đĩa đầy, file bị giữ, hỏng): mỗi máy tự báo cho file của mình',
   'db:draftChanged': 'Nháp tin nhắn là dữ liệu riêng của từng máy (như Zalo PC): API / MCP ghi nháp vào máy Boss, nhân viên có nháp riêng trên máy mình',
   'mcp:statusChanged': 'Trạng thái cổng MCP (đang chạy, lỗi cổng, số kết nối) của máy Boss: chỉ trang Kết nối AI trên máy này nghe, máy nhân viên không có trang đó',
   'mcp:connectionSeen': 'AI agent vừa gọi lần đầu (hoặc đổi tên / phiên bản) vào máy Boss: chỉ trang Kết nối AI trên máy này cập nhật thẻ kết nối',

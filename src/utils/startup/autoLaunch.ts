@@ -15,6 +15,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { tr } from '../../shared/i18n';
+import { writeJsonFile } from '../app/jsonFile';
 
 /** Command-line arguments when the OS launches Deplao automatically (Windows / Linux). */
 export const AUTOSTART_ARG = '--autostart';
@@ -101,7 +102,9 @@ export function createAutoLaunch(env: AutoLaunchEnv) {
     try {
       if (files.existsSync(env.configPath)) current = JSON.parse(String(files.readFileSync(env.configPath, 'utf-8')) || '{}');
     } catch { current = {}; }
-    files.writeFileSync(env.configPath, JSON.stringify({ ...current, ...patch }, null, 2), 'utf-8');
+    const next = { ...current, ...patch };
+    if (env.fs) files.writeFileSync(env.configPath, JSON.stringify(next, null, 2), 'utf-8');
+    else writeJsonFile(env.configPath, next);
   };
   const choiceOf = (stored: StoredChoice) => ({
     enabled: stored.autoLaunch !== false,

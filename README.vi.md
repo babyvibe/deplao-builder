@@ -4,12 +4,11 @@
 
 # Deplao
 
-**Phần mềm desktop quản lý nhiều tài khoản Zalo, Facebook Messenger, WhatsApp, Instagram & Telegram**
-Tích hợp CRM · MARKETING · ERP · POS · Workflow · Trợ lý AI - vận hành tập trung trong một app duy nhất
+**App Desktop tích hợp Zalo personal, Facebook Page, Messenger, Whatsapp, Instagram, Telegram personal & Telegram bot**
 
 [Website](https://deplaoapp.com/) · [English](./README.md)
 
-![Version](https://img.shields.io/badge/version-26.12.6-22c55e)
+![Version](https://img.shields.io/badge/version-26.12.7-22c55e)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Ubuntu-3b82f6)
 ![Electron](https://img.shields.io/badge/Electron-41-47848f?logo=electron&logoColor=white)
 ![React](https://img.shields.io/badge/React-18-61dafb?logo=react&logoColor=white)
@@ -34,6 +33,12 @@ Tích hợp CRM · MARKETING · ERP · POS · Workflow · Trợ lý AI - vận h
 
 ---
 
+> [!NOTE]
+> Deplao kết nối nhiều nền tảng nhắn tin trong một ứng dụng. Phần lớn các kênh — Zalo, Messenger, Facebook Page, WhatsApp và Instagram — dùng thư viện hoặc giao thức không chính thức, mô phỏng phiên của ứng dụng/web gốc. Chỉ **Telegram** dùng API chính thức (Bot API cho bot và MTProto cho tài khoản người dùng). Các kết nối này dùng cho hộp thư hợp nhất, đăng nhập đa tài khoản, đồng bộ tin nhắn, nhãn, CRM, chiến dịch, workflow, trả lời AI và các thao tác qua Public API. Deplao là ứng dụng local-first: phiên tài khoản nằm trên máy và được mã hoá bằng khoá của hệ điều hành, như mô tả trong phần [Bảo mật](#bao-mat).
+
+> [!WARNING]
+> Các kết nối không chính thức không liên kết, không được bảo trợ và không được các nền tảng đó chấp thuận; các nền tảng có thể thay đổi dịch vụ bất kỳ lúc nào. Việc dùng chúng có thể dẫn đến yêu cầu xác minh, hạn chế tính năng, tạm khoá hoặc khoá vĩnh viễn tài khoản. Deplao và những người đóng góp không chịu trách nhiệm cho việc tài khoản bị hạn chế, thất lạc tin nhắn hay dữ liệu, chiến dịch bị lỡ, hoặc bất kỳ tổn thất nào khác. Chỉ dùng với tài khoản bạn sở hữu hoặc được phép quản lý, tuân thủ điều khoản của từng nền tảng, tránh spam và gửi tin hàng loạt, nên thử bằng tài khoản ít quan trọng trước và sao lưu dữ liệu quan trọng. Cảnh báo này áp dụng cho các kênh dùng kết nối không chính thức; Telegram dùng API chính thức. Bạn tự chịu rủi ro.
+
 <a id="tai-xuong"></a>
 
 ## ⬇️ Tải xuống
@@ -42,41 +47,41 @@ Tích hợp CRM · MARKETING · ERP · POS · Workflow · Trợ lý AI - vận h
 <tr>
 <td align="center" width="50%">
 
-<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-Setup-26.12.6.exe">
-<img src="https://img.shields.io/badge/Windows_10/11-v26.12.6-0078d4?style=for-the-badge&logo=windows&logoColor=white" alt="Download Windows" />
+<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-Setup-26.12.7.exe">
+<img src="https://img.shields.io/badge/Windows_10/11-v26.12.7-0078d4?style=for-the-badge&logo=windows&logoColor=white" alt="Download Windows" />
 </a>
 
-<big><strong>Deplao-Setup-26.12.6.exe</strong></big>
+<big><strong>Deplao-Setup-26.12.7.exe</strong></big>
 
 </td>
 <td align="center" width="50%">
 
-<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-26.12.6-arm64.dmg">
-<img src="https://img.shields.io/badge/macOS_M1+-v26.12.6-000000?style=for-the-badge&logo=apple&logoColor=white" alt="Download macOS Apple Silicon" />
+<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-26.12.7-arm64.dmg">
+<img src="https://img.shields.io/badge/macOS_M1+-v26.12.7-000000?style=for-the-badge&logo=apple&logoColor=white" alt="Download macOS Apple Silicon" />
 </a>
 
-<big><strong>Deplao-26.12.6-arm64.dmg</strong></big>
+<big><strong>Deplao-26.12.7-arm64.dmg</strong></big>
 
 </td>
 </tr>
 <tr>
 <td align="center" width="50%">
 
-<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-26.12.6.AppImage">
-<img src="https://img.shields.io/badge/Ubuntu_Linux-v26.12.6-e95420?style=for-the-badge&logo=ubuntu&logoColor=white" alt="Download Ubuntu" />
+<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-26.12.7.AppImage">
+<img src="https://img.shields.io/badge/Ubuntu_Linux-v26.12.7-e95420?style=for-the-badge&logo=ubuntu&logoColor=white" alt="Download Ubuntu" />
 </a>
 
-<big><strong>Deplao-26.12.6.AppImage</strong></big><br>
+<big><strong>Deplao-26.12.7.AppImage</strong></big><br>
 <big>chạy mọi distro - <code>chmod +x</code> là dùng được</big>
 
 </td>
 <td align="center" width="50%">
 
-<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-26.12.6.dmg">
-<img src="https://img.shields.io/badge/macOS_Intel-v26.12.6-555555?style=for-the-badge&logo=apple&logoColor=white" alt="Download macOS Intel" />
+<a href="https://github.com/babyvibe/deplao-builder/releases/latest/download/Deplao-26.12.7.dmg">
+<img src="https://img.shields.io/badge/macOS_Intel-v26.12.7-555555?style=for-the-badge&logo=apple&logoColor=white" alt="Download macOS Intel" />
 </a>
 
-<big><strong>Deplao-26.12.6.dmg</strong></big>
+<big><strong>Deplao-26.12.7.dmg</strong></big>
 
 </td>
 </tr>
@@ -145,7 +150,7 @@ sudo dpkg -i Deplao_*_amd64.deb
 
 Nếu nhìn nhanh, có thể hiểu Deplao là:
 
-- **trung tâm vận hành**: nhiều tài khoản Zalo, Facebook Messenger, WhatsApp, Instagram, Telegram, inbox tập trung, trả lời nhanh, đồng bộ lịch sử chat
+- **trung tâm vận hành**: nhiều tài khoản Zalo, Messenger, Facebook Page, WhatsApp, Instagram, Telegram, inbox tập trung, trả lời nhanh, đồng bộ lịch sử chat
 - **lớp quản lý khách hàng**: CRM, nhãn, lịch sử tương tác, chiến dịch cho bạn bè và khách hàng đã nhắn tin
 - **lớp tự động hóa**: workflow, AI, trigger và action chạy nền
 - **lớp kết nối kinh doanh**: POS, vận chuyển, thanh toán, Public API, webhook và ứng dụng tự phát triển
@@ -153,9 +158,10 @@ Nếu nhìn nhanh, có thể hiểu Deplao là:
 
 ## ✨ Điểm nổi bật
 
-- **Đa tài khoản Zalo, Facebook Messenger, WhatsApp, Instagram, Telegram Bot, Telegram User** - đăng nhập không giới hạn tài khoản, chuyển đổi qua lại nhanh
+- **Đa tài khoản Zalo, Messenger, Facebook Page, WhatsApp, Instagram, Telegram Bot, Telegram User** - đăng nhập không giới hạn tài khoản, chuyển đổi qua lại nhanh
 - **Hộp thư tập trung** - chế độ gộp tài khoản giúp gom và xử lý hội thoại từ nhiều tài khoản trong một giao diện duy nhất
-- **Đồng bộ tin nhắn cũ** - theo khoảng thời gian: lịch sử chat Zalo, WhatsApp kéo từ điện thoại; Messenger, Instagram, Telegram cá nhân tải từ máy chủ
+- **Đồng bộ tin nhắn cũ** - theo khoảng thời gian: lịch sử chat Zalo, WhatsApp kéo từ điện thoại; Messenger, Facebook Page, Instagram, Telegram cá nhân tải từ máy chủ
+- **Tin nhắn và bình luận Facebook Page** - nằm cùng danh sách với các kênh khác: trả lời công khai hoặc nhắn riêng, ẩn bình luận, biết khách đến từ quảng cáo nào
 - **CRM & Campaign** - quản lý liên hệ, nhãn, ghi chú nội bộ, chăm sóc khách cũ; gửi chiến dịch cho bạn bè và khách hàng đã nhắn tin, xem trước nội dung như khung chat, thống kê realtime
 - **Workflow tự động hóa** - kéo-thả Trigger → Node → Action hoặc trò chuyện với AI copilot để tạo quy trình, chạy thử ở chế độ Mô phỏng, chạy nền 24/7 không cần code
 - **AI Assistant** - hỗ trợ gợi ý câu trả lời, chat trực tiếp trong hội thoại. Còn giúp phân loại tin nhắn, trả lời khách hàng 24/7.
@@ -179,22 +185,22 @@ Deplao phù hợp cho:
 - Marketing agency hoặc freelancer quản lý nhiều tài khoản khách hàng
 - Spa, phòng khám, giáo dục, F&B và các mô hình cần chăm sóc khách hàng định kỳ
 - Đội nhóm muốn kết hợp chat, CRM, workflow, AI và ERP trong một desktop app duy nhất
-- Đội kỹ thuật muốn nối Zalo, Facebook Messenger, WhatsApp, Instagram, Telegram vào hệ thống riêng qua API, webhook hoặc ứng dụng tự viết
+- Đội kỹ thuật muốn nối Zalo, Messenger, Facebook Page, WhatsApp, Instagram, Telegram vào hệ thống riêng qua API, webhook hoặc ứng dụng tự viết
 
 <a id="tinh-nang"></a>
 
 ## 🧩 Các nhóm tính năng chính
 
 ### 1) Quản lý đa tài khoản & inbox tập trung
-- Đăng nhập nhiều tài khoản Zalo (cá nhân / Business), Facebook Messenger, WhatsApp (mã QR hoặc mã ghép nối), Instagram (tên đăng nhập và mật khẩu), Telegram bot, Telegram user
-- Dashboard quản lý tài khoản trực quan, đăng nhập lại Facebook Messenger, WhatsApp, Instagram ngay tại chỗ khi hết phiên
+- Đăng nhập nhiều tài khoản Zalo (cá nhân / Business), Messenger, Facebook Page (chọn từ tài khoản Messenger quản trị Page, không phải đăng nhập thêm), WhatsApp (mã QR hoặc mã ghép nối), Instagram (tên đăng nhập và mật khẩu), Telegram bot, Telegram user
+- Dashboard quản lý tài khoản trực quan, đăng nhập lại Messenger, WhatsApp, Instagram ngay tại chỗ khi hết phiên
 - Gộp nhiều tài khoản vào một inbox hợp nhất
 - Tìm kiếm không dấu theo tên, biệt danh, số điện thoại
-- Lọc nhanh theo chưa đọc, chưa trả lời, cá nhân hoặc nhóm, được nhắc tên, có ghi chú, có lịch hẹn, nhãn (Local / Zalo) và kênh
-- Dấu đã gửi, đã nhận, đã xem ngay ở danh sách hội thoại (Telegram, Facebook Messenger, WhatsApp, Instagram)
+- Lọc nhanh theo chưa đọc, chưa trả lời, cá nhân hoặc nhóm, bình luận, khách từ quảng cáo, được nhắc tên, có ghi chú, có lịch hẹn, nhãn (Local / Zalo) và kênh
+- Dấu đã gửi, đã nhận, đã xem ngay ở danh sách hội thoại (Telegram, Messenger, Facebook Page, WhatsApp, Instagram)
 - Thao tác nhanh: tạo nhóm, tham gia nhóm bằng link, thêm bạn, thêm lịch hẹn và ghi chú
-- Đánh dấu đã đọc hàng loạt theo khoảng thời gian của tin cuối (chạy nền), đồng bộ lên Zalo, Telegram, Facebook Messenger, WhatsApp, Instagram
-- Đồng bộ tin nhắn cũ Zalo, WhatsApp từ điện thoại; đồng bộ lịch sử Messenger, Instagram, Telegram cá nhân theo tài khoản và khoảng thời gian
+- Đánh dấu đã đọc hàng loạt theo khoảng thời gian của tin cuối (chạy nền), đồng bộ lên Zalo, Telegram, Messenger, Facebook Page, WhatsApp, Instagram
+- Đồng bộ tin nhắn cũ Zalo, WhatsApp từ điện thoại; đồng bộ lịch sử Messenger, Facebook Page, Instagram, Telegram cá nhân theo tài khoản và khoảng thời gian
 - Gắn Proxy riêng cho từng tài khoản
 
 ### 2) Chat đầy đủ tính năng
@@ -207,6 +213,7 @@ Deplao phù hợp cho:
 - Chuyển tiếp đúng mọi loại tin Zalo, mốc ngày khi cuộn, xem bộ sưu tập ảnh
 - Telegram: tạo và quản lý nhóm / kênh (quyền thành viên, quyền quản trị viên, link mời, yêu cầu tham gia, nhật ký quản trị), danh bạ, nhật ký cuộc gọi, bảng Sticker · GIF đồng bộ tài khoản
 - Telegram Bot: soạn menu lệnh cho khách bấm, nhân viên trả lời khách qua bot
+- Facebook Page: tin nhắn của khách và bình luận dưới bài viết; trả lời công khai, nhắn riêng, thả cảm xúc, ẩn, sửa hoặc xoá bình luận; cửa sổ xem các bài của Page và mọi bình luận dưới bài; thẻ quảng cáo hoặc bài viết mà khách bấm vào
 - WhatsApp: bình chọn, vị trí, danh thiếp, ảnh / video xem một lần, tin tự huỷ, sửa và thu hồi, nhóm, cộng đồng và kênh, tin thoại có sóng âm
 - Instagram: bài viết, reel và story được chia sẻ, ảnh / video xem một lần, tin thoại, tin nhắn chờ (chấp nhận, xoá hoặc chặn), chat nhóm, sửa và thu hồi
 
@@ -216,7 +223,7 @@ Deplao phù hợp cho:
 - Tạo và quản lý nhãn Zalo hai chiều, nhãn Local dùng chung nhiều tài khoản
 - Lọc liên hệ theo nhiều tiêu chí để chăm sóc đúng nhóm khách hàng
 - Gửi chiến dịch cho bạn bè và khách hàng đã nhắn tin (tin nhắn, mời vào nhóm) với tiến độ realtime; xem trước nội dung như khung chat, tuỳ chọn gửi ảnh trước / chữ trước hoặc gộp ảnh + chữ
-- Chiến dịch chạy được cả trên WhatsApp và Instagram: số WhatsApp được kiểm tra trước khi gửi, chiến dịch tự dừng khi nền tảng đòi xác minh hoặc giới hạn tài khoản
+- Chiến dịch chạy được cả trên WhatsApp, Instagram và Facebook Page (chỉ gửi cho khách đã nhắn Page): số WhatsApp được kiểm tra trước khi gửi, chiến dịch tự dừng khi nền tảng đòi xác minh hoặc giới hạn tài khoản
 
 ### 4) Workflow tự động hóa
 - Workflow kéo-thả không cần code, sơ đồ có nút sắp xếp tự động
@@ -225,6 +232,7 @@ Deplao phù hợp cho:
 - Hỗ trợ trigger từ tin nhắn, nhãn, react, lịch cron, sự kiện nhóm, thanh toán, đơn hàng từ phần mềm bán hàng, webhook...; lọc theo vai trò người gửi, chỉ khi được @nhắc
 - Action gửi tin, gửi ảnh/file, tìm user, quản lý nhóm, mute, forward, recall...
 - WhatsApp và Instagram có trigger và action riêng (gửi chữ, media, tin thoại, thả cảm xúc, đang nhập, đã đọc; WhatsApp thêm vị trí, bình chọn và thành viên nhóm)
+- Facebook Page: chạy workflow khi có tin nhắn mới hoặc bình luận mới; trả lời, nhắn riêng, ẩn bình luận, thả cảm xúc; có mẫu dựng sẵn
 - Tích hợp logic, Google Sheets, AI, Telegram, Email, Notion và HTTP Request
 - Có lịch sử chạy để kiểm tra và debug dễ dàng
 
@@ -279,14 +287,14 @@ Deplao phù hợp cho:
 Deplao ưu tiên kiến trúc chạy cục bộ trên máy người dùng:
 
 - Tất cả dữ liệu tin nhắn, danh bạ, CRM, cài đặt và media được lưu trên máy
-- Đăng nhập Zalo bằng QR Code, không lưu mật khẩu; phiên đăng nhập (cookie, token) chỉ lưu trên máy và được mã hoá bằng khoá của hệ điều hành (phiên Zalo, WhatsApp, Instagram, Telegram, token bot, cookie Facebook Messenger)
+- Đăng nhập Zalo bằng QR Code, không lưu mật khẩu; phiên đăng nhập (cookie, token) chỉ lưu trên máy và được mã hoá bằng khoá của hệ điều hành (phiên Zalo, WhatsApp, Instagram, Telegram, token bot, cookie Messenger)
 - Người dùng có thể đổi thư mục lưu trữ dữ liệu sang ổ đĩa khác khi cần
 - Đám mây là tuỳ chọn và dùng tài khoản Cloudflare / Google của chính bạn (với Google Drive, Deplao chỉ được quyền với file do chính nó tạo); bản sao lưu DB được mã hoá trên máy trước khi tải lên
 - Public API tắt sẵn, API key giới hạn theo quyền, tài khoản, IP; ứng dụng chỉ chạy trong phạm vi quyền đã duyệt
 - Kết nối AI Agent (MCP) tắt sẵn và chỉ chạy trên máy này (máy khác trong mạng nội bộ phải bật riêng); mỗi AI agent một token và một bộ quyền riêng, thu hồi được một chạm; nhật ký không lưu nội dung tin nhắn; nội dung chat agent đọc đi tới nhà cung cấp AI của chính agent đó
 - Nhân viên chỉ truy cập được tài khoản được giao; khoá hoặc đổi mật khẩu nhân viên là thu hồi phiên ngay
 - Phù hợp với đội nhóm muốn kiểm soát dữ liệu nội bộ chặt chẽ hơn
-- Deplao là công cụ quản lý tài khoản của chính bạn: hãy tuân thủ điều khoản của Zalo, Facebook Messenger, WhatsApp, Instagram, Telegram và quy định về bảo vệ dữ liệu cá nhân, không dùng để gửi tin rác hay thu thập dữ liệu trái phép
+- Deplao là công cụ quản lý tài khoản của chính bạn: hãy tuân thủ điều khoản của Zalo, Facebook, WhatsApp, Instagram, Telegram và quy định về bảo vệ dữ liệu cá nhân, không dùng để gửi tin rác hay thu thập dữ liệu trái phép
 
 ## 💻 Yêu cầu vận hành
 
@@ -301,7 +309,7 @@ Deplao ưu tiên kiến trúc chạy cục bộ trên máy người dùng:
 
 Deplao hiện được xây dựng trên các công nghệ chính sau:
 
-- **Thư viện kênh nhắn tin:** zca-js (Zalo), fbchat-v2 (Facebook Messenger, bridge Go dựa trên mautrix-meta), whatsmeow (WhatsApp, bridge Go), instameow của mautrix-meta (Instagram, bridge Go), GramJS (Telegram User), Telegram Bot API
+- **Thư viện kênh nhắn tin:** zca-js (Zalo), fbchat-v2 (Messenger, bridge Go dựa trên mautrix-meta), phần kết nối Deplao tự viết (Facebook Page, TypeScript), whatsmeow (WhatsApp, bridge Go), instameow của mautrix-meta (Instagram, bridge Go), GramJS (Telegram User), Telegram Bot API
 - **AI Gateway:** 9router, OpenRouter hoặc kết nối trực tiếp OpenAI, Claude, Gemini...
 - **Ngôn ngữ:** TypeScript, JavaScript, Go, SQL, HTML, CSS
 - **Ứng dụng desktop:** Electron, React, Vite
@@ -403,7 +411,7 @@ mindmap
     Main Process
       IPC Handlers
         login · zalo · facebook · telegram
-        whatsapp · instagram
+        facebook page · whatsapp · instagram
         crm · workflow · erp
         api · mcp · plugins · cloudflare
       Services
@@ -430,7 +438,8 @@ mindmap
         employeeStore
     Kênh nhắn tin
       zca-js · Zalo
-      fbchat-v2 · Facebook Messenger
+      fbchat-v2 · Messenger
+      Kết nối tự viết · Facebook Page
       GramJS · Telegram User
       Bot API · Telegram Bot
       whatsmeow · WhatsApp
@@ -453,7 +462,7 @@ mindmap
 ```mermaid
 flowchart TB
     subgraph BOSS["Máy BOSS - Local Workspace"]
-        BZ("Tài khoản Zalo · Messenger\nWhatsApp · Instagram · Telegram")
+        BZ("Tài khoản Zalo · Messenger · Facebook Page\nWhatsApp · Instagram · Telegram")
         BSV("Services\nCRM · ERP · AI · Workflow · Library")
         BSD[("SQLite DB\n+ Media Files")]
         BRL("Relay Server\nHTTP REST + Socket.IO :9900")
@@ -503,7 +512,8 @@ flowchart LR
     subgraph ACCS["Tài khoản"]
         Z1("Zalo #1\nzca-js")
         ZN("Zalo #N\nzca-js")
-        FB("Facebook Messenger\nfbchat-v2 bridge")
+        FB("Messenger\nfbchat-v2 bridge")
+        FP("Facebook Page\nkết nối tự viết")
         TG("Telegram\nUser · Bot")
         WH("WhatsApp\nwhatsmeow bridge")
         IG("Instagram\ninstameow bridge")
@@ -526,9 +536,9 @@ flowchart LR
         R2B("Sao lưu DB\nmã hoá trên máy")
     end
 
-    Z1 & ZN & FB & TG & WH & IG -->|"tin nhắn · danh bạ"| DB
-    Z1 & ZN & FB & TG & WH & IG -->|"ảnh · video · file"| MED
-    ES -->|"phiên đăng nhập"| Z1 & ZN & FB & TG & WH & IG
+    Z1 & ZN & FB & FP & TG & WH & IG -->|"tin nhắn · danh bạ"| DB
+    Z1 & ZN & FB & FP & TG & WH & IG -->|"ảnh · video · file"| MED
+    ES -->|"phiên đăng nhập"| Z1 & ZN & FB & FP & TG & WH & IG
     DB & ES <-->|"path resolve\nswitch workspace"| WS
     WA & WB & WC -.-|"mỗi WS = DB riêng"| DB
     MED -.->|"tải lên nền"| R2M
@@ -544,7 +554,7 @@ flowchart LR
 
 ## 🌐 Public API & Ứng dụng mở rộng
 
-Deplao có **Public API v1** với hơn 300 thao tác (tài khoản, chat Zalo / Facebook Messenger / WhatsApp / Instagram / Telegram, nhóm, nhãn, danh bạ, CRM, workflow, tích hợp, ERP, AI, báo cáo, media, nhân viên) để kết nối website, n8n, phần mềm bán hàng hay hệ thống riêng của bạn. API chạy **ngay trên máy cài Deplao** (cổng mặc định `9900`) và **tắt sẵn** cho tới khi bạn bật. Mọi lời gọi đi qua đúng luồng của app: tin gửi bằng API vẫn hiện trong khung chat, lưu DB, kích hoạt workflow như khi bạn tự gửi.
+Deplao có **Public API v1** với hơn 300 thao tác (tài khoản, chat Zalo / Messenger / Facebook Page / WhatsApp / Instagram / Telegram, bài viết và bình luận của Page, nhóm, nhãn, danh bạ, CRM, workflow, tích hợp, ERP, AI, báo cáo, media, nhân viên) để kết nối website, n8n, phần mềm bán hàng hay hệ thống riêng của bạn. API chạy **ngay trên máy cài Deplao** (cổng mặc định `9900`) và **tắt sẵn** cho tới khi bạn bật. Mọi lời gọi đi qua đúng luồng của app: tin gửi bằng API vẫn hiện trong khung chat, lưu DB, kích hoạt workflow như khi bạn tự gửi.
 
 ### Bắt đầu nhanh
 
@@ -589,8 +599,9 @@ node packages/plugin-cli/bin/deplao-plugin.js pack my-app --out my-app.zip
 Deplao là mã nguồn công khai theo giấy phép [PolyForm Shield 1.0.0](LICENSE): bạn được dùng, sửa và chia sẻ cho mọi mục
 đích, kể cả chạy cho việc kinh doanh của mình, nhưng không được làm hay cung cấp sản phẩm cạnh tranh với Deplao.
 
-- Bridge Messenger và Instagram (`src/bridge-e2ee`, `src/bridge-instagram`) theo AGPL-3.0. Các phần của bên thứ ba khác
-  ghi trong [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- Bridge Messenger và Instagram (`src/bridge-e2ee`, `src/bridge-instagram`) và phần kết nối Facebook Page
+  (`src/services/facebookPage`) theo AGPL-3.0. Các phần của bên thứ ba khác ghi trong
+  [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - Giấy phép không bao gồm tên và logo Deplao: xem [TRADEMARKS.md](TRADEMARKS.md).
 
 ---

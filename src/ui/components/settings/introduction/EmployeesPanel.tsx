@@ -38,7 +38,7 @@ export function EmployeesPanel() {
       <Card>
         <SectionTitle>{trx('<0/> Mô hình hoạt động', { 0: <HomeIcon className="w-4 h-4 inline" /> })}</SectionTitle>
         <Paragraph>
-          {trx('Máy <0>Boss</0> (máy chủ) đăng nhập các tài khoản Zalo, Facebook, WhatsApp, Instagram, Telegram và giữ toàn bộ dữ liệu. Nhân viên cài Deplao trên máy riêng, đăng nhập bằng tài khoản Boss cấp và kết nối tới máy Boss qua<1> mạng nội bộ (LAN)</1> hoặc <2>Internet</2>.', { 0: <strong className="text-foreground" />, 1: <strong className="text-foreground" />, 2: <strong className="text-foreground" /> })}
+          {trx('Máy <0>Boss</0> (máy chủ) đăng nhập các tài khoản Zalo, Facebook, Facebook Page, WhatsApp, Instagram, Telegram và giữ toàn bộ dữ liệu. Nhân viên cài Deplao trên máy riêng, đăng nhập bằng tài khoản Boss cấp và kết nối tới máy Boss qua<1> mạng nội bộ (LAN)</1> hoặc <2>Internet</2>.', { 0: <strong className="text-foreground" />, 1: <strong className="text-foreground" />, 2: <strong className="text-foreground" /> })}
         </Paragraph>
         <div className="grid grid-cols-2 gap-2">
           {[
@@ -55,7 +55,7 @@ export function EmployeesPanel() {
           tr('<strong class="text-foreground">Không sao chép cả dữ liệu:</strong> máy nhân viên đọc hội thoại, tin nhắn, khách hàng trực tiếp từ máy Boss khi cần; chỉ giữ bộ nhớ đệm ảnh / file (tự dọn khi quá 2 GB, xem ở Cài đặt → Lưu trữ).'),
           tr('<strong class="text-foreground">Realtime hai chiều:</strong> tin mới, tin sửa, thu hồi / xoá và cảm xúc hiện ngay trên cả máy Boss lẫn máy nhân viên.'),
           tr('<strong class="text-foreground">Ảnh lấy từ máy Boss:</strong> ảnh Zalo máy Boss chưa lưu (tin đồng bộ lịch sử, Boss tắt máy lúc nhận) thì Boss tự tải về khi nhân viên mở xem, link Zalo hết hạn vẫn còn ảnh.'),
-          tr('<strong class="text-foreground">Zalo, Facebook, WhatsApp, Instagram, Telegram đều chạy qua máy Boss:</strong> nhân viên gửi tin, thả cảm xúc, thao tác nhóm… như bình thường; thêm, đăng nhập lại hay xoá tài khoản chỉ làm trên máy Boss.'),
+          tr('<strong class="text-foreground">Zalo, Facebook, Facebook Page, WhatsApp, Instagram, Telegram đều chạy qua máy Boss:</strong> nhân viên gửi tin, trả lời bình luận của Page, thả cảm xúc, thao tác nhóm… như bình thường; thêm, đăng nhập lại hay xoá tài khoản chỉ làm trên máy Boss.'),
           tr('<strong class="text-foreground">Trả lời khách qua bot Telegram:</strong> nhân viên được giao tài khoản bot gửi được chữ, ảnh, album, video, tệp, ghi âm, sticker, bình chọn; trả lời trích dẫn, sửa, xoá, ghim, thả cảm xúc, chuyển tiếp. Thêm, bật, tắt bot và Menu của bot chỉ làm trên máy Boss. Hai máy nên dùng cùng phiên bản Deplao.'),
           tr('<strong class="text-foreground">Gọi Zalo:</strong> nhân viên có quyền Tin nhắn và được giao tài khoản thì gọi đi được từ máy mình. Muốn nhân viên nhận cuộc gọi đến, Boss vào Cài đặt → Cuộc gọi → <em>Gửi cuộc gọi đến cho nhân viên</em> và chọn Tất cả nhân viên hoặc Chỉ nhân viên được chọn (mặc định Không gửi).'),
           tr('<strong class="text-foreground">Biết ai đã trả lời:</strong> tin do nhân viên gửi có ảnh đại diện nhỏ của nhân viên bên cạnh (rê chuột để xem "Gửi bởi: …").'),

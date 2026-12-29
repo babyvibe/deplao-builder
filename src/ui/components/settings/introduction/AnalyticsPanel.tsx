@@ -88,7 +88,7 @@ export function AnalyticsPanel() {
           tr('<strong class="text-foreground">Phân bổ thời gian phản hồi:</strong> &lt; 1 phút, 1–5 phút, 5–15 phút … &gt; 24 giờ, kèm % tin được phản hồi trong 15 phút'),
           tr('<strong class="text-foreground">Thời gian phản hồi TB theo giờ trong ngày:</strong> chỉ ra giờ trả lời nhanh nhất và chậm nhất'),
           tr('<strong class="text-foreground">Lượng tin nhắn:</strong> Gửi · Nhận · Tổng theo giờ hoặc theo ngày'),
-          tr('<strong class="text-foreground">Tin gửi đi:</strong> Người nhận · Đã nhận (Zalo, Messenger, WhatsApp) · Đã xem · Đã phản hồi. Chọn từ 2 tài khoản thì có bảng theo từng tài khoản: gửi nhiều mà ít người nhận, ít người xem là dấu hiệu tài khoản bị hạn chế'),
+          tr('<strong class="text-foreground">Tin gửi đi:</strong> Người nhận · Đã nhận (Zalo, Messenger, Facebook Page, WhatsApp) · Đã xem · Đã phản hồi. Chọn từ 2 tài khoản thì có bảng theo từng tài khoản: gửi nhiều mà ít người nhận, ít người xem là dấu hiệu tài khoản bị hạn chế'),
           tr('<strong class="text-foreground">Heatmap giờ cao điểm:</strong> lưới Thứ 2 → Chủ nhật × 24 giờ, ô càng đậm càng nhiều tin - tìm khung giờ khách nhắn nhiều nhất'),
         ]} />
         <Note title={<>{trx('<0/> Cách đo thời gian phản hồi', { 0: <ClockIcon className="w-3.5 h-3.5" /> })}</>}>
@@ -145,7 +145,7 @@ export function AnalyticsPanel() {
         <SectionTitle>{trx('<0/> Tab Chiến dịch', { 0: <CampaignIcon className="w-4 h-4 inline" /> })}</SectionTitle>
         <BulletList items={[
           tr('<strong class="text-foreground">KPI:</strong> Tổng chiến dịch · Đã gửi (kèm Gửi thành công %) · Đã nhận % · Đã xem % · Phản hồi % · Lỗi'),
-          tr('<strong class="text-foreground">Đã nhận</strong>: Zalo, Facebook, WhatsApp báo đã nhận (Telegram và Instagram không có). <strong class="text-foreground">Đã xem</strong>: có báo đã xem hoặc khách đã trả lời. <strong class="text-foreground">Phản hồi</strong>: khách nhắn lại sau tin chiến dịch (bỏ tin hệ thống). Tỷ lệ trên số đã gửi, cộng trên mọi chiến dịch'),
+          tr('<strong class="text-foreground">Đã nhận</strong>: Zalo, Messenger, Facebook Page, WhatsApp báo đã nhận (Telegram và Instagram không có). <strong class="text-foreground">Đã xem</strong>: có báo đã xem hoặc khách đã trả lời. <strong class="text-foreground">Phản hồi</strong>: khách nhắn lại sau tin chiến dịch (bỏ tin hệ thống). Tỷ lệ trên số đã gửi, cộng trên mọi chiến dịch'),
           tr('<strong class="text-foreground">Top chiến dịch (theo số gửi):</strong> so sánh Đã gửi · Đã xem · Phản hồi · Lỗi của 10 chiến dịch gửi nhiều nhất'),
           tr('<strong class="text-foreground">Chi tiết chiến dịch:</strong> trạng thái, Tổng, Đã gửi, Đã nhận, Đã xem, Phản hồi, Lỗi; thêm cột Tài khoản khi chọn nhiều tài khoản'),
           tr('Tab này tính trên mọi chiến dịch của tài khoản, không phụ thuộc khoảng thời gian'),

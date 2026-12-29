@@ -27,7 +27,7 @@ export const HISTORY_CUTOFF_MS = 5 * 60_000;
 
 /** The internal channel that is hooked. */
 export const SOURCE_CHANNELS = [
-    'event:message', 'fb:onMessage', 'event:reaction', 'fb:onReaction', 'event:undo', 'fb:onUnsend',
+    'event:message', 'event:comment', 'fb:onMessage', 'event:reaction', 'fb:onReaction', 'event:undo', 'fb:onUnsend',
     'event:delete', 'event:seen', 'event:typing', 'event:groupEvent', 'event:groupInfoUpdate',
     'event:friendRequest', 'event:friendRequestSent', 'event:friendRequestRemoved', 'event:friendAccepted',
     'event:connected', 'event:disconnected', 'event:listenerDead', 'event:pollVote',
@@ -65,9 +65,19 @@ async function messageEvent(accountId: string, channel: string, msgId: string, t
     }];
 }
 
+/** A comment under a post of a Facebook Page arrives in the envelope of a message, with the post it is about. */
+function asComment(event: PartialEvent, post: any): PartialEvent {
+    return {
+        ...event,
+        type: event.type === 'message.sent' ? 'comment.sent' : 'comment.received',
+        data: { ...event.data, post: post?.id ? { id: str(post.id), text: str(post.text), picture: str(post.picture), link: str(post.link) } : null },
+    };
+}
+
 export async function normalizeEvent(source: string, data: any, h: NormalizeHelpers): Promise<PartialEvent[]> {
     if (!data || typeof data !== 'object') return [];
     switch (source) {
+        case 'event:comment':
         case 'event:message': {
             const accountId = str(data.zaloId || data.accountId || data.message?.zaloId);
             const m = data.message || {};
@@ -88,7 +98,8 @@ export async function normalizeEvent(source: string, data: any, h: NormalizeHelp
                 topic_id: d.topicId ?? null, reply_to_id: d.replyToId ?? null, attachments: Array.isArray(d.attachments) ? d.attachments : [],
                 quote: d.quoteData ?? null, reactions: {}, has_local_media: false, handled_by_employee: null, sent_by_agent: null,
             };
-            return messageEvent(accountId, channel, msgId, threadId, fallback, h);
+            const events = await messageEvent(accountId, channel, msgId, threadId, fallback, h);
+            return source === 'event:comment' ? events.map(event => asComment(event, data.post)) : events;
         }
         case 'fb:onMessage': {
             const accountId = str(data.fbAccountId);

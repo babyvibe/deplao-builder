@@ -8,6 +8,7 @@ import ChatHeader from './components/chat/header/ChatHeader';
 import ChatWindow from './components/chat/window/ChatWindow';
 import MessageInput from './components/chat/composer/MessageInput';
 import { TelegramPostDiscussionHost } from './components/chat/telegram/posts/TelegramPostDiscussion';
+import { FbpPostsHost } from './components/chat/facebookPage/posts/FbpPostsHost';
 import { TelegramMiniAppHost } from './components/chat/telegram/miniapp/TelegramMiniApp';
 import { ChatLinkHost } from './components/chat/links/ChatLinkHost';
 import { BotMenuDialogHost } from './components/settings/accounts/botMenu/BotMenuDialogHost';
@@ -32,6 +33,7 @@ import FriendRequestNotification, { FriendRequestNotifData } from './components/
 import InAppMessageToasts from './components/common/notifications/InAppMessageToasts';
 import McpApprovalCards from './components/mcp/approval/McpApprovalCards';
 import GlobalNotificationToast from './components/common/notifications/GlobalNotificationToast';
+import SaveTroubleNotice from './components/common/notifications/SaveTroubleNotice';
 import { useInAppNotifyStore } from './store/chat/inAppNotifyStore';
 import QuickChatModal from './components/chat/quick/QuickChatModal';
 import AccountInitPanel from './components/common/accounts/AccountInitPanel';
@@ -50,6 +52,7 @@ import { useNhanhShipNotify } from './hooks/integrations/useNhanhShipNotify';
 import ShipCenterPopup from './components/integration/nhanhship/center/ShipCenterPopup';
 import { useMessagesSyncedReload } from './hooks/chat/useMessagesSyncedReload';
 import { useFacebookViewingChat } from './hooks/chat/useFacebookViewingChat';
+import { useFacebookPageEvents } from './hooks/facebookPage/useFacebookPageEvents';
 import { useChatDisplayEffects } from './hooks/chat/useChatDisplay';
 import useIsMobile from './hooks/layout/useIsMobile';
 import { useCampaignAutoStopNotice } from './hooks/crm/useCampaignAutoStopNotice';
@@ -63,6 +66,7 @@ import { getFilteredUnreadCount } from './lib/notifications/badgeUtils';
 import DataAccessor, { isReadFailure } from './lib/data/DataAccessor';
 import { reloadAccountContacts } from './lib/chat/conversations/accountContacts';
 import { checkAccountInitNeeds } from './lib/zalo/zaloInitUtils';
+import { ensureAccountDefaults } from './lib/accounts/accountDefaults';
 import AddAccountModal from "@/components/auth/login/AddAccountModal";
 import EmployeeConnectionBanner from "@/components/common/notifications/EmployeeConnectionBanner";
 import { useWorkspaceStore } from './store/app/workspaceStore';
@@ -636,6 +640,8 @@ export default function App() {
   useNhanhShipNotify();
   // Employee: a bulk sync finished on the Boss (Zalo phone, Facebook history, Telegram) → reload the list + the open conversation
   useMessagesSyncedReload();
+  // Facebook Pages: connection state with its reason, loading progress, names and pictures of customers, renewed file links
+  useFacebookPageEvents();
   // The Facebook chat on screen → main (encrypted chats exchange typing only while one is shown)
   useFacebookViewingChat();
 
@@ -808,7 +814,8 @@ export default function App() {
     // Each account is checked at most once per app session.
     const accountId = activeAccountId;
     if (isFacebook(channel)) {
-      // FB init: simpler flow - just sync threads
+      // FB init: sync threads + ensure starter labels & quick messages
+      void ensureAccountDefaults(accountId);
       import('@/lib/facebook/fbInitUtils').then(({ checkFBAccountInitNeeds }) => {
         checkFBAccountInitNeeds(accountId).then(needs => {
           if (needs.any) {
@@ -817,12 +824,15 @@ export default function App() {
         }).catch(() => {});
       });
     } else if (isZalo(channel) || isTelegram(channel)) {
-      // WhatsApp / Instagram have no first-open init yet: never run the Zalo init for them
+      // WhatsApp / Instagram / Facebook Page have no first-open init modal: seed defaults silently below
       checkAccountInitNeeds(accountId).then(needs => {
         if (needs.any) {
           setAccountInitId(accountId);
         }
       }).catch(() => {});
+    } else {
+      // Facebook Page, WhatsApp, Instagram: silently seed starter labels & quick messages if empty
+      void ensureAccountDefaults(accountId);
     }
   }, [activeAccountId, view]);
 
@@ -1302,7 +1312,7 @@ export default function App() {
 
   // ─── Flash taskbar on new incoming message when window not focused ────────
   useEffect(() => {
-    const unsub = window.electronAPI?.on('event:message', (data: any) => {
+    const flash = (data: any) => {
       if (!isWindowFocusedRef.current) {
         const zaloId = data?.zaloId || '';
         const threadId = data?.message?.threadId || '';
@@ -1316,8 +1326,9 @@ export default function App() {
         if (isMuted(zaloId, threadId) || isInOthers(zaloId, threadId) || isZaloHidden(zaloId, threadId)) return;
         window.electronAPI?.app?.flashFrame?.(true);
       }
-    });
-    return () => unsub?.();
+    };
+    const offs = [window.electronAPI?.on('event:message', flash), window.electronAPI?.on('event:comment', flash)];
+    return () => offs.forEach((off) => off?.());
   }, []);
 
   // ─── Facebook: flash taskbar on new message when window not focused ─────────
@@ -2039,6 +2050,7 @@ export default function App() {
 
       {/* Global Notification (subscribes to the store itself) */}
       <GlobalNotificationToast />
+      <SaveTroubleNotice />
 
       {erpPermissionDialog && (
         <Dialog
@@ -2125,6 +2137,8 @@ export default function App() {
       <ChatLinkHost />
       {/* Command menu of a Telegram bot, opened from the + menu, a bot just added or a workflow trigger */}
       <BotMenuDialogHost />
+      {/* Posts of a Facebook Page with their comments, opened from the list, a comment conversation or a message */}
+      <FbpPostsHost activeAccountId={activeAccountId} activeThreadId={activeThreadId} />
 
       {/* Friend Request In-App Notification - show one at a time from queue */}
       {friendRequestQueue.length > 0 && (

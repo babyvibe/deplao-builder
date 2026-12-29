@@ -305,7 +305,8 @@ export function employeeSendInfo(channel: string, params: unknown, result: any):
   const spec = employeeChannelSpec(name);
   if (spec) {
     if (spec.route !== 'proxy' || !spec.send) return null;
-    const chatId = idOf(record.threadId) || idOf(record.chatId) || idOf(record.toChatId) || idOf(record.chatJid);
+    // A command that names a comment and no chat (Facebook Page) tells the chat in its result
+    const chatId = idOf(record.threadId) || idOf(record.chatId) || idOf(record.toChatId) || idOf(record.chatJid) || idOf(result?.threadId);
     // Facebook stores the chat without its encrypted-chat suffix (@msgr); on WhatsApp the suffix is part of the id
     const threadId = name.startsWith('fb:') ? chatId.replace(/@.*$/, '') : chatId;
     let threadType = 0;
@@ -425,7 +426,9 @@ export function checkProxyFilePaths(params: any, ctx: ProxyPathContext): ProxyPa
 // ─── Merging Telegram reaction poll commands ────────────────────────────────
 
 /** Periodic poll channel: several employees open the same group → Boss asks Telegram only once within this window. */
-export const COALESCED_POLL_CHANNELS: ReadonlySet<string> = new Set(['telegramUser:refreshReactions', 'telegramUser:refreshPollResults']);
+export const COALESCED_POLL_CHANNELS: ReadonlySet<string> = new Set([
+  'telegramUser:refreshReactions', 'telegramUser:refreshPollResults', 'telegramUser:refreshInlineButtons',
+]);
 export const POLL_COALESCE_WINDOW_MS = 15_000;
 
 export interface RecentPoll { at: number; ids: ReadonlySet<string> }

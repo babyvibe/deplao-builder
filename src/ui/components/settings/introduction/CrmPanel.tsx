@@ -45,7 +45,7 @@ export function CrmPanel() {
           tr('<strong class="text-foreground">Zalo:</strong> Tìm kiếm · Liên hệ · Nhóm · Lời mời · Chiến dịch · Lịch sử'),
           tr('<strong class="text-foreground">WhatsApp, Instagram:</strong> Liên hệ · Nhóm · Chiến dịch · Lịch sử'),
           tr('<strong class="text-foreground">Telegram (tài khoản cá nhân và Bot):</strong> Liên hệ · Nhóm · Chiến dịch · Lịch sử'),
-          tr('<strong class="text-foreground">Facebook:</strong> Liên hệ · Chiến dịch · Lịch sử'),
+          tr('<strong class="text-foreground">Facebook, Facebook Page:</strong> Liên hệ · Chiến dịch · Lịch sử'),
           tr('<strong class="text-foreground">Tìm kiếm</strong> (Zalo): nhập số điện thoại để tìm người dùng và gửi kết bạn; bên dưới có danh sách Gợi ý kết bạn'),
           tr('<strong class="text-foreground">Lời mời</strong> (Zalo): lời mời kết bạn Nhận được / Đã gửi - chấp nhận, từ chối hoặc huỷ; chấm đỏ báo có lời mời mới'),
         ]} />
@@ -106,7 +106,7 @@ export function CrmPanel() {
             <p className="flex items-center gap-1.5 text-foreground text-11 font-semibold">{trx('<0/> Nhãn Local (khuyến nghị)', { 0: <HardDriveIcon className="w-3.5 h-3.5" /> })}</p>
             <BulletList items={[
               tr('Không giới hạn số nhãn; một hội thoại gắn được nhiều nhãn'),
-              tr('Dùng chung cho nhiều tài khoản Zalo, Facebook, WhatsApp, Instagram, Telegram'),
+              tr('Dùng chung cho nhiều tài khoản Zalo, Facebook, Facebook Page, WhatsApp, Instagram, Telegram'),
               tr('Tuỳ chỉnh màu, thứ tự, phím tắt'),
               tr('Chỉ có trong Deplao, không hiện trên điện thoại'),
             ]} />
@@ -166,7 +166,7 @@ export function CrmPanel() {
         ]} />
         <Note tone="warning" title={<>{trx('<0/> Lưu ý', { 0: <AlertIcon className="w-3.5 h-3.5" /> })}</>}>
           <BulletList items={[
-            tr('<strong class="text-foreground">Quét qua máy chủ Deplao, cần bạn đồng ý:</strong> để giữ kín cách quét, việc quét chạy trên deplaoapp.com nên app gửi phiên đăng nhập Zalo (cookie + IMEI) của tài khoản lên đó. Mặc định tắt; app hỏi trước khi gửi, không đồng ý thì không gửi gì. Bật / tắt bằng công tắc <strong class="text-foreground">Quét qua máy chủ Deplao</strong> ở đầu tab Quét thành viên. Máy chủ không lưu cookie, chỉ ghi ID tài khoản, ID nhóm, IP, thời gian. Áp dụng cả cho nút Tải thông tin thành viên và nút Quét đủ trong panel thành viên của hội thoại nhóm'),
+            tr('<strong class="text-foreground">Quét qua máy chủ Deplao, cần bạn đồng ý:</strong> để giữ kín cách quét, việc quét chạy trên deplaoapp.com nên app gửi phiên đăng nhập Zalo (cookie + IMEI) của tài khoản lên đó. Mặc định tắt; app hỏi trước khi gửi, không đồng ý thì không gửi gì. Bật / tắt bằng công tắc <strong class="text-foreground">Quét qua máy chủ Deplao</strong> ở đầu tab Quét thành viên. Máy chủ không lưu cookie, chỉ ghi mã cố định của tài khoản (không phải UID), ID nhóm, IP, thời gian. Áp dụng cả cho nút Tải thông tin thành viên và nút Quét đủ trong panel thành viên của hội thoại nhóm'),
             tr('Với nhóm chưa tham gia, cần ít nhất ở trạng thái chờ duyệt; nhóm tắt chế độ chờ duyệt thì không quét được'),
             tr('UID thành viên không dùng chung được giữa các tài khoản (chính sách của Zalo) - hãy quét bằng chính tài khoản sẽ gửi chiến dịch'),
             tr('Nút Chia sẻ gửi nhóm lên kho Nhóm chung của cộng đồng (chờ admin duyệt); Khám phá kho nhóm chung để tìm nhóm có sẵn theo danh mục'),
@@ -196,6 +196,7 @@ export function CrmPanel() {
           tr('<strong class="text-foreground">Instagram:</strong> loại Tin nhắn; ảnh gửi trước, chữ gửi thành tin riêng, không gửi được file. Instagram yêu cầu xác minh hoặc giới hạn tốc độ thì chiến dịch tự dừng.'),
           tr('<strong class="text-foreground">Telegram và Telegram Bot:</strong> loại Tin nhắn (không có định dạng chữ kiểu Zalo); chọn người nhận từ danh bạ, nhãn Local, UID hoặc thành viên nhóm (không có Theo SĐT và nhãn Zalo); Bot chỉ gửi được tới chat bot đã biết hoặc nhóm bot đang tham gia'),
           tr('<strong class="text-foreground">Facebook:</strong> loại Tin nhắn; gửi được chữ, ảnh, video, tệp. Chữ gộp được với ảnh khi chỉ có 1 ảnh, nhiều ảnh thì chữ thành tin riêng. Không có kết bạn, mời nhóm và Theo SĐT'),
+          tr('<strong class="text-foreground">Facebook Page:</strong> loại Tin nhắn; chỉ gửi được cho khách đã từng nhắn cho Page, không gửi vào bình luận. Chữ và ảnh gửi thành tin riêng. Khách im lặng quá 24 giờ thì Facebook có thể không nhận tin'),
         ]} />
         <StepList steps={[
           { title: tr('Tạo chiến dịch'), desc: tr('Chiến dịch → <strong class="text-foreground">Tạo mới</strong>: đặt Tên, chọn Loại (Hỗn hợp: tick các Hành động).') },

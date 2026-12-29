@@ -299,6 +299,7 @@ export function CampaignSendOptionsControl({ value, channel = 'zalo', disabled, 
   const telegram = channel === 'telegram_user' || channel === 'telegram_bot';
   const facebook = channel === 'facebook';
   const whatsapp = channel === 'whatsapp';
+  const page = channel === 'facebook_page';
   // Instagram media has no caption: the images always go first and the text follows, so there is nothing to choose
   if (channel === 'instagram') {
     return <p className="text-11 leading-4 text-muted-foreground">{tr('Instagram không có chú thích ảnh: ảnh luôn gửi trước, chữ gửi ngay sau đó thành tin riêng.')}</p>;
@@ -323,7 +324,8 @@ export function CampaignSendOptionsControl({ value, channel = 'zalo', disabled, 
           })}
         </div>
       </div>
-      <Checkbox
+      {page && <p className="text-11 leading-4 text-muted-foreground">{tr('Facebook Page không gửi chữ kèm ảnh trong một tin, nên chữ và ảnh gửi riêng')}</p>}
+      {!page && <Checkbox
         checked={value.combine}
         disabled={disabled}
         onCheckedChange={combine => onChange({ combine })}
@@ -340,7 +342,7 @@ export function CampaignSendOptionsControl({ value, channel = 'zalo', disabled, 
             {value.combine && tr(' Không gộp được thì gửi riêng theo thứ tự ở trên.')}
           </span>
         )}
-      />
+      />}
     </div>
   );
 }

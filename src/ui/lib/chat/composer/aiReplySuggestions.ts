@@ -183,6 +183,10 @@ export interface AiReplySuggesterDeps {
   suggest(assistantId: string, turns: AiSuggestionTurn[], count: number): Promise<{ success?: boolean; suggestions?: unknown; error?: string } | null | undefined>;
   /** Messages in the chat frame (chatStore message key: `accountId_conversationId[__tg_topic__topicId]`). */
   messages(key: string): readonly any[];
+  /** What the AI reads before the messages, e.g. the post that comments stand under ('' = nothing). */
+  about?(accountId: string, threadId: string): string;
+  /** Loads what `about` reads, before each AI call; a failure is ignored. */
+  prepare?(accountId: string, threadId: string): Promise<void>;
   onChange(state: AiReplySuggestionState): void;
   cache?: AiSuggestionCache;
   debounceMs?: number;
@@ -237,7 +241,7 @@ export class AiReplySuggester {
     let next: AiReplySuggestionState = { ...EMPTY_AI_SUGGESTIONS, key };
     const cached = this.cache.get(key);
     if (cached && !cached.dismissed && cached.count === wanted) {
-      const turns = aiSuggestionContext(this.deps.messages(key), cached.contextCount);
+      const turns = this.context(this.target, cached.contextCount);
       if (turns.length && aiSuggestionContextHash(turns) === cached.hash) next = { key, suggestions: cached.suggestions, loading: false, error: '' };
     }
     this.set(next);
@@ -286,6 +290,12 @@ export class AiReplySuggester {
     }, delay);
   }
 
+  private context(target: Target, contextCount: number): AiSuggestionTurn[] {
+    const turns = aiSuggestionContext(this.deps.messages(target.key), contextCount);
+    const about = turns.length ? this.deps.about?.(target.accountId, target.threadId) : '';
+    return about ? [{ role: 'user', content: about }, ...turns] : turns;
+  }
+
   private stateFor(key: string): AiReplySuggestionState {
     return this.state.key === key ? this.state : { ...EMPTY_AI_SUGGESTIONS, key };
   }
@@ -307,7 +317,11 @@ export class AiReplySuggester {
       // The account has no suggestion assistant set up → no AI call, nothing shown
       if (!assistant?.id) { this.set({ ...EMPTY_AI_SUGGESTIONS, key: target.key }); return; }
       const contextCount = Math.round(Number(assistant.contextMessageCount) || DEFAULT_CONTEXT_MESSAGES);
-      const turns = aiSuggestionContext(this.deps.messages(target.key), contextCount);
+      if (this.deps.prepare) {
+        await this.deps.prepare(target.accountId, target.threadId).catch(() => undefined);
+        if (!current()) return;
+      }
+      const turns = this.context(target, contextCount);
       if (!turns.length) { this.set({ ...EMPTY_AI_SUGGESTIONS, key: target.key }); return; }
       const hash = aiSuggestionContextHash(turns);
       const cached = this.cache.get(target.key);

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import ipc from '@/lib/ipc';
 import DataAccessor from '@/lib/data/DataAccessor';
 import { getMessageCacheKey, useChatStore } from '@/store/chat/chatStore';
+import { postForAi, prepareForAi } from '@/store/facebookPage/fbpPostStore';
 import {
   AiReplySuggester,
   EMPTY_AI_SUGGESTIONS,
@@ -44,6 +45,8 @@ export function useAiReplySuggestions({ accountId, threadId, topicId, enabled, c
       getAssistant: async (account) => (await DataAccessor.getAccountAssistant(account, 'suggestion'))?.assistant || null,
       suggest: async (assistantId, turns, wanted) => ipc.ai?.suggest(assistantId, turns, wanted),
       messages: (key) => useChatStore.getState().messages[key] || NONE,
+      about: postForAi,
+      prepare: prepareForAi,
       onChange: setState,
     });
   }

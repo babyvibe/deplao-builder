@@ -7,9 +7,12 @@
  */
 import ipc from '@/lib/ipc';
 import { getAdapter } from '@/lib/channels/adapters/registry';
-import { extractMsgIdFromResponse, type SendResult } from '@/lib/chat/send/MessageQueue';
-import { isFacebook, isTelegramUser, isZalo } from '@/lib/channels/channelHelper';
+import { extractMsgIdFromResponse, generateTempId, messageQueue, type SendResult } from '@/lib/chat/send/MessageQueue';
+import { isFacebook, isFacebookPage, isTelegramUser, isZalo } from '@/lib/channels/channelHelper';
+import { fbpIpc } from '@/lib/facebookPage/fbpIpc';
 import DataAccessor from '@/lib/data/DataAccessor';
+import { useAppStore } from '@/store/app/appStore';
+import { getMessageCacheKey, useChatStore, type MessageItem } from '@/store/chat/chatStore';
 import { tr } from '../../../../shared/i18n';
 
 export interface QuickSendTarget {
@@ -115,9 +118,95 @@ export async function sendQuickVideo(target: QuickSendTarget, filePath: string):
   }
 }
 
+export interface QuickChatMessage {
+  to: QuickSendTarget;
+  /** Who it is for, in words. */
+  name: string;
+  /** What is shown of it until the real message comes back. */
+  shown: Partial<MessageItem>;
+  send: () => Promise<SendResult>;
+  /** Number of photos: the ones shown stay until the real ones arrive. */
+  photos?: number;
+}
+
+/** What did not go out yet, by temp id: it can be sent again, also after the window was closed and opened again. */
+const unsent = new Map<string, QuickChatMessage>();
+
+/**
+ * As in the composer of the chat window: the temp message `temp_…` shows at once (there too), MessageQueue sends it, and the real message
+ * takes its place when it comes back. One that did not go out says so on the bubble (chat/quick/QuickChatMessages), or in a notice when the
+ * small window shows it no longer.
+ */
+export function queueQuickChatMessage(message: QuickChatMessage): void {
+  const { to, name, shown, send, photos = 0 } = message;
+  const { accountId, threadId, threadType } = to;
+  const tempId = generateTempId();
+  useChatStore.getState().addMessage(accountId, threadId, {
+    msg_id: tempId, temp_id: tempId, owner_zalo_id: accountId, thread_id: threadId, thread_type: threadType, sender_id: accountId, content: '',
+    msg_type: 'text', timestamp: Date.now(), is_sent: 1, status: 'sending', send_status: 'pending', channel: to.channel as any, ...shown,
+  });
+  unsent.set(tempId, message);
+  messageQueue.enqueue({
+    tempId, zaloId: accountId, threadId, threadType, channel: to.channel as any, sendFn: send,
+    onSuccess: () => {
+      unsent.delete(tempId);
+      useChatStore.getState().markReplied(accountId, threadId);
+      if (photos > 0) {
+        messageQueue.registerImageBatch(tempId, accountId, threadId, photos, () => useChatStore.getState().removeMessage(accountId, threadId, tempId));
+      }
+    },
+    onFailed: (reason) => {
+      const open = useAppStore.getState().quickChatThread;
+      if (open?.zaloId === accountId && open.threadId === threadId) return;
+      const failedOne = useChatStore.getState().messages[getMessageCacheKey(accountId, threadId)]?.find((msg) => msg.msg_id === tempId);
+      useAppStore.getState().showNotification(failedOne?.send_status === 'timeout'
+        ? tr('Chưa rõ tin nhắn cho {{name}} đã đến nơi chưa, kiểm tra trước khi gửi lại.', { name })
+        : tr('Chưa gửi được tin nhắn cho {{name}}: {{reason}}', { name, reason }), 'error');
+    },
+  });
+}
+
+/** What is wrong with a message of ours; '' = nothing. */
+export function sendProblem(msg: Pick<MessageItem, 'send_status' | 'send_error'>): string {
+  if (msg.send_status === 'timeout') return tr('Chưa rõ tin này đã đến nơi chưa, kiểm tra trước khi gửi lại.');
+  if (msg.send_status === 'failed') return tr('Chưa gửi được: {{reason}}', { reason: msg.send_error || tr('Lỗi không xác định') });
+  return '';
+}
+
+export const canSendAgain = (tempId: string): boolean => unsent.has(tempId);
+
+/** The one that did not go out gives way to a new one at the end of the conversation. */
+export function sendQuickChatMessageAgain(tempId: string): void {
+  const message = unsent.get(tempId);
+  if (!message) return;
+  unsent.delete(tempId);
+  useChatStore.getState().removeMessage(message.to.accountId, message.to.threadId, tempId);
+  queueQuickChatMessage(message);
+}
+
+/**
+ * The newest messages of a conversation for the small window, new → old: those on this machine, else those of the channel. A Page is always
+ * asked: in the background Deplao stores only what came in since it read the list, so there may be just the last few. What it adds shows
+ * when it comes; for a chat that was read once Facebook is not asked again.
+ */
+export async function loadQuickChatMessages(accountId: string, threadId: string, channel: string, limit: number): Promise<any[]> {
+  // Merged into the memory, not put in its place: the chat window may have this conversation open with more messages
+  const show = (rows: any[]): any[] => {
+    if (rows.length) useChatStore.getState().prependMessages(accountId, threadId, [...rows].reverse());
+    return rows;
+  };
+  const res: any = await DataAccessor.getMessages({ zaloId: accountId, threadId, limit, offset: 0 });
+  const stored = show(res?.messages || res?.items || []);
+  const something = stored.length > 0 || !!useChatStore.getState().messages[getMessageCacheKey(accountId, threadId)]?.length;
+  if (something && !isFacebookPage(channel)) return stored;
+  const asked = fetchQuickChatHistory(accountId, threadId, channel, limit).then(show);
+  return something ? stored : asked;
+}
+
 /**
  * History when the machine has no messages of the conversation yet (the person was just opened from a profile / found by @username): Telegram fetches it from the server, Facebook
- * through the bridge and then reads the DB again, as when a conversation is tapped in the list. Returns messages new → old.
+ * through the bridge and then reads the DB again, as when a conversation is tapped in the list; a Facebook Page the same way over its
+ * own line. Returns messages new → old.
  */
 export async function fetchQuickChatHistory(accountId: string, threadId: string, channel: string, limit: number): Promise<any[]> {
   try {
@@ -131,6 +220,12 @@ export async function fetchQuickChatHistory(accountId: string, threadId: string,
         ? bridgeRes
         : await ipc.fb?.fetchThreadMessages({ accountId, threadId, limit });
       if (!fbRes?.success) return [];
+      const again: any = await DataAccessor.getMessages({ zaloId: accountId, threadId, limit });
+      return again?.messages || again?.items || [];
+    }
+    if (isFacebookPage(channel)) {
+      const page = await fbpIpc.openThread({ accountId, threadId });
+      if (!('inserted' in page) || !page.inserted) return [];
       const again: any = await DataAccessor.getMessages({ zaloId: accountId, threadId, limit });
       return again?.messages || again?.items || [];
     }

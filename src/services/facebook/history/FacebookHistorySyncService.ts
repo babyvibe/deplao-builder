@@ -401,7 +401,7 @@ export default class FacebookHistorySyncService {
         this.finish(job, 'failed', problem);
         return;
       }
-      if (thread.isE2EE || service.isE2EEThread(thread.id)) {
+      if (thread.isE2EE || await service.isE2EEThreadAsync(thread.id)) {
         status.skippedE2EE += 1;
         status.threadsDone += 1;
         continue;
@@ -541,7 +541,7 @@ export default class FacebookHistorySyncService {
       for (const thread of result.threads) {
         // Catch-up: Facebook's unread count is the truth for a conversation active in the stretch (read on the phone meanwhile → 0)
         const known = catchUp && thread.unread_known === true && threadKnownActiveInRange(thread.lastActivityMs, range)
-          && !service.isE2EEThread(String(thread.id));
+          && !await service.isE2EEThreadAsync(String(thread.id));
         const serverUnread = known ? Math.max(0, Math.floor(Number(thread.unread_count) || 0)) : undefined;
         add(thread.id, thread.name, thread.lastActivityMs, false, serverUnread);
         if (serverUnread !== undefined
@@ -559,12 +559,12 @@ export default class FacebookHistorySyncService {
     // Conversations already known on this machine (bridge, realtime), including end-to-end encrypted ones
     try {
       const internalId = service.getAccountId();
-      const rows = db.query<any>(`SELECT id, name, last_message_at, is_e2ee FROM fb_threads WHERE account_id = ?`, [internalId]);
+      const rows = await db.queryAsync<any>(`SELECT id, name, last_message_at, is_e2ee FROM fb_threads WHERE account_id = ?`, [internalId], 'heavy');
       for (const row of rows) add(row.id, row.name, row.last_message_at, Number(row.is_e2ee) === 1);
       const owner = status.accountId;
-      const contacts = db.query<any>(
+      const contacts = await db.queryAsync<any>(
         `SELECT contact_id, display_name, last_message_time FROM contacts WHERE owner_zalo_id = ? AND channel = 'facebook'`,
-        [owner],
+        [owner], 'heavy',
       );
       for (const row of contacts) add(row.contact_id, row.display_name, row.last_message_time);
     } catch (err: any) {

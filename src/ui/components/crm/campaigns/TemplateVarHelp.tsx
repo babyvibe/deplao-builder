@@ -35,8 +35,11 @@ function CellView({ value }: { value: Cell }) {
 
 export function TemplateVarsHelpContent({ channel, onClose }: { channel: string; onClose?: () => void }) {
   const zalo = channel === 'zalo';
-  const channelLabel = channel === 'facebook'
-    ? 'Facebook Messenger'
+  // A Page fills the variables from the same places as Messenger: one column for both, named after the one in use
+  const page = channel === 'facebook_page';
+  const facebookLabel = page ? getChannelLabel('facebook_page') : 'Facebook Messenger';
+  const channelLabel = channel === 'facebook' || page
+    ? facebookLabel
     : channel === 'telegram_user' || channel === 'telegram_bot' ? 'Telegram'
     : channel === 'whatsapp' || channel === 'instagram' ? getChannelLabel(channel) : 'Zalo';
 
@@ -106,7 +109,7 @@ export function TemplateVarsHelpContent({ channel, onClose }: { channel: string;
               <th className="px-2 py-1.5 text-10 font-semibold text-muted-foreground">{tr('Biến')}</th>
               <th className={`px-2 py-1.5 text-10 font-semibold ${zalo ? 'text-blue-300' : 'text-muted-foreground'}`}>Zalo</th>
               <th className={`px-2 py-1.5 text-10 font-semibold ${channel === 'telegram_user' || channel === 'telegram_bot' ? 'text-blue-300' : 'text-muted-foreground'}`}>Telegram</th>
-              <th className={`px-2 py-1.5 text-10 font-semibold ${channel === 'facebook' ? 'text-blue-300' : 'text-muted-foreground'}`}>Facebook Messenger</th>
+              <th className={`px-2 py-1.5 text-10 font-semibold ${channel === 'facebook' || page ? 'text-blue-300' : 'text-muted-foreground'}`}>{facebookLabel}</th>
               <th className={`px-2 py-1.5 text-10 font-semibold ${channel === 'whatsapp' ? 'text-blue-300' : 'text-muted-foreground'}`}>WhatsApp</th>
               <th className={`px-2 py-1.5 text-10 font-semibold ${channel === 'instagram' ? 'text-blue-300' : 'text-muted-foreground'}`}>Instagram</th>
             </tr>

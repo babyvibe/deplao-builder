@@ -1,26 +1,26 @@
 /**
- * TrackingService: sends page tracking data to the deplaoapp.com API.
+ * TrackingService: tells deplaoapp.com how many accounts are in use, per channel and per app version.
  *
  * - Only runs in the production build (GitHub Actions / NODE_ENV=production).
- * - Local cache: pushes once per day. If a new integrated page appears → track again the same day.
- * - Sends pageId (Zalo UID / Facebook UID / telegram:<id> / whatsapp:<digits> / instagram:<digits>), channel, machineId and
- *   lastTrackedAt, appVersion (the running app version; a version change re-sends once). The channel lets the backend classify each page (Zalo and Facebook are both bare numeric UIDs).
- * - Does not send other sensitive fields (name, phone, ...).
- * - The purpose is to support renewing premium features; no personal information is collected.
+ * - Once per day; again on the same day when an account is added or the app version changes (local cache).
+ * - Sends for each account: pageId = its account code (shared/accounts/accountCode: a fixed hash made on this machine, the same
+ *   every day), channel, appVersion, machineId (a random id made on the first run) and the time. The account id itself never
+ *   leaves the machine, in the request or in the log: a WhatsApp id is a phone number, a Facebook Page id opens the Page.
+ *   Versions before 26.12.7 sent the ids; the backend turns those into the same codes, so an account keeps one row.
+ * - Name, phone and anything about conversations are not sent.
  *
- * Only sends integrated pages with a real UID (trackedPages): the accounts in use across the workspaces on this machine (does not
- * read employee workspaces, those pages belong to the Boss). No page → nothing is sent. Before 23/10/2026 the machine had no
- * page (or only Telegram, which was filtered wrongly) and sent "machine:<id>", and the machineId was regenerated at each use, so a new machine
- * created 2 junk rows on the same day.
+ * Only accounts with a real platform id count (trackedPages): the accounts in use across the workspaces on this machine, not the
+ * employee workspaces (those accounts belong to the Boss, whose machine sends them). No account → nothing is sent. Before
+ * 23/10/2026 a machine without accounts sent "machine:<id>" with a machineId made anew at each use, two junk rows a day.
  *
- * API: POST https://deplaoapp.com/api/tracking/page
- * Rate limit: 10 req/hour/IP; returns 429 when exceeded.
+ * API: POST https://deplaoapp.com/api/tracking/page, at most 500 accounts per request (TRACKING_BATCH stays below it).
  */
 
 import { IS_DEV_BUILD } from '../../configs/app/BuildConfig';
 import DatabaseService from '../database/DatabaseService';
 import WorkspaceManager from '../../utils/app/WorkspaceManager';
 import Logger from '../../utils/Logger';
+import { accountCode } from '../../shared/accounts/accountCode';
 import * as path from 'path';
 import * as fs from 'fs';
 import { app } from 'electron';
@@ -30,14 +30,16 @@ import axios from 'axios';
 // ─── Types ──────────────────────────────────────────────────────────────────
 
 /** App channel of a tracked page. A legacy accounts row with channel 'telegram' is sent as 'telegram'. */
-export type TrackedChannel = 'zalo' | 'facebook' | 'telegram_user' | 'telegram_bot' | 'telegram' | 'whatsapp' | 'instagram';
+export type TrackedChannel = 'zalo' | 'facebook' | 'telegram_user' | 'telegram_bot' | 'telegram' | 'whatsapp' | 'instagram' | 'facebook_page';
 
+/** An account in use on this machine, with its id: stays in memory, only the code made from `pageId` is sent or saved. */
 export interface TrackedPage {
   pageId: string;
   channel: TrackedChannel;
 }
 
 interface TrackingPayload {
+  /** Account code, not the id. */
   pageId: string;
   channel: TrackedChannel;
   appVersion: string;
@@ -49,7 +51,7 @@ interface TrackingCache {
   machineId: string;
   lastTrackedDate: string;       // ISO date string "YYYY-MM-DD"
   lastTrackedAt: string;         // ISO datetime string
-  trackedPageKeys?: string[];    // "channel|pageId" keys tracked most recently (sorted)
+  trackedPageKeys?: string[];    // "channel|account code" keys tracked most recently (sorted)
   trackedAppVersion?: string;    // App version sent with the last tracking (missing in old caches → counts as different)
   trackedPageIds?: string[];     // Legacy (before channels were sent): ignored, counts as different
 }
@@ -81,15 +83,18 @@ const API_URL = 'https://deplaoapp.com/api/tracking/page';
 const CACHE_FILENAME = 'tracking-cache.json';
 const CHECK_INTERVAL_MS = 60 * 60 * 1000; // 60 minutes
 const DEFAULT_DB_NAME = 'deplao-tool.db';
+/** Accounts per request: a machine may hold a thousand accounts and the server refuses more than 500 at once. */
+const TRACKING_BATCH = 200;
 
 /** Platform UIDs (Zalo, Facebook, Telegram) are numeric. The internal ID (UUID), "9", empty… are not integrated pages. */
 const PLATFORM_UID = /^\d{5,20}$/;
 
 /**
- * Pages sent to tracking: the accounts in use (accounts.is_active = 1) with a real UID, each with its channel. pageId formats
- * (the backend keys licence rows by them, never change): Zalo / Facebook: the bare UID; personal Telegram + bot: "telegram:<id>";
- * WhatsApp / Instagram: "whatsapp:<digits>" / "instagram:<digits>". Plus the connected Facebook accounts in fb_accounts (an older
- * version may lack the accounts row; the accounts row wins). Unknown channels / IDs that are not UIDs are dropped.
+ * Pages counted by tracking: the accounts in use (accounts.is_active = 1) with a real UID, each with its channel. pageId is the
+ * text the account code is made from. Never change its formats, the backend makes the codes of older versions from the same
+ * text: Zalo / Facebook: the bare UID; personal Telegram + bot: "telegram:<id>"; WhatsApp / Instagram / Facebook Page:
+ * "whatsapp:<digits>" / "instagram:<digits>" / "facebook_page:<digits>". Plus the connected Facebook accounts in fb_accounts
+ * (an older version may lack the accounts row; the accounts row wins). Unknown channels / IDs that are not UIDs are dropped.
  * Sorted by pageId; no page → [] (nothing is sent).
  */
 export function trackedPages(accounts: TrackedAccountRow[], facebookAccounts: TrackedFacebookRow[]): TrackedPage[] {
@@ -99,9 +104,9 @@ export function trackedPages(accounts: TrackedAccountRow[], facebookAccounts: Tr
     if (acc.is_active !== undefined && acc.is_active !== null && Number(acc.is_active) !== 1) continue;
     const rawId = String(acc.zalo_id ?? '').trim();
     const channel = String(acc.channel || 'zalo');
-    // WhatsApp / Instagram accounts are stored as wa_<digits> / ig_<digits>: tracked as "whatsapp:<digits>" / "instagram:<digits>".
-    const prefixed = /^(wa|ig)_(\d+)$/.exec(rawId);
-    if ((channel === 'whatsapp' || channel === 'instagram') && prefixed) {
+    // These accounts are stored as wa_<digits> / ig_<digits> / fbp_<digits>: tracked as "<channel>:<digits>".
+    const prefixed = /^(wa|ig|fbp)_(\d+)$/.exec(rawId);
+    if ((channel === 'whatsapp' || channel === 'instagram' || channel === 'facebook_page') && prefixed) {
       if (PLATFORM_UID.test(prefixed[2])) add(`${channel}:${prefixed[2]}`, channel);
       continue;
     }
@@ -116,8 +121,6 @@ export function trackedPages(accounts: TrackedAccountRow[], facebookAccounts: Tr
   }
   return Array.from(pages.values()).sort((a, b) => (a.pageId < b.pageId ? -1 : a.pageId > b.pageId ? 1 : 0));
 }
-
-const pageKey = (p: TrackedPage): string => `${p.channel}|${p.pageId}`;
 
 // ─── TrackingService ────────────────────────────────────────────────────────
 
@@ -228,7 +231,6 @@ class TrackingService {
     try {
       const today = new Date().toISOString().slice(0, 10); // "YYYY-MM-DD"
       const currentPages = this.collectCurrentPages();
-      const currentKeys = currentPages.map(pageKey).sort();
 
       // No integrated page has a UID → send nothing (no more "machine:<id>" rows)
       if (currentPages.length === 0) {
@@ -238,6 +240,9 @@ class TrackingService {
       }
       this.loggedNoPages = false;
 
+      // From here on only codes are used: the cache file, the request and the log never hold an account id
+      const coded = await Promise.all(currentPages.map(async (p) => ({ channel: p.channel, code: await accountCode(p.pageId) })));
+      const currentKeys = coded.map((p) => `${p.channel}|${p.code}`).sort();
       const appVersion = app.getVersion();
 
       // If already tracked today, the page list has not changed and the app version is the same → skip
@@ -253,9 +258,9 @@ class TrackingService {
 
       const machineId = this.ensureMachineId();
       const lastTrackedAt = this.formatDate(new Date());
-      const payload: TrackingPayload[] = currentPages.map((p) => ({ pageId: p.pageId, channel: p.channel, appVersion, machineId, lastTrackedAt }));
+      const payload: TrackingPayload[] = coded.map((p) => ({ pageId: p.code, channel: p.channel, appVersion, machineId, lastTrackedAt }));
       Logger.log(`[TrackingService] 📤 Gửi ${payload.length} page(s) lên API...`);
-      await this.postTracking(payload);
+      for (let i = 0; i < payload.length; i += TRACKING_BATCH) await this.postTracking(payload.slice(i, i + TRACKING_BATCH));
 
       // Update the cache after a successful send
       this.cache = {
@@ -275,7 +280,8 @@ class TrackingService {
   }
 
   /**
-   * POST data to the tracking API.
+   * POST one batch to the tracking API. Throws when the server did not take all of it: the whole list is sent again on the next
+   * tick, which is safe because the server keeps one row per code.
    */
   private async postTracking(payload: TrackingPayload[]): Promise<void> {
     const response = await axios.post<TrackingApiResponse>(
@@ -288,17 +294,8 @@ class TrackingService {
     );
 
     const data = response.data;
-
-    if (data.success) {
-      Logger.log(`[TrackingService] ✅ API: ${data.message} (upserted=${data.upserted})`);
-    } else if (data.errors && data.errors.length > 0) {
-      Logger.warn(`[TrackingService] ⚠️ API partial error: ${data.message}`);
-      for (const err of data.errors) {
-        Logger.warn(`[TrackingService]   → pageId=${err.pageId}: ${err.error}`);
-      }
-    } else {
-      Logger.warn(`[TrackingService] ⚠️ API trả về lỗi: ${data.message}`);
-    }
+    if (!data.success) throw new Error(`${data.message} (lỗi ${data.errors?.length ?? payload.length}/${payload.length})`);
+    Logger.log(`[TrackingService] ✅ API: ${data.message} (upserted=${data.upserted})`);
   }
 
   // ── Cache management ────────────────────────────────────────────────────

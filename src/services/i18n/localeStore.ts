@@ -9,6 +9,7 @@
 import { app } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
+import { writeJsonFile } from '../../utils/app/jsonFile';
 import {
   FALLBACK_LANGUAGE,
   LANGUAGES,
@@ -105,7 +106,9 @@ export function createLocaleStore(deps: LocaleStoreDeps) {
     // Same merge as writeChoice in src/utils/startup/autoLaunch.ts. A broken config is not overwritten here,
     // because that would drop keys such as dbFolder.
     const config = readConfig();
-    files.writeFileSync(deps.configPath(), JSON.stringify({ ...config, language: code }, null, 2), 'utf-8');
+    const next = { ...config, language: code };
+    if (deps.fs) files.writeFileSync(deps.configPath(), JSON.stringify(next, null, 2), 'utf-8');
+    else writeJsonFile(deps.configPath(), next);
     catalogCache.clear();
     return initMainI18n();
   };

@@ -12,6 +12,7 @@ import { TelegramBotAdapter } from './TelegramBotAdapter';
 import { TelegramUserAdapter } from './TelegramUserAdapter';
 import { WhatsAppAdapter } from './WhatsAppAdapter';
 import { InstagramAdapter } from './InstagramAdapter';
+import { FacebookPageAdapter } from './FacebookPageAdapter';
 import { tr } from '../../../../shared/i18n';
 
 const registry: Record<Channel, ChannelAdapter> = {
@@ -21,6 +22,7 @@ const registry: Record<Channel, ChannelAdapter> = {
   telegram_user: new TelegramUserAdapter(),
   whatsapp: new WhatsAppAdapter(),
   instagram: new InstagramAdapter(),
+  facebook_page: new FacebookPageAdapter(),
 };
 
 export function getAdapter(channel: Channel): ChannelAdapter {

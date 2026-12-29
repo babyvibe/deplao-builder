@@ -31,6 +31,7 @@ import {
   Input,
 } from '@/components/ui';
 import { cn } from '@/lib/cn';
+import { fbpLoginWindow } from '@/lib/facebookPage/fbpHostPages';
 import { publishPublicAddresses } from '../../../common/cloud/PublicAddressCard';
 import {
   CLOUD_RESTORE_PROGRESS_EVENT,
@@ -124,6 +125,7 @@ function progressLabel(step: RestoreProgress['step'], label: string): string {
 const CHANNEL_INFO: Record<string, { label: string; how: string }> = {
   zalo: { label: 'Zalo', how: tr('Cần đăng nhập lại bằng mã QR') },
   facebook: { label: 'Facebook Messenger', how: tr('Cần đăng nhập lại tài khoản Facebook') },
+  facebook_page: { label: 'Facebook Page', how: tr('Đăng nhập lại tài khoản Messenger quản lý Page, Page sẽ tự kết nối') },
   telegram_user: { label: 'Telegram', how: tr('Cần đăng nhập lại bằng số điện thoại') },
   telegram_bot: { label: 'Telegram bot', how: tr('Cần dán lại token bot') },
   whatsapp: { label: 'WhatsApp', how: tr('Cần quét lại mã QR hoặc nhập mã ghép nối') },
@@ -559,6 +561,10 @@ export function RestoreWizard({
     setLoginPending(true);
     sawLoginModal.current = false;
     if (account.channel === 'zalo') openAddAccount(true);
+    else if (account.channel === 'facebook_page') {
+      const { channel, proxyId } = fbpLoginWindow(account.id);
+      openAddAccount(true, channel, proxyId);
+    }
     else openAddAccount(true, account.channel, PROXY_LOGIN_CHANNELS.has(account.channel) ? account.proxyId : null);
   };
 

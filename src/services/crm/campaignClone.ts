@@ -2,7 +2,7 @@
  * Nhân bản chiến dịch into one or more chat accounts ("Tài khoản nhận bản sao"): one draft copy per account, in the order given.
  * Run by the crm:cloneCampaign IPC handler on Boss / standalone (employees reach it through the relay, which checks that every
  * target account is assigned to them). Targets must be active accounts of the campaign's channel; what a copy for another account
- * keeps is decided in DatabaseService.cloneCRMCampaignInto (shared/crm/campaignCopy).
+ * keeps is decided in DatabaseService.cloneCRMCampaignIntoAccounts (shared/crm/campaignCopy).
  */
 import DatabaseService from '../database/DatabaseService';
 import EventBroadcaster from '../event/EventBroadcaster';
@@ -19,7 +19,7 @@ export function campaignCloneTargets(ownerZaloId: string, targetZaloIds?: unknow
   return picked.length > 0 ? picked : [ownerZaloId];
 }
 
-export function cloneCampaignToAccounts(request: CampaignCloneParams): CampaignCloneResponse {
+export async function cloneCampaignToAccounts(request: CampaignCloneParams): Promise<CampaignCloneResponse> {
   const db = DatabaseService.getInstance();
   const source = db.getCRMCampaign(request?.campaignId);
   if (!source || source.owner_zalo_id !== request.zaloId) return { success: false, error: tr('Không tìm thấy chiến dịch') };
@@ -45,7 +45,7 @@ export function cloneCampaignToAccounts(request: CampaignCloneParams): CampaignC
 
   // One call: the source recipients are read once for every account (100 accounts × a big list used to mean 100 full reads)
   const results = allowed.length > 0
-    ? db.cloneCRMCampaignIntoAccounts(request.campaignId, allowed, {
+    ? await db.cloneCRMCampaignIntoAccounts(request.campaignId, allowed, {
         includeContacts: !!request.includeContacts, newName: request.newName, contactIds: subset, canLookUpPhone,
       })
     : [];

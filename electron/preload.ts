@@ -36,10 +36,10 @@ const MCP_EV = {
   approvalResolved: 'mcp:approvalResolved',
 } as const satisfies typeof MCP_EVENTS;
 const MCP_EVENT_CHANNELS: readonly string[] = Object.values(MCP_EV);
-// WhatsApp / Instagram: one generic bridge per channel ('wa:*' / 'ig:*' handlers, events on 'wa:event' / 'ig:event').
+// WhatsApp / Instagram / Facebook Page: one generic bridge per channel ('wa:*' / 'ig:*' / 'fbp:*' handlers, events on '<prefix>:event').
 /** Method names a channel bridge may invoke: a letter, then letters / digits (no ':' or tricks reaching other channels). */
 const CHANNEL_BRIDGE_METHOD = /^[A-Za-z][A-Za-z0-9]*$/;
-function channelBridge(prefix: 'wa' | 'ig') {
+function channelBridge(prefix: 'wa' | 'ig' | 'fbp') {
   return {
     invoke: (name: string, payload?: unknown): Promise<any> => {
       if (typeof name !== 'string' || !CHANNEL_BRIDGE_METHOD.test(name)) {
@@ -334,6 +334,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getPinConversations: (auth: any) => ipcRenderer.invoke('zalo:getPinConversations', { auth }),
     setPinConversation: (params: any) => ipcRenderer.invoke('zalo:setPinConversation', params),
     setMute: (params: any) => ipcRenderer.invoke('zalo:setMute', params),
+    updateArchivedChatList: (params: any) => ipcRenderer.invoke('zalo:updateArchivedChatList', params),
     keepAlive: (auth: any) => ipcRenderer.invoke('zalo:keepAlive', { auth }),
     getLabels: (params: any) => ipcRenderer.invoke('zalo:getLabels', params),
     updateLabels: (params: any) => ipcRenderer.invoke('zalo:updateLabels', params),
@@ -1020,6 +1021,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getAvailableReactions: (params: { accountId: string; chatId: string }) => ipcRenderer.invoke('telegramUser:getAvailableReactions', params),
     getQuickReaction: (params: { accountId: string }) => ipcRenderer.invoke('telegramUser:getQuickReaction', params),
     refreshReactions: (params: { accountId: string; chatId: string; messageIds: string[] }) => ipcRenderer.invoke('telegramUser:refreshReactions', params),
+    refreshInlineButtons: (params: { accountId: string; chatId: string; messageIds: string[] }) => ipcRenderer.invoke('telegramUser:refreshInlineButtons', params),
     isConnected:    (accountId: string) => ipcRenderer.invoke('telegramUser:isConnected', accountId),
     getActive:      () => ipcRenderer.invoke('telegramUser:getActive'),
     refreshMessages:(params: { accountId: string }) => ipcRenderer.invoke('telegramUser:refreshMessages', params),
@@ -1043,7 +1045,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getBotApp:(params: { accountId: string; botId: string; shortName: string }) => ipcRenderer.invoke('telegramUser:getBotApp', params),
     requestAppWebView:(params: { accountId: string; botId: string; appId: string; accessHash: string; startParam?: string; writeAllowed?: boolean; peerId?: string; themeParams?: Record<string, string> }) => ipcRenderer.invoke('telegramUser:requestAppWebView', params),
     startBot:(params: { accountId: string; botId: string; startParam: string }) => ipcRenderer.invoke('telegramUser:startBot', params),
-    pressInlineButton:(params: { accountId: string; chatId: string; msgId: number; row: number; col: number }) => ipcRenderer.invoke('telegramUser:pressInlineButton', params),
+    pressInlineButton:(params: { accountId: string; chatId: string; msgId: number; row: number; col: number; text?: string; key?: string }) => ipcRenderer.invoke('telegramUser:pressInlineButton', params),
     // Group management
     getGroupInfo:      (params: any) => ipcRenderer.invoke('telegramUser:getGroupInfo', params),
     joinGroup:         (params: any) => ipcRenderer.invoke('telegramUser:joinGroup', params),
@@ -1155,9 +1157,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
     searchStickerSets:    (params: any) => ipcRenderer.invoke('telegramUser:searchStickerSets', params),
   },
 
-  // WhatsApp / Instagram: generic bridges (channelBridge above)
+  // WhatsApp / Instagram / Facebook Page: generic bridges (channelBridge above)
   whatsapp: channelBridge('wa'),
   instagram: channelBridge('ig'),
+  facebookPage: channelBridge('fbp'),
 
   // ─── ERP ─────────────────────────────────────────────────────────
   erp: {
@@ -1276,6 +1279,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   on: (channel: string, callback: (...args: any[]) => void) => {
     const validChannels = [
       'event:message',
+      'event:comment',
       'event:callRecording',
       'event:messageTranscript',
       'event:zaloCall',
@@ -1333,6 +1337,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       'workflow:executed',
       'workflow:changed',
       'db:copyProgress',
+      'db:trouble',
+      'account:deleteProgress',
       'integration:webhook',
       'integration:payment',
       'nhanhship:state',
@@ -1424,9 +1430,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
       'plugins:changed',
       'plugins:storeProgress',
       'plugins:event',
-      // ─── WhatsApp / Instagram (also via whatsapp.onEvent / instagram.onEvent) ───
+      // ─── WhatsApp / Instagram / Facebook Page (also via whatsapp.onEvent / instagram.onEvent / facebookPage.onEvent) ───
       'wa:event',
       'ig:event',
+      'fbp:event',
       'plugins:notify',
       // ─── Cloudflare ──────────────────────────────────────────────
       ...CLOUD_EVENT_CHANNELS,

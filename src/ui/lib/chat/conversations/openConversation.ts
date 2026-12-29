@@ -10,6 +10,9 @@
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { useAppStore } from '@/store/app/appStore';
 import { useChatStore, type ContactItem } from '@/store/chat/chatStore';
+import { resolveMovedThread } from './movedThreadIds';
+import { COMMENT_CHAT_TYPE } from '../../../../shared/chat/commentChat';
+import { isFbpCommentThread } from '../../../../shared/facebookPage/ids';
 
 export interface OpenConversationRequest {
   accountId: string;
@@ -54,12 +57,18 @@ function hasRealName(contact: ContactItem | undefined): boolean {
   return !!contact?.alias || (!!name && name !== contact?.contact_id && !/^\d{8,15}$/.test(name));
 }
 
+/** contacts.contact_type of a conversation the list does not have yet. */
+export const newContactType = (threadId: string, threadType: number): ContactItem['contact_type'] =>
+  (threadType === 1 ? 'group' : isFbpCommentThread(threadId) ? COMMENT_CHAT_TYPE : 'user');
+
 export function openConversation(request: OpenConversationRequest): void {
-  const { accountId, threadId, threadType } = request;
-  if (!accountId || !threadId) return;
+  const { accountId, threadType } = request;
+  if (!accountId || !request.threadId) return;
+  // A toast, a search result or a CRM row may still hold the id the conversation had before it moved
+  const threadId = resolveMovedThread(accountId, request.threadId);
   const channel = request.info?.channel
     || useAccountStore.getState().accounts.find((account) => account.zalo_id === accountId)?.channel;
-  const full: OpenConversationRequest = { ...request, info: { ...request.info, ...(channel ? { channel } : {}) } };
+  const full: OpenConversationRequest = { ...request, threadId, info: { ...request.info, ...(channel ? { channel } : {}) } };
 
   const app = useAppStore.getState();
   app.setView('chat');
@@ -77,7 +86,7 @@ export function openConversation(request: OpenConversationRequest): void {
     ...(full.info?.display_name && !hasRealName(known) ? { display_name: full.info.display_name } : {}),
     ...(full.info?.avatar_url && !known?.avatar_url ? { avatar_url: full.info.avatar_url } : {}),
     ...(channel ? { channel: channel as ContactItem['channel'] } : {}),
-    ...(known ? {} : { contact_type: threadType === 1 ? 'group' : 'user', last_message_time: Date.now() }),
+    ...(known ? {} : { contact_type: newContactType(threadId, threadType), last_message_time: Date.now() }),
   });
   // The list that appears restores the account's remembered conversation: remember this conversation instead of the old one
   chat.saveAccountThread(accountId, threadId, threadType);

@@ -12,6 +12,9 @@ import { useAppStore } from '@/store/app/appStore';
 import { waIpc, isWaFailure } from '@/lib/whatsapp/waIpc';
 import { openChatLink } from '@/lib/chat/links/chatLinks';
 import { cn } from '@/lib/cn';
+import { MessageButton } from '../messages/MessageButtons';
+import { BubbleTime } from '../messages/MessageTime';
+import { isVideoType } from '@/lib/chat/messages/messageTypeUtils';
 import WaFormattedText from './WaFormattedText';
 import { openWaButtonLink } from './WaLinkWarning';
 import WaPollBubble from './WaPollBubble';
@@ -166,11 +169,10 @@ const phoneLabel = (phone?: string) => (phone && /^\d+$/.test(phone) ? `+${phone
  * Buttons of a business message, each its own clearly bounded button. A link asks first (WaLinkWarning: where it really goes,
  * a scam warning for unknown senders), a call button copies the number, a copy button copies the code. Quick replies and list
  * choices answer the business from the phone, so they are shown but do nothing here.
- * `detached`: drawn under a photo / video / file instead of inside a text bubble, so each button gets the bubble's own look.
+ * `detached`: drawn under a photo / video / file instead of inside a text bubble, so the buttons take the look for the chat background.
  */
-function TemplateButtons({ msg, buttons, detached = false }: { msg: any; buttons: WaTemplateButtonView[]; detached?: boolean }) {
-  const press = (b: WaTemplateButtonView) => (e: React.MouseEvent) => {
-    e.stopPropagation();
+function TemplateButtons({ msg, buttons, detached = false, isSelf = false }: { msg: any; buttons: WaTemplateButtonView[]; detached?: boolean; isSelf?: boolean }) {
+  const press = (b: WaTemplateButtonView) => {
     if (b.kind === 'url' && b.url) { void openWaButtonLink(msg, b.url); return; }
     const value = b.kind === 'copy' ? b.code : b.kind === 'call' ? phoneLabel(b.phone) : '';
     if (!value) return;
@@ -179,24 +181,23 @@ function TemplateButtons({ msg, buttons, detached = false }: { msg: any; buttons
       () => { /* clipboard refused: nothing to undo */ },
     );
   };
+  // Under a photo the buttons lie on the chat itself, not on a bubble
+  const tone = detached ? 'page' : isSelf ? 'out' : 'in';
   return (
-    <div className={detached ? 'mt-1 flex flex-col gap-1' : 'mt-2.5 flex flex-col gap-1.5'}>
+    <div className={cn('flex flex-col gap-1.5', detached ? 'mt-1.5' : 'mt-2.5')}>
       {buttons.map((b, i) => {
         const active = (b.kind === 'url' && !!b.url) || (b.kind === 'copy' && !!b.code) || (b.kind === 'call' && !!b.phone);
         const title = b.kind === 'url' ? b.url : b.kind === 'call' ? phoneLabel(b.phone) : b.kind === 'copy' ? b.code : tr('Trả lời từ WhatsApp trên điện thoại');
         return (
-          <button key={i} type="button" disabled={!active} title={title || undefined} onClick={press(b)}
-            className={cn(
-              'flex min-w-0 items-center justify-center gap-2 rounded-lg px-3 text-sm font-medium',
-              detached ? 'h-10 border border-bubble-in-border bg-bubble-in' : 'h-9',
-              active
-                ? cn('press text-primary', detached ? 'hover:bg-muted' : 'bg-primary/10 hover:bg-primary/15')
-                : cn('cursor-default text-muted-foreground', !detached && 'bg-foreground/[0.05]'),
-            )}>
-            <TemplateButtonIcon kind={b.kind} />
-            <span className="min-w-0 truncate">{b.text}</span>
-            {b.kind === 'call' && b.phone && <span className="shrink-0 text-xs font-normal opacity-80">{phoneLabel(b.phone)}</span>}
-          </button>
+          <MessageButton
+            key={i}
+            tone={tone}
+            title={title || undefined}
+            pressable={active}
+            icon={<TemplateButtonIcon kind={b.kind} />}
+            label={<>{b.text}{b.kind === 'call' && b.phone && <span className="ml-1.5 text-xs font-normal">{phoneLabel(b.phone)}</span>}</>}
+            onPress={() => press(b)}
+          />
         );
       })}
     </div>
@@ -235,6 +236,9 @@ export function WaMediaTemplateExtras({ msg }: { msg: any }) {
       {tpl.footer && <p className="px-1 text-xs opacity-60">{tpl.footer}</p>}
       {tpl.rows?.length ? <TemplateRows rows={tpl.rows} /> : null}
       {tpl.buttons?.length ? <TemplateButtons msg={msg} buttons={tpl.buttons} detached /> : null}
+      {/* The send time closes the message, after the buttons (SharedMessageContent hides the one of the media). A video gets it from the row */}
+      {tpl.buttons?.length && !isVideoType(msg.msg_type) && msg.msg_type !== 'gif'
+        ? <BubbleTime timestamp={msg.timestamp} className="justify-end px-1" /> : null}
     </div>
   );
 }
@@ -326,7 +330,7 @@ export default function WaMessageBubble({ msg, isSelf, onMentionClick }: {
           {tpl?.footer && <p className="mt-1 text-xs opacity-60">{tpl.footer}</p>}
           {m.linkPreview && <LinkPreviewCard preview={m.linkPreview} />}
           {tpl?.rows?.length ? <TemplateRows rows={tpl.rows} /> : null}
-          {tpl?.buttons?.length ? <TemplateButtons msg={msg} buttons={tpl.buttons} /> : null}
+          {tpl?.buttons?.length ? <TemplateButtons msg={msg} buttons={tpl.buttons} isSelf={isSelf} /> : null}
         </div>
       );
     }

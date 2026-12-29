@@ -384,6 +384,7 @@ export class MediaCleanup {
         onPosition: (pos: number) => void): Promise<boolean> {
         const cols = t.columns.map(quoteIdent).join(', ');
         const q = quoteIdent(t.name);
+        const read = (db.allLater ?? db.all).bind(db) as typeof db.all;
         const scanRows = (rows: Array<Record<string, unknown>>) => {
             for (const row of rows) {
                 for (const c of t.columns) {
@@ -397,7 +398,7 @@ export class MediaCleanup {
             let last = Number.MIN_SAFE_INTEGER;
             for (;;) {
                 if (!alive()) throw abortedError();
-                const rows = db.all<Record<string, unknown>>(
+                const rows = await read<Record<string, unknown>>(
                     `SELECT ${t.rowid} AS "__cleanup_rowid", ${cols} FROM ${q} WHERE ${t.rowid} > ? ORDER BY ${t.rowid} LIMIT ${REF_PAGE}`,
                     [last],
                 );
@@ -423,7 +424,7 @@ export class MediaCleanup {
         let offset = 0;
         for (;;) {
             if (!alive()) throw abortedError();
-            const rows = db.all<Record<string, unknown>>(`SELECT ${cols} FROM ${q} LIMIT ${REF_PAGE} OFFSET ?`, [offset]);
+            const rows = await read<Record<string, unknown>>(`SELECT ${cols} FROM ${q} LIMIT ${REF_PAGE} OFFSET ?`, [offset]);
             if (!rows.length) {
                 const count = db.get<{ n: unknown }>(`SELECT COUNT(*) AS n FROM ${q}`);
                 if (!count) throw scanFailed(t.name);

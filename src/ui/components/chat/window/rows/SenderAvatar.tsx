@@ -11,6 +11,8 @@ type SenderAvatarProps = { ctx: MessageRowContext } & Pick<RowLocals, 'msg' | 'i
 
 export function SenderAvatar({ ctx, msg, isLastInRun, displayName, avatarUrl, senderAvatarFallback }: SenderAvatarProps) {
   const { activeAccountId, avatarRefreshAttempted, failedMsgAvatars, getContact, setFailedMsgAvatars, setUserProfilePopup, updateContact } = ctx;
+  // Who writes a comment under a post is known by the row of that conversation, not by their own id
+  const contactId = getContact(msg.sender_id)?.contact_id || msg.sender_id;
   return (
     // select-none: the picture's alt text (the sender's name) must not end up in text copied across messages
     <div className="pv-avatar w-7 h-7 flex-shrink-0 self-end mb-1 select-none">
@@ -20,7 +22,7 @@ export function SenderAvatar({ ctx, msg, isLastInRun, displayName, avatarUrl, se
           title={tr('Xem thông tin: {{displayName}}', { displayName })}
           onClick={(e) => {
             e.stopPropagation();
-            setUserProfilePopup({ userId: msg.sender_id, x: e.clientX, y: e.clientY });
+            setUserProfilePopup({ userId: contactId, x: e.clientX, y: e.clientY });
           }}
         >
           {avatarUrl && !failedMsgAvatars.has(msg.sender_id) ? (
@@ -30,10 +32,10 @@ export function SenderAvatar({ ctx, msg, isLastInRun, displayName, avatarUrl, se
                 if (activeAccountId && !avatarRefreshAttempted.current.has(msg.sender_id)) {
                   avatarRefreshAttempted.current.add(msg.sender_id);
                   const contact = getContact(msg.sender_id);
-                  handleAvatarError({ ownerId: activeAccountId, contactId: msg.sender_id, channel: contact?.channel || CHANNEL.ZALO })
+                  handleAvatarError({ ownerId: activeAccountId, contactId, channel: contact?.channel || CHANNEL.ZALO })
                     .then(newUrl => {
                       if (newUrl) {
-                        updateContact(activeAccountId!, { contact_id: msg.sender_id, avatar_url: newUrl });
+                        updateContact(activeAccountId!, { contact_id: contactId, avatar_url: newUrl });
                         setFailedMsgAvatars(prev => { const n = new Set(prev); n.delete(msg.sender_id); return n; });
                       }
                     }).catch(() => {});

@@ -4,6 +4,7 @@ import { INTEGRATION_TEMPLATES } from './integrationTemplates';
 import { TELEGRAM_BOT_TEMPLATES } from './telegramBotTemplates';
 import { WHATSAPP_TEMPLATES } from './whatsappTemplates';
 import { INSTAGRAM_TEMPLATES } from './instagramTemplates';
+import { FACEBOOK_PAGE_TEMPLATES } from './facebookPageTemplates';
 
 export const STORE_TEMPLATES: readonly WorkflowTemplate[] = [
   ...WORKFLOW_TEMPLATES,
@@ -11,4 +12,5 @@ export const STORE_TEMPLATES: readonly WorkflowTemplate[] = [
   ...TELEGRAM_BOT_TEMPLATES,
   ...WHATSAPP_TEMPLATES,
   ...INSTAGRAM_TEMPLATES,
+  ...FACEBOOK_PAGE_TEMPLATES,
 ];

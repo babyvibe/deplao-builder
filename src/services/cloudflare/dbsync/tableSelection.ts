@@ -26,8 +26,9 @@ export const EXCLUDED_TABLES: ReadonlySet<string> = new Set([
     'sticker_packs',
     'keyword_stickers',
     'recent_stickers',
-    // Instagram sync cursors of this machine (initial sync / mailbox time): per machine, no point in sending every change.
+    // Instagram / Facebook Page sync cursors of this machine (initial sync / mailbox time): per machine, no point in sending every change.
     'ig_sync_state',
+    'fbp_sync_state',
 ]);
 
 export type TableExclusionReason = 'internal' | 'module' | 'fts' | 'fb_scan' | 'listed' | 'virtual' | 'view';
@@ -181,7 +182,7 @@ export interface ScopedTablePolicy {
 }
 
 /** Bump when SCOPED_TABLES changes → machines using a scoped sync take a new base snapshot under the new rules. */
-export const SCOPE_POLICY_VERSION = 2;
+export const SCOPE_POLICY_VERSION = 3;
 
 const own = (table: string, time?: string): ScopedTablePolicy => ({ table, account: { kind: 'account', column: 'owner_zalo_id' }, time });
 const byAccount = (table: string, column: string, time?: string): ScopedTablePolicy => ({ table, account: { kind: 'account', column }, time });
@@ -239,6 +240,10 @@ export const SCOPED_TABLES: ReadonlyArray<ScopedTablePolicy> = [
     own('ig_threads'),
     own('ig_people'),
     own('ig_sync_state'),
+    // ── Facebook Page side tables: the Messenger account behind a Page (its id, never its session), the place this machine reached, the state per chat ──
+    byAccount('fbp_accounts', 'account_id'),
+    byAccount('fbp_sync_state', 'account_id'),
+    own('fbp_threads'), own('fbp_posts'), own('fbp_comments'), own('fbp_people'),
     own('zalo_plain_id_map'),
     // ── Theo zalo_id ──
     byAccount('accounts', 'zalo_id'),

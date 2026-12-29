@@ -16,6 +16,7 @@
 import ipc, { buildZaloAuth } from '@/lib/ipc';
 import { waIpc } from '@/lib/whatsapp/waIpc';
 import { igIpc } from '@/lib/instagram/igIpc';
+import { fbpIpc } from '@/lib/facebookPage/fbpIpc';
 import DataAccessor from '@/lib/data/DataAccessor';
 import { isTelegramForumGeneral } from '@/lib/channels/channelHelper';
 import { MOBILE_BREAKPOINT } from '@/hooks/layout/useIsMobile';
@@ -54,6 +55,8 @@ export interface LiveReadEnv {
   whatsappRead?(ref: ReadThreadRef): Promise<IpcResult>;
   /** Instagram: "seen" for the whole chat (ig:markRead). */
   instagramRead?(ref: ReadThreadRef): Promise<IpcResult>;
+  /** Facebook Page: the customer sees "seen by the Page" (fbp:markRead). */
+  facebookPageRead?(ref: ReadThreadRef): Promise<IpcResult>;
   /** Cài đặt → Hội thoại → Ẩn "Đã xem": nothing is reported (and nothing remembered, so turning it off reports again). */
   seenHidden?(): boolean;
 }
@@ -150,6 +153,9 @@ export function createLiveReadSync(env: LiveReadEnv) {
       } else if (channel === 'instagram') {
         if (!env.instagramRead) return;
         result = await env.instagramRead(ref);
+      } else if (channel === 'facebook_page') {
+        if (!env.facebookPageRead) return;
+        result = await env.facebookPageRead(ref);
       } else {
         return; // no read API wired for this channel yet (never fall back to Facebook)
       }
@@ -348,6 +354,9 @@ const browserEnv: LiveReadEnv = {
   },
   instagramRead(ref) {
     return igIpc.markRead({ accountId: ref.accountId, threadId: ref.threadId }) as Promise<IpcResult>;
+  },
+  facebookPageRead(ref) {
+    return fbpIpc.markRead({ accountId: ref.accountId, threadId: ref.threadId }) as Promise<IpcResult>;
   },
   seenHidden: () => useChatDisplayStore.getState().hideSeen,
 };

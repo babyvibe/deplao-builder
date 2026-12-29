@@ -8,6 +8,8 @@ import { ensureMediaLocal } from '@/lib/media/employeeMediaSync';
 import { Spinner } from '@/components/common/PageLoading';
 import { copyImageToClipboard } from '@/lib/chat/media/copyImage';
 import { galleryInsertShift, galleryItemKey } from '@/lib/chat/media/mediaGallery';
+import { downloadFbpFile } from '@/lib/facebookPage/fbpFiles';
+import { isFbpAccountId } from '../../../../shared/facebookPage/ids';
 import { tr, appLocale } from '../../../../shared/i18n';
 import { rem, scalePx } from '@/lib/app/uiScale';
 
@@ -20,6 +22,7 @@ export interface MediaViewerImage {
   localPath?: string;    // absolute local file path (for show-in-folder)
   defaultName?: string;
   msgId?: string;        // message ID for repair
+  fileIndex?: number;    // file of the message, when one message holds several photos (Facebook Page)
   threadId?: string;     // thread ID for event emission
   timestamp?: number;    // message time - gallery is shown oldest → newest (like Zalo)
 }
@@ -590,17 +593,23 @@ export default function MediaViewer({
                     setUseFallback(true);
                     return;
                   }
-                  // Attempt auto-repair if we have a local path (corrupted local file)
+                  // Attempt auto-repair if we have a local path (corrupted local file). Facebook Page: a link that ran out, the main
+                  // process asks Facebook for a new one
                   const key = img ? galleryItemKey(img) : '';
-                  if (img?.localPath && img?.src && zaloId && img?.msgId && !repairAttemptedRef.current.has(key)) {
+                  const onPage = isFbpAccountId(zaloId);
+                  if ((img?.localPath || onPage) && img?.src && zaloId && img?.msgId && !repairAttemptedRef.current.has(key)) {
                     repairAttemptedRef.current.add(key);
-                    ipc.file?.repairImage({
-                      zaloId,
-                      msgId: img.msgId,
-                      threadId: img.threadId,
-                      localPath: img.localPath,
-                      remoteUrl: img.src,
-                    }).then((res) => {
+                    const repair: Promise<{ success: boolean; newLocalPath?: string }> | undefined = onPage
+                      ? downloadFbpFile({ owner_zalo_id: zaloId, thread_id: img.threadId, msg_id: img.msgId }, img.fileIndex || 0)
+                        .then((got) => ('path' in got ? { success: true, newLocalPath: got.path } : { success: false }))
+                      : ipc.file?.repairImage({
+                        zaloId,
+                        msgId: img.msgId,
+                        threadId: img.threadId,
+                        localPath: img.localPath,
+                        remoteUrl: img.src,
+                      });
+                    repair?.then((res) => {
                       const stillShown = currentItemKeyRef.current === key;
                       if (res?.success && res.newLocalPath) {
                         // Same path re-downloaded → bust the cached broken response (the protocol ignores the query)

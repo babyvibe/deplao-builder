@@ -20,6 +20,8 @@ export const EVENT_TYPES: EventTypeInfo[] = [
     { type: 'message.deleted', description: tr('Tin bị xoá. data: msg_ids, thread_id.') },
     { type: 'message.reaction', description: tr('Có reaction trên tin. data: msg_id, thread_id, user_id, emoji.') },
     { type: 'message.seen', description: tr('Khách đã xem tin. data: thread_id, msg_id, user_ids.') },
+    { type: 'comment.received', description: tr('Bình luận mới dưới bài viết của Facebook Page. data.message có dạng như tin nhắn, data.post là bài viết: id, text, picture, link.') },
+    { type: 'comment.sent', description: tr('Bình luận do Page viết (từ app, trên Facebook, API, workflow). data như comment.received.') },
     { type: 'conversation.typing', description: tr('Đang gõ (chỉ Socket.IO/SSE, không lưu, không webhook).'), ephemeral: true },
     { type: 'conversation.label.assigned', description: tr('Gán nhãn cho hội thoại. data: thread_id, label_id.') },
     { type: 'conversation.label.removed', description: tr('Gỡ nhãn khỏi hội thoại. data: thread_id, label_id.') },

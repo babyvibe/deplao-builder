@@ -127,7 +127,7 @@ export function ChatWindowModals(props: ChatWindowModalsProps) {
           onDeleteFromDb={handleDeleteFromDb}
           onReact={handleReact}
           onCancelReact={handleCancelReaction}
-          reactionChoices={getReactionChoices(contextMenu.msg?.channel, telegramReactions.reactions)}
+          reactionChoices={getReactionChoices(contextMenu.msg?.channel, telegramReactions.reactions, contextMenu.msg?.thread_id)}
           myReaction={(() => {
             if (!activeAccountId || !contextMenu.msg) return null;
             const full = parseReactionsFull(contextMenu.msg.reactions, contextMenu.msg.channel);

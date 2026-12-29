@@ -6,51 +6,46 @@
  * All channels (Zalo, Telegram, Facebook): sent through quickChatSend + MessageQueue, like the chat frame compose box; the conversation's messages
  * are read from the shared memory, so new messages show right away in the popup. Before, it only called ipc.zalo: other channels' accounts failed
  * silently and the popup never showed the reply.
+ * A kit Dialog: it lies above what it was opened from (a profile, the posts of a Page) and gives the focus back when it closes; the composer of
+ * the chat frame takes no pasted picture meanwhile.
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore, QuickChatTarget } from '@/store/app/appStore';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { getMessageCacheKey, useChatStore, MessageItem } from '@/store/chat/chatStore';
+import { useFbpPostStore } from '@/store/facebookPage/fbpPostStore';
 import ipc, { buildZaloAuth } from '@/lib/ipc';
 import { CloseIcon, ImageIcon, MessageCircleIcon, SmileIcon, ThumbsUpIcon, VideoIcon } from '@/components/common/icons';
 import DataAccessor from '@/lib/data/DataAccessor';;
 import { liveReadSync } from '@/lib/chat/read/liveReadSync';
 import { matchQuickMessages } from '@/lib/chat/composer/composerLists';
-import { messageQueue, generateTempId, type SendResult } from '@/lib/chat/send/MessageQueue';
+import type { SendResult } from '@/lib/chat/send/MessageQueue';
 import { openConversation } from '@/lib/chat/conversations/openConversation';
 import {
-  fetchQuickChatHistory, recipientLookupKind, sendQuickFile, sendQuickImages, sendQuickText, sendQuickVideo, type QuickSendTarget,
+  loadQuickChatMessages, queueQuickChatMessage, recipientLookupKind, sendProblem, sendQuickFile, sendQuickImages, sendQuickText, sendQuickVideo,
+  type QuickSendTarget,
 } from '@/lib/chat/send/quickChatSend';
 import { queueBadgeRefresh } from '@/lib/notifications/badgeUtils';
 import { getCapability, getChannelLabel } from '../../../../configs/channels/channelConfig';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import { fetchQuickMessages, QuickMessage, LocalMediaFile } from '../composer/QuickMessageManager';
 import { formatPhone } from '@/lib/contacts/phoneUtils';
-import ChatHistoryList from '../messages/ChatHistoryList';
-import SharedMessageContent from '../messages/SharedMessageContent';
+import MediaGalleryViewer, { type MediaGalleryViewerHandle } from '../media/MediaGalleryViewer';
+import { imageEntryOf } from '../window/hooks/useMediaViewers';
+import { QuickChatMessages } from './QuickChatMessages';
 import { EMOJI_CATEGORIES, QUICK_EMOJIS } from '@/lib/chat/messages/emojiUtils';
 import { CHANNEL, isInstagram, isWhatsApp, isZalo } from '@/lib/channels/channelHelper';
 import { isWaFailure, waIpc } from '@/lib/whatsapp/waIpc';
 import { igIpc } from '@/lib/instagram/igIpc';
 import { looksLikeWaPhone, normalizeWaDialInput } from '../../../../services/whatsapp/contacts/waPhoneInput';
 import { waConversationId } from '../../../../shared/whatsapp/jid';
+import { isCommentChat } from '../../../../shared/chat/commentChat';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
-import { tr, appLocale } from '../../../../shared/i18n';
+import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
-import { Input } from '@/components/ui';
-import { useOverlayMotion } from '@/components/ui/dialog';
+import { Dialog, DialogClose, Input } from '@/components/ui';
 import AccountSelect from '@/components/common/accounts/AccountSelect';
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
-function fmtTime(ts: number): string {
-  if (!ts) return '';
-  const d = new Date(ts);
-  const diff = Math.floor((Date.now() - d.getTime()) / 86400000);
-  if (diff === 0) return d.toLocaleTimeString(appLocale(), { hour: '2-digit', minute: '2-digit' });
-  if (diff === 1) return tr('Hôm qua');
-  if (diff < 7) return d.toLocaleDateString(appLocale(), { weekday: 'short' });
-  return d.toLocaleDateString(appLocale(), { day: '2-digit', month: '2-digit' });
-}
+import { resolveMovedThread } from '@/lib/chat/conversations/movedThreadIds';
 
 // ── Use the shared MessageBubble instead of duplicating code ────────────────────────
 // Now uses the MessageBubble component from MessageBubbles.tsx
@@ -185,6 +180,7 @@ function RecipientRow({ zaloId, channel, contacts, accounts, onSelect }: {
     const q = query.trim().toLowerCase();
     if (!q) return EMPTY_RESULTS;
     return contacts.filter(c => {
+      if (isCommentChat(c)) return false; // writing there would be public; the person is found by their chat
       const n = (c.alias||c.display_name||'').toLowerCase();
       const p = (c.phone||'').toLowerCase();
       return n.includes(q) || p.includes(q) || c.contact_id.includes(q);
@@ -274,7 +270,7 @@ function RecipientRow({ zaloId, channel, contacts, accounts, onSelect }: {
     <div className="relative border-b border-border bg-card flex-shrink-0">
       <div className="flex items-center gap-2 px-3 py-2.5">
         <span className="text-xs text-muted-foreground font-semibold flex-shrink-0">{tr('Đến:')}</span>
-        <Input ref={inputRef} controlSize="sm" value={query} onChange={e => setQuery(e.target.value)}
+        <Input ref={inputRef} data-autofocus controlSize="sm" value={query} onChange={e => setQuery(e.target.value)}
           placeholder={isZalo(channel) ? tr('Nhập tên, số điện thoại, UID…') : channel === CHANNEL.TELEGRAM_USER ? tr('Nhập tên, @username, ID…') : isWhatsApp(channel) ? tr('Nhập tên hoặc số điện thoại…') : isInstagram(channel) ? tr('Nhập tên hoặc tên người dùng…') : tr('Nhập tên, ID…')}
           wrapperClassName="flex-1 min-w-0" />
         {searching && <div className="w-3 h-3 border-2 border-blue-400 border-t-transparent rounded-full animate-spin flex-shrink-0"/>}
@@ -286,13 +282,13 @@ function RecipientRow({ zaloId, channel, contacts, accounts, onSelect }: {
         <div className="absolute top-full left-0 right-0 bg-card border-x border-b border-input rounded-b-xl shadow-2xl z-[200] max-h-52 overflow-y-auto">
           {all.map(c => (
             <button key={c.contact_id} onClick={() => { onSelect(c); setQuery(''); }}
-              className="w-full flex items-center gap-2.5 px-3 py-2 hover:bg-muted text-left transition-colors">
+              className="pv-reveal w-full flex items-center gap-2.5 px-3 py-2 hover:bg-muted text-left transition-colors">
               {c.avatar_url
-                ? <img src={toLocalMediaUrl(c.avatar_url)} alt="" className="w-8 h-8 rounded-full object-cover flex-shrink-0"/>
-                : <PeerInitials id={c.contact_id} name={c.alias || c.display_name} className="w-8 h-8 text-xs" />}
+                ? <img src={toLocalMediaUrl(c.avatar_url)} alt="" className="pv-avatar w-8 h-8 rounded-full object-cover flex-shrink-0"/>
+                : <PeerInitials id={c.contact_id} name={c.alias || c.display_name} className="pv-avatar w-8 h-8 text-xs" />}
               <div className="flex-1 min-w-0">
-                <p className="text-sm text-foreground truncate">{c.alias||c.display_name||c.contact_id}</p>
-                <p className="text-11 text-muted-foreground truncate">{c.contact_type==='group'?tr('Nhóm'):(c.phone||c.contact_id)}</p>
+                <p className="pv-name text-sm text-foreground truncate">{c.alias||c.display_name||c.contact_id}</p>
+                <p className="pv-name text-11 text-muted-foreground truncate">{c.contact_type==='group'?tr('Nhóm'):(c.phone||c.contact_id)}</p>
               </div>
             </button>
           ))}
@@ -310,8 +306,6 @@ const QUICK_CHAT_PAGE = 40;
 const QUICK_CHAT_SHOWN = 80;
 
 export default function QuickChatModal() {
-  // Enter / exit motion for the overlay (called before the early return below)
-  const overlayMotionRef = useOverlayMotion('dialog');
   // Partial selectors: the popup is always mounted inside App, so it does not re-render on every store change
   const quickChatOpen = useAppStore((s) => s.quickChatOpen);
   const quickChatTarget = useAppStore((s) => s.quickChatTarget);
@@ -319,20 +313,31 @@ export default function QuickChatModal() {
   const closeQuickChat = useAppStore((s) => s.closeQuickChat);
   const accounts = useAccountStore((s) => s.accounts);
   const activeAccountId = useAccountStore((s) => s.activeAccountId);
-  const addMessage = useChatStore((s) => s.addMessage);
-  const markReplied = useChatStore((s) => s.markReplied);
 
+  // Both from the first drawing on: the row "Đến:" must not flash by, and the dialog puts the cursor into the message box
   // ── Resolved zaloId (selected account) ──────────────────────────────────
-  const [selectedZaloId, setSelectedZaloId] = useState<string | null>(null);
+  const [selectedZaloId, setSelectedZaloId] = useState<string | null>(quickChatZaloId || activeAccountId);
 
   // ── Target contact ───────────────────────────────────────────────────────
-  const [target, setTarget] = useState<QuickChatTarget | null>(null);
+  const [pickedTarget, setTarget] = useState<QuickChatTarget | null>(quickChatTarget);
+  // The conversation can move to a new id while the window is open (WhatsApp phone → LID merge): the same recipient,
+  // so the typed text and pictures stay and nothing is loaded or marked read again
+  const shownThread = useAppStore((s) => s.quickChatThread);
+  const target = useMemo(() => {
+    if (!pickedTarget || !selectedZaloId) return pickedTarget;
+    const userId = resolveMovedThread(selectedZaloId, pickedTarget.userId);
+    return userId === pickedTarget.userId ? pickedTarget : { ...pickedTarget, userId };
+  }, [pickedTarget, selectedZaloId, shownThread]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Messages: the conversation's shared memory → new incoming messages, pending messages, and real messages replacing temp ones all show as in the chat frame ──
   const threadKey = target && selectedZaloId ? getMessageCacheKey(selectedZaloId, target.userId) : '';
   const threadMsgs: MessageItem[] = useChatStore((s) => (threadKey ? s.messages[threadKey] : undefined)) ?? EMPTY_LIST;
-  const localMsgs = threadMsgs.length > QUICK_CHAT_SHOWN ? threadMsgs.slice(-QUICK_CHAT_SHOWN) : threadMsgs;
-  const [msgsLoading, setMsgsLoading] = useState(false);
+  const localMsgs = useMemo(() => (threadMsgs.length > QUICK_CHAT_SHOWN ? threadMsgs.slice(-QUICK_CHAT_SHOWN) : threadMsgs), [threadMsgs]);
+  const newestId = localMsgs[localMsgs.length - 1]?.msg_id;
+  const troubles = useMemo(() => localMsgs.filter((msg) => sendProblem(msg)).length, [localMsgs]);
+  const [pageLoading, setMsgsLoading] = useState(false);
+  const readingMoved = useChatStore((s) => !!threadKey && s.readingMovedThread === threadKey);
+  const msgsLoading = pageLoading || (readingMoved && localMsgs.length === 0);
   const allContacts: any[] = useChatStore((s) => (selectedZaloId ? s.contacts[selectedZaloId] : undefined)) ?? EMPTY_LIST;
   const channel = String(accounts.find(a => a.zalo_id === selectedZaloId)?.channel || CHANNEL.ZALO);
 
@@ -352,6 +357,12 @@ export default function QuickChatModal() {
   const isComposingRef = useRef(false);
   const justSentRef = useRef(false);
 
+  // ── Picture viewer ───────────────────────────────────────────────────────
+  const galleryRef = useRef<MediaGalleryViewerHandle>(null);
+  const shownRef = useRef(localMsgs);
+  shownRef.current = localMsgs;
+  const openPicture = useCallback((url: string) => galleryRef.current?.openFromMessages(shownRef.current, url), []);
+
   // ── Init when modal opens ────────────────────────────────────────────────
   useEffect(() => {
     if (!quickChatOpen) return;
@@ -363,6 +374,7 @@ export default function QuickChatModal() {
     // Resolve target
     setTarget(quickChatTarget ?? null);
     setText(''); setClipImgs([]); setPendingQMMedia(null); setShowEmoji(false); setShowQM(false);
+    if (editorRef.current) editorRef.current.innerHTML = '';
     if (quickChatTarget && zid) loadMessages(zid, quickChatTarget.userId, quickChatTarget.threadType);
     // Reopening with a different recipient (the profile's "Nhắn tin" (Message) button while the popup is open) also reinitializes
   }, [quickChatOpen, quickChatTarget, quickChatZaloId]);
@@ -370,17 +382,9 @@ export default function QuickChatModal() {
   // ── Load messages for selected thread ───────────────────────────────────
   const loadMessages = useCallback(async (zaloId: string, threadId: string, threadType: number) => {
     const accountChannel = String(useAccountStore.getState().accounts.find(a => a.zalo_id === zaloId)?.channel || CHANNEL.ZALO);
-    const key = getMessageCacheKey(zaloId, threadId);
     setMsgsLoading(true);
     try {
-      const res: any = await DataAccessor.getMessages({ zaloId, threadId, limit: QUICK_CHAT_PAGE, offset: 0 });
-      let rows: any[] = res?.messages || res?.items || [];
-      // Nothing on this machine yet (opened from a profile, or searched by @username): history from Telegram / Facebook, as in the chat frame
-      if (!rows.length && !(useChatStore.getState().messages[key] || []).length) {
-        rows = await fetchQuickChatHistory(zaloId, threadId, accountChannel, QUICK_CHAT_PAGE);
-      }
-      // Merged into memory, not replaced: the chat frame may have this conversation open with more messages
-      if (rows.length) useChatStore.getState().prependMessages(zaloId, threadId, [...rows].reverse());
+      const rows = await loadQuickChatMessages(zaloId, threadId, accountChannel, QUICK_CHAT_PAGE);
       // Opening a conversation = read, as when clicked in the list (Zalo "seen", Telegram / Facebook marked as read)
       useChatStore.getState().clearUnread(zaloId, threadId);
       DataAccessor.markAsRead({ zaloId, contactId: threadId }).catch(() => {});
@@ -400,8 +404,8 @@ export default function QuickChatModal() {
   }, [quickChatOpen, target, selectedZaloId]);
   useEffect(() => () => useAppStore.getState().setQuickChatThread(null), []);
 
-  // ── Scroll to bottom when messages change ────────────────────────────────
-  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'instant' }); }, [localMsgs.length]);
+  // ── Scroll to bottom when messages change, or one gets the line that says why it did not go out ──────────
+  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'instant' }); }, [localMsgs.length, newestId, troubles]);
 
   // ── Auto-focus editor when target is set ─────────────────────────────────
   useEffect(() => {
@@ -438,13 +442,14 @@ export default function QuickChatModal() {
     return () => document.removeEventListener('mousedown', h);
   }, [showEmoji]);
 
-  // ── ESC ───────────────────────────────────────────────────────────────────
-  useEffect(() => {
-    if (!quickChatOpen) return;
-    const h = (e: KeyboardEvent) => { if (e.key === 'Escape') closeQuickChat(); };
-    document.addEventListener('keydown', h);
-    return () => document.removeEventListener('keydown', h);
-  }, [quickChatOpen, closeQuickChat]);
+  // ── ESC: the panel over the messages closes first, then the dialog ────────
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key !== 'Escape' || !(showEmoji || showQM)) return;
+    e.stopPropagation();
+    setShowEmoji(false);
+    setShowQM(false);
+    editorRef.current?.focus();
+  };
 
   const getPlainText = (el: HTMLElement): string => {
     let r = '';
@@ -490,31 +495,9 @@ export default function QuickChatModal() {
     };
   };
 
-  /**
-   * As in the chat frame compose box: the temp message `temp_…` shows right away (also in the chat frame), MessageQueue sends + retries, reports an error
-   * on the bubble, and the real message replaces the temp one when it comes back. Before, the temp message `qc_…` was never replaced → shown twice.
-   */
-  const enqueueSend = (sendTo: QuickSendTarget, temp: Partial<MessageItem>, send: () => Promise<SendResult>, imageCount = 0) => {
-    const tempId = generateTempId();
-    addMessage(sendTo.accountId, sendTo.threadId, {
-      msg_id: tempId, temp_id: tempId, owner_zalo_id: sendTo.accountId, thread_id: sendTo.threadId,
-      thread_type: sendTo.threadType, sender_id: sendTo.accountId, content: '', msg_type: 'text',
-      timestamp: Date.now(), is_sent: 1, status: 'sending', send_status: 'pending', channel: sendTo.channel as any,
-      ...temp,
-    } as MessageItem);
-    messageQueue.enqueue({
-      tempId, zaloId: sendTo.accountId, threadId: sendTo.threadId, threadType: sendTo.threadType,
-      channel: sendTo.channel as any, sendFn: send,
-      onSuccess: () => {
-        markReplied(sendTo.accountId, sendTo.threadId);
-        // Image: keep the temp image until the real image comes back
-        if (imageCount > 0) {
-          messageQueue.registerImageBatch(tempId, sendTo.accountId, sendTo.threadId, imageCount,
-            () => useChatStore.getState().removeMessage(sendTo.accountId, sendTo.threadId, tempId));
-        }
-      },
-    });
-  };
+  const enqueueSend = (sendTo: QuickSendTarget, temp: Partial<MessageItem>, send: () => Promise<SendResult>, imageCount = 0) => queueQuickChatMessage({
+    to: sendTo, name: target?.displayName || sendTo.threadId, shown: temp, send, photos: imageCount,
+  });
 
   const enqueueImages = (sendTo: QuickSendTarget, paths: string[]) => {
     if (!paths.length) return;
@@ -588,12 +571,13 @@ export default function QuickChatModal() {
       info: { display_name: target.displayName || undefined, avatar_url: target.avatarUrl || undefined },
     };
     closeQuickChat();
+    // The posts of a Page this window was opened over: also when the conversation is the one below them
+    useFbpPostStore.getState().closePosts();
     openConversation(request);
   };
 
   if (!quickChatOpen) return null;
 
-  const selfId = selectedZaloId;
   /** Changing the sending account: on the same channel the recipient is kept (sent from another account); on a different channel the recipient id is meaningless. */
   const switchAccount = (id: string) => {
     const nextChannel = String(accounts.find(a => a.zalo_id === id)?.channel || CHANNEL.ZALO);
@@ -603,26 +587,15 @@ export default function QuickChatModal() {
     void loadMessages(id, target.userId, target.threadType);
   };
 
-  const getSenderName = (sid: string) => {
-    if (sid === selfId) return '';
-    const c = allContacts.find(x => x.contact_id === sid);
-    if (c) return c.alias||c.display_name||sid;
-    if (target?.threadType === 1 && selectedZaloId) {
-      const g = useAppStore.getState().groupInfoCache?.[selectedZaloId]?.[target.userId];
-      const m = g?.members?.find((x: any) => x.userId === sid);
-      if (m) return m.displayName||sid;
-    }
-    return sid;
-  };
-
   return (
-    <div ref={overlayMotionRef} className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
-      onClick={closeQuickChat}>
-      <div
-        data-overlay-panel
-        className="bg-popover border border-border rounded-2xl shadow-2xl flex flex-col overflow-visible"
-        style={{ width: '38.75rem', height: '42.5rem', maxWidth: '95vw', maxHeight: '92vh' }}
-        onClick={e => e.stopPropagation()}
+    <>
+      <Dialog
+        open
+        onOpenChange={(open) => { if (!open) closeQuickChat(); }}
+        dirty={!!text.trim() || clipImgs.length > 0 || !!pendingQMMedia}
+        aria-label={tr('Nhắn tin nhanh')}
+        className="h-[42.5rem] max-w-[38.75rem]"
+        onKeyDown={handleKeyDown}
       >
         {/* ── Header ──────────────────────────────────────────────────── */}
         <div className="flex items-center gap-2 px-3 py-2.5 border-b border-border flex-shrink-0 rounded-t-2xl bg-card">
@@ -638,13 +611,13 @@ export default function QuickChatModal() {
             {target ? (
               <>
                 {target.avatarUrl
-                  ? <img src={toLocalMediaUrl(target.avatarUrl)} alt="" className="w-7 h-7 rounded-full object-cover flex-shrink-0"/>
-                  : <PeerInitials id={target.userId} name={target.displayName} className="w-7 h-7 text-10" />}
+                  ? <img src={toLocalMediaUrl(target.avatarUrl)} alt="" className="pv-avatar w-7 h-7 rounded-full object-cover flex-shrink-0"/>
+                  : <PeerInitials id={target.userId} name={target.displayName} className="pv-avatar w-7 h-7 text-10" />}
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold text-foreground truncate leading-tight">{target.displayName}</p>
+                  <p className="pv-name text-sm font-semibold text-foreground truncate leading-tight">{target.displayName}</p>
                   {(() => {
                     const phone = target.phone || allContacts.find(c => c.contact_id === target.userId)?.phone || '';
-                    return phone ? <p className="text-11 text-muted-foreground leading-none truncate mt-0.5">{formatPhone(phone)}</p> : null;
+                    return phone ? <p className="pv-name text-11 text-muted-foreground leading-none truncate mt-0.5">{formatPhone(phone)}</p> : null;
                   })()}
                 </div>
                 <button onClick={() => setTarget(null)}
@@ -672,13 +645,7 @@ export default function QuickChatModal() {
           )}
 
           {/* Close */}
-          <button onClick={closeQuickChat}
-            className="flex-shrink-0 w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors press-sm"
-            title={tr('Đóng (Esc)')}>
-            <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-            </svg>
-          </button>
+          <DialogClose title={tr('Đóng (Esc)')} className="size-7 rounded-lg" />
         </div>
 
         {/* ── Recipient row (no target) ──────────────────────────────── */}
@@ -708,28 +675,13 @@ export default function QuickChatModal() {
             <div className="flex flex-col items-center justify-center h-full text-muted-foreground">
               <MessageCircleIcon className="w-8 h-8 mb-2 opacity-40" />
               <p className="text-sm">{tr('Chưa có tin nhắn')}</p>
-              <p className="text-xs mt-1 text-muted-foreground">{trx('Gửi tin nhắn đầu tiên cho {{displayName}}', { displayName: target.displayName })}</p>
+              <p className="text-xs mt-1 text-muted-foreground">{trx('Gửi tin nhắn đầu tiên cho {{displayName}}', { displayName: <span className="pv-name">{target.displayName}</span> })}</p>
             </div>
           )}
 
-          <ChatHistoryList
-            items={localMsgs}
-            bottomRef={bottomRef}
-            renderItem={(msg, idx) => {
-              // Facebook: the account id in the app differs from the sender id → use is_sent
-              const isSelf = msg.is_sent === 1 || msg.sender_id === selfId;
-              const showTime = idx === 0 || (msg.timestamp - localMsgs[idx - 1].timestamp > 5 * 60 * 1000);
-              return (
-                <div key={msg.msg_id}>
-                  {showTime && <div className="text-center text-11 text-muted-foreground py-1">{fmtTime(msg.timestamp)}</div>}
-                  <SharedMessageContent
-                    msg={msg}
-                    isSelf={isSelf}
-                    senderName={!isSelf && target?.threadType === 1 ? getSenderName(msg.sender_id) : undefined}
-                  />
-                </div>
-              );
-            }}
+          <QuickChatMessages
+            accountId={selectedZaloId || ''} channel={channel} threadId={target?.userId || ''} isGroup={target?.threadType === 1}
+            name={target?.displayName || ''} messages={localMsgs} onView={openPicture} bottomRef={bottomRef}
           />
         </div>
 
@@ -864,6 +816,7 @@ export default function QuickChatModal() {
             {/* Editor */}
             <div className="flex-1 relative min-w-0">
               <div ref={editorRef}
+                data-autofocus={target ? '' : undefined}
                 contentEditable={!!target}
                 suppressContentEditableWarning
                 onInput={e => { if (!justSentRef.current) setText(getPlainText(e.currentTarget).replace(/\u200B/g,'')); }}
@@ -906,7 +859,8 @@ export default function QuickChatModal() {
             {tr('Shift+Enter xuống dòng · Ctrl + Shift + N mở tính năng nhanh')}
           </div>
         </div>
-      </div>
-    </div>
+      </Dialog>
+      <MediaGalleryViewer ref={galleryRef} accountId={selectedZaloId} threadId={target?.userId} buildEntry={imageEntryOf} onTop />
+    </>
   );
 }

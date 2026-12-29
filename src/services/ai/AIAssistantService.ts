@@ -107,6 +107,9 @@ function openaiMessagesToGemini(messages: ChatMessage[]): any[] {
 
 // ─── Fallback ─────────────────────────────────────────────────────────────────
 
+/** Usage log rows returned at most by one call. */
+const USAGE_LOGS_MAX = 1_000;
+
 /** Errors without an HTTP answer (timeout, connection refused / reset, DNS) after which another provider may still answer. */
 const NETWORK_ERROR_CODES = new Set([
   'ECONNABORTED', 'ETIMEDOUT', 'ESOCKETTIMEDOUT', 'ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'EAI_AGAIN',
@@ -618,24 +621,25 @@ VÍ DỤ ĐẦU RA ĐÚNG:
   }
 
   /**
-   * Get usage logs with optional filters
+   * Get usage logs with optional filters (each row holds the whole question and answer: at most USAGE_LOGS_MAX at once,
+   * read in the read worker)
    */
-  public getUsageLogs(opts?: { assistantId?: string; dateFrom?: number; dateTo?: number; limit?: number }): any[] {
+  public async getUsageLogs(opts?: { assistantId?: string; dateFrom?: number; dateTo?: number; limit?: number }): Promise<any[]> {
     const db = DatabaseService.getInstance();
     let sql = 'SELECT * FROM ai_usage_logs WHERE 1=1';
     const params: any[] = [];
     if (opts?.assistantId) { sql += ' AND assistant_id = ?'; params.push(opts.assistantId); }
     if (opts?.dateFrom) { sql += ' AND created_at >= ?'; params.push(opts.dateFrom); }
     if (opts?.dateTo) { sql += ' AND created_at <= ?'; params.push(opts.dateTo); }
-    sql += ' ORDER BY created_at DESC';
-    if (opts?.limit) { sql += ' LIMIT ?'; params.push(opts.limit); }
-    return db.query(sql, params);
+    sql += ' ORDER BY created_at DESC LIMIT ?';
+    params.push(Math.min(Math.max(1, Math.floor(Number(opts?.limit)) || USAGE_LOGS_MAX), USAGE_LOGS_MAX));
+    return db.queryAsync(sql, params, 'heavy');
   }
 
   /**
    * Get aggregated usage stats grouped by day
    */
-  public getUsageStats(opts?: { assistantId?: string; days?: number }): any[] {
+  public async getUsageStats(opts?: { assistantId?: string; days?: number }): Promise<any[]> {
     const db = DatabaseService.getInstance();
     const daysBack = opts?.days || 30;
     const since = Date.now() - daysBack * 86400000;
@@ -656,7 +660,7 @@ VÍ DỤ ĐẦU RA ĐÚNG:
     const params: any[] = [since];
     if (opts?.assistantId) { sql += ' AND assistant_id = ?'; params.push(opts.assistantId); }
     sql += ' GROUP BY day, assistant_id ORDER BY day DESC, request_count DESC';
-    return db.query(sql, params);
+    return db.queryAsync(sql, params, 'heavy');
   }
 
   // ─── Per-account assistant assignment ─────────────────────────────────

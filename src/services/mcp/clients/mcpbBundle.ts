@@ -86,7 +86,7 @@ export function buildMcpbManifest(appVersion: string, options: { icon: boolean }
         name: 'deplao',
         display_name: 'Deplao',
         version: mcpbVersion(appVersion),
-        description: 'Connects Claude to Deplao, the desktop app for Zalo, Messenger, Telegram, WhatsApp and Instagram chats. '
+        description: 'Connects Claude to Deplao, the desktop app for Zalo, Messenger, Facebook Page, Telegram, WhatsApp and Instagram chats. '
             + 'Deplao must be open on this computer; what Claude may do is set in Deplao.',
         author: { name: 'Deplao', url: HOMEPAGE },
         homepage: HOMEPAGE,

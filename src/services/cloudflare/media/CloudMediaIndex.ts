@@ -27,6 +27,8 @@ export interface MediaDb {
     run(sql: string, params?: unknown[]): number;
     all<T = any>(sql: string, params?: unknown[]): T[];
     get<T = any>(sql: string, params?: unknown[]): T | undefined;
+    /** all() away from the main thread, for whole tables. Rejects when it cannot read. */
+    allLater?<T = any>(sql: string, params?: unknown[]): Promise<T[]>;
     transaction<T>(fn: () => T): T;
 }
 

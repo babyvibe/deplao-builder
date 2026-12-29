@@ -69,6 +69,7 @@ function truncate(data: any): { data: any; truncated: boolean } {
 /** How long a message already published is not published again (internal events repeat it, see isRepeatedMessage). */
 const MESSAGE_REPEAT_MS = 10 * 60_000;
 const MESSAGE_REPEAT_KEEP = 5000;
+const ONCE_PER_MESSAGE = new Set(['message.received', 'message.sent', 'comment.received', 'comment.sent']);
 
 export class EventHub {
     private listeners = new Set<EventListener>();
@@ -161,7 +162,7 @@ export class EventHub {
      * message.received / message.sent again, which made bots answer twice: each message id is published once.
      */
     private isRepeatedMessage(partial: PartialEvent): boolean {
-        if (partial.type !== 'message.received' && partial.type !== 'message.sent') return false;
+        if (!ONCE_PER_MESSAGE.has(partial.type)) return false;
         const message = partial.data?.message;
         if (!message?.msg_id) return false;
         const key = `${partial.account_id || ''}:${message.thread_id || ''}:${message.msg_id}`;

@@ -125,7 +125,7 @@ class EventBroadcaster {
         this.withBossDb(fn);
     }
 
-    /** Like runOnBossDb, but returns the result of `fn` (fn must be synchronous). */
+    /** Like runOnBossDb, but returns the result of `fn` (a promise keeps the DB scope until it settles). */
     public static withBossDb<T>(fn: (db: DatabaseService) => T): T {
         const { bossDbPath } = this.resolveBossContext();
         const db = DatabaseService.getInstance();
@@ -547,7 +547,7 @@ class EventBroadcaster {
                             : String(rawContent || '');
 
                         if (pollId && threadId) {
-                            const updated = DatabaseService.getInstance().updatePollVoteMessage(
+                            const updated = await DatabaseService.getInstance().updatePollVoteMessage(
                                 zaloId, threadId, pollId, newContent, voterName, question, timestamp, isSent
                             );
                             if (updated) {
@@ -727,9 +727,10 @@ class EventBroadcaster {
             const rawMsgType = String(message.data?.msgType || '');
             const msgId = message.data?.msgId || '';
             // Zalo CDN can require the account's authenticated session even
-            // when the copied CDN URL remains valid in a browser tab.
-            const mediaAccount = DatabaseService.getInstance().getAccounts()
-                .find(account => account.zalo_id === zaloId);
+            // when the copied CDN URL remains valid in a browser tab. A text message has nothing to download.
+            const mediaAccount = contentRaw && typeof contentRaw === 'object'
+                ? DatabaseService.getInstance().getActiveAccount(zaloId)
+                : undefined;
             const mediaCookies = mediaAccount?.cookies;
             const mediaUserAgent = mediaAccount?.user_agent;
 

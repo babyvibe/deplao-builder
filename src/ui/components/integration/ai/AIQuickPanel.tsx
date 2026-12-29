@@ -9,6 +9,7 @@ import ipc from '@/lib/ipc';
 import { useChatStore } from '@/store/chat/chatStore';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { useAppStore } from '@/store/app/appStore';
+import { postForAi, prepareForAi } from '@/store/facebookPage/fbpPostStore';
 import { parseStructuredResponse } from '../../../../shared/ai/aiUtils';
 import { BotIcon, ClipboardListIcon, DiamondIcon, EditIcon, FileTextIcon, SparklesIcon, StarIcon, TargetIcon } from '@/components/common/icons';
 import { AIPlatformLogo } from './aiPlatformMeta';
@@ -163,7 +164,8 @@ export default function AIQuickPanel({ onClose }: { onClose: () => void }) {
         : (m.content?.msg || JSON.stringify(m.content));
       return `${m.is_sent ? 'Tôi' : 'Khách'}: ${content}`;
     }).join('\n');
-    return contextText || null;
+    const about = postForAi(activeAccountId, activeThreadId); // comments: the post they stand under
+    return contextText && about ? `${about}\n${contextText}` : contextText || null;
   }, [activeAccountId, activeThreadId, effectiveContextMsgCount]);
 
   const getZaloChatContext = useCallback((): string | null => {
@@ -202,6 +204,10 @@ export default function AIQuickPanel({ onClose }: { onClose: () => void }) {
 
       // Auto-inject the Zalo chat context if there is an active thread
       const msgsToSend: ChatMsg[] = [];
+      // postForAi reads what this loads. The callbacks still point at the chat the question was asked in.
+      if (aiAutoInjectZaloContext && activeAccountId && activeThreadId) {
+        await prepareForAi(activeAccountId, activeThreadId).catch(() => undefined);
+      }
       const zaloContext = getZaloChatContext();
       if (zaloContext) {
         msgsToSend.push(
@@ -234,7 +240,7 @@ export default function AIQuickPanel({ onClose }: { onClose: () => void }) {
     }
     setLoading(false);
     setTimeout(() => inputRef.current?.focus(), 100);
-  }, [input, activeId, loading, messages, getZaloChatContext, effectiveContextMsgCount, conversationId, activeAccountId, activeThreadId]);
+  }, [input, activeId, loading, messages, getZaloChatContext, effectiveContextMsgCount, conversationId, activeAccountId, activeThreadId, aiAutoInjectZaloContext]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -251,13 +257,13 @@ export default function AIQuickPanel({ onClose }: { onClose: () => void }) {
   /** Summarize the conversation: fetch recent messages and send them to the AI to summarize */
   const handleSummarize = useCallback(async () => {
     if (!activeId || loading) return;
-    const zaloContext = getRawZaloChatContext();
-    if (!zaloContext) return;
+    if (!getRawZaloChatContext()) return;
     setLoading(true);
-    const summaryPrompt = `Hãy tóm tắt cuộc hội thoại sau trong 3-5 dòng, nêu rõ: chủ đề chính, yêu cầu của khách, trạng thái hiện tại.\n\n${zaloContext}`;
     const userMsg: ChatMsg = { role: 'user', content: tr('Tóm tắt hội thoại') };
     setMessages(prev => [...prev, userMsg]);
     try {
+      if (activeAccountId && activeThreadId) await prepareForAi(activeAccountId, activeThreadId).catch(() => undefined);
+      const summaryPrompt = `Hãy tóm tắt cuộc hội thoại sau trong 3-5 dòng, nêu rõ: chủ đề chính, yêu cầu của khách, trạng thái hiện tại.\n\n${getRawZaloChatContext()}`;
       const res = await ipc.ai?.chat(activeId, [{ role: 'user', content: summaryPrompt }]);
       if (res?.success && res.result) {
         setMessages(prev => [...prev, { role: 'assistant', content: res.result! }]);
@@ -268,7 +274,7 @@ export default function AIQuickPanel({ onClose }: { onClose: () => void }) {
       setMessages(prev => [...prev, { role: 'assistant', content: `Error: ${e.message}` }]);
     }
     setLoading(false);
-  }, [activeId, loading, getRawZaloChatContext]);
+  }, [activeId, loading, getRawZaloChatContext, activeAccountId, activeThreadId]);
 
   const activeAssistant = assistants.find(a => a.id === activeId);
   const canUseZaloContext = !!(activeAccountId && activeThreadId);

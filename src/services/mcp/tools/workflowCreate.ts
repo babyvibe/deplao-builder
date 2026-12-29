@@ -68,7 +68,7 @@ const stepTypeItem = z.object({
 
 const listNodeTypesInput = z.object({
     channel: z.enum(API_CHANNELS)
-        .describe('Channel of the workflow, the channel of the accounts it runs on: zalo, facebook, telegram_user, telegram_bot, whatsapp or instagram'),
+        .describe('Channel of the workflow, the channel of the accounts it runs on: zalo, facebook, telegram_user, telegram_bot, whatsapp, instagram or facebook_page'),
     types: z.array(z.string().min(1).max(80)).min(1).max(MAX_DETAIL_TYPES).optional()
         .describe('Step types to explain in full: settings with their defaults, branches, the values a trigger provides, what a step returns. Omit to list the steps.'),
     search: z.string().min(1).max(100).optional().describe('Only steps with these words in the type, name or description (accents optional)'),

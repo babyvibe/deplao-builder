@@ -141,6 +141,7 @@ export function McpPanel() {
           tr('AI chỉ gửi được vào hội thoại đã có sẵn trong Deplao, không nhắn người mới. Chiến dịch AI soạn luôn là nháp, chỉ gửi khi bạn tự bấm chạy.'),
           tr('Tin AI gửi có chữ {{v1}} cạnh giờ gửi, nên bạn và nhân viên biết ngay câu nào do AI trả lời. Chỉ hiện trong Deplao, khách không thấy.', { v1: bold(tr('AI gửi')) }),
           tr('Chưa chắc agent thì chọn {{v1}} (mỗi tin chờ bạn duyệt) hoặc {{v2}} (bạn tự bấm Gửi).', { v1: bold(tr('Hỏi trước khi gửi')), v2: bold(tr('Soạn nháp')) }),
+          tr('AI đọc và trả lời được cả bình luận dưới bài viết của Facebook Page. Câu trả lời đó ai cũng đọc được, nên thẻ duyệt ghi rõ {{v1}}. Nhắn riêng, ẩn hay xoá bình luận thì bạn tự làm.', { v1: bold(tr('Bình luận công khai')) }),
         ]} />
       </Card>
 

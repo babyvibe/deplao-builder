@@ -14,6 +14,7 @@ import NavIcon from '../nav/NavIcon';
 import { AccountAvatarImage } from '@/components/common/accounts/AccountAvatarImage';
 import { AccountFallbackAvatar } from '@/components/common/accounts/AccountFallbackAvatar';
 import { cn } from '@/lib/cn';
+import { RailScrollArea } from './RailScrollArea';
 import ipc from '@/lib/ipc';
 import { USER_GUIDE_URL } from '@/lib/app/appLinks';
 import { useFeatureSeen } from '@/lib/app/settingsSeenTabs';
@@ -55,8 +56,8 @@ export default function Sidebar({ onAddAccount }: SidebarProps) {
   const previewEmployeeId = useEmployeeStore(s => s.previewEmployeeId);
   const empMode = useEmployeeStore(s => s.mode);
   const isSimulating = empMode !== 'employee' && !!previewEmployeeId;
-  // Red dot on + until the channel picker is opened (WhatsApp and Instagram are new)
-  const newChannelsSeen = useFeatureSeen('newChannels');
+  // Red dot on + until the channel picker is opened (Facebook Page is new)
+  const newChannelsSeen = useFeatureSeen('newChannels2');
   // Use visible (filtered) accounts for rendering
   const accounts = visibleAccounts;
   const { setView, mergedInboxMode, mergedInboxAccounts, mergedInboxFilterAccount, setMergedInboxFilter, exitMergedInbox, sidebarExpanded, toggleSidebarExpanded } = useAppStore(useShallow(s => ({
@@ -125,35 +126,38 @@ export default function Sidebar({ onAddAccount }: SidebarProps) {
 
       {/* ─── Account list ─── */}
       {mergedInboxMode ? (
-        <div className="flex-1 overflow-y-auto py-2 flex flex-col items-center gap-2">
+        <RailScrollArea className="pb-2 flex flex-col items-center gap-0.5">
           {/* "Tất cả" (All) - clears the filter, with an exit button at the top right */}
-          <div className="relative flex-shrink-0">
-            <button
-              onClick={() => setMergedInboxFilter(null)}
-              title={tr('Chọn tất cả tài khoản')}
-              className={`w-8 h-8 rounded-full flex items-center justify-center transition-[color,background-color,border-color,box-shadow] flex-shrink-0 ring-2 ${
-                mergedInboxFilterAccount === null
-                  ? 'bg-sidebar-active text-sidebar-active-foreground ring-sidebar-foreground'
-                  : 'bg-sidebar-foreground/15 text-sidebar-foreground/70 hover:bg-sidebar-hover hover:text-sidebar-foreground ring-transparent'
-              } press-sm`}
-            >
-              <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
-                <circle cx="9" cy="7" r="4"/>
-                <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
-                <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
-              </svg>
-            </button>
-            {/* Exit button - top right corner */}
-            <button
-              onClick={exitMergedInbox}
-              title={tr('Thoát chế độ Gộp tài khoản')}
-              className="absolute -top-2 -right-3 w-5 h-5 rounded-full bg-sidebar-foreground/15 flex items-center justify-center text-sidebar-foreground/70 hover:bg-sidebar-hover hover:text-sidebar-foreground transition-colors z-10 press-sm"
-            >
-              <svg width="0.5625rem" height="0.5625rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
-                <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-              </svg>
-            </button>
+          <div className={cn('relative w-full flex-shrink-0 flex justify-center py-2.5', mergedInboxFilterAccount === null && 'bg-sidebar-selected [--badge-ring:var(--sidebar-selected)]')}>
+            {mergedInboxFilterAccount === null && <span className="absolute left-0 top-0 bottom-0 w-[0.1875rem] bg-primary pointer-events-none" />}
+            <div className="relative flex-shrink-0">
+              <button
+                onClick={() => setMergedInboxFilter(null)}
+                title={tr('Chọn tất cả tài khoản')}
+                className={`w-10 h-10 rounded-full border flex items-center justify-center transition-[color,background-color,border-color,box-shadow] flex-shrink-0 ${
+                  mergedInboxFilterAccount === null
+                    ? 'bg-sidebar-active text-sidebar-active-foreground border-sidebar-active'
+                    : 'bg-sidebar-foreground/10 border-sidebar-foreground/35 text-sidebar-foreground/70 hover:bg-sidebar-hover hover:text-sidebar-foreground'
+                } press-sm`}
+              >
+                <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+                  <circle cx="9" cy="7" r="4"/>
+                  <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
+                  <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+                </svg>
+              </button>
+              {/* Exit button - top right corner */}
+              <button
+                onClick={exitMergedInbox}
+                title={tr('Thoát chế độ Gộp tài khoản')}
+                className="absolute -top-1.5 -right-2 w-5 h-5 rounded-full border border-sidebar-foreground/25 bg-card flex items-center justify-center text-sidebar-foreground/70 hover:bg-sidebar-hover hover:text-sidebar-foreground transition-colors z-10 press-sm"
+              >
+                <svg width="0.5625rem" height="0.5625rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
+                  <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+                </svg>
+              </button>
+            </div>
           </div>
 
           {/* Account filter avatars */}
@@ -164,47 +168,55 @@ export default function Sidebar({ onAddAccount }: SidebarProps) {
             const isSelected = mergedInboxFilterAccount === zaloId;
             const isAllMode = mergedInboxFilterAccount === null;
             return (
-              <div key={zaloId} className="relative flex-shrink-0">
-                {isSelected && <span className="absolute -left-3 top-0.5 bottom-0.5 w-[0.1875rem] rounded-r-full bg-sidebar-active pointer-events-none" />}
-                <button
-                  onClick={() => setMergedInboxFilter(isSelected ? null : zaloId)}
-                  title={`${account.full_name || zaloId}${account.isConnected ? '' : tr(' · Chưa kết nối')}${isSelected ? tr(' - đang lọc') : tr(' - nhấn để lọc')}`}
-                  className={`w-10 h-10 rounded-full overflow-hidden ring-2 transition-[opacity,transform,box-shadow] flex-shrink-0 ${
-                    isSelected
-                      ? 'ring-[3px] ring-sidebar-active scale-110'
-                      : isAllMode
-                        ? 'ring-transparent opacity-90 hover:ring-sidebar-foreground/60'
-                        : 'ring-transparent opacity-40 hover:opacity-80 hover:ring-sidebar-foreground/60'
-                  }`}
-                >
-                  {/* No picture, or it failed (expired Facebook link…): the first letter, as on the dashboard (the channel is the corner badge) */}
-                  <AccountAvatarImage account={account} alt={account.full_name}
-                    className={`w-full h-full object-cover${account.isConnected ? '' : ' grayscale opacity-60'}`}
-                    fallback={<AccountFallbackAvatar account={account} variant="letter" className={cn('text-base', !account.isConnected && 'grayscale opacity-60')} />} />
-                </button>
-                {unreadConvCount > 0 && (
-                  <span className="absolute -top-1 -right-1 bg-red-500 text-white text-9 font-bold rounded-full min-w-4 h-4 flex items-center justify-center px-0.5 leading-none z-10 shadow-md pointer-events-none">
-                    {unreadLabel(unreadConvCount)}
-                  </span>
+              <button
+                key={zaloId}
+                type="button"
+                onClick={() => setMergedInboxFilter(isSelected ? null : zaloId)}
+                title={`${account.full_name || zaloId}${account.isConnected ? '' : tr(' · Chưa kết nối')}${isSelected ? tr(' - đang lọc') : tr(' - nhấn để lọc')}`}
+                className={cn(
+                  'relative w-full flex-shrink-0 flex justify-center py-2.5 cursor-pointer transition-colors',
+                  isSelected ? 'bg-sidebar-selected [--badge-ring:var(--sidebar-selected)]' : 'hover:bg-sidebar-hover [--badge-ring:var(--sidebar)] hover:[--badge-ring:var(--sidebar-hover)]',
                 )}
-                {/* Channel badge */}
-                <div className="absolute -top-2 -left-0.5 z-10 pointer-events-none">
-                  <ChannelBadge channel={(account.channel as any) || CHANNEL.ZALO} size="sm" />
-                </div>
-                {/* Not connected (merged accounts) */}
-                {!account.isConnected && <DisconnectedBadge />}
-              </div>
+              >
+                {isSelected && <span className="absolute left-0 top-0 bottom-0 w-[0.1875rem] bg-primary pointer-events-none" />}
+                <span className="relative flex-shrink-0">
+                  <span className={`block w-10 h-10 rounded-full overflow-hidden transition-opacity flex-shrink-0 ${
+                    isSelected
+                      ? 'opacity-100'
+                      : isAllMode
+                        ? 'opacity-90'
+                        : 'opacity-45'
+                  }`}>
+                    {/* No picture, or it failed (expired Facebook link…): the first letter, as on the dashboard (the channel is the corner badge) */}
+                    <AccountAvatarImage account={account} alt={account.full_name}
+                      className={`w-full h-full object-cover${account.isConnected ? '' : ' grayscale opacity-60'}`}
+                      fallback={<AccountFallbackAvatar account={account} variant="letter" className={cn('text-base', !account.isConnected && 'grayscale opacity-60')} />} />
+                  </span>
+                  {unreadConvCount > 0 && (
+                    <span className="absolute -top-1 -right-1 bg-red-500 text-white text-9 font-bold rounded-full min-w-4 h-4 flex items-center justify-center px-0.5 leading-none z-10 shadow-md pointer-events-none">
+                      {unreadLabel(unreadConvCount)}
+                    </span>
+                  )}
+                  {/* Channel badge */}
+                  <span className="absolute -top-2 -left-0.5 z-10 pointer-events-none">
+                    <ChannelBadge channel={(account.channel as any) || CHANNEL.ZALO} size="sm" />
+                  </span>
+                  {/* Not connected (merged accounts) */}
+                  {!account.isConnected && <DisconnectedBadge />}
+                </span>
+              </button>
             );
           })}
 
-        </div>
+        </RailScrollArea>
       ) : (
         /* ── Collapsed / non-chat: compact avatar list ── */
-        <div className="flex-1 overflow-y-auto py-2 flex flex-col items-center gap-2">
+        <RailScrollArea className="pb-2 flex flex-col items-center gap-0.5">
           {accounts.map((account, index) => {
             const unreadConvCount = unreadCounts[account.zalo_id] || 0;
             const listenerDead = account.isConnected && account.listenerActive === false;
             const isDragOver = dragOverIndex === index;
+            const isActive = activeAccountId === account.zalo_id;
 
             const tooltipLines = [
               account.full_name || account.zalo_id,
@@ -221,10 +233,14 @@ export default function Sidebar({ onAddAccount }: SidebarProps) {
                 onDragOver={(e) => handleDragOver(e, index)}
                 onDrop={(e) => handleDrop(e, index)}
                 onDragEnd={handleDragEnd}
-                className={`relative flex-shrink-0 transition-[opacity,transform] ${isDragOver ? 'scale-110 opacity-70' : ''}`}
+                className={cn(
+                  'relative w-full flex-shrink-0 transition-[opacity,transform]',
+                  isDragOver && 'scale-105 opacity-70',
+                )}
                 style={{ cursor: 'grab' }}
               >
                 <button
+                  type="button"
                   onClick={() => {
                     if (activeAccountId && activeThreadId) {
                       saveAccountThread(activeAccountId, activeThreadId, activeThreadType);
@@ -233,49 +249,49 @@ export default function Sidebar({ onAddAccount }: SidebarProps) {
                     setView('chat');
                   }}
                   title={tooltipLines}
-                  className={`relative w-10 h-10 rounded-full overflow-visible ring-2 transition-shadow flex-shrink-0 ${
-                    activeAccountId === account.zalo_id
-                      ? 'ring-[3px] ring-sidebar-active'
-                      : listenerDead
-                        ? 'ring-red-600'
-                          : 'ring-transparent hover:ring-sidebar-foreground/60'
-                  }`}
-                  style={{ cursor: 'pointer' }}
+                  className={cn(
+                    'relative w-full flex justify-center py-2.5 cursor-pointer transition-colors',
+                    isActive ? 'bg-sidebar-selected [--badge-ring:var(--sidebar-selected)]' : 'hover:bg-sidebar-hover [--badge-ring:var(--sidebar)] hover:[--badge-ring:var(--sidebar-hover)]',
+                  )}
                 >
-                  {activeAccountId === account.zalo_id && <span className="absolute -left-3 top-0.5 bottom-0.5 w-[0.1875rem] rounded-r-full bg-sidebar-active pointer-events-none" />}
-                  <div className={`w-10 h-10 rounded-full overflow-hidden transition-[filter,opacity]${account.isConnected ? '' : ' grayscale opacity-60'}`}>
-                    {/* No picture, or it failed (expired Facebook link…): the first letter, as on the dashboard (the channel is the corner badge) */}
-                    <AccountAvatarImage account={account} alt={account.full_name} className="w-full h-full object-cover"
-                      fallback={<AccountFallbackAvatar account={account} variant="letter" className="text-base" />} />
-                  </div>
-
-                  {/* ── Top-right: listener dead / unread badge ── */}
-                  {listenerDead ? (
-                    <span className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 rounded-full border-2 border-sidebar flex items-center justify-center z-10">
-                      <span className="text-white text-8 font-bold leading-none">!</span>
+                  {isActive && <span className="absolute left-0 top-0 bottom-0 w-[0.1875rem] bg-primary pointer-events-none" />}
+                  <span className={`relative w-10 h-10 rounded-full overflow-visible transition-shadow flex-shrink-0 ${
+                    listenerDead ? 'ring-2 ring-red-600' : ''
+                  }`}>
+                    <span className={`block w-10 h-10 rounded-full overflow-hidden transition-[filter,opacity]${account.isConnected ? '' : ' grayscale opacity-60'}`}>
+                      {/* No picture, or it failed (expired Facebook link…): the first letter, as on the dashboard (the channel is the corner badge) */}
+                      <AccountAvatarImage account={account} alt={account.full_name} className="w-full h-full object-cover"
+                        fallback={<AccountFallbackAvatar account={account} variant="letter" className="text-base" />} />
                     </span>
-                  ) : unreadConvCount > 0 ? (
-                    <span className="absolute -top-1 -right-1 bg-red-500 text-white text-9 font-bold rounded-full min-w-4 h-4 flex items-center justify-center px-0.5 leading-none z-10 shadow-md">
-                      {unreadLabel(unreadConvCount)}
+
+                    {/* ── Top-right: listener dead / unread badge ── */}
+                    {listenerDead ? (
+                      <span className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 rounded-full border-2 border-sidebar flex items-center justify-center z-10">
+                        <span className="text-white text-8 font-bold leading-none">!</span>
+                      </span>
+                    ) : unreadConvCount > 0 ? (
+                      <span className="absolute -top-1 -right-1 bg-red-500 text-white text-9 font-bold rounded-full min-w-4 h-4 flex items-center justify-center px-0.5 leading-none z-10 shadow-md">
+                        {unreadLabel(unreadConvCount)}
+                      </span>
+                    ) : null}
+
+                    {/* ── Bottom-left: Zalo Business badge ── */}
+                    {account.is_business ? (
+                      <span
+                        className="absolute -bottom-1 -left-1 bg-amber-500 text-white text-7 font-bold rounded-full border border-sidebar z-10 leading-none flex items-center justify-center"
+                        style={{ minWidth: '0.875rem', height: '0.875rem', padding: '0 0.125rem' }}
+                        title="Zalo Business"
+                      ><FolderIcon className="w-4 h-4 inline" /> </span>
+                    ) : null}
+
+                    {/* ── Channel badge (Zalo/Facebook) ── */}
+                    <span className="absolute -top-2 -left-0.5 z-10">
+                      <ChannelBadge channel={(account.channel as any) || CHANNEL.ZALO} size="sm" />
                     </span>
-                  ) : null}
 
-                  {/* ── Bottom-left: Zalo Business badge ── */}
-                  {account.is_business ? (
-                    <span
-                      className="absolute -bottom-1 -left-1 bg-amber-500 text-white text-7 font-bold rounded-full border border-sidebar z-10 leading-none flex items-center justify-center"
-                      style={{ minWidth: '0.875rem', height: '0.875rem', padding: '0 0.125rem' }}
-                      title="Zalo Business"
-                    ><FolderIcon className="w-4 h-4 inline" /> </span>
-                  ) : null}
-
-                  {/* ── Channel badge (Zalo/Facebook) ── */}
-                  <div className="absolute -top-2 -left-0.5 z-10">
-                    <ChannelBadge channel={(account.channel as any) || CHANNEL.ZALO} size="sm" />
-                  </div>
-
-                  {/* ── Not connected (bottom right corner) ── */}
-                  {!account.isConnected && !listenerDead ? <DisconnectedBadge /> : null}
+                    {/* ── Not connected (bottom right corner) ── */}
+                    {!account.isConnected && !listenerDead ? <DisconnectedBadge /> : null}
+                  </span>
                 </button>
               </div>
             );
@@ -283,19 +299,21 @@ export default function Sidebar({ onAddAccount }: SidebarProps) {
 
           {/* Add Account Button - hidden in employee mode and during employee simulation */}
           {empMode !== 'employee' && !isSimulating && (
-          <button
-            onClick={onAddAccount}
-            title={tr('Thêm tài khoản')}
-            // With many accounts, the list scrolls: flex must not squash the buttons (account tiles also use flex-shrink-0)
-            className="relative w-10 h-10 flex-shrink-0 rounded-full bg-sidebar-foreground/15 hover:bg-sidebar-hover flex items-center justify-center text-sidebar-foreground/70 hover:text-sidebar-foreground transition-colors border-2 border-dashed border-sidebar-foreground/40 press-sm"
-          >
-            <svg width="1rem" height="1rem" viewBox="0 0 16 16" fill="currentColor">
-              <path d="M8 2a.75.75 0 0 1 .75.75v4.5h4.5a.75.75 0 0 1 0 1.5h-4.5v4.5a.75.75 0 0 1-1.5 0v-4.5h-4.5a.75.75 0 0 1 0-1.5h4.5v-4.5A.75.75 0 0 1 8 2Z" />
-            </svg>
-            {!newChannelsSeen && <span aria-hidden className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-destructive ring-2 ring-sidebar pointer-events-none" />}
-          </button>
+          <div className="w-full flex-shrink-0 flex justify-center py-2">
+            <button
+              onClick={onAddAccount}
+              title={tr('Thêm tài khoản')}
+              // With many accounts, the list scrolls: flex must not squash the buttons (account tiles also use flex-shrink-0)
+              className="relative w-10 h-10 flex-shrink-0 rounded-full bg-sidebar-foreground/15 hover:bg-sidebar-hover flex items-center justify-center text-sidebar-foreground/70 hover:text-sidebar-foreground transition-colors border-2 border-dashed border-sidebar-foreground/40 press-sm"
+            >
+              <svg width="1rem" height="1rem" viewBox="0 0 16 16" fill="currentColor">
+                <path d="M8 2a.75.75 0 0 1 .75.75v4.5h4.5a.75.75 0 0 1 0 1.5h-4.5v4.5a.75.75 0 0 1-1.5 0v-4.5h-4.5a.75.75 0 0 1 0-1.5h4.5v-4.5A.75.75 0 0 1 8 2Z" />
+              </svg>
+              {!newChannelsSeen && <span aria-hidden className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-destructive ring-2 ring-sidebar pointer-events-none" />}
+            </button>
+          </div>
           )}
-        </div>
+        </RailScrollArea>
       )}
 
       {/* Nav bottom */}

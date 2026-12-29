@@ -44,12 +44,12 @@ export const IMAGE_DOCUMENT_SQL = `(COALESCE(msg_type, '') = 'file' AND COALESCE
                    LIMIT 1
                  ), 0) = 1)`;
 
-/** WHERE predicate that selects photo/video messages (Zalo content/local files + Facebook attachments). */
+/** WHERE predicate that selects photo/video messages (Zalo content/local files + Facebook / Facebook Page attachments). */
 export const MEDIA_MESSAGE_FILTER = `(
                  (
                    msg_type NOT IN ('share.file', 'share.link', 'file', 'chat.recommended', 'chat.recommend',
                                     'webchat', 'text', 'group.poll', 'chat.sticker',
-                                    'system.msg', 'notify.unread', 'chat.voice.msg', 'chat.gif')
+                                    'system.msg', 'notify.unread', 'chat.voice.msg', 'voice', 'chat.gif')
                    AND (
                      msg_type IN ('photo', 'image', 'chat.photo', 'chat.video.msg')
                      OR (local_paths IS NOT NULL AND local_paths != '{}' AND local_paths != '' AND local_paths != 'null'
@@ -59,6 +59,7 @@ export const MEDIA_MESSAGE_FILTER = `(
                  )
                  OR (channel = 'facebook' AND msg_type IN ('image', 'photo', 'video', 'sticker', 'animated_image')
                      AND attachments IS NOT NULL AND attachments != '[]' AND attachments != '')
+                 OR (channel = 'facebook_page' AND msg_type IN ('video', 'gif'))
                  OR ${IMAGE_DOCUMENT_SQL}
                )`;
 

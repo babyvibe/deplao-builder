@@ -42,6 +42,20 @@ export function isPanelAccountActive(accountId: string, state: AccountPanelState
   return state.mergedInboxMode ? state.mergedInboxFilterAccount === accountId : state.activeAccountId === accountId;
 }
 
+/**
+ * Accounts whose conversations are on screen, what a search covers: the page picked on the left in merged mode, every merged
+ * page while none is picked, the open account outside merged mode. A picked page that is no longer merged is ignored.
+ */
+export function visibleAccountIds(state: AccountPanelState): string[] {
+  const { mergedInboxMode, mergedInboxAccounts, mergedInboxFilterAccount, activeAccountId } = state;
+  if (mergedInboxMode && mergedInboxAccounts.length > 0) {
+    return mergedInboxFilterAccount && mergedInboxAccounts.includes(mergedInboxFilterAccount)
+      ? [mergedInboxFilterAccount]
+      : [...mergedInboxAccounts];
+  }
+  return activeAccountId ? [activeAccountId] : [];
+}
+
 /** Accounts the quick merge button merges: the ones listed (all, or the search results). Empty under 2: nothing to merge. */
 export function quickMergeIds(listed: readonly { zalo_id: string }[]): string[] {
   const ids = [...new Set(listed.map((account) => account.zalo_id))];

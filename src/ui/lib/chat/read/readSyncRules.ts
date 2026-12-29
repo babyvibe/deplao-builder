@@ -14,6 +14,7 @@ export const PRESENCE_RESUME_DELAY_MS = 300;
 const MIN_READ_INTERVAL_MS: Record<string, number> = {
   zalo: 1_500,
   facebook: 2_000,
+  facebook_page: 2_000,
   whatsapp: 2_000,
   instagram: 2_000,
   telegram_user: 3_000,
@@ -52,7 +53,8 @@ export interface ReadRow {
 
 /** A channel with a read-report API (Telegram Bot has no read state on the platform). */
 export function supportsPlatformRead(channel: string | undefined): boolean {
-  return channel === 'zalo' || channel === 'facebook' || channel === 'telegram_user' || channel === 'whatsapp' || channel === 'instagram';
+  return channel === 'zalo' || channel === 'facebook' || channel === 'telegram_user' || channel === 'whatsapp' || channel === 'instagram'
+    || channel === 'facebook_page';
 }
 
 export function minReadIntervalMs(channel: string | undefined): number {

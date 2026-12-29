@@ -307,6 +307,12 @@ Chip bộ lọc. `selected`, `onClick`, `count?` (số dòng còn lại), `icon?
 <FilterChip selected={tab === 'unread'} onClick={() => setTab('unread')} count={9}>Chưa đọc</FilterChip>
 ```
 
+`ActiveFilterChip` (cùng tệp): bộ lọc đang bật, chọn từ một menu khác, có nút ✕ để bỏ. Dùng cho hàng hẹp ngay trên danh sách; từ 2 bộ lọc thì thêm nút "Bỏ lọc tất cả" (mẫu: `chat/conversations/ActiveFiltersBar.tsx`). `onRemove`, `removeLabel` (chú thích của ✕), `icon?` (`size-3.5`), `title?`, `tone?`.
+
+```tsx
+<ActiveFilterChip onRemove={() => setUnreplied(false)} removeLabel="Bỏ lọc Chưa trả lời">Chưa trả lời</ActiveFilterChip>
+```
+
 ### SegmentedControl (`segmented.tsx`)
 
 Nút nhóm: chọn một trong 2 đến 5 chế độ đặt cạnh nhau (xem theo ngày, tuần, tháng; lọc nhanh). `value`, `onValueChange`, `items` (`value`, `label`, `icon?`, `title?`, `disabled?`), `size` (`md` 2.5rem mặc định, `sm` 2.25rem cho thanh lọc), `iconOnly?` (chỉ còn biểu tượng, tên đặt vào `title` và `aria-label`), `aria-label` của nhóm. Phím ← → di chuyển tiêu điểm, Enter hoặc Space chọn.

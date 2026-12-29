@@ -83,7 +83,7 @@ export const draftReplyTool = defineTool({
         'Put a reply into the message box of a conversation as a draft. Nothing is sent: the person opens the chat, reads the draft, '
         + 'edits it and presses Send. An open chat shows the draft at once, but never over text the person is typing. Use this for every '
         + 'reply you write. Fails with DRAFT_EXISTS when the box already holds other text: ask the user, or call again with replace=true. '
-        + 'The conversation must already exist in Deplao.',
+        + 'The conversation must already exist in Deplao. In a comment conversation (type comment) the reply is public.',
     toolset: 'chat',
     access: 'draft',
     scopes: ['chat:read', 'chat:manage'],
@@ -407,7 +407,8 @@ function makeSendMessageTool(options: ChatWriteOptions): McpTool {
             + 'message in Deplao first: the result says what happened. A declined result carries the note of the person: read it and do not send the '
             + 'same message again. Give text, up to 10 attachments, or both. An attachment is a file the shop already has (file_id from '
             + 'list_quick_replies), a public url, or data_base64 with filename. reply_to_message_id quotes a message. When the status is pending, '
-            + 'call get_send_status with the approval_id and never send again. Other people see this message.',
+            + 'call get_send_status with the approval_id and never send again. Other people see this message; in a '
+            + 'comment conversation (type comment) everybody can read it.',
         toolset: 'chat',
         access: 'send',
         scopes: ['chat:send', 'media:write', 'media:read', 'chat:read'],
@@ -478,6 +479,7 @@ function makeSendMessageTool(options: ChatWriteOptions): McpTool {
                         threadName: String(conversation?.alias || conversation?.display_name || threadId),
                         threadAvatar: conversation?.avatar_url ? String(conversation.avatar_url) : null,
                         isGroup: threadType === 'group',
+                        isPublic: conversation?.type === 'comment',
                     },
                     send,
                 }, { signal: AbortSignal.any([ctx.signal, cap.signal]) });
@@ -661,7 +663,7 @@ export const reactToMessageTool = defineTool({
     title: () => tr('Thả cảm xúc'),
     description:
         'React to a message with an emoji as the account owner. The other person sees the reaction. Zalo accepts a fixed set of emoji, Telegram '
-        + 'the set its chat allows, Facebook, WhatsApp and Instagram any emoji; a refused emoji comes back with the ones that work. '
+        + 'the set its chat allows, Facebook, Facebook Pages, WhatsApp and Instagram any emoji; a refused emoji comes back with the ones that work. '
         + 'Needs the message_id from get_conversation.',
     toolset: 'chat',
     access: 'send',

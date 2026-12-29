@@ -6,6 +6,7 @@
  *   Telegram: text message → each image one by one → videos → files.
  *   WhatsApp: text → images (an album: separate media messages in order) → videos → documents; "gộp" puts the text as the caption of the first image.
  *   Instagram: images → text (media has no caption, so the text is always its own message after the images) → videos; no documents.
+ *   Facebook Page: text → images (one message) → videos → documents; a message holds files or text, never both, so there is no "gộp".
  */
 import * as fs from 'fs';
 import * as path from 'path';
@@ -17,6 +18,7 @@ import * as TelegramBot from '../telegram/bot/TelegramBotChannelService';
 import FacebookSendService from '../facebook/send/FacebookSendService';
 import * as WhatsAppSend from '../whatsapp/send';
 import * as InstagramSend from '../instagram/send';
+import * as FacebookPageSend from '../facebookPage/send';
 import {
   COMBINE_FALLBACK_LABEL,
   planBlockSend,
@@ -36,7 +38,7 @@ export interface CampaignContentBlock {
 }
 
 export interface CampaignSendTarget {
-  /** 'zalo' | 'facebook' | 'telegram_user' | 'telegram_bot' | 'whatsapp' | 'instagram' */
+  /** 'zalo' | 'facebook' | 'telegram_user' | 'telegram_bot' | 'whatsapp' | 'instagram' | 'facebook_page' */
   channel: string;
   accountId: string;
   threadId: string;
@@ -270,6 +272,22 @@ export async function sendCampaignBlock(
         for (const filePath of step.videos) responses.push(await InstagramSend.sendMedia({ accountId, threadId, filePath, kind: 'video' }));
       }
       // 'captioned' is never planned for Instagram (no caption) and 'files' was refused above
+    }
+    return responses;
+  }
+
+  if (channel === 'facebook_page') {
+    // Plain text (no Zalo markup, no @all). The Page paces its own sends (fbpSend), so nothing is waited for between two steps.
+    for (const step of plan.steps) {
+      if (step.kind === 'text') {
+        responses.push(await FacebookPageSend.sendText({ accountId, threadId, text: cleanText }));
+      } else if (step.kind === 'images') {
+        responses.push(await FacebookPageSend.sendAlbum({ accountId, threadId, filePaths: step.images }));
+      } else if (step.kind === 'videos' || step.kind === 'files') {
+        const list = step.kind === 'videos' ? step.videos : step.files;
+        for (const filePath of list) responses.push(await FacebookPageSend.sendMedia({ accountId, threadId, filePath }));
+      }
+      // 'captioned' is never planned for a Page
     }
     return responses;
   }

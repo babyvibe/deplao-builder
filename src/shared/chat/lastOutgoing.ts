@@ -4,7 +4,7 @@
  */
 import { REPLY_STATE_IGNORED_MSG_TYPES } from './replyState';
 
-export const LIST_RECEIPT_CHANNELS = ['telegram_user', 'facebook', 'whatsapp', 'instagram'] as const;
+export const LIST_RECEIPT_CHANNELS = ['telegram_user', 'facebook', 'whatsapp', 'instagram', 'facebook_page'] as const;
 
 const RECEIPT_CHANNEL_SET = new Set<string>(LIST_RECEIPT_CHANNELS);
 

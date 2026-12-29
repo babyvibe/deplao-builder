@@ -28,7 +28,7 @@ import { loadSdk, passthroughSchema, PASSTHROUGH_VALIDATOR, type McpSdk } from '
 export const MCP_SERVER_NAME = 'deplao';
 export const MCP_SERVER_TITLE = 'Deplao';
 export const MCP_WEBSITE_URL = 'https://deplaoapp.com';
-const SERVER_DESCRIPTION = 'Deplao desktop app: customer chats from Zalo, Telegram, Facebook, WhatsApp and Instagram, with CRM and tasks.';
+const SERVER_DESCRIPTION = 'Deplao desktop app: customer chats from Zalo, Telegram, Facebook, Facebook Pages, WhatsApp and Instagram, with CRM and tasks.';
 /** Open `subscriptions/listen` streams (2026-07-28 era) one process will hold. Deplao has nothing to push, so this is small. */
 const MAX_SUBSCRIPTIONS = 64;
 

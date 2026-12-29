@@ -125,7 +125,7 @@ export function MessageReactions({ ctx, msg, isSent, reactionCounts, telegramPos
       variant="summary"
       hideCounts={!!telegramPostMeta}
       pickerOpen={pickerOpen}
-      pickerEmojis={getReactionChoices(msg.channel, telegramReactions.reactions).all}
+      pickerEmojis={getReactionChoices(msg.channel, telegramReactions.reactions, msg.thread_id).all}
       onArm={() => armReactionPicker(msg.msg_id)}
       onLeave={scheduleCloseReactionPicker}
       onOpenPicker={() => openReactionPicker(msg.msg_id)}

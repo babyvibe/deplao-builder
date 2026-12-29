@@ -3,7 +3,7 @@
  * kind for every channel. The bubbles (components/chat/messages/ChatWindowBubbles, window/rows/VideoMessageBody) draw this text and
  * message translation (lib/chat/translate/messageTranslation) translates the same text.
  */
-import { isFacebook, isTelegram, isTelegramUser } from '@/lib/channels/channelHelper';
+import { isFacebook, isFacebookPage, isTelegram, isTelegramUser } from '@/lib/channels/channelHelper';
 
 /** Labels Telegram / Facebook rows keep as the content of a photo without text: not a caption. */
 const PHOTO_LABELS = ['🖼️', '🎬', '🎞️', '🎨', '📎'];
@@ -19,6 +19,15 @@ function contentString(msg: any): string {
   return typeof content === 'string' ? content : '';
 }
 
+/**
+ * Facebook Page: the content is only what was typed. The row shown while Deplao sends a file is the exception, it carries a label
+ * ("📎 name", "🎬 Video").
+ */
+function pageCaption(msg: any): string {
+  const text = contentString(msg).trim();
+  return String(msg?.msg_id || '').startsWith('temp_') && FACEBOOK_MEDIA_LABEL.test(text) ? '' : text;
+}
+
 /** Plain-text photo caption: '' for a media label such as "🖼️ Hình ảnh". */
 function plainPhotoCaption(raw: string): string {
   const text = raw.trim();
@@ -31,11 +40,13 @@ function plainPhotoCaption(raw: string): string {
  *
  * Telegram stores the sender's text as typed, so it is never read as Zalo's JSON, even when the text is JSON itself (a pasted
  * webhook payload) or a bare number: parsed, such a text has no `title` and the caption vanished. Deplao's optimistic rows for
- * photos being sent carry no channel and Zalo-shaped JSON, so they still read as JSON.
+ * photos being sent carry no channel and Zalo-shaped JSON, so they still read as JSON. A Facebook Page keeps only what was typed
+ * (no media label), so its content is the caption as it is.
  */
 export function photoCaption(msg: any): string {
   const raw = contentString(msg);
   if (isTelegram(msg?.channel)) return plainPhotoCaption(raw);
+  if (isFacebookPage(msg?.channel)) return pageCaption(msg);
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw || '{}');
@@ -50,10 +61,11 @@ export function photoCaption(msg: any): string {
 
 /**
  * Video / GIF caption: `title` / `text` / `caption` of a JSON content, else the plain-text content (not a Facebook media label).
- * Telegram: the text as typed, JSON included (see photoCaption).
+ * Telegram and Facebook Page: the text as typed, JSON included (see photoCaption).
  */
 export function videoCaption(msg: any): string {
   const raw = contentString(msg);
+  if (isFacebookPage(msg?.channel)) return pageCaption(msg);
   if (isTelegram(msg?.channel)) return raw.trim() === 'null' ? '' : raw;
   let caption: unknown = '';
   try {
@@ -80,11 +92,12 @@ function telegramFileName(msg: any): string {
 }
 
 /**
- * Caption of a Telegram file (Telegram's `message.message` is stored as the content, as typed: a JSON text is a caption too). Other
- * channels keep file details in the content, never a caption. `fileTitle`: the name the file card shows, when known (a content equal
- * to it is not a caption).
+ * Caption of a Telegram or Facebook Page file (the text sent with it is stored as the content, as typed: a JSON text is a caption
+ * too). Other channels keep file details in the content, never a caption. `fileTitle`: the name the file card shows, when known (a
+ * content equal to it is not a caption).
  */
-export function telegramFileCaption(msg: any, fileTitle?: string): string {
+export function fileCaption(msg: any, fileTitle?: string): string {
+  if (isFacebookPage(msg?.channel)) return pageCaption(msg);
   if (!isTelegramUser(msg?.channel)) return '';
   const raw = contentString(msg).trim();
   if (!raw) return '';

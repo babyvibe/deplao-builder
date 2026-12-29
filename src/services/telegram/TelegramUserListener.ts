@@ -16,7 +16,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import Logger from '../../utils/Logger';
 import DatabaseService from '../database/DatabaseService';
-import { TELEGRAM_TOP_MESSAGE_ID_SQL, telegramTopMessageIdParams } from '../database/telegramTopMessage';
+import { TELEGRAM_OLDEST_MESSAGE_ID_SQL, TELEGRAM_TOP_MESSAGE_ID_SQL, telegramTopMessageIdParams } from '../database/telegramTopMessage';
 import { CATCH_UP_PRESSURE_REST_MS, createCatchUpPacer, focusFirst } from './messages/telegramCatchUpPacer';
 import { ioPressureActive, ioPressureRemainingMs } from '../../utils/startup/ioPressure';
 import { createResumeTurns } from './messages/telegramResumeTurns';
@@ -34,6 +34,10 @@ import { getTelegramForwardAttachment, telegramEntityName } from './messages/tel
 import { forwardTelegramMessages } from './messages/telegramForwardSend';
 import { markTelegramMessagesDeleted } from './messages/telegramDeletions';
 import { refreshTelegramPreviewAfterEdit } from './messages/telegramEditPreview';
+import {
+  inlineButtonRows, inlineButtonsColumn, saveFetchedInlineButtons, saveInlineButtonsForText,
+} from './messages/telegramInlineButtons';
+import { needsInlineButtonCheck, parseInlineButtonRows, sameInlineButton, type TelegramInlineButton } from '../../shared/telegram/inlineButtons';
 import type { MessagesSyncedEvent } from '../../shared/chat/messagesSynced';
 import {
   createPendingLinkPreviewWatch, isLinkPreviewAttachment, LINK_PREVIEW_TARGET_TYPES, telegramLinkPreviewState, telegramWebpageIdOf,
@@ -46,7 +50,7 @@ import { mapForumTopics } from './channels/telegramForumTopics';
 import { buildTelegramManageState, createTelegramGroupManage } from './channels/manage';
 import { basicGroupChat, telegramParticipantsCount } from './channels/telegramMemberCount';
 import { mapReadReceiptError, normalizeReadParticipants, type ReadReceiptUnavailableReason } from './read/telegramReadReceipts';
-import { applyTelegramReadUpdate, parseTelegramReadUpdate } from './read/telegramReadHistory';
+import { applyTelegramReadUpdate, markTelegramMessagesRead, parseTelegramReadUpdate } from './read/telegramReadHistory';
 import { isStartupSettled, whenStartupSettled } from '../../utils/startup/startupSettle';
 import {
   checkTelegramPassword, friendlyTelegramLoginError, isTelegramLoginOver, requestTelegramLoginCode, telegramLoginErrorCode,
@@ -61,7 +65,6 @@ import {
 import { richMediaRefs, richMessageToBlocks, richMessageToText, todoListToText } from './messages/telegramRichMessage';
 import {
   chatInviteJoinOutcome, inlineButtonInfo, stripUnsupportedTelegramPeers, TELEGRAM_BOT_VERIFICATION_ERROR,
-  type InlineButtonInfo,
 } from './api/telegramLayerCompat';
 import { GRAMJS_BUNDLED_LAYER, telegramApiLayerState } from './api/telegramApiLayer';
 import { ffmpegBinary } from '../media/ffmpegPath';
@@ -212,6 +215,23 @@ const telegramDownloads = createTelegramDownloadQueue({
 });
 /** Background catch-up (difference, TooLong history, resync, dialog watch) yields the main thread on a pace (telegramCatchUpPacer.ts). */
 const paceCatchUp = createCatchUpPacer();
+/** `each` for every item (thousands of dialogs, contacts): the DB writes of one slice of the pacer in one transaction, a rest in between. `each` must not await. */
+async function inPacedWriteBatches<T>(db: DatabaseService, items: Iterable<T>, each: (item: T) => void): Promise<void> {
+  let endBatch: (() => void) | null = null;
+  try {
+    for (const item of items) {
+      if (paceCatchUp.due()) {
+        endBatch?.();
+        endBatch = null;
+        await paceCatchUp();
+      }
+      endBatch ??= db.beginWriteBatch();
+      each(item);
+    }
+  } finally {
+    endBatch?.();
+  }
+}
 /** After the machine wakes up / unlocks: catch up each account's messages one by one, the account with the open conversation first (telegramResumeTurns.ts). */
 const resumeTurns = createResumeTurns({ focusedAccount: () => telegramDownloads.getFocus()?.accountId || null });
 onSystemPower(ev => {
@@ -831,15 +851,15 @@ async function reconcileTelegramDialogMembership(
     // past the history sync's recent dialogs. A row already on this machine takes its dialog when it has no last-message time
     // (a person saved from a group who also has a private chat, older builds) or is a bot (main Mini App flag → "Open" in the
     // conversation list). No new rows are created for them.
-    const privateRows = new Map<string, number>(db.query<{ contact_id: string; t: number }>(
+    const privateRows = new Map<string, number>((await db.queryAsync<{ contact_id: string; t: number }>(
       `SELECT contact_id, COALESCE(last_message_time, 0) AS t FROM contacts
        WHERE owner_zalo_id = ? AND channel = 'telegram_user' AND contact_id NOT LIKE '-100%'`,
-      [accountId],
-    ).map(row => [String(row.contact_id), Number(row.t) || 0]));
+      [accountId], 'heavy',
+    )).map(row => [String(row.contact_id), Number(row.t) || 0]));
     const seen = new Set<string>();
-    for (const dialog of [...mainDialogs, ...archivedDialogs]) {
+    await inPacedWriteBatches(db, [...mainDialogs, ...archivedDialogs], dialog => {
       const chatId = getCanonicalChatId(dialog.id);
-      if (!chatId) continue;
+      if (!chatId) return;
       if (!chatId.startsWith('-100')) {
         const storedTime = privateRows.get(chatId);
         if (storedTime !== undefined && (storedTime === 0 || (dialog.entity as any)?.bot)) {
@@ -847,13 +867,13 @@ async function reconcileTelegramDialogMembership(
           if (dialog.entity) cacheTelegramPeer(accountId, chatId, dialog.entity);
           persistTelegramDialogState(accountId, chatId, dialog, dialog.entity, undefined, false);
         }
-        continue;
+        return;
       }
-      if (seen.has(chatId)) continue;
+      if (seen.has(chatId)) return;
       seen.add(chatId);
       if (dialog.entity) cacheTelegramPeer(accountId, chatId, dialog.entity);
       persistTelegramDialogState(accountId, chatId, dialog, dialog.entity, undefined, false);
-    }
+    });
 
     // Chats stored as archived that a complete archive listing does not have go back to the main list: unarchived while Deplao
     // was closed (the update was missed), or pinned chats an earlier archive pass took as archived. Telegram's archive listing
@@ -872,7 +892,7 @@ async function reconcileTelegramDialogMembership(
           const chatId = getCanonicalChatId(dialog.id);
           if (chatId) listedIds.add(chatId);
         }
-        const released = releaseUnlistedArchived(db, accountId, archivedIds, listedIds);
+        const released = await releaseUnlistedArchived(db, accountId, archivedIds, listedIds);
         if (released.length) Logger.log(`[TelegramUserListener] ${released.length} chat(s) back from Khác to the main list for ${accountId}`);
       }
     }
@@ -893,11 +913,11 @@ async function reconcileTelegramDialogMembership(
     // including archived peers. A normal-inbox channel absent from that
     // complete snapshot is an old/unjoined row and must not remain eligible
     // for live ingest or occupy the All tab.
-    const memberRows = db.query<{ contact_id: string }>(
+    const memberRows = await db.queryAsync<{ contact_id: string }>(
       `SELECT contact_id FROM contacts
        WHERE owner_zalo_id = ? AND channel = 'telegram_user'
          AND contact_id LIKE '-100%' AND telegram_membership_state = 'member'`,
-      [accountId],
+      [accountId], 'heavy',
     );
     const staleIds = memberRows
       .map(row => String(row.contact_id || ''))
@@ -1401,7 +1421,7 @@ function applyTelegramReactionResult(accountId: string, client: any, result: any
  *    the content; comparing directly with msg.message used to clear the content of poll / audio / dice messages and wrongly mark them as "edited".
  *    editHide (e.g. a bot updating its answer bit by bit): content changes but is not marked as edited, and no edit history is kept.
  */
-function applyTelegramMessageEdit(accountId: string, client: any, msg: any): void {
+function applyTelegramMessageEdit(accountId: string, client: any, msg: any, buttonOnlyItems?: any[]): void {
   if (!msg || msg.className === 'MessageEmpty' || msg.id == null || !msg.peerId) return;
   const msgId = String(msg.id);
   const chatId = getCanonicalChatId(msg.peerId);
@@ -1419,12 +1439,23 @@ function applyTelegramMessageEdit(accountId: string, client: any, msg: any): voi
     [msgId, accountId, chatId],
   );
   if (!existingMsg) return;
+  // Stored before any event goes out: whoever reads the row then gets the new text and the new buttons together
+  const buttons = saveFetchedInlineButtons(db, { accountId, chatId, msgId }, msg);
+  const buttonItem = buttons ? { msgId, inlineButtons: buttons } : null;
+  // Not event:messageEdited: the API, webhooks and workflows read that one as a text edit
+  const emitButtons = () => EventBroadcaster.emit('event:messagesRepaired', { zaloId: accountId, threadId: chatId, items: [buttonItem] });
   const peerType = db.getTelegramPeer(accountId, chatId)?.peer_type as TelegramPeerType | undefined;
   const normalized = normalizeTelegramMessageMedia(msg, peerType);
   const newText = telegramDisplayContent(normalized.content, normalized.msgType);
   const storedText = String(existingMsg.content || '');
   // Some save paths (history load) do not use the "🎵 Audio" placeholder → treat both forms as "không đổi" (unchanged)
-  if (storedText === newText || storedText === normalized.content) return;
+  if (storedText === newText || storedText === normalized.content) {
+    if (buttonItem) {
+      if (buttonOnlyItems) buttonOnlyItems.push(buttonItem);
+      else emitButtons();
+    }
+    return;
+  }
 
   const hidden = !!msg.editHide;
   let editHistory: any[] = [];
@@ -1439,8 +1470,30 @@ function applyTelegramMessageEdit(accountId: string, client: any, msg: any): voi
     [newText, hidden ? (existingMsg.is_edited ? 1 : 0) : 1, JSON.stringify(editHistory), msgId, accountId, chatId],
   );
   EventBroadcaster.emit('event:messageEdited', { zaloId: accountId, msgId, newText, threadId: chatId, hidden });
+  if (buttonItem) emitButtons();
   refreshTelegramPreviewAfterEdit(db, { accountId, chatId, msgId, oldContent: storedText, channel: 'telegram_user' });
   Logger.log(`[TelegramUserListener] Message edited: ${msgId}${hidden ? ' (hidden)' : ''}`);
+}
+
+/**
+ * The newest version of a stored message, fetched from Telegram. An edited one goes through the edit path (text, reactions
+ * and buttons together); otherwise the text cannot have changed, or is only a part of a long message, so only the buttons
+ * are written. `buttonOnlyItems` collects button changes for one shared event instead of one per message.
+ */
+function applyTelegramLatestMessage(accountId: string, client: any, chatId: string, message: any, buttonOnlyItems?: any[]): void {
+  if (!message || message.className === 'MessageEmpty' || message.id == null) return;
+  if (message.editDate && !message.richMessage?.part) {
+    applyTelegramMessageEdit(accountId, client, message, buttonOnlyItems);
+    return;
+  }
+  const db = DatabaseService.getInstance();
+  if (!db) return;
+  const msgId = String(message.id);
+  const buttons = saveFetchedInlineButtons(db, { accountId, chatId, msgId }, message);
+  if (!buttons) return;
+  const item = { msgId, inlineButtons: buttons };
+  if (buttonOnlyItems) buttonOnlyItems.push(item);
+  else EventBroadcaster.emit('event:messagesRepaired', { zaloId: accountId, threadId: chatId, items: [item] });
 }
 
 /**
@@ -2011,16 +2064,6 @@ function normalizeTelegramMessageMedia(message: any, peerType?: TelegramPeerType
   return rich?.part ? { content, msgType, attachments, richPart: true } : { content, msgType, attachments };
 }
 
-/** Parse ReplyInlineMarkup from message into structured button rows */
-function parseInlineButtons(message: any): InlineButtonInfo[][] | null {
-  const replyMarkup = (message as any)?.replyMarkup;
-  if (!replyMarkup || replyMarkup.className !== 'ReplyInlineMarkup') return null;
-
-  const rows = replyMarkup.rows || [];
-  // Layer 198: KeyboardButtonUrl / WebView / Callback…; layer 23x: KeyboardInlineButton { text, type: InlineButtonType* }
-  return rows.map((row: any) => (row.buttons || []).map((btn: any) => inlineButtonInfo(btn)));
-}
-
 // ─── Phase B: Identity derivation (peerId-first, no getChat dependency) ──────
 
 /** Derive canonical chatId, threadType, and topicId from a message without
@@ -2074,7 +2117,7 @@ function persistTelegramMessage(
     msgId: string; accountId: string; chatId: string; threadType: number;
     senderId: string; content: string; msgType: string; timestamp: number;
     isSelf: boolean; attachments: any[]; replyToId?: string; quoteData?: string;
-    topicId?: string; reactions?: any; inlineButtons?: any;
+    topicId?: string; reactions?: any; inlineButtons?: TelegramInlineButton[][];
   },
 ): ProcessResult {
   if (!msg.msgId || !msg.chatId) return { status: 'ignored' };
@@ -2119,6 +2162,9 @@ function persistTelegramMessage(
         msg.msgId, msg.accountId, msg.chatId,
       ],
     );
+    if (msg.inlineButtons) {
+      saveInlineButtonsForText(db, msg, msg.inlineButtons, [msg.content, telegramDisplayContent(msg.content, msg.msgType)]);
+    }
     // Return 'updated' if attachments were actually merged (so caller can emit event for UI)
     const hadAttachments = currentAttachments.length > 0;
     const newAttachments = (msg.attachments || []).length > 0;
@@ -2138,7 +2184,7 @@ function persistTelegramMessage(
       msg.isSelf ? 1 : 0, JSON.stringify(msg.attachments), JSON.stringify(msg.reactions || { total: 0, lastReact: '', emoji: {} }),
       msg.isSelf ? 'sent' : 'received',
       msg.replyToId || null, msg.quoteData || null, msg.topicId || null,
-      msg.inlineButtons ? JSON.stringify(msg.inlineButtons) : null,
+      inlineButtonsColumn(msg.inlineButtons),
     ]);
     return { status: 'inserted', chatId: msg.chatId, messageId: msg.msgId };
   } catch (err: any) {
@@ -4841,6 +4887,8 @@ async function connectListenerNow(listener: ActiveListener): Promise<void> {
         const readUpdate = parseTelegramReadUpdate(update, getCanonicalChatId);
         if (readUpdate) {
           try {
+            void markTelegramMessagesRead(db, account.accountId, readUpdate)
+              .catch((err: any) => Logger.warn(`[TelegramUserListener] Read messages not marked: ${err?.message || err}`));
             const result = applyTelegramReadUpdate(db, account.accountId, readUpdate);
             if (readUpdate.direction === 'outbox') {
               // "đã xem tới tin số…" (seen up to message no. …) mark of the conversation → ✓✓ tick next to the times of my sent messages (services/receipts)
@@ -5567,7 +5615,7 @@ async function handleNewMessage(accountId: string, event: NewMessageEvent, clien
   // Show the placeholder only for audio (it has meaning); otherwise empty when there is no caption
   const displayContent = telegramDisplayContent(content, msgType);
 
-  const inlineButtons = parseInlineButtons(message);
+  const inlineButtons = inlineButtonRows(message);
 
   const result = persistTelegramMessage(db, {
     msgId: messageId, accountId, chatId, threadType,
@@ -5711,6 +5759,7 @@ async function handleNewMessage(accountId: string, event: NewMessageEvent, clien
           replyToId,
           quoteData,
           attachments,
+          inlineButtons,
           telegramPost: attachments.find((attachment: any) => attachment.type === 'telegram_post') || undefined,
         },
       },
@@ -5765,6 +5814,7 @@ async function handleNewMessage(accountId: string, event: NewMessageEvent, clien
           ts: String(timestamp),
           dName: senderName,
           attachments,
+          inlineButtons,
           // Messages of a topic / comment must return to their own timeline (not leak into the common flow)
           ...(topicId ? { topicId } : {}),
         },
@@ -6352,14 +6402,20 @@ function isGroupChat(chat: any): boolean {
   return chat?.className === 'Channel' || chat?.className === 'Chat';
 }
 
-function normalizeLegacyTelegramContacts(accountId: string): void {
+const LEGACY_GROUP_BATCH = 100;
+
+/**
+ * Groups old builds stored without the minus sign: their messages move to the real conversation. Asked at every full catch-up, so the look-up runs in
+ * the read worker. The messages move in short batches: a whole conversation in one statement held the window until all of it was rewritten.
+ */
+async function normalizeLegacyTelegramContacts(accountId: string): Promise<void> {
   const db = DatabaseService.getInstance();
   if (!db) return;
-  const legacyContacts = db.query<any>(`
+  const legacyContacts = await db.queryAsync<any>(`
     SELECT contact_id FROM contacts
     WHERE owner_zalo_id = ? AND channel = 'telegram_user'
       AND contact_type = 'group' AND contact_id NOT LIKE '-%'
-  `, [accountId]);
+  `, [accountId], 'heavy');
   for (const legacy of legacyContacts) {
     const rawId = String(legacy.contact_id || '');
     const canonical = db.queryOne<any>(`
@@ -6369,18 +6425,21 @@ function normalizeLegacyTelegramContacts(accountId: string): void {
     `, [accountId, `-100${rawId}`, `-${rawId}`]);
     if (!rawId || !canonical?.contact_id) continue;
     const canonicalId = String(canonical.contact_id);
-    db.run(`
-      DELETE FROM messages AS legacy
-      WHERE legacy.owner_zalo_id = ? AND legacy.channel = 'telegram_user' AND legacy.thread_id = ?
-        AND EXISTS (
-          SELECT 1 FROM messages AS canonical
-          WHERE canonical.owner_zalo_id = legacy.owner_zalo_id
-            AND canonical.channel = legacy.channel
-            AND canonical.thread_id = ?
-            AND canonical.msg_id = legacy.msg_id
-        )
-    `, [accountId, rawId, canonicalId]);
-    db.run(`UPDATE messages SET thread_id = ? WHERE owner_zalo_id = ? AND channel = 'telegram_user' AND thread_id = ?`, [canonicalId, accountId, rawId]);
+    for (;;) {
+      const rows = db.query<{ id: number }>(
+        `SELECT id FROM messages WHERE owner_zalo_id = ? AND thread_id = ? AND channel = 'telegram_user' ORDER BY timestamp LIMIT ${LEGACY_GROUP_BATCH}`,
+        [accountId, rawId],
+      );
+      if (!rows.length) break;
+      db.transaction(() => {
+        for (const { id } of rows) {
+          // Already in the real conversation: the copy goes
+          if (!db.runChanges('UPDATE OR IGNORE messages SET thread_id = ? WHERE id = ?', [canonicalId, id])) db.run('DELETE FROM messages WHERE id = ?', [id]);
+        }
+      });
+      if (rows.length < LEGACY_GROUP_BATCH) break;
+      await new Promise<void>(resolve => setTimeout(resolve, 20));
+    }
     db.run(`DELETE FROM contacts WHERE owner_zalo_id = ? AND channel = 'telegram_user' AND contact_id = ?`, [accountId, rawId]);
   }
 }
@@ -6580,7 +6639,7 @@ async function synchronizeTelegramAccount(
     // can insert first, causing the realtime path to dedup without a UI event)
     // and creates the FLOOD_WAIT storm observed during forum navigation.
     if (differenceResult === 'complete' && !options.includeHistory && channelResult.ok) {
-      DatabaseService.getInstance()?.repairTelegramLastMessagePreviews(accountId, 'telegram_user');
+      await DatabaseService.getInstance()?.repairTelegramLastMessagePreviews(accountId, 'telegram_user');
       return { success: true, historyComplete: true, inserted: 0 };
     }
 
@@ -6593,7 +6652,7 @@ async function synchronizeTelegramAccount(
       DatabaseService.getInstance()?.saveTelegramUpdateState(accountId, seedState);
       Logger.log(`[TelegramUserListener] Stored Telegram update cursor for ${accountId} (pts=${seedState.pts})`);
     }
-    DatabaseService.getInstance()?.repairTelegramLastMessagePreviews(accountId, 'telegram_user');
+    await DatabaseService.getInstance()?.repairTelegramLastMessagePreviews(accountId, 'telegram_user');
     // TG-06: history succeeding does not launder a failed channel recovery
     // into `success: true`. The caller (and the UI progress) must see it.
     return {
@@ -6737,7 +6796,7 @@ async function recoverChannelUpdates(
   try {
     // Phase 1: Enqueue all channels known in DB with appropriate priority
     if (options.includeRecentDialogs) {
-      const knownChannelIds = db.getTelegramChannelIdsWithMessages(accountId);
+      const knownChannelIds = await db.getTelegramChannelIdsWithMessagesAsync(accountId);
       for (const channelId of knownChannelIds) {
         const pts = db.getTelegramChannelPts(accountId, channelId);
         const peer = db.getTelegramPeer(accountId, channelId);
@@ -6985,11 +7044,11 @@ function refreshTelegramContactLastMessage(accountId: string, chatId: string): b
 async function repairTelegramContactLastMessages(accountId: string): Promise<number> {
   const db = DatabaseService.getInstance();
   if (!db) return 0;
-  const rows = db.query<{ contact_id: string }>(
+  const rows = await db.queryAsync<{ contact_id: string }>(
     `SELECT c.contact_id FROM contacts c
      WHERE c.owner_zalo_id = ? AND c.channel = 'telegram_user' AND COALESCE(c.last_message_time, 0) = 0
        AND EXISTS (SELECT 1 FROM messages m WHERE m.owner_zalo_id = c.owner_zalo_id AND m.thread_id = c.contact_id)`,
-    [accountId],
+    [accountId], 'heavy',
   );
   let repaired = 0;
   for (let index = 0; index < rows.length; index++) {
@@ -7052,7 +7111,7 @@ async function persistTelegramHistoryMessages(
       const result = persistTelegramMessage(db, {
         msgId: messageId, accountId, chatId, threadType,
         senderId, content: displayContent, msgType, timestamp: msgTimestamp,
-        isSelf, attachments, topicId: getForumTopicId(msg), reactions,
+        isSelf, attachments, topicId: getForumTopicId(msg), reactions, inlineButtons: inlineButtonRows(msg),
       });
 
       // Side effects only on actual insert (P1.5)
@@ -7093,6 +7152,29 @@ async function persistTelegramHistoryMessages(
 const SAVED_MESSAGES_HISTORY_MAX = 5000;
 /** Flag (app_settings, per account): Saved Messages has had its history loaded for the first time. */
 const savedMessagesHistoryKey = (accountId: string) => `tg_saved_messages_history_v1:${accountId}`;
+const savedMessagesOwnKey = (accountId: string) => `tg_saved_messages_own_v1:${accountId}`;
+
+/**
+ * Messages saved before every message here was mine (isOwnTelegramMessage): a forwarded message saved back then was treated as incoming. Once per
+ * account: it looks at every message of the conversation, and all of them are stored the right way since.
+ */
+async function repairSavedMessagesOwner(accountId: string): Promise<void> {
+  const db = DatabaseService.getInstance();
+  if (!db || db.getSetting(savedMessagesOwnKey(accountId)) === '1') return;
+  const rows = await db.queryAsync<{ id: number }>(
+    `SELECT id FROM messages WHERE owner_zalo_id = ? AND thread_id = ? AND channel = 'telegram_user' AND is_sent = 0`,
+    [accountId, accountId], 'heavy',
+  );
+  for (let index = 0; index < rows.length; index += 200) {
+    db.run(
+      `UPDATE messages SET is_sent = 1, status = 'sent'
+       WHERE id IN (${rows.slice(index, index + 200).map(row => Number(row.id)).join(', ')}) AND owner_zalo_id = ? AND thread_id = ?`,
+      [accountId, accountId],
+    );
+    await new Promise<void>(resolve => setImmediate(resolve));
+  }
+  db.setSetting(savedMessagesOwnKey(accountId), '1');
+}
 const savedMessagesHistoryJobs = new Set<string>();
 
 /**
@@ -7142,22 +7224,13 @@ async function syncSavedMessages(accountId: string, client: TelegramClient): Pro
     const me: any = (result?.users || []).find((user: any) => user?.self) || await client.getMe();
     if (!dialog || !me) return 0;
     persistTelegramDialogState(accountId, accountId, dialog, me);
-    // Messages saved before every message here was mine (isOwnTelegramMessage): a forwarded message saved back then was treated as incoming
-    db.run(
-      `UPDATE messages SET is_sent = 1, status = 'sent'
-       WHERE owner_zalo_id = ? AND thread_id = ? AND channel = 'telegram_user' AND is_sent = 0`,
-      [accountId, accountId],
-    );
+    await repairSavedMessagesOwner(accountId);
     const topMessage = Number(dialog.topMessage || 0);
     const checkpoint = getTelegramHistoryCheckpoint(db, accountId, accountId);
     let inserted = 0;
     let backfilling = false;
     if (topMessage > 0 && db.getSetting(savedMessagesHistoryKey(accountId)) !== '1') {
-      const oldestLocalId = Number(db.queryOne<{ id: number | null }>(
-        `SELECT MIN(CAST(msg_id AS INTEGER)) AS id FROM messages
-         WHERE owner_zalo_id = ? AND thread_id = ? AND channel = 'telegram_user'`,
-        [accountId, accountId],
-      )?.id || 0);
+      const oldestLocalId = Number(db.queryOne<{ id: number | null }>(TELEGRAM_OLDEST_MESSAGE_ID_SQL, [accountId, accountId])?.id || 0);
       if (oldestLocalId > 0) {
         // Background load from the newest message downward: it includes the messages after the mark, so no separate catch-up below
         void backfillSavedMessagesHistory(accountId, client, me, oldestLocalId);
@@ -7202,7 +7275,7 @@ async function fetchMissedMessages(accountId: string, client: TelegramClient): P
 
   try {
     // Get the time of the last message saved in the DB
-    normalizeLegacyTelegramContacts(accountId);
+    await normalizeLegacyTelegramContacts(accountId);
     // Only need to know "has any Telegram message ever been saved?" → EXISTS stops at the first row
     // instead of COUNT(*), which scans all messages of the account.
     const hasExisting = db.queryOne<any>(
@@ -7837,6 +7910,43 @@ export type InlineButtonPress =
   | { kind: 'profile'; userId: string }
   | { kind: 'unsupported'; reason: string };
 
+/** Without a button key only the text tells whether the drawn buttons belong to the current message. */
+function storedTextMatches(accountId: string, chatId: string, message: any): boolean {
+  const db = DatabaseService.getInstance();
+  const row = db?.queryOne<{ content: string | null }>(
+    `SELECT content FROM messages WHERE msg_id = ? AND owner_zalo_id = ? AND thread_id = ? AND channel = 'telegram_user'`,
+    [String(message.id), accountId, chatId],
+  );
+  if (!row) return true;
+  const peerType = db!.getTelegramPeer(accountId, chatId)?.peer_type as TelegramPeerType | undefined;
+  const normalized = normalizeTelegramMessageMedia(message, peerType);
+  const stored = String(row.content || '');
+  return stored === normalized.content || stored === telegramDisplayContent(normalized.content, normalized.msgType);
+}
+
+/**
+ * A press was refused: the open chat gets the stored text and buttons again, also when the DB already had the new version
+ * and only the screen was behind. Both in one item, so old text never stands next to new buttons.
+ */
+function repaintTelegramMessage(accountId: string, client: any, chatId: string, message: any): void {
+  if (!message || message.className === 'MessageEmpty') return;
+  try {
+    applyTelegramLatestMessage(accountId, client, chatId, message, []);
+    const msgId = String(message.id);
+    const row = DatabaseService.getInstance()?.queryOne<{ content: string | null; inline_buttons: string | null }>(
+      `SELECT content, inline_buttons FROM messages WHERE msg_id = ? AND owner_zalo_id = ? AND thread_id = ? AND channel = 'telegram_user'`,
+      [msgId, accountId, chatId],
+    );
+    if (!row) return;
+    EventBroadcaster.emit('event:messagesRepaired', {
+      zaloId: accountId, threadId: chatId,
+      items: [{ msgId, content: String(row.content || ''), inlineButtons: parseInlineButtonRows(row.inline_buttons) }],
+    });
+  } catch (err: any) {
+    Logger.warn(`[TelegramUserListener] repaint of buttons failed: ${err?.message || err}`);
+  }
+}
+
 /**
  * Inline button that is not a link of the bot's message (callback, game, copy, open profile…): re-read the button at [row][col] from the message on
  * Telegram (callback data is not stored in the DB, so old messages can still be clicked), then act like the Telegram client
@@ -7844,7 +7954,8 @@ export type InlineButtonPress =
  */
 export async function pressInlineButton(
   accountId: string, chatId: string, messageId: number, row: number, col: number,
-): Promise<{ success: boolean; action?: InlineButtonPress; error?: string }> {
+  shown?: { text: string; key?: string },
+): Promise<{ success: boolean; action?: InlineButtonPress; error?: string; changed?: boolean }> {
   const conn = ensureConnected(accountId);
   if ('error' in conn) return { success: false, error: conn.error };
 
@@ -7855,6 +7966,15 @@ export async function pressInlineButton(
     const message: any = (fetched || []).find((item: any) => Number(item?.id) === messageId);
     const markup = message?.replyMarkup;
     const button = markup?.className === 'ReplyInlineMarkup' ? markup.rows?.[row]?.buttons?.[col] : null;
+    // Pressing goes by position: a label the bot has replaced since it was drawn would press another button
+    if (shown && !(button && sameInlineButton(shown, inlineButtonInfo(button))
+      && (shown.key || storedTextMatches(accountId, chatId, message)))) {
+      repaintTelegramMessage(accountId, conn.client, chatId, message);
+      return {
+        success: false, changed: true,
+        error: button ? tr('Bot vừa đổi nút của tin này, hãy xem lại rồi bấm') : tr('Nút này không còn trên tin (bot đã đổi tin)'),
+      };
+    }
     if (!button) return { success: false, error: tr('Nút này không còn trên tin (bot đã đổi tin)') };
     // Layer 198: KeyboardButtonCallback… · layer 23x: KeyboardInlineButton { type: InlineButtonTypeCallback… }
     const kind = String(button.className || '');
@@ -8820,6 +8940,7 @@ export async function syncPinnedMessages(
             replyToId: getTelegramReplyToMessageId(message),
             topicId: getForumTopicId(message),
             reactions: normalizeTelegramReactions(message.reactions, accountId),
+            inlineButtons: inlineButtonRows(message),
           });
         }
         const stored = db?.queryOne<any>(
@@ -8908,6 +9029,7 @@ export async function ensureMessageAvailable(
       attachments: normalized.attachments,
       replyToId: getTelegramReplyToMessageId(message),
       topicId: getForumTopicId(message),
+      inlineButtons: inlineButtonRows(message),
     });
     if (persisted.status === 'failed') return { success: false, error: 'Could not persist Telegram message' };
 
@@ -9167,6 +9289,7 @@ export async function getMessages(
         quote_data: quoteData || null,
         topic_id: topicId || null,
         local_paths: existingMessage?.local_paths || null,
+        inline_buttons: JSON.stringify(inlineButtonRows(msg)),
       };
       messages.push(normalizedMessage);
       if (!existingMessage) inserted++;
@@ -9176,9 +9299,9 @@ export async function getMessages(
         try {
           db.run(`
             INSERT OR IGNORE INTO messages
-              (msg_id, owner_zalo_id, thread_id, thread_type, sender_id, content, msg_type, timestamp, is_sent, attachments, reactions, status, channel, reply_to_id, quote_data, topic_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'received', 'telegram_user', ?, ?, ?)
-          `, [msgId, accountId, chatId, chatId.startsWith('-') ? 1 : 0, senderId, content, msgType, timestamp, isSelf ? 1 : 0, attachments.length ? JSON.stringify(attachments) : '[]', JSON.stringify(reactions), replyToId || null, quoteData || null, topicId || null]);
+              (msg_id, owner_zalo_id, thread_id, thread_type, sender_id, content, msg_type, timestamp, is_sent, attachments, reactions, status, channel, reply_to_id, quote_data, topic_id, inline_buttons)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'received', 'telegram_user', ?, ?, ?, ?)
+          `, [msgId, accountId, chatId, chatId.startsWith('-') ? 1 : 0, senderId, content, msgType, timestamp, isSelf ? 1 : 0, attachments.length ? JSON.stringify(attachments) : '[]', JSON.stringify(reactions), replyToId || null, quoteData || null, topicId || null, normalizedMessage.inline_buttons]);
           // Repair legacy API-synced rows without replaying contact/unread/UI
           // side effects. local_paths remains untouched.
           // System message wrongly saved as an empty message / "bài đăng kênh" (channel post) in the old version → fixed into a notice line
@@ -9193,6 +9316,7 @@ export async function getMessages(
                 topic_id = COALESCE(topic_id, ?)
             WHERE msg_id = ? AND owner_zalo_id = ? AND thread_id = ? AND channel = 'telegram_user'
           `, [msgType, JSON.stringify(attachments), JSON.stringify(attachments), msgType, msgType, msgType, content, JSON.stringify(reactions), replyToId || null, quoteData || null, topicId || null, msgId, accountId, chatId]);
+          saveInlineButtonsForText(db, { accountId, chatId, msgId }, inlineButtonRows(msg), [content, telegramDisplayContent(content, msgType)]);
         } catch {}
       }
 
@@ -9234,10 +9358,7 @@ export async function getMessages(
     if (addOffset === 0 && !reachedMinDate && rawMessages.length < limit && !opts?.topicRootMessageId && db && /^-100\d+$/.test(chatId)) {
       const oldChatId = db.getTelegramUpgradedFrom(accountId, chatId);
       if (oldChatId) {
-        const oldest = db.queryOne<{ id: number | null }>(
-          `SELECT MIN(CAST(msg_id AS INTEGER)) AS id FROM messages
-           WHERE owner_zalo_id = ? AND thread_id = ? AND channel = 'telegram_user' AND CAST(msg_id AS INTEGER) > 0`,
-          [accountId, oldChatId]);
+        const oldest = db.queryOne<{ id: number | null }>(TELEGRAM_OLDEST_MESSAGE_ID_SQL, [accountId, oldChatId]);
         const oldOffsetId = Number(oldest?.id) || 0;
         const res = await getMessages(accountId, oldChatId, {
           ...opts,
@@ -10527,6 +10648,63 @@ export async function refreshMessageReactions(
   }
 }
 
+/**
+ * Asks Telegram once for the buttons of messages whose stored buttons are unknown or predate button keys (rows saved by
+ * older versions).
+ */
+export async function refreshInlineButtons(
+  accountId: string,
+  chatId: string,
+  messageIds: string[],
+): Promise<{ success: boolean; checked?: number; error?: string }> {
+  const listener = activeListeners.get(accountId);
+  if (!listener?.client || !listener.connected) return { success: false, error: 'Not connected' };
+  const db = DatabaseService.getInstance();
+  if (!db) return { success: false, error: 'Database not ready' };
+  try {
+    const columnOf = (id: number) => db.queryOne<{ inline_buttons: string | null }>(
+      `SELECT inline_buttons FROM messages WHERE msg_id = ? AND owner_zalo_id = ? AND thread_id = ? AND channel = 'telegram_user'`,
+      [String(id), accountId, chatId],
+    );
+    const ids = [...new Set(messageIds.map(id => Number(String(id).replace(/^tg_/, ''))))]
+      .filter(id => Number.isSafeInteger(id) && id > 0)
+      .slice(0, 100)
+      .filter(id => {
+        const row = columnOf(id);
+        return !!row && needsInlineButtonCheck(row.inline_buttons);
+      });
+    if (!ids.length) return { success: true, checked: 0 };
+    const peer = await resolveInputPeer(accountId, listener.client, chatId);
+    const fetched: any[] = (await listener.client.getMessages(peer, { ids })) as any;
+    const byId = new Map<number, any>();
+    for (const message of fetched || []) {
+      if (message && message.className !== 'MessageEmpty') byId.set(Number(message.id), message);
+    }
+    const items: any[] = [];
+    const endBatch = db.beginWriteBatch();
+    try {
+      for (const id of ids) {
+        const message = byId.get(id);
+        if (message) {
+          applyTelegramLatestMessage(accountId, listener.client, chatId, message, items);
+        } else {
+          // Gone on Telegram: mark "no buttons" so it is not asked for again
+          db.run(
+            `UPDATE messages SET inline_buttons = '[]' WHERE msg_id = ? AND owner_zalo_id = ? AND thread_id = ? AND channel = 'telegram_user' AND COALESCE(inline_buttons, '') = ''`,
+            [String(id), accountId, chatId],
+          );
+        }
+      }
+    } finally {
+      endBatch();
+    }
+    if (items.length) EventBroadcaster.emit('event:messagesRepaired', { zaloId: accountId, threadId: chatId, items });
+    return { success: true, checked: ids.length };
+  } catch (err: any) {
+    return { success: false, error: err.message };
+  }
+}
+
 /** Send a file/media into a forum topic. GramJS maps `topMsgId` to
  * InputReplyToMessage.topMsgId, which is required in addition to a reply ID
  * so Telegram does not route the upload to the forum parent timeline. */
@@ -11029,8 +11207,8 @@ function getCachedTelegramGroupInfo(accountId: string, chatId: string): any | nu
   };
 }
 
-function mapCachedTelegramGroupMembers(accountId: string, chatId: string): any[] {
-  return (DatabaseService.getInstance()?.getGroupMembers(accountId, chatId) || []).map((member: any) => ({
+async function cachedTelegramGroupMembers(accountId: string, chatId: string): Promise<any[]> {
+  return ((await DatabaseService.getInstance()?.getGroupMembersAsync(accountId, chatId)) || []).map((member: any) => ({
     id: String(member.member_id || ''),
     firstName: member.display_name || '',
     lastName: '',
@@ -11043,6 +11221,16 @@ function mapCachedTelegramGroupMembers(accountId: string, chatId: string): any[]
     role: Number(member.role || 0),
     cached: true,
   }));
+}
+
+/** Pictures already stored for these people as members of the group. */
+function storedMemberAvatars(accountId: string, chatId: string, users: any[]): Map<string, string> {
+  const rows = DatabaseService.getInstance()?.query<{ member_id: string; avatar: string }>(
+    `SELECT member_id, avatar FROM page_group_member
+     WHERE owner_zalo_id = ? AND group_id = ? AND member_id IN (SELECT value FROM json_each(?))`,
+    [accountId, chatId, JSON.stringify(users.map((user: any) => String(user.id)))],
+  ) || [];
+  return new Map(rows.filter(row => row?.member_id && row?.avatar).map(row => [String(row.member_id), String(row.avatar)]));
 }
 
 /**
@@ -12176,19 +12364,15 @@ export async function getContacts(accountId: string): Promise<{ success: boolean
         .map((item: any) => String(item.userId?.valueOf?.() ?? item.userId)),
     );
     const db = DatabaseService.getInstance();
-    const rows = db?.query<any>(
+    const rows = (await db?.queryAsync<any>(
       `SELECT contact_id, avatar_url FROM contacts WHERE owner_zalo_id = ? AND channel = 'telegram_user' AND contact_type = 'user'`,
       [accountId],
-    ) || [];
+    )) || [];
     const chats = new Map<string, any>(rows.map((row: any) => [String(row.contact_id), row]));
     const users: any[] = (Array.isArray(result?.users) ? result.users : [])
       .filter((user: any) => user?.className === 'User' && !user.deleted && !user.self);
-    // access_hash of each contact → can create a group / invite / message right away (1 transaction for the whole contact list)
-    const cacheAll = () => {
-      for (const user of users) cacheTelegramPeer(accountId, String(user.id?.valueOf?.() ?? user.id), user);
-    };
-    if (db && typeof (db as any).transaction === 'function') db.transaction(cacheAll);
-    else cacheAll();
+    // access_hash of each contact → can create a group / invite / message right away
+    if (db) await inPacedWriteBatches(db, users, user => cacheTelegramPeer(accountId, String(user.id?.valueOf?.() ?? user.id), user));
     const contacts: TelegramContactItem[] = users.map((user: any) => {
       const id = String(user.id?.valueOf?.() ?? user.id);
       const row = chats.get(id);
@@ -12279,8 +12463,9 @@ export async function getCallHistory(
     const db = DatabaseService.getInstance();
     const avatars = new Map<string, string>(
       (db?.query<any>(
-        `SELECT contact_id, avatar_url FROM contacts WHERE owner_zalo_id = ? AND channel = 'telegram_user' AND contact_type = 'user' AND COALESCE(avatar_url, '') != ''`,
-        [accountId],
+        `SELECT contact_id, avatar_url FROM contacts
+         WHERE owner_zalo_id = ? AND contact_id IN (SELECT value FROM json_each(?)) AND channel = 'telegram_user' AND contact_type = 'user' AND COALESCE(avatar_url, '') != ''`,
+        [accountId, JSON.stringify([...new Set(messages.map(message => deriveChatIdFromRawMessage(message)).filter(Boolean))])],
       ) || []).map((row: any) => [String(row.contact_id), String(row.avatar_url)]),
     );
     const items: TelegramCallHistoryItem[] = [];
@@ -12466,7 +12651,7 @@ function persistTelegramCallServiceMessage(accountId: string, message: any, sour
 export async function getGroupMembers(accountId: string, chatId: string, limit = 200): Promise<{ success: boolean; members?: any[]; error?: string }> {
   const conn = ensureConnected(accountId);
   if ('error' in conn) {
-    const cachedMembers = mapCachedTelegramGroupMembers(accountId, chatId);
+    const cachedMembers = await cachedTelegramGroupMembers(accountId, chatId);
     return cachedMembers.length ? { success: true, members: cachedMembers } : { success: false, error: conn.error };
   }
   try {
@@ -12533,15 +12718,7 @@ export async function getGroupMembers(accountId: string, chatId: string, limit =
     }
 
     const db = DatabaseService.getInstance();
-    const cachedAvatars = new Map<string, string>();
-    if (db) {
-      for (const row of db.query<any>(
-        `SELECT member_id, avatar FROM page_group_member WHERE owner_zalo_id = ? AND group_id = ?`,
-        [accountId, chatId]
-      )) {
-        if (row?.member_id && row?.avatar) cachedAvatars.set(String(row.member_id), String(row.avatar));
-      }
-    }
+    const cachedAvatars = storedMemberAvatars(accountId, chatId, participants);
 
     // Members intentionally do not become conversation contacts (that creates
     // phantom DMs). Return cached avatars immediately and hydrate the missing
@@ -12565,7 +12742,7 @@ export async function getGroupMembers(accountId: string, chatId: string, limit =
       };
     });
 
-    db?.saveGroupMembers(accountId, chatId, membersResult.map((member: any) => ({
+    await db?.saveGroupMembersAsync(accountId, chatId, membersResult.map((member: any) => ({
       memberId: member.id,
       displayName: [member.firstName, member.lastName].filter(Boolean).join(' ') || member.username || member.id,
       avatar: member.avatar || '',
@@ -12582,7 +12759,7 @@ export async function getGroupMembers(accountId: string, chatId: string, limit =
 
     return { success: true, members: membersResult };
   } catch (err: any) {
-    const cachedMembers = mapCachedTelegramGroupMembers(accountId, chatId);
+    const cachedMembers = await cachedTelegramGroupMembers(accountId, chatId);
     return cachedMembers.length ? { success: true, members: cachedMembers } : { success: false, error: err.message };
   }
 }
@@ -12632,20 +12809,10 @@ export async function searchGroupMembers(
     // Only people currently in the group (who have a participant entry); outsiders are not in the member list
     const users: any[] = (result?.users || []).filter((user: any) => user?.id != null && !user.deleted && roles.has(String(user.id)));
     const db = DatabaseService.getInstance();
-    const cachedAvatars = new Map<string, string>();
-    if (db && users.length) {
-      const ids = users.map((user: any) => String(user.id));
-      for (const row of db.query<any>(
-        `SELECT member_id, avatar FROM page_group_member
-         WHERE owner_zalo_id = ? AND group_id = ? AND member_id IN (${ids.map(() => '?').join(', ')})`,
-        [accountId, chatId, ...ids],
-      )) {
-        if (row?.member_id && row?.avatar) cachedAvatars.set(String(row.member_id), String(row.avatar));
-      }
-    }
+    const cachedAvatars = storedMemberAvatars(accountId, chatId, users);
     for (const user of users) cacheTelegramPeer(accountId, String(user.id), user);
     if (users.length) {
-      db?.saveGroupMembers(accountId, chatId, users.map((user: any) => {
+      await db?.saveGroupMembersAsync(accountId, chatId, users.map((user: any) => {
         const memberId = String(user.id);
         const username = telegramUsernameOf(user);
         return {
@@ -13192,15 +13359,15 @@ export async function resolvePhone(accountId: string, phone: string): Promise<{ 
 
 /**
  * Search cached Telegram peers by name, username, or phone.
- * This queries the local peer registry, not the Telegram API.
+ * This queries the local peer registry, not the Telegram API. In the read worker: an account can know more than 100,000 of them.
  */
-export function searchContacts(accountId: string, query: string): { success: boolean; peers?: any[]; error?: string } {
+export async function searchContacts(accountId: string, query: string): Promise<{ success: boolean; peers?: any[]; error?: string }> {
   try {
     const db = DatabaseService.getInstance();
     if (!db) return { success: false, error: 'Database not available' };
 
     const like = `%${query}%`;
-    const peers = db.query<any>(
+    const peers = await db.queryAsync<any>(
       `SELECT peer_id, peer_type, access_hash, username, display_name, phone, avatar_url
        FROM telegram_peers
        WHERE owner_zalo_id = ?
@@ -13220,7 +13387,7 @@ export function searchContacts(accountId: string, query: string): { success: boo
  * List all cached Telegram peers for an account.
  * Optionally filter by peer type.
  */
-export function getPeers(accountId: string, peerType?: string): { success: boolean; peers?: any[]; error?: string } {
+export async function getPeers(accountId: string, peerType?: string): Promise<{ success: boolean; peers?: any[]; error?: string }> {
   try {
     const db = DatabaseService.getInstance();
     if (!db) return { success: false, error: 'Database not available' };
@@ -13235,7 +13402,7 @@ export function getPeers(accountId: string, peerType?: string): { success: boole
     }
     sql += ` ORDER BY display_name LIMIT 500`;
 
-    const peers = db.query<any>(sql, params);
+    const peers = await db.queryAsync<any>(sql, params);
     return { success: true, peers: peers || [] };
   } catch (err: any) {
     return { success: false, error: err.message };
@@ -13779,9 +13946,9 @@ export async function checkForumForNewGroups(accountId: string): Promise<void> {
   const db = DatabaseService.getInstance();
   if (!db) return;
 
-  const groups = db.query<any>(
+  const groups = await db.queryAsync<any>(
     `SELECT contact_id FROM contacts WHERE owner_zalo_id = ? AND contact_type = 'group' AND channel = 'telegram_user' AND is_forum IS NULL`,
-    [accountId]
+    [accountId], 'heavy',
   );
 
   if (groups.length === 0) return;
@@ -13977,6 +14144,7 @@ export async function getForumTopicMessages(accountId: string, chatId: string, r
         attachments: normalized.attachments,
         media: m.media ? { type: m.media.className } : undefined,
         localPaths: undefined as Record<string, string> | undefined,
+        inlineButtons: inlineButtonRows(m),
       };
     });
 
@@ -13996,16 +14164,19 @@ export async function getForumTopicMessages(accountId: string, chatId: string, r
           UPDATE messages SET topic_id = ?, reply_to_id = ?, quote_data = COALESCE(quote_data, ?)
           WHERE msg_id = ? AND owner_zalo_id = ? AND thread_id = ? AND channel = 'telegram_user'
         `, [rootMessageId, message.replyToId || null, message.quoteData || null, message.id, accountId, chatId]);
+        saveInlineButtonsForText(db, { accountId, chatId, msgId: message.id }, message.inlineButtons,
+          [message.text, telegramDisplayContent(message.text, message.msgType)]);
         db.run(`
           INSERT OR IGNORE INTO messages
-            (msg_id, owner_zalo_id, thread_id, thread_type, sender_id, content, msg_type, timestamp, is_sent, attachments, status, channel, reply_to_id, quote_data, topic_id)
-          VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, 'received', 'telegram_user', ?, ?, ?)
+            (msg_id, owner_zalo_id, thread_id, thread_type, sender_id, content, msg_type, timestamp, is_sent, attachments, status, channel, reply_to_id, quote_data, topic_id, inline_buttons)
+          VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, 'received', 'telegram_user', ?, ?, ?, ?)
         `, [
           message.id, accountId, chatId, message.senderId,
           message.text || '', message.msgType,
           Number(message.date || 0) * 1000, message.isOut ? 1 : 0,
           JSON.stringify(message.attachments || []),
           message.replyToId || null, message.quoteData || null, message.topicRootMessageId,
+          inlineButtonsColumn(message.inlineButtons),
         ]);
         const rawMessage = messages[index];
         let hasLocalMedia = false;
@@ -14260,12 +14431,12 @@ async function runTelegramDataRepair(accountId: string): Promise<void> {
   const markerValue = `${layer}:${TELEGRAM_DATA_REPAIR_VERSION}`;
   if (db.getSetting(markerKey) === markerValue) return;
 
-  // Channel posts in the conversation list (by the conversation index; scanning the whole store takes several seconds on the main thread)
-  const channels = db.query<{ contact_id: string }>(
+  // Channel posts in the conversation list (by the conversation index; scanning the whole store takes several seconds). In the read worker
+  const channels = await db.queryAsync<{ contact_id: string }>(
     `SELECT c.contact_id FROM contacts c
      JOIN telegram_peers p ON p.owner_zalo_id = c.owner_zalo_id AND p.peer_id = c.contact_id AND p.peer_type = 'channel'
      WHERE c.owner_zalo_id = ? AND c.channel = 'telegram_user'`,
-    [accountId],
+    [accountId], 'heavy',
   );
   const jobs = new Map<string, { ids: string[]; corrupt: Set<string>; misplaced: Set<string> }>();
   const jobOf = (threadId: string) => {
@@ -14278,14 +14449,14 @@ async function runTelegramDataRepair(accountId: string): Promise<void> {
   };
   let corruptCount = 0;
   let misplacedCount = 0;
-  for (let index = 0; index < channels.length; index++) {
-    const channelId = String(channels[index].contact_id);
-    const rows = db.query<{ msg_id: string; corrupt: number }>(
+  for (const channel of channels) {
+    const channelId = String(channel.contact_id);
+    const rows = await db.queryAsync<{ msg_id: string; corrupt: number }>(
       `SELECT msg_id, (topic_id IS NOT NULL AND topic_id != '') AS corrupt FROM messages
        WHERE owner_zalo_id = ? AND thread_id = ? AND channel = 'telegram_user' AND sender_id <> 'system'
          AND ((topic_id IS NOT NULL AND topic_id != '')
            OR (instr(attachments, '"type":"telegram_post"') > 0 AND instr(attachments, '"views":0,') > 0))`,
-      [accountId, channelId],
+      [accountId, channelId], 'heavy',
     );
     for (const row of rows) {
       const msgId = String(row.msg_id);
@@ -14299,14 +14470,12 @@ async function runTelegramDataRepair(accountId: string): Promise<void> {
       }
       job.ids.push(msgId);
     }
-    // Yield the main thread between channels
-    if (index % 20 === 19) await new Promise(resolve => setImmediate(resolve));
   }
-  const unsupported = db.query<{ thread_id: string; msg_id: string }>(
+  const unsupported = await db.queryAsync<{ thread_id: string; msg_id: string }>(
     `SELECT thread_id, msg_id FROM messages
      WHERE owner_zalo_id = ? AND channel = 'telegram_user' AND msg_type = 'telegram.unsupported'
      ORDER BY timestamp DESC`,
-    [accountId],
+    [accountId], 'heavy',
   );
   if (!corruptCount && !misplacedCount && !unsupported.length) {
     db.setSetting(markerKey, markerValue);
@@ -14391,23 +14560,24 @@ async function repairTelegramRowsFromServer(
     }
     const normalized = normalizeTelegramMessageMedia(message, peerType);
     if (message.className === 'MessageService' && !normalized.content) continue;
+    const inlineButtons = inlineButtonRows(message);
     if (suspect) {
       // The channel's real post (same id as a comment saved by mistake, or a post with 0 views): rewrite it entirely from Telegram
       const replyToId = getTelegramReplyToMessageId(message) || null;
       const senderId = (message.fromId ? getCanonicalChatId(message.fromId) : '') || String(message.senderId?.valueOf?.() || '') || threadId;
       db.run(
-        `UPDATE messages SET content = ?, msg_type = ?, attachments = ?, sender_id = ?, topic_id = NULL, reply_to_id = ?, quote_data = NULL
+        `UPDATE messages SET content = ?, msg_type = ?, attachments = ?, sender_id = ?, topic_id = NULL, reply_to_id = ?, quote_data = NULL, inline_buttons = ?
          WHERE msg_id = ? AND owner_zalo_id = ? AND thread_id = ? AND channel = 'telegram_user'`,
-        [normalized.content, normalized.msgType, JSON.stringify(normalized.attachments), senderId, replyToId, msgId, accountId, threadId],
+        [normalized.content, normalized.msgType, JSON.stringify(normalized.attachments), senderId, replyToId, inlineButtonsColumn(inlineButtons), msgId, accountId, threadId],
       );
-      items.push({ msgId, content: normalized.content, msgType: normalized.msgType, attachments: normalized.attachments, topicId: null, replyToId, senderId });
+      items.push({ msgId, content: normalized.content, msgType: normalized.msgType, attachments: normalized.attachments, topicId: null, replyToId, senderId, inlineButtons });
     } else {
       db.run(
-        `UPDATE messages SET content = ?, msg_type = ?, attachments = ?
+        `UPDATE messages SET content = ?, msg_type = ?, attachments = ?, inline_buttons = ?
          WHERE msg_id = ? AND owner_zalo_id = ? AND thread_id = ? AND channel = 'telegram_user'`,
-        [normalized.content, normalized.msgType, JSON.stringify(normalized.attachments), msgId, accountId, threadId],
+        [normalized.content, normalized.msgType, JSON.stringify(normalized.attachments), inlineButtonsColumn(inlineButtons), msgId, accountId, threadId],
       );
-      items.push({ msgId, content: normalized.content, msgType: normalized.msgType, attachments: normalized.attachments });
+      items.push({ msgId, content: normalized.content, msgType: normalized.msgType, attachments: normalized.attachments, inlineButtons });
     }
     handleRichMessageExtras(accountId, client, threadId, message);
   }
@@ -14424,12 +14594,12 @@ async function repairTelegramRowsFromServer(
 /** The discussion group attached to the channel: read from the saved post card (discussion_channel_id); if missing, ask Telegram (linked_chat_id). */
 async function linkedDiscussionGroupId(accountId: string, client: TelegramClient, channelId: string): Promise<string> {
   const db = DatabaseService.getInstance();
-  const row = db?.queryOne<{ attachments: string }>(
+  const row = await db?.queryOneAsync<{ attachments: string }>(
     `SELECT attachments FROM messages
      WHERE owner_zalo_id = ? AND thread_id = ? AND channel = 'telegram_user'
        AND instr(attachments, '"discussion_channel_id":"') > 0 AND instr(attachments, '"discussion_channel_id":""') = 0
      ORDER BY timestamp DESC LIMIT 1`,
-    [accountId, channelId],
+    [accountId, channelId], 'heavy',
   );
   try {
     const post = (JSON.parse(row?.attachments || '[]') as any[]).find(item => item?.type === 'telegram_post');
@@ -14485,6 +14655,7 @@ async function rehomeMisplacedComments(accountId: string, client: TelegramClient
           timestamp: Number(message.date || 0) * 1000, isSelf: !!message.out, attachments: normalized.attachments,
           replyToId: replied && replied !== rootId ? replied : undefined, topicId: rootId || undefined,
           reactions: normalizeTelegramReactions(message.reactions, accountId),
+          inlineButtons: inlineButtonRows(message),
         });
         inGroup.add(msgId);
       }
@@ -14547,6 +14718,8 @@ export interface TelegramDiscussionComment {
   local_paths: string;
   /** Reply to another comment (not counting a direct reply to the post). */
   reply_to_id: string | null;
+  /** Bot buttons (JSON rows, as in the messages table). */
+  inline_buttons?: string;
   is_edited: 0 | 1;
 }
 
@@ -14696,11 +14869,12 @@ export async function getPostDiscussion(
       const replyToComment = repliedId && repliedId !== rootId ? repliedId : null;
       const timestamp = Number(message.date || 0) * 1000;
       const reactions = normalizeTelegramReactions((message as any).reactions, accountId);
+      const inlineButtons = inlineButtonRows(message);
       persistTelegramMessage(db, {
         msgId, accountId, chatId: groupChatId, threadType: 1,
         senderId: sender.id, content: normalized.content, msgType: normalized.msgType,
         timestamp, isSelf: !!message.out, attachments: normalized.attachments,
-        replyToId: replyToComment || undefined, topicId: rootId, reactions,
+        replyToId: replyToComment || undefined, topicId: rootId, reactions, inlineButtons,
       });
       handleRichMessageExtras(accountId, conn.client, groupChatId, message);
       const stored = db.queryOne<any>(
@@ -14727,6 +14901,7 @@ export async function getPostDiscussion(
         reactions: stored?.reactions || JSON.stringify(reactions),
         local_paths: stored?.local_paths || '{}',
         reply_to_id: replyToComment,
+        inline_buttons: JSON.stringify(inlineButtons),
         is_edited: message.editDate && !message.editHide ? 1 : 0,
       });
     }
@@ -15227,11 +15402,11 @@ const MEMBER_MESSAGES_BATCH = 200;
 async function markTelegramMemberMessagesDeleted(accountId: string, chatId: string, userId: string): Promise<number> {
   const db = DatabaseService.getInstance();
   if (!db) return 0;
-  const ids = db.query<any>(
+  const ids = (await db.queryAsync<any>(
     `SELECT msg_id FROM messages
      WHERE owner_zalo_id = ? AND thread_id = ? AND sender_id = ? AND channel = 'telegram_user' AND COALESCE(is_recalled, 0) = 0`,
-    [accountId, chatId, userId],
-  ).map((row: any) => String(row.msg_id || '')).filter((id: string) => /^\d+$/.test(id));
+    [accountId, chatId, userId], 'heavy',
+  )).map((row: any) => String(row.msg_id || '')).filter((id: string) => /^\d+$/.test(id));
   for (let i = 0; i < ids.length; i += MEMBER_MESSAGES_BATCH) {
     const batch = ids.slice(i, i + MEMBER_MESSAGES_BATCH);
     db.transaction(() => { markTelegramMessagesDeleted(db, accountId, batch, chatId); });
@@ -15309,6 +15484,7 @@ export const __test = {
   telegramBotHasMainApp,
   refreshTelegramContactLastMessage,
   repairTelegramContactLastMessages,
+  normalizeLegacyTelegramContacts,
   getMessages,
   // Group members: peer caching, removal / admin retry, membership snapshots, service messages
   cacheTelegramPeer,

@@ -15,7 +15,7 @@
  *   - local: utilities of the machine in use (cancel the login window, scan tabs / history stored locally, report that the network is back).
  *
  * The tables live in ./employeeRoutes/, one file per channel (facebook.ts, telegram.ts…) plus shared.ts; this file
- * merges them. A new channel (wa:*, ig:*) adds one file and one line to CHANNEL_ROUTE_TABLES.
+ * merges them. A new channel (wa:*, ig:*, fbp:*) adds one file and one line to CHANNEL_ROUTE_TABLES.
  */
 
 import type { EmployeeChannelSpec } from './employeeRoutes/shared';
@@ -25,6 +25,7 @@ import { TELEGRAM_BOT_CHANNEL_ROUTES } from './employeeRoutes/telegramBot';
 import { TELEGRAM_BOT_GROUP_ROUTES } from './employeeRoutes/telegramBotGroups';
 import { WA_CHANNEL_ROUTES } from './employeeRoutes/whatsapp';
 import { IG_CHANNEL_ROUTES } from './employeeRoutes/instagram';
+import { FBP_CHANNEL_ROUTES } from './employeeRoutes/facebook_page';
 
 export {
   BOSS_ONLY_CHANNEL_CODE, BOSS_ONLY_CHANNEL_ERROR, PROXY_DEFAULT_TIMEOUT_MS, PROXY_MEDIUM_TIMEOUT_MS, PROXY_SLOW_TIMEOUT_MS,
@@ -32,6 +33,7 @@ export {
 export type { EmployeeChannelRoute, EmployeeChannelSpec } from './employeeRoutes/shared';
 export {
   FACEBOOK_CHANNEL_ROUTES, TELEGRAM_USER_CHANNEL_ROUTES, TELEGRAM_BOT_CHANNEL_ROUTES, TELEGRAM_BOT_GROUP_ROUTES, WA_CHANNEL_ROUTES, IG_CHANNEL_ROUTES,
+  FBP_CHANNEL_ROUTES,
 };
 
 /** Per-channel route tables, one line per channel (Telegram bots: two, one per IPC file). */
@@ -42,6 +44,7 @@ export const CHANNEL_ROUTE_TABLES: Readonly<Record<string, Readonly<Record<strin
   telegram_bot_groups: TELEGRAM_BOT_GROUP_ROUTES,
   whatsapp: WA_CHANNEL_ROUTES,
   instagram: IG_CHANNEL_ROUTES,
+  facebook_page: FBP_CHANNEL_ROUTES,
 });
 
 /** Merges the tables; an IPC channel listed by two tables is a bug (one of them would be silently dropped). */

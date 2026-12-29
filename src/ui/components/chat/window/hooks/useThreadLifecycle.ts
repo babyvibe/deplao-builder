@@ -3,8 +3,9 @@
  * pins loaded), a fallback when loading is slow, the first position once the height is stable (the "Tin nhắn chưa đọc" divider under the top when the
  * conversation opened at its first unread message, otherwise the bottom), turn off the "Đang tải..." (Loading...) layer.
  */
-import { useEffect, useLayoutEffect } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useChatStore } from '@/store/chat/chatStore';
+import { isMovedThread } from '@/lib/chat/conversations/movedThreadIds';
 import type { MessageListState } from './useMessageListState';
 
 /** The opening position at the unread divider is kept at most this long while the content below grows (photos loading). */
@@ -36,7 +37,27 @@ export function useThreadLifecycle(list: MessageListState, deps: {
   // "double flash": with useEffect, the first render would still keep threadReady=true
   // → the messages container shows up with the empty state (spinner) before the reset.
   // useLayoutEffect makes sure the state is reset before the browser paints the first frame.
+  // Set while the open conversation just got a new id (WhatsApp merge): the list on screen stays as it is
+  const shownRef = useRef<{ accountId: string | null; threadId: string | null }>({ accountId: null, threadId: null });
+  const movedToRef = useRef<string | null>(null);
   useLayoutEffect(() => {
+    const before = shownRef.current;
+    shownRef.current = { accountId: activeAccountId, threadId: activeThreadId };
+    movedToRef.current = null;
+    // Still loading → the reset below (that load was for the old id)
+    if (before.accountId === activeAccountId && initialScrollDoneRef.current
+      && isMovedThread(activeAccountId, before.threadId, activeThreadId)) {
+      movedToRef.current = activeThreadId;
+      // No new first scroll; a page still loading for the old id is dropped
+      lastScrolledThreadRef.current = deps.threadKey;
+      loadSeqRef.current++;
+      loadingMoreRef.current = false;
+      setLoadingMore(false);
+      newerSeqRef.current++;
+      loadingNewerRef.current = false;
+      setLoadingNewer(false);
+      return;
+    }
     setHasMore(true);
     setOlderKnown(false);
     setLoadError(false);
@@ -88,6 +109,8 @@ export function useThreadLifecycle(list: MessageListState, deps: {
 
   useEffect(() => {
     if (!activeThreadId) return;
+    // Pins of the new id are still being read: the list stays visible
+    if (movedToRef.current === activeThreadId && !pinsReady) return;
     setThreadReady(pinsReady && messagesReady);
     // setInitialLoading(false); // wait for the messages to load
   }, [pinsReady, messagesReady, activeThreadId]);
@@ -96,7 +119,8 @@ export function useThreadLifecycle(list: MessageListState, deps: {
   useEffect(() => {
     if (!activeThreadId) return;
     const fallback = setTimeout(() => {
-      if (!useChatStore.getState().messagesLoading) {
+      const { messagesLoading: loading, readingMovedThread } = useChatStore.getState();
+      if (!loading && !readingMovedThread) {
         setMessagesReady(true);
         setThreadReady(true);
         setInitialLoading(false);
@@ -190,8 +214,11 @@ export function useThreadLifecycle(list: MessageListState, deps: {
   useEffect(() => {
     if (!loadingSpinner || !threadReady) return;
     const isCached = lastScrolledThreadRef.current === threadKey;
+    // Read from the store: the channel's own hook may have started loading in this very commit (Facebook Page: the first messages of a
+    // chat come from the server), then the layer stays until they are here
+    if (msgs.length === 0 && useChatStore.getState().messagesLoading) return;
     if (msgs.length === 0 || isCached) {
       setLoadingSpinner(false);
     }
-  }, [loadingSpinner, threadReady, msgs.length, threadKey]);
+  }, [loadingSpinner, threadReady, msgs.length, threadKey, messagesLoading]);
 }

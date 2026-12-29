@@ -8,9 +8,11 @@ import type { ChatWindowChannel, ThreadSyncDeps } from './types';
 import { zaloChatWindow } from './zalo/chatWindow';
 import { telegramBotChatWindow, telegramUserChatWindow } from './telegram/chatWindow';
 import { facebookChatWindow } from './facebook/chatWindow';
+import { facebookPageChatWindow } from './facebookPage/chatWindow';
 import { whatsappChatWindow } from './whatsapp/chatWindow';
 import { instagramChatWindow } from './instagram/chatWindow';
 import { useTelegramThreadSync } from './telegram/useTelegramThreadSync';
+import { useFacebookPageThreadSync } from './facebookPage/useFacebookPageThreadSync';
 
 /** Channel with nothing special: the chat window only reads the DB (never Zalo behaviour). */
 const DB_ONLY: ChatWindowChannel = {};
@@ -20,6 +22,7 @@ const CHANNELS: Record<string, ChatWindowChannel> = {
   [CHANNEL.TELEGRAM_USER]: telegramUserChatWindow,
   [CHANNEL.TELEGRAM_BOT]: telegramBotChatWindow,
   [CHANNEL.FACEBOOK]: facebookChatWindow,
+  [CHANNEL.FACEBOOK_PAGE]: facebookPageChatWindow,
   [CHANNEL.WHATSAPP]: whatsappChatWindow,
   [CHANNEL.INSTAGRAM]: instagramChatWindow,
 };
@@ -31,10 +34,12 @@ export function chatWindowChannel(channel?: string | null): ChatWindowChannel {
 
 /**
  * Per-channel work when opening a conversation (the hook is always called and skips itself when it is not its channel; the call order
- * does not change between renders). Telegram: forum topic messages, fixing old data, syncing reactions.
+ * does not change between renders). Telegram: forum topic messages, fixing old data, syncing reactions. Facebook Page: the newest
+ * messages of a chat opened for the first time.
  */
 export function useChannelThreadSync(deps: ThreadSyncDeps): void {
   useTelegramThreadSync(deps);
+  useFacebookPageThreadSync(deps);
 }
 
 export type { ChatWindowChannel, ThreadSyncDeps } from './types';

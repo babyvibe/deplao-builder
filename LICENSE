@@ -3,7 +3,7 @@ Copyright (c) 2026 babyvibe
 
 Required Notice: Copyright (c) 2026 babyvibe (https://deplaoapp.com)
 
-Licensor Line of Business: Deplao, a desktop app for managing Zalo, Facebook Messenger, WhatsApp, Instagram and Telegram accounts, with CRM, marketing, ERP, POS, workflow automation and an AI assistant (https://deplaoapp.com)
+Licensor Line of Business: Deplao, a desktop app for managing Zalo, Facebook Messenger, Facebook Page, WhatsApp, Instagram and Telegram accounts, with CRM, marketing, ERP, POS, workflow automation and an AI assistant (https://deplaoapp.com)
 
 Deplao is licensed under the PolyForm Shield License 1.0.0, printed in full below.
 
@@ -13,6 +13,7 @@ Scope:
 
 - Some parts have their own license, which applies to that part instead of the license below:
   - src/bridge-e2ee and src/bridge-instagram: GNU Affero General Public License 3.0 (they contain code from mautrix-meta and other AGPL projects);
+  - src/services/facebookPage: GNU Affero General Public License 3.0, with an exception that lets it be used and shared as a part of Deplao (LICENSE.exceptions in that folder);
   - src/bridge-core, packages/plugin-sdk and packages/plugin-cli: MIT License;
   - code ported from other projects also keeps the notice and license of its source, in the NOTICE file of its folder (for example src/services/zalo/calls/NOTICE, BSD 3-Clause).
   THIRD_PARTY_NOTICES.md lists them all.

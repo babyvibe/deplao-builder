@@ -184,6 +184,7 @@ export class SendApprovalService {
             threadName: oneLine(display.threadName, 200),
             threadAvatar: display.threadAvatar ? String(display.threadAvatar) : null,
             isGroup: display.isGroup === true,
+            ...(display.isPublic === true ? { isPublic: true } : {}),
             text,
             attachments: attachments.map(toAttachmentView),
             replyToMessageId: input.replyToMessageId ? String(input.replyToMessageId) : null,

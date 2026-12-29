@@ -7,12 +7,14 @@
  * ⋮ menu that is on now shows as a label with ✕ under the tab bar (the channel filter used to show nothing).
  */
 
-import { localDayEnd, localDayStart } from './conversationDateRange';
+import { isAdChat } from '../../../../shared/chat/adChat';
+import { isCommentChat } from '../../../../shared/chat/commentChat';
+import { inConversationDateRange, localDayEnd, localDayStart } from './conversationDateRange';
 
 export type ConversationListTab = 'all' | 'unread' | 'unreplied' | 'others' | 'label';
 
-/** Conversation type filter in the ⋮ menu: all, 1:1 ('user'), or group ('group'). */
-export type ConversationContactTypeFilter = 'all' | 'user' | 'group';
+/** Conversation type filter in the ⋮ menu: all, 1:1 ('user'), group ('group'), or comments under the posts of a Page ('comment'). */
+export type ConversationContactTypeFilter = 'all' | 'user' | 'group' | 'comment';
 
 /** Preset for "Có lịch hẹn" (Has appointments) in the ⋮ menu. */
 export type AppointmentPreset = 'upcoming' | 'today' | 'next7d' | 'any' | 'custom';
@@ -39,6 +41,8 @@ export interface ConversationListFilterState {
   filter: ConversationListTab;
   contactType?: ConversationContactTypeFilter;
   mentionsOnly?: boolean;
+  /** "Từ quảng cáo": only the customers of a Page who came from an ad (contacts.ad_ids). */
+  adsOnly?: boolean;
   dateRange: { fromTs: number; toTs: number } | null;
   notes?: ConversationNotesFilter | null;
   appointments?: ConversationAppointmentsFilter | null;
@@ -49,13 +53,14 @@ export interface ConversationListFilterState {
 }
 
 export type ConversationMenuFilter =
-  | 'others' | 'contactType' | 'unreplied' | 'mentions' | 'dateRange' | 'notes' | 'appointments' | 'channel';
+  | 'others' | 'contactType' | 'unreplied' | 'mentions' | 'ads' | 'dateRange' | 'notes' | 'appointments' | 'channel';
 
 /** The list is filtered → the "Tất cả" (All) tab is not lit. */
 export function isConversationListFiltered(state: ConversationListFilterState): boolean {
   return state.filter !== 'all'
     || (state.contactType || 'all') !== 'all'
     || !!state.mentionsOnly
+    || !!state.adsOnly
     || !!state.dateRange
     || !!state.notes
     || !!state.appointments
@@ -70,11 +75,126 @@ export function activeMenuFilters(state: ConversationListFilterState): Conversat
   if ((state.contactType || 'all') !== 'all') active.push('contactType');
   if (state.filter === 'unreplied') active.push('unreplied');
   if (state.mentionsOnly) active.push('mentions');
+  if (state.adsOnly) active.push('ads');
   if (state.dateRange) active.push('dateRange');
   if (state.notes) active.push('notes');
   if (state.appointments) active.push('appointments');
   if ((state.channel || 'all') !== 'all') active.push('channel');
   return active;
+}
+
+/**
+ * The database answers the "Chưa đọc" (Unread) tab, every ⋮ menu filter and the search text (labels are filtered in memory): the
+ * list then draws its rows instead of the loaded pages. One condition for the read and for the lists: a filter that one of them
+ * forgets shows its chip above a list that is not filtered.
+ */
+export function needsDatabaseList(state: ConversationListFilterState, search: string): boolean {
+  return !!search || state.filter === 'unread' || activeMenuFilters(state).length > 0;
+}
+
+/**
+ * The filters a row can answer by itself (unread, type, mention, ad, date, channel), same rules as DatabaseService.getContactsFiltered.
+ * Applied again on the live rows: a conversation that was just read leaves the list at once, and the loaded pages stand in while
+ * the database reads.
+ */
+export function matchesRowFilters(
+  row: {
+    contact_type?: string | null; unread_count?: number | null; has_mention?: number | null; last_message_time?: number | null;
+    channel?: string | null; ad_ids?: string | null;
+  },
+  state: Pick<ConversationListFilterState, 'filter' | 'contactType' | 'mentionsOnly' | 'adsOnly' | 'dateRange'> & { channel?: string },
+): boolean {
+  const unread = Number(row.unread_count) > 0;
+  if (state.filter === 'unread' && !unread) return false;
+  if ((state.channel || 'all') !== 'all' && (row.channel || 'zalo') !== state.channel) return false;
+  if (state.contactType === 'group' && row.contact_type !== 'group') return false;
+  if (state.contactType === 'user' && (row.contact_type === 'group' || isCommentChat(row))) return false;
+  if (state.contactType === 'comment' && !isCommentChat(row)) return false;
+  if (state.mentionsOnly && !(unread && Number(row.has_mention) === 1)) return false;
+  if (state.adsOnly && !isAdChat(row)) return false;
+  return inConversationDateRange(row.last_message_time, state.dateRange);
+}
+
+/** Notes, appointments and a typed text are not on the rows: only the database knows which conversations match. */
+export function rowsAnswerFilters(state: Pick<ConversationListFilterState, 'notes' | 'appointments'>, search: string): boolean {
+  return !search && !state.notes && !state.appointments;
+}
+
+/**
+ * The database's answer is a snapshot of the moment it was read. Conversations that are loaded are taken as they are now, and with
+ * `addLoaded` the loaded ones it does not have come after them: a customer who writes while "Chưa đọc" (Unread) is open belongs in
+ * that list. The caller filters the rows (matchesRowFilters) and sorts them.
+ */
+export function withLiveRows<T extends { contact_id: string }>(answer: readonly T[], loaded: readonly T[], addLoaded: boolean): T[] {
+  const live = new Map<string, T>();
+  for (const row of loaded) if (!live.has(row.contact_id)) live.set(row.contact_id, row);
+  const rows = answer.map((row) => {
+    const now = live.get(row.contact_id);
+    return now ? { ...row, ...now } : row;
+  });
+  if (!addLoaded) return rows;
+  for (const row of answer) live.delete(row.contact_id);
+  for (const row of live.values()) rows.push(row);
+  return rows;
+}
+
+/** The "Nhãn" (Labels) tab: the labels chosen and the two kinds of labels a conversation can have. */
+export interface LabelFilterState {
+  source: 'local' | 'zalo';
+  /** None chosen = every conversation that has a label. */
+  labelIds: readonly number[];
+  /** 'all' = has every chosen label, 'any' = has one of them. */
+  mode: 'all' | 'any';
+  /** Labels made in Deplao: account → conversation → its label ids. */
+  local: Readonly<Record<string, Readonly<Record<string, readonly number[]>> | undefined>>;
+  /** Zalo's labels of each account, with their conversations. */
+  zalo: Readonly<Record<string, ReadonlyArray<{ id: number; text: string; conversations?: string[] }> | undefined>>;
+  /** Merged inbox: the Zalo labels offered, one per name. A chosen one stands for the labels with that name in every account. */
+  mergedZalo?: ReadonlyArray<{ id: number; text: string }> | null;
+}
+
+/** Whether a conversation of this account passes the label filter. The labels are looked up once here, not again for every row. */
+export function labelFilterOf(
+  state: LabelFilterState,
+  accountId: string,
+): (row: { contact_id: string; contact_type?: string | null }) => boolean {
+  const { labelIds, mode } = state;
+  if (state.source === 'local') {
+    const byConversation = state.local[accountId] || {};
+    return (row) => {
+      const own = byConversation[row.contact_id] || [];
+      if (labelIds.length === 0) return own.length > 0;
+      return mode === 'all' ? labelIds.every((id) => own.includes(id)) : labelIds.some((id) => own.includes(id));
+    };
+  }
+  const labels = state.zalo[accountId] || [];
+  const conversationsOf = (chosen: typeof labels) => new Set(chosen.flatMap((label) => label.conversations || []));
+  const wanted = labelIds.length === 0 ? [conversationsOf(labels)] : labelIds.map((id) => {
+    const name = state.mergedZalo?.find((label) => label.id === id)?.text;
+    return conversationsOf(labels.filter((label) => (name === undefined ? label.id === id : label.text === name)));
+  });
+  return (row) => {
+    // Zalo writes a group as g<id> in its labels
+    const zaloId = row.contact_type === 'group' ? `g${row.contact_id}` : row.contact_id;
+    const labelled = (conversations: ReadonlySet<string>) => conversations.has(zaloId) || conversations.has(row.contact_id);
+    return mode === 'all' ? wanted.every(labelled) : wanted.some(labelled);
+  };
+}
+
+/**
+ * Filters that are on together although they cannot match the same conversation: "Chưa trả lời" (Not replied) looks at 1:1 chats
+ * and comments, "Nhắc đến tôi" (Mentions me) only happens in groups, "Từ quảng cáo" (From an ad) marks 1:1 chats and comments under
+ * ad posts. The empty list tells which ones, or it looks like a broken filter.
+ */
+export function clashingFilters(state: ConversationListFilterState): { unreplied: boolean; mentions: boolean; ads: boolean } {
+  const unreplied = state.filter === 'unreplied';
+  const mentions = !!state.mentionsOnly;
+  const ads = !!state.adsOnly;
+  return {
+    unreplied: unreplied && (mentions || state.contactType === 'group'),
+    mentions: mentions && (unreplied || ads || state.contactType === 'user' || state.contactType === 'comment'),
+    ads: ads && (mentions || state.contactType === 'group'),
+  };
 }
 
 /** The DB / REST options of the notes filter (none when it is off). */

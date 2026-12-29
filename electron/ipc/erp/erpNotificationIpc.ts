@@ -7,7 +7,7 @@ export function registerErpNotificationIpc(): void {
   const svc = () => ErpNotificationService.getInstance();
 
   ipcMain.handle('erp:notify:listInbox', withErpAuth('erp.access', async (input: any, ctx) => ({
-    notifications: svc().listInbox(ctx.employeeId, !!input?.unreadOnly, {
+    notifications: await svc().listInbox(ctx.employeeId, !!input?.unreadOnly, {
       limit: input?.limit,
       offset: input?.offset,
     }),
@@ -36,7 +36,7 @@ export function registerErpNotificationIpc(): void {
   }));
 
   ipcMain.handle('erp:notify:deleteAll', withErpAuth('erp.access', async (_input: any, ctx) => {
-    svc().deleteAll(ctx.employeeId);
+    await svc().deleteAll(ctx.employeeId);
     return {};
   }));
 

@@ -10,6 +10,7 @@ import DatabaseService from '../../../src/services/database/DatabaseService';
 import FacebookConnectionManager from '../../../src/utils/connection/FacebookConnectionManager';
 import { initSession, fetchBasicProfileFromHome, fetchFBHomepage, augmentWebCookies } from '../../../src/services/facebook/FacebookSession';
 import { secureGet, secureSet, secureDelete } from '../../../src/services/secure/SecureSettingsService';
+import { fbCookieKey } from '../../../src/services/facebook/facebookCookie';
 import FacebookE2EEBridge, {
   BridgeError,
   NATIVE_LOGIN_REQUIRED_CAPABILITIES,
@@ -25,6 +26,7 @@ import EventBroadcaster from '../../../src/services/event/EventBroadcaster';
 import Logger from '../../../src/utils/Logger';
 import FacebookService from "../../../src/services/facebook/FacebookService";
 import FacebookHistorySyncService from '../../../src/services/facebook/history/FacebookHistorySyncService';
+import { peekFacebookPageService } from '../../../src/services/facebookPage/FacebookPageService';
 import { createFacebookWakeReconnect, type FacebookWakeReconnect } from '../../../src/services/facebook/facebookWakeReconnect';
 import { onSystemPower } from '../../../src/utils/startup/systemIdle';
 import { employeeRoutedIpcMain } from '../network/proxyHelper';
@@ -37,12 +39,6 @@ import { tr } from '../../../src/shared/i18n';
  * Boss / standalone machines: the handler runs exactly as before. A new handler must be classified in the table (test proxyActionPolicy).
  */
 const ipcMain = employeeRoutedIpcMain(electronIpcMain);
-
-// ─── Cookie secure storage helpers ───────────────────────────────────────────
-
-function fbCookieKey(accountId: string): string {
-  return `fb_cookie_${accountId}`;
-}
 
 type NativeLoginSession = {
   bridge: FacebookE2EEBridge;
@@ -266,7 +262,7 @@ ipcMain.handle('fb:sendSticker', async (_event, params: {
 ipcMain.handle('fb:getRecentStickers', async (_event, params: { accountId: string }) => {
   try {
     const { FacebookSendService } = require('../../../src/services/facebook/send/FacebookSendService');
-    return { success: true, stickers: FacebookSendService.recentStickers(String(params?.accountId || '')) };
+    return { success: true, stickers: await FacebookSendService.recentStickers(String(params?.accountId || '')) };
   } catch (err: any) {
     return { success: false, stickers: [], error: err.message };
   }
@@ -435,7 +431,15 @@ export async function signOutFacebookAccount(internalId: string): Promise<void> 
   });
   await FacebookService.removeInstance(internalId).catch(() => {});
   secureDelete(fbCookieKey(internalId));
+  const facebookId = facebookIdOf(internalId);
   DatabaseService.getInstance().clearFBAccountSession(internalId);
+  // Facebook Pages opened with this account lose their session too
+  peekFacebookPageService()?.hostSignedOut(facebookId);
+}
+
+/** fb_accounts.id → Facebook id: the key under which a Facebook Page knows the Messenger account it is opened with. */
+function facebookIdOf(internalId: string): string {
+  return String(DatabaseService.getInstance().getFBAccount(internalId)?.facebook_id || '');
 }
 
 /**
@@ -446,6 +450,8 @@ export async function reconnectFacebookAccount(accountId: string): Promise<void>
   const internalId = resolveInternalId(accountId);
   clearFacebookStartupRetry(internalId);
   await FacebookConnectionManager.disconnect(internalId);
+  // Its Facebook Pages go through the same proxy unless they have their own
+  peekFacebookPageService()?.hostChanged(facebookIdOf(internalId));
   await connectFacebookAccount(internalId, 'dashboard');
 }
 
@@ -504,6 +510,7 @@ export function registerFacebookIpc(): void {
     // returns the minimal cookies (c_user/xs/datr/fr) → add the web cookies (sb, wd, ...)
     // that www.facebook.com sets via Set-Cookie, so web requests are not blocked.
     const storedCookie = await augmentWebCookies(cookie, httpsAgent);
+    DatabaseService.getInstance().assertAccountNotBeingDeleted(fbId);
     const accountId = existing?.id || uuid();
     secureSet(fbCookieKey(accountId), storedCookie);
 
@@ -530,6 +537,8 @@ export function registerFacebookIpc(): void {
 
     // 5. Connect (with proxy) - getOrCreate already connects automatically
     await FacebookConnectionManager.getOrCreate(accountId, storedCookie, proxyId);
+    // Facebook Pages opened with this account go on with the new session
+    peekFacebookPageService()?.hostChanged(fbId);
 
     const account = DatabaseService.getInstance().getFBAccount(accountId);
     return { success: true, account, facebookId: fbId, name };
@@ -872,6 +881,7 @@ export function registerFacebookIpc(): void {
       const internalId = resolveInternalId(accountId);
       const result = await connectFacebookAccount(internalId, 'dashboard');
       clearFacebookStartupRetry(internalId);
+      peekFacebookPageService()?.hostReady(facebookIdOf(internalId));
       return {
         success: true,
         listenerConnected: result.listenerConnected,
@@ -1109,7 +1119,7 @@ export function registerFacebookIpc(): void {
     try {
       const internalId = resolveInternalId(params.accountId);
       // Read from the DB first (cache)
-      const cached = DatabaseService.getInstance().getFBThreads(internalId);
+      const cached = await DatabaseService.getInstance().getFBThreadsAsync(internalId);
 
       if (!params.forceRefresh && cached.length > 0) {
         return { success: true, threads: cached };
@@ -1127,9 +1137,9 @@ export function registerFacebookIpc(): void {
         // The repair uses Facebook's ID-bound /picture endpoint and only
         // requests avatars that are blank or match the current account.
         const repairedAvatars = await service.refreshSuspectThreadAvatars(
-          db.getFBThreads(internalId).map(thread => thread.id),
+          (await db.getFBThreadsAsync(internalId)).map(thread => thread.id),
         );
-        const updated = db.getFBThreads(internalId);
+        const updated = await db.getFBThreadsAsync(internalId);
         return { success: true, threads: updated, syncedMessages: history.messages, repairedAvatars };
       }
 

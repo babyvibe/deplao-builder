@@ -1,10 +1,8 @@
 /**
- * Filters of the message search (DatabaseService.searchMessagesPage), as SQL conditions.
- *
- * There are two sets because of common words (tens of thousands of matches):
- *  - messageSearchIndexFilter: what the indexes of `messages` answer without reading a row (conversation, kind of chat, time).
- *    It lists the messages to look in before the newest matches are taken.
- *  - messageSearchRowFilter: every condition, checked on the message rows that were found.
+ * Filters of the message search (DatabaseService.searchMessagesPage), as SQL conditions. They are split by who can answer them:
+ *  - the indexes of `messages` hold the account, the conversation or the kind of chat, and the time (messageSearchIndexFilter,
+ *    messageSearchPlaceFilter): checked without reading a message;
+ *  - who wrote it and hidden chats need the message row (messageSearchRowOnlyFilter).
  */
 
 export interface MessageSearchFilters {
@@ -27,7 +25,15 @@ export interface SqlConditions {
     params: Array<string | number>;
 }
 
-function timeOf(value: unknown): number | null {
+type Condition = [sql: string, value: string | number];
+
+const joined = (parts: Condition[]): SqlConditions => ({
+    sql: parts.map(([sql]) => ` AND ${sql}`).join(''),
+    params: parts.map(([, value]) => value),
+});
+
+/** A usable time (epoch ms), null = no limit. */
+export function searchTimeOf(value: unknown): number | null {
     const ms = Math.floor(Number(value));
     return Number.isFinite(ms) && ms > 0 ? ms : null;
 }
@@ -36,31 +42,38 @@ function threadTypeOf(value: unknown): 0 | 1 | null {
     return value === 'user' ? 0 : value === 'group' ? 1 : null;
 }
 
-function conditions(prefix: string, filters: MessageSearchFilters, withType: boolean): SqlConditions {
-    const parts: string[] = [];
-    const params: Array<string | number> = [];
-    const add = (sql: string, value: string | number): void => {
-        parts.push(`${prefix}${sql}`);
-        params.push(value);
-    };
-    if (filters.threadId) add('thread_id = ?', String(filters.threadId));
-    const type = withType ? threadTypeOf(filters.threadType) : null;
-    if (type !== null) add('thread_type = ?', type);
-    const from = timeOf(filters.fromTs);
-    if (from !== null) add('timestamp >= ?', from);
-    const to = timeOf(filters.toTs);
-    if (to !== null) add('timestamp <= ?', to);
-    return { sql: parts.map(part => ` AND ${part}`).join(''), params };
+function placeConditions(prefix: string, filters: MessageSearchFilters): Condition[] {
+    if (filters.threadId) return [[`${prefix}thread_id = ?`, String(filters.threadId)]];
+    const type = threadTypeOf(filters.threadType);
+    return type === null ? [] : [[`${prefix}thread_type = ?`, type]];
+}
+
+function timeConditions(prefix: string, filters: MessageSearchFilters): Condition[] {
+    const out: Condition[] = [];
+    const from = searchTimeOf(filters.fromTs);
+    if (from !== null) out.push([`${prefix}timestamp >= ?`, from]);
+    const to = searchTimeOf(filters.toTs);
+    if (to !== null) out.push([`${prefix}timestamp <= ?`, to]);
+    return out;
+}
+
+/** The conversation or the kind of chat, on the message row `m`: with the account, the start of one index that ends with the time. */
+export function messageSearchPlaceFilter(filters: MessageSearchFilters): SqlConditions {
+    return joined(placeConditions('m.', filters));
 }
 
 /** Conditions on `messages` that its indexes answer alone. A conversation is of one kind: its type is left to the row filter. */
 export function messageSearchIndexFilter(filters: MessageSearchFilters): SqlConditions {
-    return conditions('', filters, !filters.threadId);
+    return joined([...placeConditions('', filters), ...timeConditions('', filters)]);
 }
 
-/** Every condition, on the message row `m`. `hiddenColumn`: this database has contacts.zalo_hidden. */
-export function messageSearchRowFilter(filters: MessageSearchFilters, hiddenColumn: boolean): SqlConditions {
-    const base = conditions('m.', filters, true);
+/**
+ * What only the message row `m` answers. `hiddenColumn`: this database has contacts.zalo_hidden. `+`: the kind of a conversation that is already
+ * named must not make SQLite pick the index of all chats of that kind.
+ */
+export function messageSearchRowOnlyFilter(filters: MessageSearchFilters, hiddenColumn: boolean): SqlConditions {
+    const type = filters.threadId ? threadTypeOf(filters.threadType) : null;
+    const base = joined(type === null ? [] : [['+m.thread_type = ?', type]]);
     let sql = base.sql;
     if (filters.sender === 'me') sql += ' AND m.is_sent = 1';
     if (filters.sender === 'them') sql += ' AND COALESCE(m.is_sent, 0) = 0';
@@ -71,10 +84,9 @@ export function messageSearchRowFilter(filters: MessageSearchFilters, hiddenColu
     return { sql, params: base.params };
 }
 
-/**
- * True when listing the messages of the filter first is worth it: a conversation, 1-1 chats or a start time name a small part of
- * the messages. "Only groups" does not (1.7 million messages on a real DB: > 6 s), it is checked on the rows found.
- */
-export function messageSearchListsFew(filters: MessageSearchFilters): boolean {
-    return !!filters.threadId || filters.threadType === 'user' || timeOf(filters.fromTs) !== null;
+/** Every condition, on the message row `m`. */
+export function messageSearchRowFilter(filters: MessageSearchFilters, hiddenColumn: boolean): SqlConditions {
+    const base = joined([...placeConditions('m.', filters), ...timeConditions('m.', filters)]);
+    const rest = messageSearchRowOnlyFilter(filters, hiddenColumn);
+    return { sql: base.sql + rest.sql, params: [...base.params, ...rest.params] };
 }

@@ -73,6 +73,12 @@ export interface TelegramReadDb {
   run(sql: string, params?: any[]): void;
 }
 
+/** The DB for the message rows: they are looked up in the read worker. */
+export interface TelegramReadMessagesDb {
+  queryAsync<T>(sql: string, params?: any[]): Promise<T[]>;
+  run(sql: string, params?: any[]): void;
+}
+
 export interface TelegramReadResult {
   /** Inbox: the new unread count, only when it differs from the stored value. */
   unread?: number;
@@ -80,16 +86,30 @@ export interface TelegramReadResult {
   mentionCleared: boolean;
 }
 
-/** Write the read update to the DB. A conversation that changes nothing is not written to contacts (the caller does not emit an event). */
-export function applyTelegramReadUpdate(db: TelegramReadDb, accountId: string, read: TelegramReadUpdate): TelegramReadResult {
-  const result: TelegramReadResult = { mentionCleared: false };
-  // Inbox: messages RECEIVED up to max_id; Outbox: messages SENT up to max_id (a Telegram message id is unique only within one conversation)
-  db.run(
-    `UPDATE messages SET status = 'read'
-     WHERE id IN (SELECT id FROM messages WHERE owner_zalo_id = ? AND thread_id = ? ORDER BY timestamp DESC LIMIT ?)
-       AND channel = 'telegram_user' AND is_sent = ? AND CAST(msg_id AS INTEGER) <= ? AND status != 'read'`,
+/**
+ * The messages this update marks as read. Inbox: messages RECEIVED up to max_id; Outbox: messages SENT up to max_id (a Telegram message id is unique
+ * only within one conversation). It comes whenever anybody reads anything and looks at up to TELEGRAM_READ_SCOPE message rows, so the read worker
+ * finds the ones that change and only they are written here. Returns how many changed.
+ */
+export async function markTelegramMessagesRead(db: TelegramReadMessagesDb, accountId: string, read: TelegramReadUpdate): Promise<number> {
+  const rows = await db.queryAsync<{ id: number }>(
+    `SELECT m.id FROM (SELECT id FROM messages WHERE owner_zalo_id = ? AND thread_id = ? ORDER BY timestamp DESC LIMIT ?) AS newest
+     CROSS JOIN messages AS m ON m.id = newest.id
+     WHERE m.channel = 'telegram_user' AND m.is_sent = ? AND CAST(m.msg_id AS INTEGER) <= ? AND m.status != 'read'`,
     [accountId, read.chatId, TELEGRAM_READ_SCOPE, read.direction === 'outbox' ? 1 : 0, read.maxId],
   );
+  if (!rows.length) return 0;
+  // The conversation again: another workspace may have been opened meanwhile, with other messages under these row numbers
+  db.run(
+    `UPDATE messages SET status = 'read' WHERE id IN (${rows.map((row) => Number(row.id)).join(', ')}) AND owner_zalo_id = ? AND thread_id = ?`,
+    [accountId, read.chatId],
+  );
+  return rows.length;
+}
+
+/** Write the read update to the conversation row (messages: markTelegramMessagesRead). One that changes nothing is not written (the caller does not emit an event). */
+export function applyTelegramReadUpdate(db: TelegramReadDb, accountId: string, read: TelegramReadUpdate): TelegramReadResult {
+  const result: TelegramReadResult = { mentionCleared: false };
   if (read.direction === 'outbox') return result;
 
   const contact = db.queryOne<{ unread_count: number | null; has_mention: number | null; read_inbox_max_id: number | null }>(

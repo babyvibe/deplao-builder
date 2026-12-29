@@ -39,11 +39,13 @@ export const CHANNEL_SHORT_LABEL: Record<string, string> = {
   get facebook() { return getChannelLabel('facebook'); },
   get whatsapp() { return getChannelLabel('whatsapp'); },
   get instagram() { return getChannelLabel('instagram'); },
+  get facebook_page() { return getChannelLabel('facebook_page'); },
 };
 
 const UNSUPPORTED: Record<QuickActionId, Record<string, string>> = {
   createGroup: {
     telegram_bot: tr('Bot Telegram không tạo được nhóm'),
+    facebook_page: tr('Page chỉ nhắn riêng với từng khách, không có nhóm'),
   },
   createChannel: {
     zalo: tr('Zalo không có kênh'),
@@ -54,12 +56,14 @@ const UNSUPPORTED: Record<QuickActionId, Record<string, string>> = {
     facebook: tr('Facebook chưa hỗ trợ tham gia nhóm bằng link'),
     telegram_bot: tr('Bot không tự tham gia nhóm — hãy thêm bot vào nhóm từ Telegram'),
     instagram: tr('Instagram không có link tham gia nhóm'),
+    facebook_page: tr('Page chỉ nhắn riêng với từng khách, không có nhóm'),
   },
   addFriend: {
     facebook: tr('Facebook không cho kết bạn từ ứng dụng'),
     telegram_bot: tr('Bot Telegram không thêm bạn được'),
     whatsapp: tr('WhatsApp không có kết bạn: nhắn thẳng theo số điện thoại'),
     instagram: tr('Instagram không có kết bạn: tìm người rồi nhắn tin'),
+    facebook_page: tr('Page không kết bạn được: khách nhắn trước thì Page trả lời'),
   },
   contacts: {
     zalo: tr('Danh bạ Zalo xem ở mục Bạn bè'),
@@ -92,16 +96,9 @@ export function quickActionSupport(action: QuickActionId, channel: string): Quic
   return { supported: false, reason: UNSUPPORTED[action][channel] || tr('Kênh này chưa hỗ trợ') };
 }
 
-/** Actions only one channel has (New channel, Contacts, Calls on Telegram): other channels hide the item instead of showing it locked. */
-const CHANNEL_ONLY: Partial<Record<QuickActionId, readonly string[]>> = {
-  createChannel: ['telegram_user'],
-  contacts: ['telegram_user'],
-  calls: ['telegram_user'],
-};
-
+/** The menu only lists what the selected account's channel can do: unsupported actions are hidden, not shown locked. */
 export function quickActionVisible(action: QuickActionId, channel: string): boolean {
-  const only = CHANNEL_ONLY[action];
-  return !only || only.includes(channel);
+  return quickActionSupport(action, channel).supported;
 }
 
 /**

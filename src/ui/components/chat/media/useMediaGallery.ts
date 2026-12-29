@@ -40,12 +40,14 @@ export interface MediaPageParams {
   afterMsgId?: string;
 }
 
+export type BuildGalleryEntry = (msg: any) => MediaViewerImage | MediaViewerImage[] | null;
+
 export interface UseMediaGalleryOptions {
   /** Account (owner) of the thread. Without account + thread the viewer just shows the given images. */
   accountId?: string | null;
   threadId?: string | null;
-  /** Builds a viewer item from a message row (store or DB); null = not an image of the gallery. */
-  buildEntry: (msg: any) => MediaViewerImage | null;
+  /** Builds the viewer item(s) of a message row (store or DB): one per photo; null = not an image of the gallery. */
+  buildEntry: BuildGalleryEntry;
   /** Images per page (default GALLERY_PAGE_SIZE). */
   pageSize?: number;
   /** Test seam - default DataAccessor.getMediaMessages (IPC, or the Boss REST API in employee mode). */
@@ -108,18 +110,20 @@ export function useMediaGallery({ accountId, threadId, buildEntry, pageSize, fet
   const optsRef = useRef({ accountId, threadId, buildEntry, pageSize, fetchMedia });
   optsRef.current = { accountId, threadId, buildEntry, pageSize, fetchMedia };
 
-  /** Message row → viewer item, with the smallest available thumbnail for the strip. */
-  const toItem = useCallback((msg: any): MediaViewerImage | null => {
-    let entry: MediaViewerImage | null = null;
+  /** Message row → viewer items, with the smallest available thumbnail for the strip. */
+  const toItems = useCallback((msg: any): MediaViewerImage[] => {
+    let entry: MediaViewerImage | MediaViewerImage[] | null = null;
     try {
       entry = optsRef.current.buildEntry(msg);
     } catch {
       entry = null;
     }
-    if (!entry || entry.thumbSrc) return entry;
+    if (!entry) return [];
+    if (Array.isArray(entry)) return entry;
+    if (entry.thumbSrc) return [entry];
     const thumb = pickGalleryThumb(msg);
     const thumbSrc = thumb.localPath ? toLocalMediaUrl(thumb.localPath) : (thumb.url || '');
-    return thumbSrc && thumbSrc !== entry.displaySrc ? { ...entry, thumbSrc } : entry;
+    return [thumbSrc && thumbSrc !== entry.displaySrc ? { ...entry, thumbSrc } : entry];
   }, []);
 
   /** Update the view of session `s` only (a reply of an older session never touches a newer one). */
@@ -140,10 +144,7 @@ export function useMediaGallery({ accountId, threadId, buildEntry, pageSize, fet
         const res = await fetchPage({ zaloId: s.accountId, threadId: s.threadId, limit: LEGACY_PAGE_SIZE, offset: page * LEGACY_PAGE_SIZE });
         if (sessionRef.current !== s) return;
         const batch: any[] = Array.isArray(res?.messages) ? res.messages : [];
-        for (const msg of batch) {
-          const item = toItem(msg);
-          if (item) found.push(item);
-        }
+        for (const msg of batch) found.push(...toItems(msg));
         if (batch.length < LEGACY_PAGE_SIZE) break;
       }
     } catch (err) {
@@ -151,7 +152,7 @@ export function useMediaGallery({ accountId, threadId, buildEntry, pageSize, fet
     }
     if (sessionRef.current !== s) return;
     patch(s, v => ({ ...v, items: mergeGalleryItems(v.items, found), loadingOlder: false, loadingNewer: false }));
-  }, [patch, toItem]);
+  }, [patch, toItems]);
 
   const loadPage = useCallback(async (dir: GalleryDirection) => {
     const s = sessionRef.current;
@@ -190,18 +191,14 @@ export function useMediaGallery({ accountId, threadId, buildEntry, pageSize, fet
     const page = takeGalleryPage(rows, cursor, dir, limit);
     s.hasMore[dir] = page.hasMore;
     if (page.next) s.cursor[dir] = page.next;
-    const added: MediaViewerImage[] = [];
-    for (const row of page.rows) {
-      const item = toItem(row);
-      if (item) added.push(item);
-    }
+    const added = page.rows.flatMap(toItems);
     patch(s, v => {
       const items = added.length ? mergeGalleryItems(v.items, added) : v.items;
       return older
         ? { ...v, items, hasOlder: page.hasMore, loadingOlder: false }
         : { ...v, items, hasNewer: page.hasMore, loadingNewer: false };
     });
-  }, [legacyFill, patch, toItem]);
+  }, [legacyFill, patch, toItems]);
 
   const close = useCallback(() => {
     sessionRef.current = null;
@@ -251,12 +248,7 @@ export function useMediaGallery({ accountId, threadId, buildEntry, pageSize, fet
   }, [loadPage]);
 
   const openFromMessages = useCallback((messages: any[], clickedUrl: string) => {
-    const built: MediaViewerImage[] = [];
-    for (const msg of messages || []) {
-      const item = toItem(msg);
-      if (item) built.push(item);
-    }
-    const items = mergeGalleryItems([], built);
+    const items = mergeGalleryItems([], (messages || []).flatMap(toItems));
     const index = findGalleryIndexByUrl(items, clickedUrl);
     if (index < 0) {
       // Not an image we can place in this thread's gallery (e.g. a Facebook CDN URL): show just that image
@@ -264,7 +256,7 @@ export function useMediaGallery({ accountId, threadId, buildEntry, pageSize, fet
       return;
     }
     open(items, items[index]);
-  }, [open, toItem]);
+  }, [open, toItems]);
 
   // Another account / thread: the open gallery (and its pending pages) belongs to the previous one
   useEffect(() => {

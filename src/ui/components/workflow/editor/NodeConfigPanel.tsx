@@ -75,6 +75,8 @@ import { CHANNEL_NAME, NodeIconTile, accentStyle, getNodeDescription, getNodeVis
 import TemplateVarPopup from './TemplateVarPopup';
 import { ContactPickerField } from './ContactPicker';
 import { ThreadScopeField } from './ThreadScopeField';
+import { PostScopeField } from './facebookPage/PostScopeField';
+import { FBP_COMMENT_REACTIONS } from '../../../../shared/facebookPage/reactions';
 import { isTriggerType, isVarAvailable, upstreamNodeIds, VarNode } from './templateVars';
 import { pluginFieldsFor } from '../nodes/pluginNodes';
 import { retiredIntegrationOfNode, retiredStepMessage } from '../../../../shared/integrations/retiredIntegrations';
@@ -107,8 +109,9 @@ import { useOverlayMotion } from '@/components/ui/dialog';
  * - 'time-window' active-hours editor, value { mode, start, end, days } (see TimeWindowField)
  * - 'thread-scope' chats of a message trigger: Tất cả / only / except, writes includeThreadIds + excludeThreadIds
  *                 (see ThreadScopeField; `contactType` / `channel` as for 'contact-picker')
+ * - 'post-picker'  posts of a Facebook Page, value = their numbers separated by commas ('' = every post, see PostScopeField)
  */
-type FieldType = 'text' | 'textarea' | 'select' | 'number' | 'boolean' | 'json' | 'multiline' | 'cron' | 'html' | 'info' | 'label-picker' | 'assistant-picker' | 'integration-picker' | 'contact-picker' | 'account-picker' | 'file-picker' | 'case-list' | 'chips' | 'choice' | 'time-window' | 'thread-scope';
+type FieldType = 'text' | 'textarea' | 'select' | 'number' | 'boolean' | 'json' | 'multiline' | 'cron' | 'html' | 'info' | 'label-picker' | 'assistant-picker' | 'integration-picker' | 'contact-picker' | 'account-picker' | 'file-picker' | 'case-list' | 'chips' | 'choice' | 'time-window' | 'thread-scope' | 'post-picker';
 
 interface SelectOption { value: string; label: string }
 
@@ -248,7 +251,7 @@ export const CONFIG_SCHEMA: Record<string, Field[]> = {
     { key: 'targetChatId', label: tr('Chat nhận'), type: 'contact-picker', contactType: 'all', channelFromKey: 'targetChannel', accountIdFromKey: 'targetAccountId', placeholder: tr('Chọn chat thuộc tài khoản đích') },
     { key: 'targetThreadType', label: tr('Loại chat đích'), type: 'select', options: [{ value: '0', label: tr('Cá nhân / chat thường') }, { value: '1', label: tr('Nhóm (Zalo)') }], desc: tr('Chỉ dùng cho Zalo; các kênh khác tự nhận diện chat.'), advanced: true },
     { key: 'companionText', label: tr('Tin nhắn gửi kèm'), type: 'textarea', placeholder: tr('Không bắt buộc — được gửi thành tin riêng sau tin gốc'), desc: tr('Giữ nguyên tin gốc; nội dung này luôn được gửi thành tin nhắn riêng.'), advanced: true, templateVars: ['$trigger.content'] },
-    { key: 'info', label: tr('Quy tắc chuyển tiếp'), type: 'info', desc: tr('Chữ, ảnh, video, tin thoại và file được gửi lại giữa mọi kênh; file chưa tải về máy thì workflow chờ tối đa 30 giây. Instagram chỉ nhận ảnh, video, âm thanh và tin chữ tối đa 1000 ký tự. Sticker Zalo chỉ gửi được sang Zalo.') },
+    { key: 'info', label: tr('Quy tắc chuyển tiếp'), type: 'info', desc: tr('Chữ, ảnh, video, tin thoại và file được gửi lại giữa mọi kênh; file chưa tải về máy thì workflow chờ tối đa 30 giây. Instagram chỉ nhận ảnh, video, âm thanh và tin chữ tối đa 1000 ký tự; Facebook Page nhận tin chữ tối đa 2000 ký tự. Sticker Zalo chỉ gửi được sang Zalo.') },
   ],
   'trigger.message': [
     {
@@ -2943,9 +2946,9 @@ export const CONFIG_SCHEMA: Record<string, Field[]> = {
   ],
 };
 
-// ─── WhatsApp / Instagram (wa.*, ig.*) ──────────────────────────────────────
+// ─── WhatsApp / Instagram / Facebook Page (wa.*, ig.*, fbp.*) ───────────────
 // Same fields as the personal Telegram nodes; the contact picker lists the accounts of the node's own channel.
-function channelNodeSchemas(prefix: 'wa' | 'ig', channel: 'whatsapp' | 'instagram'): Record<string, Field[]> {
+function channelNodeSchemas(prefix: 'wa' | 'ig' | 'fbp', channel: 'whatsapp' | 'instagram' | 'facebook_page'): Record<string, Field[]> {
   const chat = (label: string, desc?: string): Field => ({
     key: 'threadId', label, type: 'contact-picker', contactType: 'all', channel,
     placeholder: '{{ $trigger.chatId }}', desc, templateVars: ['$trigger.chatId', '$trigger.fromId'],
@@ -2966,39 +2969,66 @@ function channelNodeSchemas(prefix: 'wa' | 'ig', channel: 'whatsapp' | 'instagra
   const file = (label: string, fileType: 'image' | 'file'): Field => ({ key: 'filePath', label, type: 'file-picker', fileType, desc: tr('Chọn tệp từ máy tính để gửi.') });
   const caption: Field = {
     key: 'caption', label: tr('Chú thích'), type: 'text', placeholder: tr('Để trống nếu không cần chú thích'),
-    desc: tr('Dùng {{ }} để chèn dữ liệu động.'), templateVars: ['$trigger.content'], advanced: true,
+    desc: prefix === 'fbp' ? tr('Page gửi chú thích thành một tin riêng ngay sau tệp. Dùng {{ }} để chèn dữ liệu động.') : tr('Dùng {{ }} để chèn dữ liệu động.'),
+    templateVars: ['$trigger.content'], advanced: true,
   };
   const emoji = prefix === 'wa'
     ? [['👍', 'Like 👍'], ['❤️', 'Heart ❤️'], ['😂', 'Haha 😂'], ['😮', 'Wow 😮'], ['😢', 'Sad 😢'], ['🙏', 'Thanks 🙏']]
     : [['❤️', 'Heart ❤️'], ['😂', 'Haha 😂'], ['😮', 'Wow 😮'], ['😢', 'Sad 😢'], ['😡', 'Angry 😡'], ['👍', 'Like 👍']];
+  const chatScope: Field[] = [
+    {
+      key: 'chatType', label: tr('Nguồn tin nhắn'), type: 'choice', section: tr('Phạm vi'),
+      desc: tr('Workflow sẽ lắng nghe tin nhắn từ đâu?'),
+      options: [
+        { value: 'all', label: tr('Tất cả hội thoại') },
+        { value: 'user', label: tr('Chỉ tin nhắn 1-1 (cá nhân)') },
+        { value: 'group', label: tr('Chỉ tin nhắn nhóm') },
+        ...(prefix === 'wa' ? [{ value: 'channel', label: tr('Chỉ tin nhắn kênh (channel)') }] : []),
+      ],
+    },
+    {
+      key: 'chatId', label: tr('Chỉ nhận từ hội thoại cụ thể'), type: 'contact-picker', section: tr('Phạm vi'),
+      contactType: 'all', channel, placeholder: tr('Để trống = tất cả hội thoại'),
+      desc: tr('Chọn hội thoại muốn lắng nghe. Để trống = nhận từ tất cả.'),
+    },
+    { key: 'includeThreadIds', label: tr('Chat / nhóm áp dụng'), type: 'thread-scope', section: tr('Phạm vi'), contactType: 'all', channel },
+    {
+      key: 'fromId', label: tr('Chỉ nhận từ người gửi cụ thể'), type: 'contact-picker', section: tr('Người gửi'),
+      contactType: 'user', channel, placeholder: tr('Để trống = tất cả'),
+      desc: tr('Chọn người gửi cụ thể. Để trống = nhận từ tất cả.'), advanced: true,
+    },
+    {
+      key: 'excludeSenderIds', label: tr('Loại trừ người gửi'), type: 'contact-picker', section: tr('Người gửi'),
+      contactType: 'user', contactMode: 'multi', channel, placeholder: tr('Để trống = không loại trừ ai'),
+      desc: tr('Tin nhắn từ những người được chọn sẽ không kích hoạt workflow.'),
+    },
+  ];
+  // A Page only has chats with one customer each: no kind of chat, no sender to choose
+  const pageScope: Field[] = [
+    {
+      key: 'pressed', label: tr('Khách gửi bằng cách'), type: 'choice', section: tr('Phạm vi'),
+      desc: tr('Nút gồm nút trên tin của shop và câu trả lời nhanh Page gợi ý. Đã có bot khác trả lời các nút thì chọn "Khách tự gõ" để khách không nhận hai câu trả lời.'),
+      options: [
+        { value: 'all', label: tr('Tất cả') },
+        { value: 'typed', label: tr('Khách tự gõ') },
+        { value: 'button', label: tr('Khách bấm nút') },
+      ],
+    },
+    { key: 'includeThreadIds', label: tr('Chat / nhóm áp dụng'), type: 'thread-scope', section: tr('Phạm vi'), contactType: 'user', channel },
+  ];
+  const keywordModes: SelectOption[] = [
+    { value: 'contains_any', label: tr('Chứa ít nhất 1 từ khóa (phổ biến nhất)') },
+    { value: 'contains_all', label: tr('Phải chứa đủ tất cả từ khóa') },
+    { value: 'exact', label: tr('Khớp chính xác nguyên câu') },
+    { value: 'starts_with', label: tr('Bắt đầu bằng từ khóa') },
+  ];
+  const activeHours: Field = {
+    key: 'activeHours', label: tr('Khung giờ hoạt động'), type: 'time-window', section: tr('Thời gian & tần suất'),
+    desc: tr('Trong khung giờ: chỉ chạy trong giờ đã chọn. Ngoài khung giờ: chỉ chạy ngoài giờ đó, vd. tự động trả lời ngoài giờ làm việc.'),
+  };
   const out: Record<string, Field[]> = {
     [`${prefix}.trigger.message`]: [
-      {
-        key: 'chatType', label: tr('Nguồn tin nhắn'), type: 'choice', section: tr('Phạm vi'),
-        desc: tr('Workflow sẽ lắng nghe tin nhắn từ đâu?'),
-        options: [
-          { value: 'all', label: tr('Tất cả hội thoại') },
-          { value: 'user', label: tr('Chỉ tin nhắn 1-1 (cá nhân)') },
-          { value: 'group', label: tr('Chỉ tin nhắn nhóm') },
-          ...(prefix === 'wa' ? [{ value: 'channel', label: tr('Chỉ tin nhắn kênh (channel)') }] : []),
-        ],
-      },
-      {
-        key: 'chatId', label: tr('Chỉ nhận từ hội thoại cụ thể'), type: 'contact-picker', section: tr('Phạm vi'),
-        contactType: 'all', channel, placeholder: tr('Để trống = tất cả hội thoại'),
-        desc: tr('Chọn hội thoại muốn lắng nghe. Để trống = nhận từ tất cả.'),
-      },
-      { key: 'includeThreadIds', label: tr('Chat / nhóm áp dụng'), type: 'thread-scope', section: tr('Phạm vi'), contactType: 'all', channel },
-      {
-        key: 'fromId', label: tr('Chỉ nhận từ người gửi cụ thể'), type: 'contact-picker', section: tr('Người gửi'),
-        contactType: 'user', channel, placeholder: tr('Để trống = tất cả'),
-        desc: tr('Chọn người gửi cụ thể. Để trống = nhận từ tất cả.'), advanced: true,
-      },
-      {
-        key: 'excludeSenderIds', label: tr('Loại trừ người gửi'), type: 'contact-picker', section: tr('Người gửi'),
-        contactType: 'user', contactMode: 'multi', channel, placeholder: tr('Để trống = không loại trừ ai'),
-        desc: tr('Tin nhắn từ những người được chọn sẽ không kích hoạt workflow.'),
-      },
+      ...(prefix === 'fbp' ? pageScope : chatScope),
       {
         key: 'ignoreOwn', label: tr('Bỏ qua tin nhắn do mình gửi'), type: 'boolean', section: tr('Người gửi'),
         desc: tr('Bật để tránh workflow tự kích hoạt khi tài khoản tự gửi tin.'),
@@ -3010,17 +3040,9 @@ function channelNodeSchemas(prefix: 'wa' | 'ig', channel: 'whatsapp' | 'instagra
       {
         key: 'keywordMode', label: tr('Cách khớp từ khóa'), type: 'select', section: tr('Nội dung'),
         desc: tr('Quy tắc áp dụng khi kiểm tra từ khóa trong tin nhắn.'),
-        options: [
-          { value: 'contains_any', label: tr('Chứa ít nhất 1 từ khóa (phổ biến nhất)') },
-          { value: 'contains_all', label: tr('Phải chứa đủ tất cả từ khóa') },
-          { value: 'exact', label: tr('Khớp chính xác nguyên câu') },
-          { value: 'starts_with', label: tr('Bắt đầu bằng từ khóa') },
-        ],
+        options: keywordModes,
       },
-      {
-        key: 'activeHours', label: tr('Khung giờ hoạt động'), type: 'time-window', section: tr('Thời gian & tần suất'),
-        desc: tr('Trong khung giờ: chỉ chạy trong giờ đã chọn. Ngoài khung giờ: chỉ chạy ngoài giờ đó, vd. tự động trả lời ngoài giờ làm việc.'),
-      },
+      activeHours,
       {
         key: 'cooldownMinutes', label: tr('Giới hạn tần suất (phút)'), type: 'number', section: tr('Thời gian & tần suất'), placeholder: '0', min: 0,
         desc: tr('Sau khi workflow chạy cho một hội thoại, các tin nhắn tiếp theo từ hội thoại đó bị bỏ qua trong N phút (vd. 60 = tối đa 1 lần mỗi giờ). 0 = tắt. Bộ đếm được đặt lại khi khởi động lại ứng dụng.'),
@@ -3041,10 +3063,10 @@ function channelNodeSchemas(prefix: 'wa' | 'ig', channel: 'whatsapp' | 'instagra
       { key: 'emoji', label: tr('Emoji'), type: 'select', options: emoji.map(([value, label]) => ({ value, label })) },
     ],
     [`${prefix}.action.markAsRead`]: [chat(tr('Hội thoại'))],
-    [`${prefix}.action.sendTyping`]: [chat(tr('Hội thoại'))],
   };
+  if (prefix !== 'ig') out[`${prefix}.action.sendFile`] = [chat(tr('Gửi đến hội thoại')), file(tr('File cần gửi'), 'file'), caption];
+  if (prefix !== 'fbp') out[`${prefix}.action.sendTyping`] = [chat(tr('Hội thoại'))];
   if (prefix === 'wa') {
-    out['wa.action.sendFile'] = [chat(tr('Gửi đến hội thoại')), file(tr('File cần gửi'), 'file'), caption];
     out['wa.action.sendLocation'] = [
       chat(tr('Gửi đến hội thoại')),
       { key: 'latitude', label: tr('Vĩ độ'), type: 'text', placeholder: '10.7769', decimal: true },
@@ -3079,12 +3101,103 @@ function channelNodeSchemas(prefix: 'wa' | 'ig', channel: 'whatsapp' | 'instagra
         { value: '604800', label: tr('7 ngày') }, { value: '7776000', label: tr('90 ngày') },
       ] },
     ];
-  } else {
+  } else if (prefix === 'ig') {
     out['ig.action.acceptRequest'] = [chat(tr('Tin nhắn chờ'))];
+  } else if (prefix === 'fbp') {
+    Object.assign(out, commentNodeSchemas(channel, keywordModes, activeHours));
   }
   return out;
 }
-Object.assign(CONFIG_SCHEMA, channelNodeSchemas('wa', 'whatsapp'), channelNodeSchemas('ig', 'instagram'));
+
+/** Comments under the posts of a Facebook Page: every step works on the comment that started the workflow. */
+function commentNodeSchemas(channel: string, keywordModes: SelectOption[], activeHours: Field): Record<string, Field[]> {
+  const rest: Field[] = [
+    {
+      key: 'commentId', label: tr('ID bình luận'), type: 'text', placeholder: '{{ $trigger.commentId }}', templateVars: ['$trigger.commentId'],
+      desc: tr('Giữ nguyên = bình luận vừa kích hoạt workflow.'), advanced: true,
+    },
+    {
+      key: 'continueOnError', label: tr('Tiếp tục workflow dù bước này lỗi'), type: 'boolean', section: tr('Tùy chọn'),
+      desc: tr('Bật nếu muốn các bước sau vẫn chạy khi Facebook từ chối, ví dụ bình luận đã bị xoá.'),
+    },
+  ];
+  const text = (label: string, placeholder: string, desc: string): Field => ({
+    key: 'message', label, type: 'textarea', section: tr('Nội dung'), placeholder, desc, templateVars: ['$trigger.fromName', '$trigger.content', '$trigger.postText'],
+  });
+  return {
+    'fbp.trigger.comment': [
+      { key: 'postIds', label: tr('Bài viết áp dụng'), type: 'post-picker', section: tr('Phạm vi') },
+      {
+        key: 'level', label: tr('Loại bình luận'), type: 'choice', section: tr('Phạm vi'),
+        desc: tr('Trong trả lời: khách trả lời một bình luận khác, kể cả câu trả lời của Page.'),
+        options: [
+          { value: 'all', label: tr('Tất cả') },
+          { value: 'root', label: tr('Ngay dưới bài') },
+          { value: 'answer', label: tr('Trong trả lời') },
+        ],
+      },
+      {
+        key: 'excludeSenderIds', label: tr('Loại trừ người gửi'), type: 'contact-picker', section: tr('Người gửi'),
+        contactType: 'user', contactMode: 'multi', channel, placeholder: tr('Để trống = không loại trừ ai'),
+        desc: tr('Bình luận của những người được chọn sẽ không kích hoạt workflow. Danh sách gồm những người đã nhắn tin cho Page.'),
+      },
+      {
+        key: 'firstOnly', label: tr('Chỉ bình luận đầu tiên của mỗi khách'), type: 'boolean', section: tr('Người gửi'),
+        desc: tr('Mỗi khách chạy một lần dưới mỗi bài viết; khách bình luận thêm thì không chạy lại.'),
+      },
+      {
+        key: 'keyword', label: tr('Từ khóa kích hoạt'), type: 'text', section: tr('Nội dung'), placeholder: tr('giá, báo giá, order'),
+        desc: tr('Workflow chỉ chạy khi bình luận chứa một trong các từ khóa. Nhiều từ khóa cách nhau bằng dấu phẩy. Để trống = mọi bình luận.'),
+      },
+      {
+        key: 'keywordMode', label: tr('Cách khớp từ khóa'), type: 'select', section: tr('Nội dung'),
+        desc: tr('Quy tắc áp dụng khi kiểm tra từ khóa trong bình luận.'), options: keywordModes,
+      },
+      {
+        key: 'phone', label: tr('Số điện thoại trong bình luận'), type: 'choice', section: tr('Nội dung'),
+        desc: tr('Chọn "Có số" để ẩn bình luận lộ số hoặc lưu số khách để lại.'),
+        options: [
+          { value: 'any', label: tr('Tất cả') },
+          { value: 'has', label: tr('Có số') },
+          { value: 'none', label: tr('Không có số') },
+        ],
+      },
+      activeHours,
+    ],
+    'fbp.action.replyComment': [
+      text(tr('Nội dung trả lời'), tr('Cảm ơn bạn, shop đã nhắn riêng cho bạn rồi nhé!'), tr('Mọi người xem bài viết đều đọc được. Dùng {{ }} để chèn dữ liệu động.')),
+      { key: 'filePath', label: tr('Ảnh kèm theo'), type: 'file-picker', fileType: 'image', section: tr('Nội dung'), desc: tr('Không bắt buộc. Mỗi bình luận kèm được một ảnh.') },
+      ...rest,
+    ],
+    'fbp.action.privateReply': [
+      text(tr('Nội dung tin nhắn riêng'), tr('Chào {{ $trigger.fromName }}, shop gửi bạn thông tin sản phẩm nhé!'), tr('Tin vào Messenger của khách, chỉ khách đọc được. Dùng {{ }} để chèn dữ liệu động.')),
+      {
+        key: 'once', label: tr('Mỗi bình luận nhắn riêng được một lần'), type: 'info', section: tr('Nội dung'),
+        desc: tr('Facebook từ chối lần thứ hai. Khách trả lời rồi thì Page nhắn tiếp như hội thoại thường.'),
+      },
+      ...rest,
+    ],
+    'fbp.action.likeComment': [
+      { key: 'emoji', label: tr('Cảm xúc'), type: 'choice', options: FBP_COMMENT_REACTIONS.map((emoji) => ({ value: emoji, label: emoji })) },
+      ...rest,
+    ],
+    'fbp.action.hideComment': [
+      {
+        key: 'mode', label: tr('Việc cần làm'), type: 'choice', desc: tr('Bình luận bị ẩn chỉ người viết và bạn bè của họ còn thấy.'),
+        options: [{ value: 'hide', label: tr('Ẩn') }, { value: 'unhide', label: tr('Bỏ ẩn') }],
+      },
+      ...rest,
+    ],
+    'fbp.action.deleteComment': [
+      {
+        key: 'gone', label: tr('Xoá là mất hẳn'), type: 'info',
+        desc: tr('Bình luận và các câu trả lời dưới nó biến mất khỏi Facebook, không lấy lại được. Chỉ muốn che với người khác thì dùng "Ẩn / bỏ ẩn bình luận".'),
+      },
+      ...rest,
+    ],
+  };
+}
+Object.assign(CONFIG_SCHEMA, channelNodeSchemas('wa', 'whatsapp'), channelNodeSchemas('ig', 'instagram'), channelNodeSchemas('fbp', 'facebook_page'));
 
 // The inline arrays above are retained to read old workflow definitions. The
 // editor itself only offers current provider model IDs from the shared catalog.
@@ -5087,6 +5200,10 @@ export default function NodeConfigPanel({ node, nodes, edges, onConfigChange, on
             />
           );
         })()}
+
+        {field.type === 'post-picker' && (
+          <PostScopeField value={config[field.key]} onChange={v => update(field.key, v)} pageIds={workflowPageIds} resetKey={node?.id} />
+        )}
 
         {/* ── Contact Picker ───────────────────────────────────────────── */}
         {field.type === 'contact-picker' && (

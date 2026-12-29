@@ -9,6 +9,7 @@
  * switch only brought back (restoredThread) is not read, forum topics keep the old rules. Leaving the conversation writes the last mark at once.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import { isMovedThread } from '@/lib/chat/conversations/movedThreadIds';
 import ipc from '@/lib/ipc';
 import DataAccessor from '@/lib/data/DataAccessor';
 import { useChatStore, type ContactItem } from '@/store/chat/chatStore';
@@ -57,6 +58,8 @@ export function useReadProgress(list: MessageListState, deps: {
   const { messagesContainerRef, messagesContentRef, initialScrollDoneRef, initialScrollDone, hasNewerRef, threadReady } = list;
   const { activeAccountId, activeThreadId, activeTopicId, msgs, msgIndexById, hasNewer, messagesLoading } = deps;
   const progressRef = useRef<Progress | null>(null);
+  /** Progress of the conversation set up last (kept after its cleanup, to recognise the same one under a new id). */
+  const lastProgressRef = useRef<Progress | null>(null);
   // A conversation with no message on this machine (only a "chưa đọc" mark, a count from the platform) is read once it shows
   const shownEmpty = threadReady && msgs.length === 0 && !messagesLoading;
   const viewRef = useRef({ msgs, msgIndexById, topicId: activeTopicId, shownEmpty });
@@ -166,16 +169,20 @@ export function useReadProgress(list: MessageListState, deps: {
       progressRef.current = null;
       return;
     }
+    // The same conversation under a new id (WhatsApp merge) is not opened again: it must not read by itself
+    const last = lastProgressRef.current;
+    const moved = last?.accountId === activeAccountId && isMovedThread(activeAccountId, last.threadId, activeThreadId) ? last : null;
     const progress: Progress = {
       accountId: activeAccountId,
       threadId: activeThreadId,
       threadType: useChatStore.getState().activeThreadType === 1 ? 1 : 0,
-      opened: !isRestoredThread(activeAccountId, activeThreadId),
+      opened: moved ? moved.opened : !isRestoredThread(activeAccountId, activeThreadId),
       written: null,
       pending: null,
       timer: 0,
     };
     progressRef.current = progress;
+    lastProgressRef.current = progress;
     setReadView(activeAccountId, activeThreadId, !!activeTopicId);
     return () => {
       if (progressRef.current === progress) progressRef.current = null;

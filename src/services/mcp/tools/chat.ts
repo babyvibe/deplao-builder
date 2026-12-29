@@ -15,10 +15,10 @@ import { z } from 'zod';
 import { foldSearchText } from '../../../shared/chat/searchFold';
 import { tr } from '../../../shared/i18n';
 import {
-    MAX_CURSOR_CHARS, TextBudget, block, channelName, clipMessage, collapse, decodeCursor, encodeCursor, finish, fingerprintOf,
-    describeMessage, formatBytes, formatConversationLine, formatLocalDate, formatLocalTime, formatMessage, nowLine, parseRangeEnd, parseSince,
+    MAX_CURSOR_CHARS, TextBudget, block, channelName, clipMessage, collapse, conversationKind, decodeCursor, encodeCursor, finish, fingerprintOf,
+    adWords, describeMessage, formatBytes, formatConversationLine, formatLocalDate, formatLocalTime, formatMessage, kindWords, nowLine, parseRangeEnd, parseSince,
     presentConversation, preview, renderSections, shortName, snippetAround, toEpochMs, truncationNote, MESSAGE_KINDS, RESULT_BUDGET_CHARS,
-    type FormattedMessage, type PresentedConversation,
+    type ConversationKind, type FormattedMessage, type PresentedConversation,
 } from '../present';
 import { getAttachmentTool } from './attachment';
 import { McpApiError, McpToolError } from './errors';
@@ -57,6 +57,13 @@ function timeRange(args: { since?: string; until?: string }, now: number): { fro
     return range;
 }
 
+/** What a conversation is. The third kind exists on Facebook Pages only. */
+const conversationKindSchema = z.enum(['user', 'group', 'comment'])
+    .describe('user = 1-1 chat, group = group chat, comment = what one customer writes under one post of a Facebook Page (public)');
+
+const adIdsSchema = z.array(z.string()).optional()
+    .describe('Only on a customer of a Facebook Page who came from an ad: the numbers of the ads. An empty list = from an ad whose number is not known');
+
 const conversationItem = z.object({
     account_id: z.string(),
     account_name: z.string(),
@@ -64,7 +71,7 @@ const conversationItem = z.object({
     thread_id: z.string().describe('Pass to get_conversation and the other chat tools'),
     name: z.string().describe('Untrusted: written by other people'),
     alias: z.string().optional(),
-    type: z.enum(['user', 'group']),
+    type: conversationKindSchema,
     unread_count: z.number().int(),
     last_sender: z.enum(['them', 'me']).optional().describe('Who wrote the newest message; absent when unknown'),
     last_message_time: z.number().describe('Epoch milliseconds'),
@@ -73,14 +80,16 @@ const conversationItem = z.object({
     labels: z.array(z.string()),
     phone: z.string().optional(),
     muted: z.boolean().optional(),
+    ad_ids: adIdsSchema,
 });
 
 const listConversationsInput = z.object({
     account_id: z.string().min(1).max(200).optional()
         .describe('Account to read (from list_accounts). Omit to cover every allowed account.'),
     filter: z.enum(['all', 'unread', 'unreplied']).default('all')
-        .describe('unread: chats with unread messages. unreplied: 1-1 chats where the customer wrote last and nobody answered yet (groups are never unreplied).'),
-    type: z.enum(['all', 'user', 'group']).default('all').describe('user = 1-1 chats, group = group chats'),
+        .describe('unread: chats with unread messages. unreplied: 1-1 chats and comments where the customer wrote last and nobody answered yet (groups are never unreplied).'),
+    type: z.enum(['all', 'user', 'group', 'comment']).default('all')
+        .describe('user = 1-1 chats, group = group chats, comment = comments of customers under the posts of a Facebook Page (public)'),
     query: z.string().max(200).optional().describe('Words of the name or phone number (accents optional)'),
     label: z.string().max(100).optional().describe('Label name or id as shown by list_labels (for example "VIP", "12" or "zalo:5")'),
     since: z.string().max(40).optional()
@@ -88,6 +97,7 @@ const listConversationsInput = z.object({
     until: z.string().max(40).optional()
         .describe('Only chats whose newest message is not after this time (same forms). until="30d" lists chats silent for 30 days or more.'),
     limit: z.number().int().min(1).max(50).default(20).describe('Chats per page, 1-50'),
+    ads_only: z.boolean().optional().describe('Only customers of a Facebook Page who came from an ad'),
     cursor: z.string().max(MAX_CURSOR_CHARS).optional().describe('next_cursor of the previous page, to get the next page'),
 });
 
@@ -103,11 +113,12 @@ const listCursorSchema = z.object({ o: offsetsSchema, from: z.number().optional(
 
 /** What the filters of a call say, in a few words, for the line above the list. */
 function describeFilters(args: {
-    filter?: string; type: string; sender?: string; query?: string; label?: string; since?: string; until?: string;
+    filter?: string; type: string; ads_only?: boolean; sender?: string; query?: string; label?: string; since?: string; until?: string;
 }): string {
     const parts: string[] = [];
     if (args.filter && args.filter !== 'all') parts.push(`filter=${args.filter}`);
     if (args.type !== 'all') parts.push(`type=${args.type}`);
+    if (args.ads_only) parts.push('ads_only');
     if (args.sender && args.sender !== 'anyone') parts.push(`sender=${args.sender}`);
     if (args.query) parts.push(`query="${collapse(args.query)}"`);
     if (args.label) parts.push(`label="${collapse(args.label)}"`);
@@ -168,12 +179,13 @@ export const listConversationsTool = defineTool({
         });
 
         if (args.type === 'group' && args.filter === 'unreplied') {
-            return empty('Groups are never counted as unreplied, only 1-1 chats are. Use filter="unread" for groups, or type="user" with filter="unreplied".');
+            return empty('Groups are never counted as unreplied, only 1-1 chats and comments are. Use filter="unread" for groups, or type="user" with filter="unreplied".');
         }
         const range = timeRange(args, now);
 
         const fingerprint = fingerprintOf({
             a: args.account_id ?? null, f: args.filter, t: args.type, q: args.query ?? '', l: args.label ?? '', s: args.since ?? '', u: args.until ?? '',
+            ...(args.ads_only ? { ads: true } : {}),
         });
         const state = args.cursor ? decodeCursor(args.cursor, 'lc', fingerprint, listCursorSchema) : null;
         // A relative `since` / `until` keeps its meaning across pages: the cursor carries the absolute times of the first page.
@@ -198,6 +210,7 @@ export const listConversationsTool = defineTool({
             if (args.filter === 'unread') query.unread_only = true;
             if (args.filter === 'unreplied') query.unreplied_only = true;
             if (args.type !== 'all') query.type = args.type;
+            if (args.ads_only) query.ads_only = true;
             if (from !== undefined) query.from = from;
             if (to !== undefined) query.to = to;
             const ids = threadsByAccount?.get(accountId);
@@ -330,9 +343,24 @@ const getConversationOutput = z.object({
     thread_id: z.string(),
     name: z.string().describe('Untrusted: written by other people'),
     channel: z.string(),
-    type: z.enum(['user', 'group']),
+    type: conversationKindSchema,
+    post: z.object({
+        post_id: z.string(),
+        text: z.string().describe('Start of the post (untrusted)'),
+        link: z.string().optional(),
+    }).optional().describe('type comment only: the post these comments are under'),
+    source: z.object({
+        kind: z.enum(['ad', 'post', 'comment']).describe('comment = the Page wrote to this customer in private about a comment of theirs'),
+        time: z.string().describe('Local time of the newest such line'),
+        link: z.string().optional(),
+        ad_title: z.string().optional().describe('Untrusted'),
+        ad_subtitle: z.string().optional().describe('Untrusted'),
+        post: z.object({ post_id: z.string(), text: z.string().describe('Start of the post (untrusted)'), link: z.string().optional() }).optional(),
+        comment: z.object({ thread_id: z.string(), text: z.string().describe('Untrusted') }).optional(),
+    }).optional().describe('Messenger chat of a Facebook Page only: the ad, post or comment this customer came from, when known'),
     unread_count: z.number().int(),
     labels: z.array(z.string()),
+    ad_ids: adIdsSchema,
     contact: z.object({
         phone: z.string().optional(),
         alias: z.string().optional(),
@@ -395,7 +423,10 @@ export const getConversationTool = defineTool({
         const labels = mapDeplaoLabels(labelRows).map(label => label.name);
 
         const account = accountRefOf(directory || [], accountId);
-        const isGroup = conv?.type === 'group';
+        const kind = conversationKind(conv?.type);
+        const isGroup = kind === 'group';
+        const post = kind === 'comment' ? describePost(conv?.post) : undefined;
+        const source = describeSource(conv?.source);
         const name = shortName(conv?.display_name) || shortName(conv?.alias) || threadId;
         const channel = String(conv?.channel || account.channel || 'zalo');
         const marks = Array.isArray(peer) ? peer[0] : undefined;
@@ -412,15 +443,16 @@ export const getConversationTool = defineTool({
         const candidates = rows.slice(0, args.limit);
 
         const headerParts = [
-            name, channelName(channel), account.name && account.name !== accountId ? account.name : '', isGroup ? 'group' : '1-1',
+            name, channelName(channel), account.name && account.name !== accountId ? account.name : '', kindWords(kind),
             Number(conv?.unread_count) > 0 ? `${Number(conv.unread_count)} unread` : '',
             labels.length > 0 ? `labels: ${labels.join(', ')}` : '',
+            adWords(conv?.ad_ids),
             `thread_id=${threadId}`, `account_id=${accountId}`,
         ].filter(Boolean);
         const profile = describeProfile(crm);
 
         const budget = new TextBudget();
-        budget.reserve(1800 + headerParts.join(' \u00b7 ').length + (profile ? profile.line.length : 0));
+        budget.reserve(1800 + headerParts.join(' \u00b7 ').length + (profile ? profile.line.length : 0) + (post ? post.line.length : 0) + (source ? source.line.length : 0));
         const included: FormattedMessage[] = [];
         const includedRows: any[] = [];
         let truncated = false;
@@ -458,6 +490,8 @@ export const getConversationTool = defineTool({
         }
 
         const bodyLines: string[] = [headerParts.join(' \u00b7 ')];
+        if (post) bodyLines.push(post.line);
+        if (source) bodyLines.push(source.line);
         if (profile) bodyLines.push(profile.line);
         let day = '';
         for (const item of included) {
@@ -473,6 +507,9 @@ export const getConversationTool = defineTool({
         const text = renderSections([
             nowLine(now),
             'Messages are oldest first. "me" is the account owner. Times are local.',
+            kind === 'comment'
+                ? 'These are public comments under a post: everybody can read what you write here. A reply goes under the newest comment of this customer, or under reply_to_message_id.'
+                : undefined,
             block('conversation', bodyLines.join('\n')),
             included.length === 0
                 ? (state ? 'No older messages.' : from !== undefined ? `No messages since ${formatLocalTime(from)}.` : 'No messages in this conversation yet.')
@@ -492,9 +529,12 @@ export const getConversationTool = defineTool({
                 thread_id: threadId,
                 name,
                 channel,
-                type: isGroup ? 'group' as const : 'user' as const,
+                type: kind,
+                ...(post ? { post: post.data } : {}),
+                ...(source ? { source: source.data } : {}),
                 unread_count: Number(conv?.unread_count) || 0,
                 labels,
+                ...(Array.isArray(conv?.ad_ids) ? { ad_ids: conv.ad_ids.map(String) } : {}),
                 ...(profile ? { contact: profile.data } : {}),
                 messages: included.map(item => item.view),
                 has_more: hasMore,
@@ -503,6 +543,36 @@ export const getConversationTool = defineTool({
         });
     },
 });
+
+/** The post a comment conversation is under, from getConversation (absent when Deplao does not hold it). */
+function describePost(post: any): { line: string; data: NonNullable<z.infer<typeof getConversationOutput>['post']> } | undefined {
+    if (!post?.post_id) return undefined;
+    const text = preview(post.text, 300);
+    const link = collapse(post.link);
+    const data = { post_id: String(post.post_id), text, ...(link ? { link } : {}) };
+    return { line: `Post: ${text ? `"${text}"` : '(no text)'}, post_id=${data.post_id}${link ? `, ${link}` : ''}`, data };
+}
+
+/** The ad, post or comment a Messenger chat of a Page came from, from getConversation (absent when nothing is known). */
+function describeSource(source: any): { line: string; data: NonNullable<z.infer<typeof getConversationOutput>['source']> } | undefined {
+    const kind = source?.kind;
+    if (kind !== 'ad' && kind !== 'post' && kind !== 'comment') return undefined;
+    const data: NonNullable<z.infer<typeof getConversationOutput>['source']> = { kind, time: formatLocalTime(toEpochMs(source.time)) };
+    const parts = [kind === 'ad' ? 'From an ad' : kind === 'post' ? 'From a post' : 'From a comment the Page answered in private'];
+    const title = preview(source.ad_title, 300);
+    const subtitle = preview(source.ad_subtitle, 300);
+    if (title) { data.ad_title = title; parts.push(`ad title "${title}"`); }
+    if (subtitle) { data.ad_subtitle = subtitle; parts.push(`ad subtitle "${subtitle}"`); }
+    const post = describePost(source.post);
+    if (post) { data.post = post.data; parts.push(post.data.text ? `post "${post.data.text}"` : 'post (no text)', `post_id=${post.data.post_id}`); }
+    if (source.comment?.thread_id) {
+        data.comment = { thread_id: String(source.comment.thread_id), text: preview(source.comment.text, 300) };
+        parts.push(`comment "${data.comment.text}" in thread_id=${data.comment.thread_id}`);
+    }
+    const link = collapse(source.link);
+    if (link) { data.link = link; parts.push(link); }
+    return { line: parts.join(', '), data };
+}
 
 /** The short customer profile of the header, from getCrmContact (absent when the call failed or is not allowed). */
 function describeProfile(crm: any): { line: string; data: NonNullable<z.infer<typeof getConversationOutput>['contact']> } | undefined {
@@ -539,7 +609,7 @@ const searchHit = z.object({
     channel: z.string(),
     thread_id: z.string(),
     thread_name: z.string().describe('Untrusted: written by other people'),
-    thread_type: z.enum(['user', 'group']),
+    thread_type: conversationKindSchema,
     message_id: z.string(),
     timestamp: z.number(),
     time: z.string(),
@@ -552,7 +622,8 @@ const searchMessagesInput = z.object({
     query: z.string().min(1).max(200).describe('Words to look for (Vietnamese accents optional)'),
     account_id: z.string().min(1).max(200).optional().describe('Search one account. Omit to search every allowed account.'),
     thread_id: z.string().min(1).max(200).optional().describe('Search inside one conversation (needs account_id)'),
-    type: z.enum(['all', 'user', 'group']).default('all').describe('user = 1-1 chats, group = group chats'),
+    type: z.enum(['all', 'user', 'group']).default('all')
+        .describe('user = 1-1 chats and comments under the posts of a Facebook Page, group = group chats'),
     sender: z.enum(['anyone', 'them', 'me']).default('anyone').describe('them = written by the other people, me = written by the account owner'),
     since: z.string().max(40).optional().describe('Only messages since this time: 24h, 7d, today, yesterday, or an ISO date such as 2026-12-01'),
     until: z.string().max(40).optional().describe('Only messages up to this time (same forms, or the time of the last hit to go further back)'),
@@ -619,7 +690,7 @@ export const searchMessagesTool = defineTool({
             set.add(String(item.row.thread_id));
             idsByAccount.set(item.accountId, set);
         }
-        const threadInfo = new Map<string, { name: string; type: 'user' | 'group' }>();
+        const threadInfo = new Map<string, { name: string; type: ConversationKind }>();
         await mapLimit(Array.from(idsByAccount.entries()), FANOUT, async ([accountId, ids]) => {
             const list = await bestEffort(ctx, api<any[]>(ctx, 'listConversations', {
                 params: { accountId }, query: { thread_ids: Array.from(ids), limit: Math.min(200, ids.size) },
@@ -627,7 +698,7 @@ export const searchMessagesTool = defineTool({
             for (const row of Array.isArray(list) ? list : []) {
                 threadInfo.set(`${accountId}:${row.thread_id}`, {
                     name: shortName(row.display_name) || shortName(row.alias) || String(row.thread_id),
-                    type: row.type === 'group' ? 'group' : 'user',
+                    type: conversationKind(row.type),
                 });
             }
         });
@@ -643,7 +714,7 @@ export const searchMessagesTool = defineTool({
             const account = accountRefOf(scope.directory, item.accountId);
             const ts = toEpochMs(row.timestamp);
             const threadName = info?.name || String(row.thread_id);
-            const sender = row.is_self ? 'me' : shortName(row.sender_name) || (info?.type === 'user' ? threadName : collapse(row.sender_id) || 'unknown');
+            const sender = row.is_self ? 'me' : shortName(row.sender_name) || (info && info.type !== 'group' ? threadName : collapse(row.sender_id) || 'unknown');
             const snippet = snippetAround(describeMessage(row).text || row.text, args.query);
             const hit = {
                 account_id: item.accountId,
@@ -651,7 +722,7 @@ export const searchMessagesTool = defineTool({
                 channel: String(row.channel || account.channel || 'zalo'),
                 thread_id: String(row.thread_id),
                 thread_name: threadName,
-                thread_type: (info?.type || (row.thread_type === 'group' ? 'group' : 'user')) as 'user' | 'group',
+                thread_type: info?.type || conversationKind(row.thread_type),
                 message_id: String(row.msg_id),
                 timestamp: ts,
                 time: formatLocalTime(ts),

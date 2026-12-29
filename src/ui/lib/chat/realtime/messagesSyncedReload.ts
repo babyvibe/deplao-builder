@@ -22,7 +22,7 @@ function openThreadOf(accountId: string): string | null {
 }
 
 /**
- * Reads the newest page of the open conversation again and merges it into memory (mergeNewestPage). Nothing changes on a read error, an
+ * Reads the newest page of the open conversation (or the one in the small window) again and merges it into memory (mergeNewestPage). Nothing changes on a read error, an
  * empty answer, or when another conversation / a topic was opened meanwhile. A slice that does not reach the newest message (opened at
  * the first unread one, a jump) is left alone: scrolling down reads the newer messages from the DB.
  */
@@ -31,7 +31,9 @@ export async function reloadNewestPage(accountId: string, threadId: string): Pro
   const res: any = await DataAccessor.getMessages({ zaloId: accountId, threadId, limit: MESSAGE_LOAD_LIMIT, offset: 0 });
   const messages: any[] = res?.messages || res?.items || [];
   if (isReadFailure(res) || messages.length === 0) return;
-  if (openThreadOf(accountId) !== threadId || isMessageWindowDetached(accountId, threadId)) return;
+  const quick = useAppStore.getState().quickChatThread;
+  const shown = openThreadOf(accountId) === threadId || (quick?.zaloId === accountId && quick.threadId === threadId);
+  if (!shown || isMessageWindowDetached(accountId, threadId)) return;
   const store = useChatStore.getState();
   const cached = store.messages[getMessageCacheKey(accountId, threadId)] || [];
   store.setMessages(accountId, threadId, mergeNewestPage(cached, [...messages].reverse(), MESSAGE_LOAD_LIMIT, compareMessagesChronologically));

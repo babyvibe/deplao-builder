@@ -14,10 +14,15 @@ import { MESSAGE_ROW_SELECTOR, messageListSelectionText } from '@/lib/chat/messa
 import SharedMessageContent from '../../messages/SharedMessageContent';
 import FacebookTemplateCard, { FacebookEmptyMessage } from '../../facebook/FacebookTemplateCard';
 import ZaloOaCard from '../../zalo/messages/ZaloOaCard';
-import { isFacebook, isTelegram as isTelegramCh, isTelegramUser } from '@/lib/channels/channelHelper';
+import { isFacebook, isFacebookPage, isTelegram as isTelegramCh, isTelegramUser } from '@/lib/channels/channelHelper';
 import { isFromUpgradedGroup } from '@/lib/chat/telegram/upgradedGroup';
 import { BankCardBubble } from '../../messages/MessageBubbles';
 import { WaMediaTemplateExtras } from '../../whatsapp/WaMessageBubble';
+import { FbpAlbumBubble } from '../../facebookPage/FbpMedia';
+import { FbpMessageExtras } from '../../facebookPage/FbpMessageExtras';
+import { fbpExtras } from '../../facebookPage/fbpMessageView';
+import { fbpAlbum, oneFileOf } from '@/lib/facebookPage/fbpFiles';
+import { photoCaption } from '@/lib/chat/messages/messageCaption';
 import { getTelegramPostMeta } from '@/lib/media/mediaResolver';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import { scalePx } from '@/lib/app/uiScale';
@@ -28,7 +33,7 @@ import TelegramPollBubble from '../../telegram/messages/TelegramPollBubble';
 import FacebookPollBubble from '../../facebook/FacebookPollBubble';
 import { pollPersonResolver } from './pollPeople';
 import { parseReactions } from '../../messages/reactions/ReactionComponents';
-import { BubbleEmbedContext, CardBubble, EcardBubble, FileBubble, MediaBubble, MediaGroupBubble, RtfBubble, StickerBubble, StickerGroupBubble, TelegramForwardHeader, VoiceBubble } from '../../messages/ChatWindowBubbles';
+import { BubbleEmbedContext, CardBubble, EcardBubble, FileBubble, MediaBubble, MediaGroupBubble, RtfBubble, StickerBubble, StickerGroupBubble, TelegramForwardHeader, TextWithMentions, VoiceBubble } from '../../messages/ChatWindowBubbles';
 import { getTelegramWebpageMeta } from '../../telegram/messages/TelegramLinkPreview';
 import { openStickerSetOfMessage } from '@/lib/chat/telegram/telegramStickerStore';
 import { pickTelegramPostStats, TELEGRAM_POST_MAX_WIDTH, TELEGRAM_POST_WIDTH, TelegramPostLayoutContext } from '../../telegram/posts/telegramPostLayout';
@@ -43,6 +48,7 @@ import { MessageAgentProvider } from './MessageAgentProvider';
 import { QuotePreview } from './QuotePreview';
 import { VideoMessageBody } from './VideoMessageBody';
 import { TextMessageBody } from './TextMessageBody';
+import { MessageTranslationBlock } from './MessageTranslationBlock';
 import { MessageReactions } from './MessageReactions';
 import { MessageTelegramReactions } from './MessageTelegramReactions';
 import { SendStatusIndicator } from './SendStatusIndicator';
@@ -50,6 +56,8 @@ import { MessageHoverActions } from './MessageHoverActions';
 import { resolveTelegramForward } from '../channels/telegram/forwardSource';
 import { TelegramPostRowFooter } from '../channels/telegram/TelegramPostRowFooter';
 import { handleTelegramInlineButton } from '@/lib/chat/links/chatLinks';
+import { TelegramInlineButtons } from '../../telegram/messages/TelegramInlineButtons';
+import { hasInlineButtons, parseInlineButtonRows } from '../../../../../shared/telegram/inlineButtons';
 import type { MessageRowContext } from './rowContext';
 import { UnreadDivider } from './UnreadDivider';
 import ShipOrderCardRow from './ShipOrderCardRow';
@@ -192,6 +200,9 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
     isFbTemplateMsg, isZinstantMsg, isFbEmptyMsg, isGroupMedia, groupMediaMsgs, isMediaMsg, isFileMsg, content,
   } = classifyMessage(msg, msgTypeCache.get(msg.msg_id), groupedFirstMsgs);
   const telegramPostMeta = getTelegramPostMeta(msg);
+  // Facebook Page: several photos / videos in one message, and what stands under a message (quick replies, who answered, button pressed)
+  const pageAlbum = isMediaMsg ? fbpAlbum(msg) : [];
+  const pageExtras = fbpExtras(msg);
   // Telegram: forwarded message → "Chuyển tiếp từ <nguồn>" (Forwarded from <source>) (channels/telegram/forwardSource)
   const { telegramForward, forwardName, forwardAvatar } = resolveTelegramForward(ctx, msg);
   // Telegram channel post (like Telegram): photo / album / video flush with the post frame; the counts include the whole album (Telegram attaches
@@ -244,7 +255,12 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
   // Telegram photo / album / file / contact card with reactions: ONE frame around the content and the chips (like Telegram, and like
   // a reply / forward); only a sticker keeps them right below it, without a frame
   const reactionShell = telegramChips && isNoBubbleMsg && !isStickerMsg && !isEcardMsg && !isBankCardMsg && !isFbTemplateMsg && !isZinstantMsg;
-  const bubbleShell = quoteShell || nameShell || forwardShell || reactionShell;
+  // Inline keyboard of a bot (personal Telegram account): content, buttons, then the send time
+  const buttonRows = isTelegramUser(msg.channel) ? parseInlineButtonRows(msg.inline_buttons) : [];
+  const hasButtons = hasInlineButtons(buttonRows);
+  // Photo / file / card with buttons: one frame around all of them
+  const buttonShell = hasButtons && isNoBubbleMsg && !isStickerMsg && !isEcardMsg && !isBankCardMsg && !isFbTemplateMsg && !isZinstantMsg && !telegramPostMeta;
+  const bubbleShell = quoteShell || nameShell || forwardShell || reactionShell || buttonShell;
   const telegramChipsInFrame = telegramChips && (!isNoBubbleMsg || reactionShell);
   // Like Telegram: with reaction chips in the frame, the send time moves to the end of the chips line (the frame's last line);
   // the photo badge / caption / file time inside the content is hidden (MessageTimeElsewhereContext)
@@ -253,13 +269,13 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
   // Send time at the bottom right, on the same line as the last word if there is room (like Telegram): plain text messages only; messages with their own block
   // (polls, video, link cards with a site name / title, old content being viewed) keep their own time line. Telegram link messages
   // with no card (URL only) are plain text messages.
-  const inlineTime = !isNoBubbleMsg && !telegramPostMeta && !isFbEmptyMsg && !richBlocks
+  const inlineTime = !hasButtons && !isNoBubbleMsg && !telegramPostMeta && !isFbEmptyMsg && !richBlocks
     && !isPollMsg && !isVideoMsg && !isVoiceMsg && !isRtf && !isLocationMsg
     && !(msg.msg_type === 'telegram.webpage' && getTelegramWebpageMeta(msg)) && !revealedEditIds.has(msg.msg_id);
 
   // Zalo / Telegram reaction button: outer bottom corner (right of others' messages, left of yours), 16 px past the edge
   // (the hover buttons on that side start after it)
-  const isZaloReactions = reactionsShown && !isTelegramMsg && !isFacebook(msg.channel);
+  const isZaloReactions = reactionsShown && !isTelegramMsg && !isFacebook(msg.channel) && !isFacebookPage(msg.channel);
   // Reactions hanging under the frame: Zalo's summary 22 px (ZaloReactionCorner), Facebook's chip 26 px (MessageReactionCorner).
   // The room for them is padding of the whole row, not a margin of the bubble column: the avatar and the hover buttons line up
   // with the bottom of that column, so a margin there pushed them below the bubble.
@@ -292,7 +308,7 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
   // First visible message: attach ref for IntersectionObserver (loadMore trigger)
   return (
     <div key={msg.msg_id} id={`msg-${msg.msg_id}`} data-msg-ids={getRowMsgIds(msg)} data-out={isSent ? '' : undefined}
-      className={`pv-reveal flex flex-col mb-0.5 rounded-lg transition-colors ${isEcardMsg ? 'items-center' : isSent ? 'items-end' : 'items-start'} group/msg${reactionRoom}${isMsgSelected ? ' bg-blue-500/10 ring-1 ring-blue-500/40 rounded-lg' : ''}${isSelecting && !isEcardMsg ? ' cursor-pointer' : ''}`}
+      className={`pv-reveal flex flex-col mb-0.5 rounded-lg transition-colors ${isEcardMsg ? 'items-center' : isSent ? 'items-end' : 'items-start'} group/msg${pageExtras ? '' : reactionRoom}${isMsgSelected ? ' bg-blue-500/10 ring-1 ring-blue-500/40 rounded-lg' : ''}${isSelecting && !isEcardMsg ? ' cursor-pointer' : ''}`}
       onClick={isSelecting && !isEcardMsg ? (e) => {
         // Skip the click if a drag-select just ended (avoids toggling right after a drag)
         if (Date.now() < clickSuppressUntilRef.current) return;
@@ -337,12 +353,14 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
             // Album: a photo that is right-clicked (Copy image / Save to computer / star applies to that exact photo, like Zalo)
             const albumTile = (e.target as HTMLElement)?.closest?.('[data-album-msg-id]') as HTMLElement | null;
             const albumMsgId = albumTile?.dataset.albumMsgId;
+            const pageTile = (e.target as HTMLElement)?.closest?.('[data-file-index]') as HTMLElement | null;
+            const pageFile = pageTile ? pageAlbum.find((f) => String(f.index) === pageTile.dataset.fileIndex) : undefined;
             const mediaMsg = albumMsgId
               ? (groupedFirstMsgs[msg.msg_id] || []).find((m: any) => String(m.msg_id) === albumMsgId)
-              : undefined;
+              : pageFile ? oneFileOf(msg, pageFile) : undefined;
             // The picture under the pointer (not an avatar, not an emoji in the text): Copy hình ảnh falls back to what the chat
             // shows when the file and the link cannot be read (employee machine, WhatsApp photo)
-            const shown = ((e.target as HTMLElement)?.closest?.('img') || albumTile?.querySelector('img')) as HTMLImageElement | null;
+            const shown = ((e.target as HTMLElement)?.closest?.('img') || (albumTile || pageTile)?.querySelector('img')) as HTMLImageElement | null;
             const imageSrc = shown && !shown.closest('.pv-avatar') && shown.getBoundingClientRect().width >= scalePx(48)
               ? shown.currentSrc || shown.src || undefined
               : undefined;
@@ -379,7 +397,7 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
             <MessageStatusContext.Provider value={outgoingStatus}>
             <div style={telegramPostMeta ? (postEdgeMedia ? { width: TELEGRAM_POST_WIDTH } : { maxWidth: TELEGRAM_POST_WIDTH, minWidth: 'min(18rem, 100%)' }) : undefined}
               // No double-click reaction: a double-click selects a word, the quick reaction is the button at the message edge
-              className={`msg-bubble rounded-lg text-sm break-words min-w-0 max-w-full overflow-hidden${inlineTime || timeOnReactionRow ? ' relative' : ''}${hasQuote && !isNoBubbleMsg ? ' min-w-[13rem]' : ''} ${
+              className={`msg-bubble rounded-lg text-sm break-words min-w-0 max-w-full overflow-hidden${pageExtras?.comment?.hidden ? ' opacity-60' : ''}${inlineTime || timeOnReactionRow ? ' relative' : ''}${hasQuote && !isNoBubbleMsg ? ' min-w-[13rem]' : ''}${buttonShell ? ' min-w-[12.5rem]' : ''} ${
               telegramPostMeta ? `${isSent ? 'bg-bubble-out border border-bubble-out-border' : 'bg-bubble-in border border-bubble-in-border'} rounded-lg` :
               bubbleShell ? (isSent ? 'bg-bubble-out text-foreground border border-bubble-out-border' : 'bg-bubble-in text-foreground border border-bubble-in-border') :
               isNoBubbleMsg ? '' : isSent
@@ -418,7 +436,7 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
             <TelegramPostLayoutContext.Provider value={postEdgeMedia}>
             {/* Channel post: files / voice / polls… sit inside the post frame, without a separate bubble on top */}
             <BubbleEmbedContext.Provider value={bubbleShell || !!telegramPostMeta}>
-            <MessageTimeElsewhereContext.Provider value={timeOnReactionRow}>
+            <MessageTimeElsewhereContext.Provider value={timeOnReactionRow || (hasButtons && isNoBubbleMsg && !telegramPostMeta)}>
             {/* Quote preview - supports both pre-built quote_data and reply_to_id fallback */}
             {(msg.quote_data || (msg.reply_to_id && !(
               msg.channel === 'telegram_user' && msg.topic_id != null &&
@@ -435,10 +453,6 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
               onManage={() => setManageGroupOpen(true)}
               onView={openViewer}
               onOpenProfile={(userId, e) => setUserProfilePopup({ userId, x: e.clientX, y: e.clientY })}
-              inlineButtons={(() => {
-                try { return msg.inline_buttons ? JSON.parse(msg.inline_buttons) : undefined; } catch { return undefined; }
-              })()}
-              onInlineButtonClick={(btn, row, col) => handleTelegramInlineButton(msg, btn, activeAccountId || '', displayName, { row, col })}
               isGroupMedia={isGroupMedia}
               isPoll={isPollMsg}
               isVideo={isVideoMsg}
@@ -470,7 +484,16 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
               renderVideo={() => <VideoMessageBody ctx={ctx} msg={msg} isSent={isSent} telegramPostMeta={telegramPostMeta} />}
               renderVoice={() => <VoiceBubble msg={msg} isSent={isSent} />}
               renderFile={() => <FileBubble msg={msg} isSent={isSent} onOpenImage={(image) => openImageList([image], 0)} />}
-              renderMedia={() => (
+              renderMedia={() => pageAlbum.length > 0 ? (
+                <FbpAlbumBubble msg={msg} files={pageAlbum} isSent={isSent}
+                  onOpenImages={isSelecting ? undefined : openImageList} onPlayVideo={isSelecting ? undefined : openVideoPlayer}
+                  caption={photoCaption(msg) ? (
+                    <>
+                      <TextWithMentions text={photoCaption(msg)} channel={msg.channel} highlight={ctx.searchHighlightQuery} />
+                      <MessageTranslationBlock msg={msg} text={photoCaption(msg)} isSent={isSent} />
+                    </>
+                  ) : undefined} />
+              ) : (
                 <MediaBubble msg={msg} onView={openViewer} isSent={isSent}
                   allContacts={contactList} groupMembersList={groupMembers}
                   onMentionClick={(uid, e) => setUserProfilePopup({ userId: uid, x: e.clientX, y: e.clientY })} />
@@ -509,6 +532,14 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
             />
             {/* WhatsApp business message with a photo / video / file header: its footer and buttons under the media */}
             {msg.channel === 'whatsapp' && <WaMediaTemplateExtras msg={msg} />}
+            {hasButtons && (
+              <TelegramInlineButtons rows={buttonRows}
+                tone={telegramPostMeta ? 'in' : isStickerMsg ? 'page' : isSent ? 'out' : 'in'}
+                locked={isSelecting ? 'all' : fromUpgradedGroup ? 'callback' : undefined}
+                fitContent={buttonShell || isVideoMsg || isVoiceMsg || isLocationMsg}
+                className={telegramPostMeta ? (postEdgeMedia ? 'px-3 pt-2' : 'mt-1.5') : buttonShell ? 'px-1.5 pt-1.5' : 'mt-1.5'}
+                onPress={(button, row, col) => handleTelegramInlineButton(msg, button, activeAccountId || '', displayName, { row, col })} />
+            )}
             </MessageTimeElsewhereContext.Provider>
             </BubbleEmbedContext.Provider>
             </TelegramPostLayoutContext.Provider>
@@ -528,8 +559,8 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
                 {formatBubbleTime(msg.timestamp)}
                 <StatusTicks status={outgoingStatus} />
               </span>
-            ) : !telegramPostMeta && !isNoBubbleMsg ? (
-              <BubbleTime timestamp={msg.timestamp} />
+            ) : !telegramPostMeta && (!isNoBubbleMsg || hasButtons) ? (
+              <BubbleTime timestamp={msg.timestamp} className={buttonShell ? 'px-2.5 pb-1.5' : undefined} />
             ) : null}
             {telegramPostMeta && (
               <TelegramPostRowFooter ctx={ctx} msg={msg} isSent={isSent} telegramPostMeta={telegramPostMeta}
@@ -567,6 +598,8 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
         )}
       </div>{/* end outer row */}
 
+      {/* The reactions hang under the bubble: this line starts below them */}
+      {pageExtras && <FbpMessageExtras extras={pageExtras} isSent={isSent} className={reactionRoom ? 'mt-7' : 'mt-1'} />}
     </div>
   );
 }

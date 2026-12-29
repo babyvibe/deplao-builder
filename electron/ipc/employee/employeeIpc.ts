@@ -172,7 +172,7 @@ export function registerEmployeeIpc(): void {
         employeeId: string; sinceTs?: number; untilTs?: number;
     }) => {
         try {
-            const stats = svc().getEmployeeStats(employeeId, sinceTs, untilTs);
+            const stats = await svc().getEmployeeStats(employeeId, sinceTs, untilTs);
             return { success: true, stats };
         } catch (err: any) {
             return { success: false, error: err.message };
@@ -183,7 +183,7 @@ export function registerEmployeeIpc(): void {
         employeeId: string; limit?: number;
     }) => {
         try {
-            const sessions = svc().getEmployeeSessions(employeeId, limit);
+            const sessions = await svc().getEmployeeSessions(employeeId, limit);
             return { success: true, sessions };
         } catch (err: any) {
             return { success: false, error: err.message };
@@ -291,7 +291,7 @@ export function registerEmployeeIpc(): void {
     // Online hours come from login sessions, which are not per account.
     ipcMain.handle('employee:analytics:comparison', async (_e, { sinceTs, untilTs, zaloIds }: { sinceTs: number; untilTs: number; zaloIds?: string[] }) => {
         try {
-            const data = DatabaseService.getInstance().getEmployeeComparison(sinceTs, untilTs, Array.isArray(zaloIds) ? zaloIds.map(String) : undefined);
+            const data = await DatabaseService.getInstance().getEmployeeComparisonAsync(sinceTs, untilTs, Array.isArray(zaloIds) ? zaloIds.map(String) : undefined);
             return { success: true, data };
         } catch (err: any) {
             return { success: false, error: err.message, data: [] };
@@ -300,7 +300,7 @@ export function registerEmployeeIpc(): void {
 
     ipcMain.handle('employee:analytics:messageTimeline', async (_e, { sinceTs, untilTs, zaloIds }: { sinceTs: number; untilTs: number; zaloIds?: string[] }) => {
         try {
-            const data = DatabaseService.getInstance().getEmployeeMessageTimeline(sinceTs, untilTs, Array.isArray(zaloIds) ? zaloIds.map(String) : undefined);
+            const data = await DatabaseService.getInstance().getEmployeeMessageTimelineAsync(sinceTs, untilTs, Array.isArray(zaloIds) ? zaloIds.map(String) : undefined);
             return { success: true, data };
         } catch (err: any) {
             return { success: false, error: err.message, data: [] };
@@ -309,7 +309,7 @@ export function registerEmployeeIpc(): void {
 
     ipcMain.handle('employee:analytics:onlineTimeline', async (_e, { sinceTs, untilTs }: { sinceTs: number; untilTs: number }) => {
         try {
-            const data = DatabaseService.getInstance().getEmployeeOnlineTimeline(sinceTs, untilTs);
+            const data = await DatabaseService.getInstance().getEmployeeOnlineTimelineAsync(sinceTs, untilTs);
             return { success: true, data };
         } catch (err: any) {
             return { success: false, error: err.message, data: [] };
@@ -318,7 +318,7 @@ export function registerEmployeeIpc(): void {
 
     ipcMain.handle('employee:analytics:responseDistribution', async (_e, { sinceTs, untilTs, zaloIds }: { sinceTs: number; untilTs: number; zaloIds?: string[] }) => {
         try {
-            const data = DatabaseService.getInstance().getEmployeeResponseDistribution(sinceTs, untilTs, Array.isArray(zaloIds) ? zaloIds.map(String) : undefined);
+            const data = await DatabaseService.getInstance().getEmployeeResponseDistributionAsync(sinceTs, untilTs, Array.isArray(zaloIds) ? zaloIds.map(String) : undefined);
             return { success: true, data };
         } catch (err: any) {
             return { success: false, error: err.message, data: [] };
@@ -327,7 +327,7 @@ export function registerEmployeeIpc(): void {
 
     ipcMain.handle('employee:analytics:hourlyActivity', async (_e, { sinceTs, untilTs, zaloIds }: { sinceTs: number; untilTs: number; zaloIds?: string[] }) => {
         try {
-            const data = DatabaseService.getInstance().getEmployeeHourlyActivity(sinceTs, untilTs, Array.isArray(zaloIds) ? zaloIds.map(String) : undefined);
+            const data = await DatabaseService.getInstance().getEmployeeHourlyActivityAsync(sinceTs, untilTs, Array.isArray(zaloIds) ? zaloIds.map(String) : undefined);
             return { success: true, data };
         } catch (err: any) {
             return { success: false, error: err.message, data: [] };

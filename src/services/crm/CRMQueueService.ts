@@ -24,6 +24,8 @@ import {
 } from '../../shared/crm/campaignAutoStop';
 import { whatsappRuntime } from '../whatsapp/whatsappRuntime';
 import { instagramRuntime } from '../instagram/instagramRuntime';
+import { facebookPageRuntime } from '../facebookPage/facebookPageRuntime';
+import { isFbpCommentThread } from '../../shared/facebookPage/ids';
 import { isOnWhatsApp } from '../whatsapp/send';
 import type { CRMCampaign } from '../../models';
 import { automationsPausedAfterRestore } from '../cloudflare/restoreGate';
@@ -266,10 +268,18 @@ class CRMQueueService {
             Logger.warn(`[CRMQueue] Instagram account ${zaloId} is not connected, skipping`);
             return;
         }
-        // Message campaigns only on Facebook / WhatsApp / Instagram: a legacy / hand-edited record must not reach the Zalo-only branches
-        if ((channel === 'facebook' || channel === 'whatsapp' || channel === 'instagram') && ((campaignData?.campaign_type || 'message') !== 'message')) {
-            const reason = channel === 'facebook' ? tr('Facebook chỉ hỗ trợ chiến dịch gửi tin nhắn trong CRM')
+        if (channel === 'facebook_page' && !facebookPageRuntime.isConnected(zaloId)) {
+            Logger.warn(`[CRMQueue] Facebook Page ${zaloId} is not connected, skipping`);
+            return;
+        }
+        // Comments under a post are public: a campaign never writes there, however the recipient got into the list
+        const commentTarget = isFbpCommentThread(item.contact_id);
+        // Message campaigns only on Facebook / WhatsApp / Instagram / Pages: a legacy / hand-edited record must not reach the Zalo-only branches
+        if (commentTarget || ((channel === 'facebook' || channel === 'whatsapp' || channel === 'instagram' || channel === 'facebook_page') && ((campaignData?.campaign_type || 'message') !== 'message'))) {
+            const reason = commentTarget ? tr('Chiến dịch không gửi vào bình luận bài viết')
+                : channel === 'facebook' ? tr('Facebook chỉ hỗ trợ chiến dịch gửi tin nhắn trong CRM')
                 : channel === 'whatsapp' ? tr('WhatsApp chỉ hỗ trợ chiến dịch gửi tin nhắn trong CRM')
+                : channel === 'facebook_page' ? tr('Facebook Page chỉ hỗ trợ chiến dịch gửi tin nhắn trong CRM')
                 : tr('Instagram chỉ hỗ trợ chiến dịch gửi tin nhắn trong CRM');
             db.updateCampaignContactStatus(item.id!, 'failed', reason);
             db.save();
@@ -762,9 +772,7 @@ class CRMQueueService {
     private checkCampaignCompletion(campaignId: number, zaloId: string): boolean {
         try {
             const db = DatabaseService.getInstance();
-            const contacts = db.getCampaignContacts(campaignId);
-            const hasPending = contacts.some(c => c.status === 'pending' || c.status === 'sending');
-            if (!hasPending) {
+            if (!db.hasUnsentCampaignContacts(campaignId)) {
                 db.updateCRMCampaignStatus(campaignId, 'done');
                 db.save();
                 Logger.log(`[CRMQueue] Campaign ${campaignId} completed`);

@@ -9,9 +9,9 @@
  *
  * WhatsApp / Instagram: view-once media, WhatsApp polls / events and messages Deplao cannot show stay unsupported; a WhatsApp
  * location / contact card and an Instagram shared post go out as text on other channels; WhatsApp text loses its *bold* markers
- * outside WhatsApp (Zalo keeps the bold / italic / strike as styles).
+ * outside WhatsApp (Zalo keeps the bold / italic / strike as styles). Facebook Page: a card with buttons goes out as its words.
  */
-import { isFacebook, isInstagram, isTelegramBot, isWhatsApp, isZalo } from '../../channels/channelHelper';
+import { isFacebook, isFacebookPage, isInstagram, isTelegramBot, isWhatsApp, isZalo } from '../../channels/channelHelper';
 import { extractMsgText } from '../messages/messageParser';
 import { isFileType, isMediaType, isStickerType, isVideoType, isVoiceType } from '../messages/messageTypeUtils';
 import { vcardPhones, zaloContactOf } from '../../../../shared/chat/messageCard';
@@ -20,6 +20,7 @@ import { facebookMessageWords } from '../../../../shared/facebook/fbMediaLabel';
 import { tr } from '../../../../shared/i18n';
 import { fromWhatsAppText } from '../../../../shared/whatsapp/formatting';
 import { igSharePreviewText, igShareTargetUrl } from '../../../../shared/instagram/xma';
+import { FBP_ENTRY } from '../../../../shared/facebookPage/ids';
 
 export { vcardPhones };
 
@@ -103,19 +104,26 @@ const WA_UNSUPPORTED_MSG_TYPES: Record<string, () => string> = {
 };
 
 const IG_SHARE = 'ig.share';
-const IG_MEDIA_TYPES = new Set(['image', 'video', 'gif', 'sticker', 'voice', 'audio']);
+const MEDIA_TYPES = new Set(['image', 'video', 'gif', 'sticker', 'voice', 'audio']);
 
-/** Media attachments of an Instagram message, with their index in the attachments list (the download index). */
-export function instagramMediaAttachments(msg: any): Array<{ index: number; type: string }> {
-  if (!isInstagram(msg?.channel)) return [];
+/** Channels where one message may hold several files: Instagram, Facebook Page. */
+export const holdsSeveralFiles = (channel?: string): boolean => isInstagram(channel) || isFacebookPage(channel);
+
+/** Files of a message on such a channel, with their index in the attachments list (the download index). */
+export function messageFileAttachments(msg: any): Array<{ index: number; type: string }> {
+  if (!holdsSeveralFiles(msg?.channel)) return [];
   return parseAttachmentList(msg?.attachments)
     .map((att, index) => ({ index, type: String(att?.type || '') }))
-    .filter((att) => IG_MEDIA_TYPES.has(att.type));
+    .filter((att) => MEDIA_TYPES.has(att.type) || (att.type === 'file' && isFacebookPage(msg.channel)));
 }
 
-/** WhatsApp / Instagram rules; null = the generic classification below applies. */
+/** WhatsApp / Instagram / Facebook Page rules; null = the generic classification below applies. */
 function bridgeForwardPlan(msg: any, msgType: string): ForwardPlan | null {
   const attachments = parseAttachmentList(msg?.attachments);
+  if (isFacebookPage(msg?.channel)) {
+    // Photos with videos are a photo message there: every file goes out as its own kind (forwardSend)
+    return attachments.some((att) => att?.type === FBP_ENTRY.unavailable) ? { kind: 'unsupported', reason: tr('Tin Facebook không cho Page xem') } : null;
+  }
   // View-once photo / video (WhatsApp keeps the flag on its meta item, Instagram on the attachment)
   if (attachments.some((att) => att?.viewOnce)) return { kind: 'unsupported', reason: tr('Ảnh / video xem một lần') };
   if (isWhatsApp(msg?.channel)) {
@@ -134,7 +142,7 @@ function bridgeForwardPlan(msg: any, msgType: string): ForwardPlan | null {
 export function getForwardPlan(msg: any): ForwardPlan {
   const msgType = String(msg?.msg_type || '');
   if (msg?.is_recalled === 1 || msg?.status === 'recalled') return { kind: 'unsupported', reason: tr('Tin đã thu hồi') };
-  if (isWhatsApp(msg?.channel) || isInstagram(msg?.channel)) {
+  if (isWhatsApp(msg?.channel) || isInstagram(msg?.channel) || isFacebookPage(msg?.channel)) {
     const plan = bridgeForwardPlan(msg, msgType);
     if (plan) return plan;
   }
@@ -257,6 +265,8 @@ function instagramForwardText(msg: any, kind: ForwardKind): string {
 export function getForwardCaption(msg: any, kind: ForwardKind = getForwardPlan(msg).kind, opts: ForwardTextOptions = {}): string {
   if (isWhatsApp(msg?.channel)) return whatsAppForwardText(msg, kind, opts);
   if (isInstagram(msg?.channel)) return instagramForwardText(msg, kind);
+  // Only what the person typed, or the words of a card: a file without words has an empty content
+  if (isFacebookPage(msg?.channel)) return String(msg?.content || '').trim();
   if (!isZalo(msg?.channel)) return legacyForwardText(msg);
   const obj = parseContentObject(msg?.content);
   switch (kind) {

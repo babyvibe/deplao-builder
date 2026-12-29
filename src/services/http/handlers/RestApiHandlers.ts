@@ -83,14 +83,11 @@ function clampLimit(raw: unknown, fallback: number, max: number): number {
  * Boot data for ONE account (/api/boot → byAccount): first page of conversations, labels + label assignments, quick messages,
  * pins, flags (mute / Other / archive), notification settings. Each part fails on its own → empty, without breaking the whole boot.
  */
-function bootAccountData(zaloId: string): Record<string, any> {
+async function bootAccountData(zaloId: string): Promise<Record<string, any>> {
   const safe = <T,>(fn: () => T, fallback: T): T => { try { return fn() ?? fallback; } catch { return fallback; } };
-  const conversations = safe(() => (db().query<any>(
-    `SELECT * FROM contacts WHERE owner_zalo_id = ? ORDER BY last_message_time DESC LIMIT 50`, [zaloId],
-  ) || []).map(toConversationItem), [] as any[]);
-  const totalConversations = safe(() => Number((db().query<any>(
-    `SELECT COUNT(*) as cnt FROM contacts WHERE owner_zalo_id = ?`, [zaloId],
-  ))[0]?.cnt) || 0, 0);
+  const read = (sql: string): Promise<any[]> => db().queryAsync<any>(sql, [zaloId], 'heavy').catch(() => []);
+  const conversations = (await read(`SELECT * FROM contacts WHERE owner_zalo_id = ? ORDER BY last_message_time DESC LIMIT 50`)).map(toConversationItem);
+  const totalConversations = Number((await read(`SELECT COUNT(*) as cnt FROM contacts WHERE owner_zalo_id = ?`))[0]?.cnt) || 0;
   const notifSettings = safe(() => {
     const raw = db().getSetting(`notifSettings_${zaloId}`);
     return raw ? JSON.parse(raw) : null;
@@ -99,10 +96,10 @@ function bootAccountData(zaloId: string): Record<string, any> {
     conversations,
     totalConversations,
     labels: safe(() => db().getLocalLabels(zaloId), [] as any[]),
-    labelThreads: safe(() => db().getLocalLabelThreads(zaloId), [] as any[]),
+    labelThreads: await db().getLocalLabelThreadsAsync(zaloId).catch(() => [] as any[]),
     quickMessages: safe(() => db().getLocalQuickMessages(zaloId), [] as any[]),
     pinnedConversations: safe(() => db().getLocalPinnedConversations(zaloId), [] as string[]),
-    flags: safe(() => db().getContactsWithFlags(zaloId), [] as any[]),
+    flags: await db().getContactsWithFlagsAsync(zaloId).catch(() => [] as any[]),
     notifSettings,
   };
 }
@@ -114,7 +111,7 @@ export const handlers = {
   // BOOT API: all the data a newly connected employee needs
   // ═══════════════════════════════════════════════════════════════
 
-  getBoot(employee: RegisteredEmployee, _params: any): JsonResponse {
+  async getBoot(employee: RegisteredEmployee, _params: any): Promise<JsonResponse> {
     const zaloIds = assignedIds(employee);
     if (zaloIds.length === 0) return success({
       conversations: [], totalConversations: 0, accounts: [],
@@ -125,7 +122,7 @@ export const handlers = {
     // Boot data for EVERY assigned account (previously only the first account: employees with several accounts
     // were missing the second account's data). The top-level fields (conversations, labels...) still equal the first account for old builds.
     const byAccount: Record<string, Record<string, any>> = {};
-    for (const zaloId of zaloIds) byAccount[zaloId] = bootAccountData(zaloId);
+    for (const zaloId of zaloIds) byAccount[zaloId] = await bootAccountData(zaloId);
 
     const mainZaloId = zaloIds[0];
     const main = byAccount[mainZaloId];
@@ -175,7 +172,7 @@ export const handlers = {
   // CONVERSATIONS
   // ═══════════════════════════════════════════════════════════════
 
-  getConversations(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getConversations(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId) return error('Missing zaloId');
 
@@ -207,14 +204,14 @@ export const handlers = {
       countParams.push(...ids);
     }
 
-    const total = (db().query<any>(
-      `SELECT COUNT(*) as cnt FROM contacts WHERE ${whereClause}`, countParams
+    const total = (await db().queryAsync<any>(
+      `SELECT COUNT(*) as cnt FROM contacts WHERE ${whereClause}`, countParams, 'heavy'
     ))[0]?.cnt || 0;
 
     // is_replied (replied / not replied, based on the latest real message) like the IPC getContactsFiltered path
-    const page = db().query<any>(
+    const page = await db().queryAsync<any>(
       `SELECT contacts.*, ${db().replyStateColumnSql()} AS is_replied, ${db().lastOutgoingColumnSql()} AS last_outgoing FROM contacts WHERE ${whereClause} ORDER BY last_message_time DESC LIMIT ? OFFSET ?`,
-      [...queryParams, limit, offset]
+      [...queryParams, limit, offset], 'heavy'
     ) || [];
 
     // Full row like IPC (channel, is_in_others, is_forum, telegram_*...), see toConversationItem
@@ -233,7 +230,7 @@ export const handlers = {
    * range, Has notes) run DatabaseService.getContactsFiltered on the Boss DB for the assigned account (checkEmployeeAccess has already checked
    * `zaloId`). No limit → every matching conversation, like the IPC path.
    */
-  getConversationsFiltered(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getConversationsFiltered(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId) return error('Missing zaloId');
     const flag = (value: unknown) => value === true || value === 'true' || value === '1' || value === 1;
@@ -241,7 +238,7 @@ export const handlers = {
       const n = Number(value);
       return Number.isFinite(n) && n > 0 ? n : undefined;
     };
-    const contactType = params.contactType === 'user' || params.contactType === 'group' ? params.contactType : undefined;
+    const contactType = ['user', 'group', 'comment'].includes(params.contactType) ? params.contactType : undefined;
     let appointmentsOnly = flag(params.appointmentsOnly);
     let appointmentsFromTs = positive(params.appointmentsFromTs);
     let appointmentsToTs = positive(params.appointmentsToTs);
@@ -261,7 +258,7 @@ export const handlers = {
         appointmentsToTs = undefined;
       }
     }
-    const rows = db().getContactsFiltered(String(zaloId), {
+    const rows = await db().getContactsFilteredAsync(String(zaloId), {
       channel: params.channel ? String(params.channel) : undefined,
       search: params.search ? String(params.search) : undefined,
       unreadOnly: flag(params.unreadOnly),
@@ -270,6 +267,7 @@ export const handlers = {
       contactType,
       unrepliedOnly: flag(params.unrepliedOnly),
       mentionsOnly: flag(params.mentionsOnly),
+      adsOnly: flag(params.adsOnly),
       fromTs: positive(params.fromTs),
       toTs: positive(params.toTs),
       notesOnly: flag(params.notesOnly),
@@ -284,14 +282,14 @@ export const handlers = {
     return success({ items: rows.map(toConversationItem) });
   },
 
-  getConversationsUpdates(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getConversationsUpdates(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId) return error('Missing zaloId');
 
     const sinceTs = parseInt(params.sinceTs) || 0;
     const limit = Math.min(parseInt(params.limit) || 200, 500);
 
-    const items = (db().query<any>(
+    const items = (await db().queryAsync<any>(
       `SELECT * FROM contacts WHERE owner_zalo_id = ? AND last_message_time > ? ORDER BY last_message_time DESC LIMIT ?`,
       [zaloId, sinceTs, limit]
     ) || []).map((c: any) => ({
@@ -324,7 +322,7 @@ export const handlers = {
   // MESSAGES
   // ═══════════════════════════════════════════════════════════════
 
-  getMessages(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getMessages(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId || !params.threadId) return error('Missing zaloId or threadId');
 
@@ -335,7 +333,7 @@ export const handlers = {
 
     // If before is given → cursor-based, otherwise → offset-based
     const topicId = params.topicId ? String(params.topicId) : undefined;
-    const messages = db().getMessages(zaloId, params.threadId, limit, before ? 0 : offset, before, topicId);
+    const messages = await db().getMessagesAsync(zaloId, params.threadId, limit, before ? 0 : offset, before, topicId);
     const hasMore = messages.length >= limit;
 
     console.log(`[RestApi] getMessages: zaloId=${zaloId} threadId=${params.threadId} limit=${limit} → ${messages.length} msgs`);
@@ -352,7 +350,7 @@ export const handlers = {
     });
   },
 
-  getMessagesAround(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getMessagesAround(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     const rawTs = params.timestamp ?? params.msgId; // DataAccessor sends both (msgId = timestamp, the old name)
     if (!zaloId || !params.threadId || !rawTs) return error('Missing params');
@@ -361,16 +359,16 @@ export const handlers = {
     const timestamp = parseInt(rawTs) || Date.now();
     const limit = clampLimit(params.limit, 50, 200);
 
-    const around = db().getMessagesAround(zaloId, params.threadId, timestamp, limit);
+    const around = await db().getMessagesAroundAsync(zaloId, params.threadId, timestamp, limit);
     return success({ items: around || [] });
   },
 
   /** Opening at the first unread message (like IPC db:getUnreadWindow): the window around it + whether more remain each way. */
-  getUnreadWindow(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getUnreadWindow(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     const unread = parseInt(params.unread);
     if (!zaloId || !params.threadId || !(unread > 0)) return error('Missing params');
-    const window = db().getUnreadWindow(zaloId, params.threadId, unread, clampLimit(params.before, 10, 100), clampLimit(params.after, 30, 100));
+    const window = await db().getUnreadWindowAsync(zaloId, params.threadId, unread, clampLimit(params.before, 10, 100), clampLimit(params.after, 30, 100));
     return success({
       items: window.messages.map(toMessageItem),
       anchorMsgId: window.anchorMsgId,
@@ -382,22 +380,22 @@ export const handlers = {
   },
 
   /** Messages after a timestamp, oldest first (like IPC db:getMessagesAfter). */
-  getMessagesAfter(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getMessagesAfter(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     const after = parseInt(params.after);
     if (!zaloId || !params.threadId || !(after >= 0)) return error('Missing params');
-    const messages = db().getMessagesAfter(zaloId, params.threadId, after, clampLimit(params.limit, 40, 200));
+    const messages = await db().getMessagesAfterAsync(zaloId, params.threadId, after, clampLimit(params.limit, 40, 200));
     return success({ items: messages.map(toMessageItem) });
   },
 
-  getFileMessages(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getFileMessages(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId || !params.threadId) return error('Missing zaloId or threadId');
 
     const limit = Math.min(parseInt(params.limit) || 50, 100);
     const offset = parseInt(params.offset) || 0;
 
-    const messages = db().getFileMessages(zaloId, params.threadId, limit, offset);
+    const messages = await db().getFileMessagesAsync(zaloId, params.threadId, limit, offset);
     return success({ items: messages || [] }, {
       page: Math.floor(offset / limit) + 1,
       limit,
@@ -406,7 +404,7 @@ export const handlers = {
     });
   },
 
-  getMediaMessages(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getMediaMessages(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId) return error('Missing zaloId');
 
@@ -417,10 +415,10 @@ export const handlers = {
     const cursor = params.threadId ? normalizeMediaCursor(params) : null;
 
     const messages = !params.threadId
-        ? db().getAllLocalMediaMessages(zaloId)
+        ? await db().getAllLocalMediaMessagesAsync(zaloId)
         : cursor
-            ? db().getMediaMessages(zaloId, params.threadId, clampMediaPageLimit(params.limit), 0, cursor)
-            : db().getMediaMessages(zaloId, params.threadId, limit, offset);
+            ? await db().getMediaMessagesAsync(zaloId, params.threadId, clampMediaPageLimit(params.limit), 0, cursor)
+            : await db().getMediaMessagesAsync(zaloId, params.threadId, limit, offset);
 
     return success(cursor ? { items: messages || [], cursor: true } : { items: messages || [] }, {
       page: Math.floor(offset / limit) + 1,
@@ -442,7 +440,7 @@ export const handlers = {
   // SEARCH
   // ═══════════════════════════════════════════════════════════════
 
-  searchMessages(employee: RegisteredEmployee, params: any): JsonResponse {
+  async searchMessages(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     // DataAccessor sends `query` (same parameter name as IPC db:searchMessages); old builds send `q`. Previously only `q` was read →
     // employee message search always failed with "Missing zaloId or query".
@@ -460,7 +458,7 @@ export const handlers = {
       if ('error' in picked) return error(picked.error);
       ownerIds = picked.ids;
     }
-    const page = db().searchMessagesPage({
+    const page = await db().searchMessagesPageAsync({
       ownerIds,
       query,
       threadId: params.threadId ? String(params.threadId) : undefined,
@@ -483,13 +481,13 @@ export const handlers = {
    * Contact picker (workflow, AI workflow): accent-insensitive search + type filter + paging, like IPC db:searchContactsForPicker
    * (previously employees got an empty stub). zaloId is required (the first account is never guessed).
    */
-  searchContactsForPicker(employee: RegisteredEmployee, params: any): JsonResponse {
+  async searchContactsForPicker(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId ? String(params.zaloId) : '';
     if (!zaloId) return error('Missing zaloId');
     const ids = Array.isArray(params.ids)
       ? params.ids.map(String)
       : (params.ids ? String(params.ids).split(',').map((s: string) => s.trim()).filter(Boolean) : undefined);
-    const result = db().searchContactsForPicker(zaloId, {
+    const result = await db().searchContactsForPickerAsync(zaloId, {
       search: params.search !== undefined && params.search !== null ? String(params.search) : undefined,
       type: params.type === 'user' || params.type === 'group' ? params.type : 'all',
       limit: params.limit !== undefined ? Number(params.limit) : undefined,
@@ -511,12 +509,12 @@ export const handlers = {
   // FRIENDS
   // ═══════════════════════════════════════════════════════════════
 
-  getFriends(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getFriends(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId) return error('Missing zaloId');
 
-    const friends = db().getFriends(zaloId) || [];
-    const lastFetched = db().getFriendsLastFetched(zaloId) || 0;
+    const friends = await db().getFriendsAsync(zaloId) || [];
+    const lastFetched = await db().getFriendsLastFetchedAsync(zaloId) || 0;
     return success({ items: friends, lastFetched });
   },
 
@@ -555,20 +553,20 @@ export const handlers = {
   // GROUPS
   // ═══════════════════════════════════════════════════════════════
 
-  getGroupMembers(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getGroupMembers(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId || !params.groupId) return error('Missing zaloId or groupId');
 
-    const members = db().getGroupMembers(zaloId, params.groupId) || [];
+    const members = await db().getGroupMembersAsync(zaloId, params.groupId) || [];
     return success({ items: members });
   },
 
   /** Like IPC db:getGroupMembersPage: one page of members + total, searched by `query`. */
-  getGroupMembersPage(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getGroupMembersPage(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId || !params.groupId) return error('Missing zaloId or groupId');
 
-    const page = db().getGroupMembersPage(zaloId, params.groupId, {
+    const page = await db().getGroupMembersPageAsync(zaloId, params.groupId, {
       query: params.query || '',
       limit: params.limit !== undefined && params.limit !== '' ? Number(params.limit) : undefined,
       offset: params.offset !== undefined && params.offset !== '' ? Number(params.offset) : undefined,
@@ -578,11 +576,11 @@ export const handlers = {
     return success({ items: page.members, total: page.total, leftTotal: page.leftTotal });
   },
 
-  getAllGroupMembers(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getAllGroupMembers(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId) return error('Missing zaloId');
 
-    const rows = db().getAllGroupMembers(zaloId) || [];
+    const rows = await db().getAllGroupMembersAsync(zaloId) || [];
     return success({ items: rows });
   },
 
@@ -590,11 +588,11 @@ export const handlers = {
   // CRM NOTES
   // ═══════════════════════════════════════════════════════════════
 
-  getCRMNotes(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getCRMNotes(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId || !params.contactId) return error('Missing zaloId or contactId');
 
-    const notes = db().getCRMNotes(zaloId, params.contactId) || [];
+    const notes = await db().getCRMNotesAsync(zaloId, params.contactId) || [];
     return success({ items: notes });
   },
 
@@ -602,13 +600,13 @@ export const handlers = {
   // CRM CAMPAIGNS
   // ═══════════════════════════════════════════════════════════════
 
-  getCRMCampaigns(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getCRMCampaigns(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId) return error('Missing zaloId');
 
     // Like IPC crm:getCampaigns: a channel without campaign support → empty list
     if (!getCRMChannelDecision(String(zaloId), 'campaign').allowed) return success({ items: [] });
-    const campaigns = db().getCRMCampaigns(zaloId) || [];
+    const campaigns = await db().getCRMCampaignsAsync(zaloId) || [];
     return success({ items: campaigns });
   },
 
@@ -624,11 +622,11 @@ export const handlers = {
     return success({ items: labelsVisibleToAccounts(db().getLocalLabels() || [], assignedIds(employee)) });
   },
 
-  getLabelThreads(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getLabelThreads(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId) return error('Missing zaloId');
 
-    const threads = db().getLocalLabelThreads(zaloId) || [];
+    const threads = await db().getLocalLabelThreadsAsync(zaloId) || [];
     return success({ items: threads });
   },
 
@@ -664,14 +662,14 @@ export const handlers = {
   // LINKS
   // ═══════════════════════════════════════════════════════════════
 
-  getLinks(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getLinks(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId || !params.threadId) return error('Missing zaloId or threadId');
 
     const limit = Math.min(parseInt(params.limit) || 50, 100);
     const offset = parseInt(params.offset) || 0;
 
-    const links = db().getLinks(zaloId, params.threadId, limit, offset) || [];
+    const links = await db().getLinksAsync(zaloId, params.threadId, limit, offset) || [];
     return success({ items: links });
   },
 
@@ -701,11 +699,11 @@ export const handlers = {
   // AUTO MARK AS READ
   // ═══════════════════════════════════════════════════════════════
 
-  getUnreadConversations(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getUnreadConversations(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = String(params.zaloId || employee.assigned_accounts[0] || '');
     if (!zaloId || !(employee.assigned_accounts || []).map(String).includes(zaloId)) return error(tr('Không có quyền truy cập tài khoản này'));
     const number = (value: unknown) => (value === undefined || value === null || value === '' ? undefined : Number(value));
-    const items = db().getUnreadConversations(zaloId, {
+    const items = await db().getUnreadConversationsAsync(zaloId, {
       from: number(params.from),
       to: number(params.to),
       includeOthers: params.includeOthers === true || params.includeOthers === 'true',
@@ -718,7 +716,7 @@ export const handlers = {
   // STARRED MESSAGES ("Tin đánh dấu")
   // ═══════════════════════════════════════════════════════════════
 
-  getStarredMessages(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getStarredMessages(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const assigned = new Set((employee.assigned_accounts || []).map(String));
     const requested: string[] = Array.isArray(params.zaloIds) && params.zaloIds.length
       ? params.zaloIds.map(String)
@@ -727,7 +725,7 @@ export const handlers = {
     if (!zaloIds.length) return error(tr('Không có quyền truy cập tài khoản này'));
     if (params.mode === 'keys') return success({ items: db().getStarredMessageKeys(zaloIds[0]) });
     const limit = Math.max(1, Math.min(200, Number(params.limit) || 50));
-    const rows = db().getStarredMessages(zaloIds, limit + 1, Math.max(0, Number(params.offset) || 0));
+    const rows = await db().getStarredMessagesAsync(zaloIds, limit + 1, Math.max(0, Number(params.offset) || 0));
     return success({ items: rows.slice(0, limit), hasMore: rows.length > limit });
   },
 
@@ -751,9 +749,9 @@ export const handlers = {
     return success({ items: packs });
   },
 
-  getRecentStickersHandler(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getRecentStickersHandler(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const limit = Math.min(parseInt(params.limit) || 30, 100);
-    const stickers = db().getRecentStickers(limit) || [];
+    const stickers = await db().getRecentStickersAsync(limit) || [];
     return success({ items: stickers });
   },
 
@@ -810,10 +808,10 @@ export const handlers = {
   // FRIENDS — last fetched
   // ═══════════════════════════════════════════════════════════════
 
-  getFriendsLastFetchedHandler(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getFriendsLastFetchedHandler(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId) return error('Missing zaloId');
-    const lastFetched = db().getFriendsLastFetched(zaloId) || 0;
+    const lastFetched = await db().getFriendsLastFetchedAsync(zaloId) || 0;
     return success({ lastFetched });
   },
 
@@ -828,10 +826,10 @@ export const handlers = {
     return success(sticker || null);
   },
 
-  getStickersByPackIdHandler(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getStickersByPackIdHandler(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const catId = parseInt(params.catId) || 0;
     if (!catId) return error('Missing catId');
-    const stickers = db().getStickersByPackId(catId) || [];
+    const stickers = await db().getStickersByPackIdAsync(catId) || [];
     return success({ items: stickers });
   },
 
@@ -843,8 +841,8 @@ export const handlers = {
     return success({ stickerIds: Array.isArray(stickerIds) ? stickerIds : null });
   },
 
-  getCachedPackSummariesHandler(employee: RegisteredEmployee, _params: any): JsonResponse {
-    const packs = db().getAllCachedPackSummaries() || [];
+  async getCachedPackSummariesHandler(employee: RegisteredEmployee, _params: any): Promise<JsonResponse> {
+    const packs = await db().getAllCachedPackSummariesAsync() || [];
     return success({ items: packs });
   },
 
@@ -852,22 +850,22 @@ export const handlers = {
   // CRM — extended
   // ═══════════════════════════════════════════════════════════════
 
-  getCRMContactsHandler(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getCRMContactsHandler(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId) return error('Missing zaloId');
     const opts = params.opts || {};
-    const result = db().getCRMContacts(zaloId, opts) || { contacts: [], total: 0 };
+    const result = await db().getCRMContactsAsync(zaloId, opts) || { contacts: [], total: 0 };
     return success({ items: result.contacts || result, total: result.total || 0 });
   },
 
-  getContactStatsHandler(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getContactStatsHandler(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId) return error('Missing zaloId');
-    const stats = db().getContactStats(zaloId);
+    const stats = await db().getContactStatsAsync(zaloId);
     return success(stats);
   },
 
-  getCampaignContactsHandler(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getCampaignContactsHandler(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const id = parseInt(params.campaignId) || 0;
     if (!id) return error('Missing campaignId');
     // Only campaignId (no account parameter → checkEmployeeAccess cannot block it): the campaign must belong to
@@ -876,24 +874,24 @@ export const handlers = {
     if (!campaign || !assignedIds(employee).includes(String(campaign.owner_zalo_id))) {
       return error(tr('Không tìm thấy chiến dịch'));
     }
-    const contacts = db().getCampaignContacts(id) || [];
+    const contacts = await db().getCampaignContactsAsync(id) || [];
     return success({ items: contacts });
   },
 
   /** Campaign performance (delivered / seen / replied): like the contact list, the campaign must belong to an assigned account. */
-  getCampaignEngagementHandler(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getCampaignEngagementHandler(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const id = parseInt(params.campaignId) || 0;
     if (!id) return error('Missing campaignId');
     const campaign = db().getCRMCampaign(id);
     if (!campaign || !assignedIds(employee).includes(String(campaign.owner_zalo_id))) {
       return error(tr('Không tìm thấy chiến dịch'));
     }
-    const report = db().getCampaignEngagement(id);
+    const report = await db().getCampaignEngagementAsync(id);
     if (!report) return error(tr('Không tìm thấy chiến dịch'));
     return success(report);
   },
 
-  getSendLogHandler(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getSendLogHandler(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId) return error('Missing zaloId');
     // Like IPC crm:getSendLog: a channel with no CRM history → empty
@@ -901,8 +899,8 @@ export const handlers = {
     if (!getCRMChannelDecision(String(zaloId), 'history').allowed) {
       return success({ items: [], ...(withCounts ? { counts: { total: 0, sent: 0, failed: 0, byType: {}, byDay: [] } } : {}) });
     }
-    const logs = withCounts && params.opts?.countsOnly ? [] : (db().getSendLog(zaloId, params.opts || {}) || []);
-    return success({ items: logs, ...(withCounts ? { counts: db().getSendLogCounts(zaloId, params.opts || {}) } : {}) });
+    const logs = withCounts && params.opts?.countsOnly ? [] : (await db().getSendLogAsync(zaloId, params.opts || {}) || []);
+    return success({ items: logs, ...(withCounts ? { counts: await db().getSendLogCountsAsync(zaloId, params.opts || {}) } : {}) });
   },
 
   getQueueStatusHandler(employee: RegisteredEmployee, params: any): JsonResponse {
@@ -914,18 +912,18 @@ export const handlers = {
     return success(CRMQueueService.getInstance().getStatus(String(zaloId)));
   },
 
-  getCampaignStatsHandler(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getCampaignStatsHandler(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId) return error('Missing zaloId');
     const limit = parseInt(params.limit) || 10;
-    const stats = db().getTopCampaignStats(zaloId, limit) || [];
+    const stats = await db().getTopCampaignStatsAsync(zaloId, limit) || [];
     return success({ items: stats });
   },
 
-  getActivityStatsHandler(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getActivityStatsHandler(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId) return error('Missing zaloId');
-    const stats = db().getActivityStats(zaloId, parseInt(params.sinceTs) || 0, parseInt(params.untilTs) || Date.now());
+    const stats = await db().getActivityStatsAsync(zaloId, parseInt(params.sinceTs) || 0, parseInt(params.untilTs) || Date.now());
     return success(stats);
   },
 
@@ -933,18 +931,18 @@ export const handlers = {
   // MESSAGES — extended
   // ═══════════════════════════════════════════════════════════════
 
-  getUnreadCountHandler(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getUnreadCountHandler(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId) return error('Missing zaloId');
-    const count = db().getTotalUnread(zaloId);
+    const count = await db().getTotalUnreadAsync(zaloId);
     return success({ total: count || 0 });
   },
 
-  getMessagesByTypeHandler(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getMessagesByTypeHandler(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId || !params.threadId || !params.msgType) return error('Missing params');
     const limit = parseInt(params.limit) || 100;
-    const msgs = db().getMessagesByType(zaloId, params.threadId, params.msgType, limit) || [];
+    const msgs = await db().getMessagesByTypeAsync(zaloId, params.threadId, params.msgType, limit) || [];
     return success({ items: msgs });
   },
 
@@ -962,10 +960,10 @@ export const handlers = {
   // LABELS — extended
   // ═══════════════════════════════════════════════════════════════
 
-  getThreadLabelsHandler(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getThreadLabelsHandler(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId || !params.threadId) return error('Missing params');
-    const labels = db().getThreadLocalLabels(zaloId, params.threadId) || [];
+    const labels = await db().getThreadLocalLabelsAsync(zaloId, params.threadId) || [];
     return success({ items: labels });
   },
 
@@ -984,11 +982,11 @@ export const handlers = {
   // DASHBOARD / ANALYTICS
   // ═══════════════════════════════════════════════════════════════
 
-  getDashboardOverview(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getDashboardOverview(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId) return error('Missing zaloId');
 
-    const overview = db().getDashboardOverview(
+    const overview = await db().getDashboardOverviewAsync(
       zaloId,
       params.sinceTs !== undefined ? Number(params.sinceTs) : undefined,
       params.untilTs !== undefined ? Number(params.untilTs) : undefined,
@@ -997,108 +995,108 @@ export const handlers = {
     return success(overview);
   },
 
-  getMessageVolume(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getMessageVolume(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId) return error('Missing zaloId');
 
-    const data = db().getMessageVolume(
+    const data = await db().getMessageVolumeAsync(
       zaloId, parseInt(params.sinceTs) || 0, parseInt(params.untilTs) || Date.now(),
       params.granularity || 'day', params.threadType !== undefined ? parseInt(params.threadType) : undefined
     );
     return success(data);
   },
 
-  getPeakHours(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getPeakHours(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId) return error('Missing zaloId');
 
-    const data = db().getPeakHoursHeatmap(
+    const data = await db().getPeakHoursHeatmapAsync(
       zaloId, parseInt(params.sinceTs) || 0, parseInt(params.untilTs) || Date.now(),
       params.threadType !== undefined ? parseInt(params.threadType) : undefined
     );
     return success(data);
   },
 
-  getContactSegmentation(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getContactSegmentation(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId) return error('Missing zaloId');
 
-    const data = db().getContactSegmentation(zaloId);
+    const data = await db().getContactSegmentationAsync(zaloId);
     return success(data);
   },
 
-  getCampaignComparison(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getCampaignComparison(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId) return error('Missing zaloId');
 
-    const data = db().getCampaignComparison(zaloId);
+    const data = await db().getCampaignComparisonAsync(zaloId);
     return success(data);
   },
 
-  getOutreachStats(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getOutreachStats(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId) return error('Missing zaloId');
 
-    const data = db().getOutreachStats(
+    const data = await db().getOutreachStatsAsync(
       zaloId, parseInt(params.sinceTs) || 0, parseInt(params.untilTs) || Date.now(),
       params.granularity === 'hour' ? 'hour' : 'day',
     );
     return success(data);
   },
 
-  getFriendRequestAnalytics(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getFriendRequestAnalytics(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId) return error('Missing zaloId');
 
-    const data = db().getFriendRequestAnalytics(
+    const data = await db().getFriendRequestAnalyticsAsync(
       zaloId, parseInt(params.sinceTs) || 0, parseInt(params.untilTs) || Date.now()
     );
     return success(data);
   },
 
-  getContactGrowth(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getContactGrowth(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId) return error('Missing zaloId');
 
-    const data = db().getContactGrowth(
+    const data = await db().getContactGrowthAsync(
       zaloId, parseInt(params.sinceTs) || 0, parseInt(params.untilTs) || Date.now()
     );
     return success(data);
   },
 
-  getWorkflowAnalytics(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getWorkflowAnalytics(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId) return error('Missing zaloId');
 
-    const data = db().getWorkflowAnalytics(
+    const data = await db().getWorkflowAnalyticsAsync(
       zaloId, parseInt(params.sinceTs) || 0, parseInt(params.untilTs) || Date.now()
     );
     return success(data);
   },
 
   /** Several accounts in one query (Reports multi-select): a workflow shared by them counts once. */
-  getWorkflowAnalyticsMulti(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getWorkflowAnalyticsMulti(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const accounts = assignedAnalyticsAccounts(employee, params.zaloIds);
     if ('error' in accounts) return error(accounts.error);
 
-    const data = db().getWorkflowAnalytics(
+    const data = await db().getWorkflowAnalyticsAsync(
       accounts.ids, parseInt(params.sinceTs) || 0, parseInt(params.untilTs) || Date.now()
     );
     return success(data);
   },
 
-  getAIAnalytics(employee: RegisteredEmployee, params: any): JsonResponse {
-    const data = db().getAIAnalytics(
+  async getAIAnalytics(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
+    const data = await db().getAIAnalyticsAsync(
       parseInt(params.sinceTs) || 0, parseInt(params.untilTs) || Date.now()
     );
     return success(data);
   },
 
-  getResponseTime(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getResponseTime(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId) return error('Missing zaloId');
 
-    const data = db().getResponseTimeStats(
+    const data = await db().getResponseTimeStatsAsync(
       zaloId, parseInt(params.sinceTs) || 0, parseInt(params.untilTs) || Date.now(),
       params.threadType !== undefined ? parseInt(params.threadType) : undefined
     );
@@ -1106,22 +1104,22 @@ export const handlers = {
   },
 
   /** Several accounts in one query (Reports multi-select): median / min / max over all their replies. */
-  getResponseTimeMulti(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getResponseTimeMulti(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const accounts = assignedAnalyticsAccounts(employee, params.zaloIds);
     if ('error' in accounts) return error(accounts.error);
 
-    const data = db().getResponseTimeStats(
+    const data = await db().getResponseTimeStatsAsync(
       accounts.ids, parseInt(params.sinceTs) || 0, parseInt(params.untilTs) || Date.now(),
       params.threadType !== undefined ? parseInt(params.threadType) : undefined
     );
     return success(data);
   },
 
-  getLabelUsage(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getLabelUsage(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const zaloId = params.zaloId || employee.assigned_accounts[0];
     if (!zaloId) return error('Missing zaloId');
 
-    const data = db().getLabelUsageAnalytics(
+    const data = await db().getLabelUsageAnalyticsAsync(
       zaloId, parseInt(params.sinceTs) || 0, parseInt(params.untilTs) || Date.now()
     );
     return success(data);
@@ -1133,9 +1131,9 @@ export const handlers = {
 
   // `Workflow` shape like IPC workflow:list (pageIds, nodes/edges parsed, enabled boolean; previously the raw row was returned
   // nodes_json/page_ids), and only shared workflows or workflows attached to an assigned account (same employee rule as workflowIpc)
-  getWorkflows(employee: RegisteredEmployee, _params: any): JsonResponse {
+  async getWorkflows(employee: RegisteredEmployee, _params: any): Promise<JsonResponse> {
     const assigned = assignedIds(employee);
-    const workflows = (db().getWorkflows() || []).map(workflowRowToDto).filter(wf => workflowVisibleToAccounts(wf, assigned));
+    const workflows = (await db().getWorkflowsAsync() || []).map(workflowRowToDto).filter(wf => workflowVisibleToAccounts(wf, assigned));
     return success({ items: workflows });
   },
 
@@ -1146,22 +1144,23 @@ export const handlers = {
     return success(wf && workflowVisibleToAccounts(wf, assignedIds(employee)) ? wf : null);
   },
 
-  getWorkflowRunLogs(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getWorkflowRunLogs(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const workflowId = params.workflowId || params.id;
     if (!workflowId) return error('Missing workflow id');
     // Run logs contain the message content of the page the workflow is attached to: the employee only sees workflows they may see (like getWorkflows)
     const row = db().getWorkflowById(workflowId);
     if (!row || !workflowVisibleToAccounts(workflowRowToDto(row), assignedIds(employee))) return error(tr('Không tìm thấy workflow'));
     const limit = Math.min(parseInt(params.limit) || 50, 200);
-    const logs = db().getWorkflowRunLogs(workflowId, limit) || [];
+    const logs = await db().getWorkflowRunLogsAsync(workflowId, limit) || [];
     return success({ items: logs });
   },
 
-  getRecentRunLogs(employee: RegisteredEmployee, params: any): JsonResponse {
+  async getRecentRunLogs(employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const limit = Math.min(parseInt(params.limit) || 50, 200);
-    const logs = db().query<any>(
-      `SELECT * FROM workflow_run_logs ORDER BY created_at DESC LIMIT ?`, [limit]
-    ) || [];
+    // Same rule as getWorkflowRunLogs: only the runs of workflows the employee may see
+    const assigned = assignedIds(employee);
+    const visible = new Set((await db().getWorkflowsAsync() || []).map(workflowRowToDto).filter(wf => workflowVisibleToAccounts(wf, assigned)).map(wf => String(wf.id)));
+    const logs = (await db().getRecentRunLogsAsync(200) || []).filter((log: any) => visible.has(String(log.workflow_id))).slice(0, limit);
     return success({ items: logs });
   },
 
@@ -1202,18 +1201,18 @@ export const handlers = {
     return success({ items: files });
   },
 
-  getAiUsageStats(_employee: RegisteredEmployee, params: any): JsonResponse {
+  async getAiUsageStats(_employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const AIAssistantService = require('../../ai/AIAssistantService').default;
-    const stats = AIAssistantService.getInstance().getUsageStats({
+    const stats = await AIAssistantService.getInstance().getUsageStats({
       assistantId: params.assistantId,
       days: parseInt(params.days) || 30,
     }) || [];
     return success({ items: stats });
   },
 
-  getAiUsageLogs(_employee: RegisteredEmployee, params: any): JsonResponse {
+  async getAiUsageLogs(_employee: RegisteredEmployee, params: any): Promise<JsonResponse> {
     const AIAssistantService = require('../../ai/AIAssistantService').default;
-    const logs = AIAssistantService.getInstance().getUsageLogs({
+    const logs = await AIAssistantService.getInstance().getUsageLogs({
       assistantId: params.assistantId,
       limit: parseInt(params.limit) || 50,
     }) || [];

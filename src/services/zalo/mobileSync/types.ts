@@ -152,6 +152,8 @@ export interface MobileSyncStatus {
     /** 0-100 for the current stage (download / decrypt / import). */
     progress: number;
     message: string;
+    /** Shown from start to end next to `message`: the older way took over from the new one */
+    note?: string;
     pcName?: string;
     range?: MobileSyncRange;
     error?: string;

@@ -20,6 +20,7 @@ export const CHANNEL = {
   TELEGRAM_USER: 'telegram_user',
   WHATSAPP: 'whatsapp',
   INSTAGRAM: 'instagram',
+  FACEBOOK_PAGE: 'facebook_page',
 } as const;
 
 export type ChannelKey = typeof CHANNEL[keyof typeof CHANNEL];
@@ -48,6 +49,11 @@ export function isWhatsApp(ch?: string): boolean {
 
 export function isInstagram(ch?: string): boolean {
   return ch === CHANNEL.INSTAGRAM;
+}
+
+/** The inbox of a Facebook Page ('facebook' = Messenger of a person). */
+export function isFacebookPage(ch?: string): boolean {
+  return ch === CHANNEL.FACEBOOK_PAGE;
 }
 
 export function isTelegramUser(ch?: string): boolean {

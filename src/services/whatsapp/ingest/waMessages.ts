@@ -17,6 +17,7 @@ import {
 import {
   WA_CHANNEL, conversationExists, getPerson, personName, queueAvatar, refreshPeopleRows, senderName, upsertConversation, upsertPerson,
 } from '../contacts/waContacts';
+import { notePhoneSender } from '../contacts/waSenderMove';
 import {
   isQuietWaSystem, keepsQuietWaSystem, mapWaMessage, waPreview, type WaStoredMeta, type WaStoredPoll, type WaTextContext,
 } from './waMessageMap';
@@ -155,6 +156,7 @@ export function saveWaMessage(accountId: string, m: WaMessage & Record<string, a
   if (stub && m.system?.data && m.system.data.keyFromMe === undefined) m.system.data.keyFromMe = !!m.fromMe;
   const isSelf = !!m.fromMe && !stub;
   const senderId = senderIdOf(accountId, m, threadId, isSelf);
+  notePhoneSender(accountId, senderId);
   if (!isSelf && !stub && (m.pushName || m.verifiedName) && senderId && !isWaNewsletterJid(senderId)) {
     const known = getPerson(accountId, senderId);
     upsertPerson(accountId, senderId, { pushName: m.pushName || '', businessName: m.verifiedName || '', phone: m.senderPhone });
@@ -504,6 +506,9 @@ export function handleUndecryptable(accountId: string, data: any): void {
 
 // ─── Newsletter counters ──────────────────────────────────────────────────
 
+/** Newest posts of a channel looked through for the one a live counter belongs to. */
+const NEWSLETTER_LIVE_POSTS = 300;
+
 export function handleNewsletterLive(accountId: string, data: any): void {
   const db = openWaDb();
   const threadId = threadIdFor(accountId, data?.jid);
@@ -512,10 +517,12 @@ export function handleNewsletterLive(accountId: string, data: any): void {
   for (const upd of data?.messages || []) {
     const serverId = Number(upd?.serverId);
     if (!serverId) continue;
+    // Only posts near the newest are updated live; an unknown one must not have the whole channel read
     const row = db.queryOne<{ msg_id: string; attachments: string }>(
-      `SELECT msg_id, attachments FROM messages WHERE owner_zalo_id = ? AND thread_id = ? AND channel = 'whatsapp'
-         AND attachments LIKE ? ORDER BY timestamp DESC LIMIT 1`,
-      [accountId, threadId, `%"serverId":${serverId}%`]);
+      `SELECT msg_id, attachments FROM (
+         SELECT msg_id, attachments, timestamp FROM messages WHERE owner_zalo_id = ? AND thread_id = ? ORDER BY timestamp DESC LIMIT ?
+       ) WHERE attachments LIKE ? ORDER BY timestamp DESC LIMIT 1`,
+      [accountId, threadId, NEWSLETTER_LIVE_POSTS, `%"serverId":${serverId}%`]);
     if (!row) continue;
     const atts = parseList(row.attachments);
     const meta = atts.find((a) => a?.type === 'wa');

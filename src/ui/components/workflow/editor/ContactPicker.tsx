@@ -273,7 +273,7 @@ function ContactPickerModal({
           <span className="relative inline-flex w-10 h-10 items-center justify-center rounded-xl flex-shrink-0"
             style={{ background: 'color-mix(in srgb, var(--wf-focus) 12%, var(--wf-card))', color: 'var(--wf-focus)' }}>
             {contactType === 'group' ? <UsersIcon className="w-5 h-5" /> : <UserIcon className="w-5 h-5" />}
-            {channel && ['zalo', 'facebook', 'telegram_user', 'telegram_bot', 'whatsapp', 'instagram'].includes(channel) && (
+            {channel && channel in CHANNEL_NAME && (
               <ChannelMark channel={channel as NodeChannel} />
             )}
           </span>

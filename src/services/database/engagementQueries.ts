@@ -12,6 +12,8 @@ import {
   ENGAGEMENT_CLOCK_SKEW_MS,
   ENGAGEMENT_IGNORED_TYPES_SQL,
 } from '../../shared/analytics/messageEngagement';
+import { notCommentChatSql } from '../../shared/chat/commentChat';
+import { readAll, type ReadPlan } from './read/readPlan';
 
 export interface EngagementQueryable {
   query<T = any>(sql: string, params?: any[]): T[];
@@ -36,23 +38,26 @@ export interface CampaignEngagementRow {
   reply_ts: number;
 }
 
+/** Recipients read by one statement: whatever waits behind a report (a search, another list) gets its turn between two of them. */
+export const ENGAGEMENT_PIECE = 2_000;
+
 /**
- * Contacts the campaigns have already SENT to, plus their signals. Mark = my earliest message around the send time
- * ([sent_at − 5 min, sent_at + 1 min], messages of the campaign); none found → sent_at − 1 min.
+ * The next `limit` contacts a campaign has already SENT to (after recipient id `afterId`), plus their signals. Mark = my earliest message around the
+ * send time ([sent_at − 5 min, sent_at + 1 min], messages of the campaign); none found → sent_at − 1 min.
  */
-export function campaignEngagementRows(db: EngagementQueryable, campaignIds: readonly number[]): CampaignEngagementRow[] {
-  const ids = [...new Set(campaignIds.map(Number).filter((id) => Number.isInteger(id) && id > 0))];
-  if (ids.length === 0) return [];
-  const placeholders = ids.map(() => '?').join(', ');
-  return db.query<CampaignEngagementRow>(
-    `WITH base AS (
+export function campaignEngagementQuery(campaignId: number, afterId = 0, limit = ENGAGEMENT_PIECE): { sql: string; params: number[] } {
+  return {
+    // Not MATERIALIZED: the two look-ups of a recipient touch the same pages, so one recipient after the other reads a fifth less from the disk.
+    // `+cc.sent_at`: the index (campaign_id, status) gives the recipients in the order of their id
+    sql: `WITH base AS (
       SELECT cc.id, cc.campaign_id, cc.owner_zalo_id, cc.contact_id, cc.sent_at,
         COALESCE((SELECT a.timestamp FROM messages a
             WHERE a.owner_zalo_id = cc.owner_zalo_id AND a.thread_id = cc.contact_id
               AND a.timestamp >= cc.sent_at - ? AND a.timestamp <= cc.sent_at + ? AND a.is_sent = 1
             ORDER BY a.timestamp ASC LIMIT 1), cc.sent_at - ?) AS anchor_ts
       FROM crm_campaign_contacts cc
-      WHERE cc.campaign_id IN (${placeholders}) AND cc.status = 'sent' AND cc.sent_at > 0
+      WHERE cc.campaign_id = ? AND cc.status = 'sent' AND +cc.sent_at > 0 AND cc.id > ?
+      ORDER BY cc.id LIMIT ?
     )
     SELECT b.id, b.campaign_id, b.contact_id, b.sent_at, b.anchor_ts,
       COALESCE(ct.peer_delivered_ts, 0) AS delivered_ts,
@@ -60,8 +65,21 @@ export function campaignEngagementRows(db: EngagementQueryable, campaignIds: rea
       ${firstReplySql('b.owner_zalo_id', 'b.contact_id', 'b.anchor_ts')} AS reply_ts
     FROM base b
     LEFT JOIN contacts ct ON ct.owner_zalo_id = b.owner_zalo_id AND ct.contact_id = b.contact_id`,
-    [CAMPAIGN_ANCHOR_LOOKBACK_MS, CAMPAIGN_ANCHOR_LOOKAHEAD_MS, ENGAGEMENT_CLOCK_SKEW_MS, ...ids],
-  );
+    params: [CAMPAIGN_ANCHOR_LOOKBACK_MS, CAMPAIGN_ANCHOR_LOOKAHEAD_MS, ENGAGEMENT_CLOCK_SKEW_MS, campaignId, afterId, limit],
+  };
+}
+
+/** Every contact the campaigns have already sent to, one campaign after the other (campaignEngagementQuery). */
+export function* campaignEngagementPlan(campaignIds: readonly number[], onRow: (row: CampaignEngagementRow) => void): ReadPlan<void> {
+  for (const id of new Set(campaignIds.map(Number).filter((value) => Number.isInteger(value) && value > 0))) {
+    for (let after = 0; ;) {
+      const { sql, params } = campaignEngagementQuery(id, after);
+      const rows: CampaignEngagementRow[] = yield readAll(sql, params);
+      rows.forEach(onRow);
+      if (rows.length < ENGAGEMENT_PIECE) break;
+      after = Number(rows[rows.length - 1].id);
+    }
+  }
 }
 
 export interface OutreachRow {
@@ -79,17 +97,16 @@ export interface OutreachRow {
  * temp sort for GROUP BY = scanning ALL messages of the account (hundreds of thousands of rows); with the `+` it uses
  * idx_messages_owner_type_timestamp for the exact date range and then groups with a temp table.
  */
-export function outreachRows(
-  db: EngagementQueryable,
+export function outreachQuery(
   ownerId: string,
   sinceTs: number,
   untilTs: number,
   excludeThreadIds: readonly string[] = [],
-): OutreachRow[] {
+): { sql: string; params: Array<string | number> } {
   const exclude = [...new Set(excludeThreadIds.map((id) => String(id ?? '').trim()).filter(Boolean))];
   const excludeSql = exclude.length ? `AND m.thread_id NOT IN (${exclude.map(() => '?').join(', ')})` : '';
-  return db.query<OutreachRow>(
-    `WITH sent AS (
+  return {
+    sql: `WITH sent AS (
       SELECT m.thread_id, MIN(m.timestamp) AS anchor_ts
       FROM messages m
       WHERE m.owner_zalo_id = ? AND m.thread_type = 0 AND m.timestamp >= ? AND m.timestamp <= ?
@@ -102,7 +119,13 @@ export function outreachRows(
       ${firstReplySql('?', 's.thread_id', 's.anchor_ts')} AS reply_ts
     FROM sent s
     LEFT JOIN contacts c ON c.owner_zalo_id = ? AND c.contact_id = s.thread_id
-    WHERE COALESCE(c.contact_type, '') <> 'group'`,
-    [ownerId, sinceTs, untilTs, ...exclude, ownerId, ownerId],
-  );
+    WHERE COALESCE(c.contact_type, '') <> 'group' AND ${notCommentChatSql('c.contact_type')}`,
+    params: [ownerId, sinceTs, untilTs, ...exclude, ownerId, ownerId],
+  };
+}
+
+/** outreachQuery read on `db`. */
+export function outreachRows(db: EngagementQueryable, ...args: Parameters<typeof outreachQuery>): OutreachRow[] {
+  const { sql, params } = outreachQuery(...args);
+  return db.query<OutreachRow>(sql, params);
 }

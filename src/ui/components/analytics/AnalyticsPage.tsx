@@ -281,7 +281,7 @@ const GUIDE_CONTENT: Record<TabId, { title: string; sections: Array<{ heading: s
     title: tr('Hướng dẫn - Tổng quan'),
     sections: [
       { heading: tr('Tin nhắn hôm nay'), content: tr('Tin gửi + nhận từ 00:00 hôm nay đến hiện tại. Mũi tên ▲ / ▼ so sánh với cả ngày hôm qua (không hiện khi hôm qua không có tin).') },
-      { heading: tr('Tổng tin nhắn'), content: tr('Tin gửi + nhận trong khoảng thời gian và loại hội thoại đang chọn.') },
+      { heading: tr('Tổng tin nhắn'), content: tr('Tin gửi + nhận trong khoảng thời gian và loại hội thoại đang chọn. Bình luận dưới bài viết của Facebook Page cũng được tính là tin nhắn, còn người mới chỉ bình luận chưa tính là liên hệ.') },
       { heading: tr('Liên hệ, Nhóm'), content: tr('Liên hệ: số liên hệ cá nhân đã lưu, kèm số bạn bè. Nhóm: số nhóm đã lưu. Hai số này là tổng hiện có, không đổi theo khoảng thời gian.') },
       { heading: tr('Chiến dịch, Lời mời KB'), content: tr('Chiến dịch: tổng số chiến dịch và số đang chạy. Lời mời KB: lời mời kết bạn đã gửi và đã nhận trong khoảng thời gian.') },
       { heading: tr('Workflow chạy, AI requests'), content: tr('Workflow chạy: số lượt chạy và % thành công trong khoảng thời gian. AI requests: số request và tokens, tính trên toàn ứng dụng.') },

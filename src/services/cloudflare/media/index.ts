@@ -804,6 +804,7 @@ function toMediaDb(svc: any): MediaDb {
         run: (sql, params) => svc.runChanges(sql, (params || []) as any[]),
         all: (sql, params) => svc.query(sql, (params || []) as any[]),
         get: (sql, params) => svc.queryOne(sql, (params || []) as any[]),
+        allLater: (sql, params) => svc.queryStrictAsync(sql, (params || []) as any[], 'heavy'),
         transaction: (fn) => svc.transaction(fn),
     };
 }

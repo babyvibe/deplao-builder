@@ -388,7 +388,7 @@ export function registerAIAssistantIpc(): void {
   ipcMain.handle('ai:getUsageLogs', async (_e, opts: any) => {
     try {
             if (isEmployeeMode()) return await proxyToBossWithResult('ai:getUsageLogs', opts);
-      const logs = AIAssistantService.getInstance().getUsageLogs(opts);
+      const logs = await AIAssistantService.getInstance().getUsageLogs(opts);
       return { success: true, logs };
     } catch (e: any) {
       return { success: false, error: e.message, logs: [] };
@@ -398,7 +398,7 @@ export function registerAIAssistantIpc(): void {
   ipcMain.handle('ai:getUsageStats', async (_e, opts: any) => {
     try {
             if (isEmployeeMode()) return await proxyToBossWithResult('ai:getUsageStats', opts);
-      const stats = AIAssistantService.getInstance().getUsageStats(opts);
+      const stats = await AIAssistantService.getInstance().getUsageStats(opts);
       return { success: true, stats };
     } catch (e: any) {
       return { success: false, error: e.message, stats: [] };
@@ -436,7 +436,7 @@ export function registerAIAssistantIpc(): void {
 
   ipcMain.handle('ai:getConversationMessages', async (_e, { conversationId }: { conversationId: string }) => {
     try {
-      const messages = DatabaseService.getInstance().getAIConversationMessages(conversationId);
+      const messages = await DatabaseService.getInstance().getAIConversationMessagesAsync(conversationId);
       return { success: true, messages };
     } catch (e: any) {
       return { success: false, error: e.message };

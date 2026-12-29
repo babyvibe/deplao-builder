@@ -117,6 +117,11 @@ function explainFailure(err: unknown, args: Args, saved: SavedFileRef | null): u
         return new McpToolError('FILE_TOO_LARGE', `The file is larger than 25 MB, the most this tool opens. Tell the user ${saved ? 'to open it' : 'it is in the conversation'} in Deplao.`);
     }
     if (err.status === 415) return new McpToolError('FILE_UNSUPPORTED', 'The file of this quick reply is not a picture or a video, so it is not opened.');
+    if (err.code === 'MEDIA_PENDING') {
+        return new McpToolError('FILE_PENDING', 'WhatsApp no longer keeps this file, so the phone was asked to send it again. It must be online. Try once more in a minute.');
+    }
+    // The only thing a channel refuses here (channels/mediaOnDemand.ts)
+    if (err.status === 422 && !saved) return new McpToolError('FILE_VIEW_ONCE', 'A photo or video that opens only once is not opened by this tool. Tell the user to open it in Deplao.');
     if (err.status !== 404) return err;
     if (saved) return new McpToolError('FILE_NOT_FOUND', 'This file is no longer in Deplao. Call list_quick_replies for the current ones.');
     return new McpToolError(

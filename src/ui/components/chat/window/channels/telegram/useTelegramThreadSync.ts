@@ -9,6 +9,7 @@ import { CHANNEL, isTelegramForumGeneral } from '@/lib/channels/channelHelper';
 import DataAccessor from '@/lib/data/DataAccessor';
 import ipc from '@/lib/ipc';
 import type { ThreadSyncDeps } from '../types';
+import { needsInlineButtonCheck } from '../../../../../../shared/telegram/inlineButtons';
 
 /** Supergroups already checked for an old basic group this session (telegramUser:linkUpgradedGroup). */
 const upgradeCheckedThreads = new Set<string>();
@@ -16,6 +17,9 @@ const upgradeCheckedThreads = new Set<string>();
 /** Telegram group / channel open: re-read reactions of the newest messages this often (Telegram: 15-30 s). */
 const TG_REACTION_POLL_MS = 20_000;
 const TG_REACTION_POLL_BATCH = 50;
+/** Wait after opening before asking for missing bot buttons: the sync on open usually fills them in. */
+const TG_BUTTON_CHECK_DELAY_MS = 1_200;
+const TG_BUTTON_CHECK_MAX_FAILURES = 3;
 
 /** Whether this user is in the message's reactions (a JSON string or an object { emoji: { [e]: { users } } }) */
 function reactionsIncludeUser(raw: unknown, userId: string): boolean {
@@ -136,6 +140,7 @@ export function useTelegramThreadSync(deps: ThreadSyncDeps) {
           reply_to_id: m.replyToId || null,
           quote_data: m.quoteData || null,
           topic_id: m.topicRootMessageId || activeTopicId,
+          ...(Array.isArray(m.inlineButtons) ? { inline_buttons: JSON.stringify(m.inlineButtons) } : {}),
           _senderName: m.senderName || '',
         }));
 
@@ -319,6 +324,44 @@ export function useTelegramThreadSync(deps: ThreadSyncDeps) {
     if (!messageIds.length) return;
     refresh({ accountId: activeAccountId, chatId: activeThreadId, messageIds }).catch(() => {});
   }, [threadReady, activeAccountId, activeThreadId, activeContact?.channel, msgs]);
+
+  // Bot buttons of rows saved without them (or without button keys): asked once per message per session. Only groups,
+  // channels and bot chats can hold such messages.
+  const askedButtonsRef = useRef(new Set<string>());
+  const buttonFailuresRef = useRef(new Map<string, number>());
+  const buttonTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const buttonMsgsRef = useRef(msgs);
+  buttonMsgsRef.current = msgs;
+  useEffect(() => () => {
+    if (buttonTimerRef.current) clearTimeout(buttonTimerRef.current);
+    buttonTimerRef.current = null;
+  }, [threadReady, activeAccountId, activeThreadId]);
+  useEffect(() => {
+    if (!threadReady || !activeAccountId || !activeThreadId || activeContact?.channel !== 'telegram_user') return;
+    if (!activeThreadId.startsWith('-') && Number(activeContact?.is_cov_bot) !== 1) return;
+    const refresh = ipc.telegramUser?.refreshInlineButtons;
+    const threadId = `${activeAccountId}:${activeThreadId}`;
+    if (!refresh || buttonTimerRef.current || (buttonFailuresRef.current.get(threadId) || 0) > TG_BUTTON_CHECK_MAX_FAILURES) return;
+    const pending = () => buttonMsgsRef.current.filter(message =>
+      /^\d+$/.test(String(message.msg_id)) && message.is_sent !== 1 && message.is_recalled !== 1 && message.msg_type !== 'system'
+      && String(message.thread_id) === String(activeThreadId) && needsInlineButtonCheck(message.inline_buttons)
+      && !askedButtonsRef.current.has(`${threadId}:${message.msg_id}`));
+    if (!pending().length) return;
+    buttonTimerRef.current = setTimeout(() => {
+      buttonTimerRef.current = null;
+      const messageIds = pending().slice(-100).reverse().map(message => String(message.msg_id));
+      if (!messageIds.length) return;
+      const keys = messageIds.map(id => `${threadId}:${id}`);
+      keys.forEach(key => askedButtonsRef.current.add(key));
+      const failed = () => {
+        keys.forEach(key => askedButtonsRef.current.delete(key));
+        buttonFailuresRef.current.set(threadId, (buttonFailuresRef.current.get(threadId) || 0) + 1);
+      };
+      refresh({ accountId: activeAccountId, chatId: activeThreadId, messageIds })
+        .then(res => { if (!res?.success) failed(); })
+        .catch(failed);
+    }, TG_BUTTON_CHECK_DELAY_MS);
+  }, [threadReady, activeAccountId, activeThreadId, activeContact?.channel, activeContact?.is_cov_bot, msgs]);
 
   // Telegram groups / channels: Telegram only pushes reactions to the message AUTHOR; reactions on other people's messages must be asked for again
   // (Telegram's recommendation: poll messages.getMessagesReactions for the messages on screen every 15-30 seconds). Only the open conversation

@@ -118,6 +118,7 @@ export const TELEGRAM_USER_CHANNEL_ROUTES: Readonly<Record<string, EmployeeChann
   'telegramUser:ensureMessageAvailable': proxy(),
   'telegramUser:hydrateMessageSenders': proxy(),
   'telegramUser:refreshReactions': proxy(),
+  'telegramUser:refreshInlineButtons': proxy(),
   'telegramUser:getMessageReactions': proxy(),
   'telegramUser:getMessageReadParticipants': proxy(),
   'telegramUser:repairMessageMedia': proxy(CHAT, { timeoutMs: PROXY_MEDIUM_TIMEOUT_MS }),

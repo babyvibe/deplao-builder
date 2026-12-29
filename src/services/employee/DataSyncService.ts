@@ -500,10 +500,9 @@ class DataSyncService {
     private getAccessibleCalendarEvents(db: DatabaseService, employeeId: string): any[] {
         const params: any[] = [employeeId, employeeId];
         let sql = `
-            SELECT DISTINCT e.*
+            SELECT e.*
             FROM erp_calendar_events e
-            LEFT JOIN erp_event_attendees a ON a.event_id = e.id
-            WHERE (e.organizer_id = ? OR a.employee_id = ?)
+            WHERE (e.organizer_id = ? OR e.id IN (SELECT a.event_id FROM erp_event_attendees a WHERE a.employee_id = ?))
         `;
         return db.query<any>(sql, params);
     }

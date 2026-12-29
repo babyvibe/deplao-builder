@@ -199,7 +199,8 @@ export async function handleHistoryBatch(accountId: string, data: any): Promise<
     end?.();
   }
   if (failed > 3) waWarn(`${accountId}: history chunk: ${failed} items skipped in total`);
-  if (inserted > 0 || touched.size) {
+  // Older messages of a chat ("Tải thêm tin cũ") leave the conversation list as it is
+  if ((inserted > 0 || touched.size) && data?.syncType !== 'ON_DEMAND') {
     safeEmit('db:unreadChanged', { zaloId: accountId, source: 'whatsapp_history' });
   }
   // History conversations exist before their first message, so saveWaMessage never asks for their picture
@@ -215,7 +216,9 @@ export async function handleHistoryBatch(accountId: string, data: any): Promise<
     addSyncCount(accountId, key, inserted);
     if (lastPart) {
       const total = takeSyncCount(accountId, key);
-      if (total > 0 && !quietAccounts.has(accountId)) safeEmit('event:messagesSynced', { zaloId: accountId, source: 'whatsapp', inserted: total } satisfies MessagesSyncedEvent);
+      if (total > 0 && !quietAccounts.has(accountId)) {
+        safeEmit('event:messagesSynced', { zaloId: accountId, source: 'whatsapp', inserted: total, asked: true } satisfies MessagesSyncedEvent);
+      }
       if (req) pendingRequests.delete(String(data.requestId));
       const threadId = req?.threadId || (touched.size === 1 ? [...touched][0] : '');
       if (threadId) noteAnswer(accountId, threadId, total);

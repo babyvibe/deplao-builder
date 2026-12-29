@@ -15,7 +15,7 @@ import { markIgThreadRead } from '../read/igReadState';
 import { loadOlderIgMessages } from '../history/igHistory';
 import { instagramHistoryDriverFor } from '../history/igRangeSync';
 import { historySyncBridgeActions } from '../../chat/history/historyRangeSyncActions';
-import { downloadIgAttachment, fetchIgShareMedia, refreshIgAttachmentUrl } from '../media/igMedia';
+import { downloadIgAttachment, fetchIgShareMedia, isIgMediaExpired, refreshIgAttachmentUrl } from '../media/igMedia';
 import {
   IG_MAX_GROUP_TITLE, QUERY_TIMEOUT_MS, SEND_TIMEOUT_MS, UPLOAD_TIMEOUT_MS, bridge, charLength, igDb, paced, requireAccount, requireThread,
   type IgAccountPayload, type IgChatPayload,
@@ -241,10 +241,16 @@ export const { startHistorySync, cancelHistorySync, getHistorySyncStatus } = his
 
 export interface MediaPayload extends IgChatPayload { msgId: string; index?: number }
 
-/** Downloads one media item of a stored message; returns its local (relative) path. */
+/** Downloads one media item of a stored message; returns its local (relative) path. NOT_FOUND = gone for good, NETWORK = worth another try. */
 export async function downloadMedia(p: MediaPayload) {
-  const file = await downloadIgAttachment(requireAccount(p.accountId), requireThread(p.threadId), String(p.msgId), p.index ?? 0);
-  if (!file) throw new BridgeError('NOT_FOUND', tr('Không tải được tệp. Có thể tệp đã hết hạn trên Instagram.'));
+  const accountId = requireAccount(p.accountId);
+  const threadId = requireThread(p.threadId);
+  const msgId = String(p.msgId);
+  const file = await downloadIgAttachment(accountId, threadId, msgId, p.index ?? 0);
+  if (!file) {
+    throw new BridgeError(isIgMediaExpired(accountId, threadId, msgId) ? 'NOT_FOUND' : 'NETWORK',
+      tr('Không tải được tệp. Có thể tệp đã hết hạn trên Instagram.'));
+  }
   return { localPath: file, path: file };
 }
 

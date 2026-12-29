@@ -1,0 +1,25 @@
+Deplao Facebook Page connector
+Copyright (C) 2026 babyvibe (https://deplaoapp.com)
+
+The files in this folder (src/services/facebookPage) are free software: you can
+redistribute them and/or modify them under the terms of the GNU Affero General
+Public License as published by the Free Software Foundation, either version 3
+of the License, or (at your option) any later version. The text is in the
+LICENSE file next to this one. LICENSE.exceptions adds a permission to it.
+
+They are distributed in the hope that they will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See the GNU Affero General Public License for more details.
+
+This covers the files of this folder only. The rest of Deplao, including the
+parts this folder imports, is under the licenses named in the LICENSE file at
+the root of the repository.
+
+Deplao wrote the connector with mautrix-meta (https://github.com/mautrix/meta,
+AGPL-3.0) as a reference.
+
+The connector uses these npm packages unmodified, each under the MIT License:
+axios, ws, mime-types.
+
+It is not a product of Meta and uses no Meta SDK. Facebook and Messenger are
+trademarks of Meta Platforms, Inc.

@@ -269,6 +269,8 @@ export function linkifyText(text: string, options: { detectMentions?: boolean } 
  */
 export function parseContent(content: string, msgType?: string, channel?: string | null): string {
   if (!content || content === 'null') return '';
+  // A Facebook Page keeps the words exactly as they were typed, JSON and numbers included
+  if (channel === 'facebook_page') return content;
   // Telegram keeps the text the sender typed (":))" stays ":))" as in Telegram); text emoticon codes are a Zalo convention
   if (typeof channel === 'string' && channel.startsWith('telegram')) {
     try {
@@ -719,6 +721,8 @@ export function extractMsgText(msg: any): string {
 
     const parsed = JSON.parse(c);
     if (typeof parsed === 'string') return parsed;
+    // Somebody typed only a number ("2"): it is the text
+    if (parsed === null || typeof parsed !== 'object') return String(c);
     if (parsed?.msg && typeof parsed.msg === 'string') return parsed.msg;
     if (parsed?.message && typeof parsed.message === 'string') return parsed.message;
     if (parsed?.content && typeof parsed.content === 'string') return parsed.content;

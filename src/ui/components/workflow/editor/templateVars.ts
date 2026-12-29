@@ -127,8 +127,28 @@ const FIELDS: Record<string, FieldDef> = {
   preview:        { label: tr('Xem trước nội dung'), description: tr('Văn bản hiển thị của tin (kể cả tin media).') },
   callbackData:   { label: tr('Dữ liệu nút bấm'), description: tr('callback_data của nút Inline user vừa bấm.'), example: '"order:123"' },
   callbackQueryId:{ label: tr('ID lượt bấm nút'), description: tr('Dùng cho node "Trả lời nút bấm".') },
+  isButton:       { label: tr('Khách bấm nút (true/false)'), description: tr('true khi khách bấm nút trên tin của shop hoặc câu trả lời nhanh; $trigger.content là chữ trên nút.'), example: '"true"' },
+  buttonPayload:  { label: tr('Dữ liệu của nút'), description: tr('Dữ liệu shop đặt cho nút khách vừa bấm (payload). Rỗng khi khách tự gõ.'), example: '"XEM_BANG_GIA"' },
   chatTitle:      { label: tr('Tên nhóm / kênh'), description: tr('Tên chat Telegram (nhóm, kênh).') },
   chatType:       { label: tr('Loại chat'), description: 'private, group, supergroup, channel.', example: '"private"' },
+};
+
+/** A comment under a post of a Facebook Page: what is special to it, and the words that differ from a message. */
+const COMMENT_FIELDS: Record<string, FieldDef> = {
+  content:        { label: tr('Nội dung bình luận'), description: tr('Văn bản của bình luận đã kích hoạt workflow (rỗng khi chỉ có ảnh hoặc nhãn dán).'), example: tr('"Cho mình hỏi giá"') },
+  fromName:       { label: tr('Tên người bình luận'), description: tr('Tên Facebook của người viết bình luận.'), example: tr('"Nguyễn Văn A"') },
+  fromId:         { label: tr('ID người bình luận'), description: tr('Mã Facebook của người viết bình luận.'), example: '"123456789"' },
+  commentId:      { label: tr('ID bình luận'), description: tr('Mã của bình luận - các bước Trả lời, Nhắn riêng, Ẩn, Xoá bình luận dùng mã này.'), example: '"1730654721881651"' },
+  commentLink:    { label: tr('Liên kết bình luận'), description: tr('Mở bình luận trên Facebook, dùng khi báo nhân viên.') },
+  phone:          { label: tr('SĐT trong bình luận'), description: tr('Số điện thoại khách viết trong bình luận (rỗng nếu không có).'), example: '"0901234567"' },
+  hasPhone:       { label: tr('Bình luận có SĐT (true/false)'), description: tr('true khi trong bình luận có số điện thoại.'), example: '"true"' },
+  isFirst:        { label: tr('Bình luận đầu tiên (true/false)'), description: tr('true khi khách bình luận lần đầu dưới bài viết này.'), example: '"true"' },
+  parentId:       { label: tr('ID bình luận được trả lời'), description: tr('Rỗng khi khách bình luận ngay dưới bài viết.') },
+  depth:          { label: tr('Cấp bình luận'), description: tr('0 = ngay dưới bài viết, 1 trở lên = trả lời một bình luận.'), example: '"0"' },
+  postId:         { label: tr('ID bài viết'), description: tr('Mã bài viết có bình luận này.') },
+  postText:       { label: tr('Nội dung bài viết'), description: tr('Chữ của bài viết, đưa vào lời dặn để AI trả lời đúng sản phẩm đang nói tới.') },
+  postLink:       { label: tr('Liên kết bài viết'), description: tr('Mở bài viết trên Facebook.') },
+  threadId:       { label: tr('ID hội thoại'), description: tr('Hội thoại bình luận trong Deplao, không phải hội thoại Messenger của khách.') },
 };
 
 /** Fields per trigger type, in display order. */
@@ -136,6 +156,8 @@ const ZALO_MESSAGE = ['content', 'fromName', 'fromId', 'threadId', 'isGroup', 'g
 const FB_MESSAGE = ['content', 'fromName', 'fromId', 'threadId', 'messageId', 'attachments', 'msgType', 'typeChat', 'fromPhone', 'isSelf', 'timestamp', 'fbAccountId'];
 const TG_MESSAGE = ['content', 'fromName', 'fromId', 'chatId', 'threadId', 'isGroup', 'messageId', 'msgType', 'caption', 'preview', 'attachments', 'fromPhone', 'isSelf', 'timestamp', 'accountId'];
 const CHANNEL_MESSAGE = ['content', 'fromName', 'fromId', 'chatId', 'threadId', 'isGroup', 'messageId', 'msgType', 'preview', 'attachments', 'fromPhone', 'isSelf', 'timestamp', 'accountId'];
+/** A Page only has 1:1 chats, and tells what the customer pressed. */
+const PAGE_MESSAGE = ['content', 'fromName', 'fromId', 'chatId', 'threadId', 'messageId', 'isButton', 'buttonPayload', 'msgType', 'preview', 'attachments', 'fromPhone', 'isSelf', 'timestamp', 'accountId'];
 const TGBOT_MESSAGE = ['content', 'fromName', 'fromId', 'chatId', 'chatType', 'chatTitle', 'messageId', 'fromPhone', 'isSelf', 'timestamp', 'accountId'];
 
 const TRIGGER_FIELDS: Record<string, string[]> = {
@@ -162,6 +184,8 @@ const TRIGGER_FIELDS: Record<string, string[]> = {
   'tg.trigger.message':     TG_MESSAGE,
   'wa.trigger.message':     CHANNEL_MESSAGE,
   'ig.trigger.message':     CHANNEL_MESSAGE,
+  'fbp.trigger.message':    PAGE_MESSAGE,
+  'fbp.trigger.comment':    ['content', 'fromName', 'fromId', 'phone', 'hasPhone', 'isFirst', 'postText', 'postLink', 'commentLink', 'commentId', 'postId', 'parentId', 'depth', 'fromPhone', 'attachments', 'msgType', 'preview', 'threadId', 'timestamp', 'accountId'],
   'tg.trigger.unsend':      ['chatId', 'messageId', 'threadId', 'accountId', 'timestamp'],
   'tg.trigger.groupEvent':  ['eventType', 'fromName', 'fromId', 'memberNames', 'memberIds', 'chatId', 'systemText', 'accountId', 'timestamp'],
   'tgbot.trigger.message':       TGBOT_MESSAGE,
@@ -195,7 +219,7 @@ export function getTriggerVars(triggerTypes: string[]): TemplateVarInfo[] {
       const key = triggerKey(field);
       if (seen.has(key)) continue;
       seen.add(key);
-      const def = FIELDS[field] || { label: field, description: '' };
+      const def = (type === 'fbp.trigger.comment' && COMMENT_FIELDS[field]) || FIELDS[field] || { label: field, description: '' };
       vars.push({ key, label: def.label, description: def.description, example: def.example, isPattern: def.isPattern, group: 'trigger' });
     }
   }
@@ -257,6 +281,8 @@ export const NODE_OUTPUTS: Record<string, OutputDef[]> = {
   'ai.classify':         [{ path: 'category', label: tr('Nhóm AI phân loại'), description: tr('Đúng tên một danh mục đã khai báo (AI trả "Hỏi giá." vẫn thành "Hỏi giá").') }, { path: 'matched', label: tr('Khớp danh mục (true/false)'), description: tr('false = AI trả lời ngoài danh sách; category khi đó là nguyên câu AI.') }, { path: 'raw', label: tr('Câu trả lời gốc của AI') }, { path: 'input', label: tr('Văn bản đã phân loại') }],
   'zalo.sendMessage':    [{ path: 'sentCount', label: tr('Số hội thoại đã gửi') }, { path: 'failedCount', label: tr('Số hội thoại gửi lỗi') }, { path: 'msgId', label: tr('ID tin vừa gửi') }],
   'tgbot.action.sendMessage': [{ path: 'messageId', label: tr('ID tin Bot vừa gửi'), description: tr('Dùng cho Sửa / Xoá / Ghim tin này ở bước sau.') }],
+  'fbp.action.replyComment': [{ path: 'commentId', label: tr('ID câu trả lời của Page'), description: tr('Dùng để ẩn hoặc xoá câu trả lời này ở bước sau.') }],
+  'fbp.action.privateReply': [{ path: 'threadId', label: tr('ID hội thoại Messenger'), description: tr('Nơi khách sẽ trả lời tin nhắn riêng này.') }],
   'tgbot.action.approveJoinRequest': [{ path: 'decision', label: tr('Kết quả (approve / decline)') }, { path: 'userId', label: tr('Người xin vào') }],
   'data.textFormat':     [{ path: 'result', label: tr('Văn bản đã ghép') }],
   'data.randomPick':     [{ path: 'result', label: tr('Mục được chọn ngẫu nhiên') }],

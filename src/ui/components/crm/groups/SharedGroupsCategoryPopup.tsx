@@ -59,7 +59,6 @@ const NextIcon = (
 // ─── Types ──────────────────────────────────────────────────────────────────
 
 interface SharedGroupsCategoryPopupProps {
-  pageId: string;
   onClose: () => void;
   onShareGroup: () => void;
   onBulkImport?: () => void;
@@ -74,7 +73,7 @@ function removeDiacritics(str: string): string {
 
 // ─── Component ──────────────────────────────────────────────────────────────
 
-export default function SharedGroupsCategoryPopup({ pageId, onClose, onShareGroup, onBulkImport }: SharedGroupsCategoryPopupProps) {
+export default function SharedGroupsCategoryPopup({ onClose, onShareGroup, onBulkImport }: SharedGroupsCategoryPopupProps) {
   const [allGroups, setAllGroups] = useState<SharedGroupItem[]>([]);
   const [categories, setCategories] = useState<SharedGroupCategory[]>([]);
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
@@ -106,7 +105,6 @@ export default function SharedGroupsCategoryPopup({ pageId, onClose, onShareGrou
     setLoading(true);
     try {
       const res = await getSharedGroups({
-        pageId,
         categoryId: categoryId ?? undefined,
         page: page ?? 1,
         limit: PAGE_SIZE,
@@ -117,7 +115,7 @@ export default function SharedGroupsCategoryPopup({ pageId, onClose, onShareGrou
         setTotalCount(res.pagination?.total ?? res.items.length);
       }
     } catch { /* ignore */ } finally { setLoading(false); }
-  }, [pageId]);
+  }, []);
 
   // Initial load
   useEffect(() => { loadGroups(); }, [loadGroups]);
@@ -130,8 +128,7 @@ export default function SharedGroupsCategoryPopup({ pageId, onClose, onShareGrou
       items = items.filter(g =>
         removeDiacritics(g.groupName.toLowerCase()).includes(q) ||
         g.groupId.includes(q) ||
-        removeDiacritics(g.submittedBy.toLowerCase()).includes(q) ||
-        (g.submittedByUid && g.submittedByUid.includes(q))
+        removeDiacritics(g.submittedBy.toLowerCase()).includes(q)
       );
     }
     return items;
@@ -314,20 +311,11 @@ export default function SharedGroupsCategoryPopup({ pageId, onClose, onShareGrou
                       <p className="text-11 text-muted-foreground mt-0.5">
                         {trx('{{v1}} thành viên', { v1: group.memberCount.toLocaleString(appLocale()) })}
                       </p>
-                      <div className="flex items-center gap-1.5 mt-0.5">
-                        {group.submittedByAvatar ? (
-                          <img src={group.submittedByAvatar} alt={group.submittedBy}
-                            className="w-3.5 h-3.5 rounded-full object-cover flex-shrink-0" />
-                        ) : (
-                          <div className="w-3.5 h-3.5 rounded-full bg-accent flex items-center justify-center text-7 text-foreground/80 flex-shrink-0">
-                            {(group.submittedBy || '?').charAt(0).toUpperCase()}
-                          </div>
-                        )}
-                        <span className="text-10 text-subtle-foreground truncate">{group.submittedBy}</span>
-                        {group.submittedByUid && (
-                          <span className="text-10 text-subtle-foreground">· {group.submittedByUid}</span>
-                        )}
-                      </div>
+                      {group.submittedBy && (
+                        <p className="text-11 text-subtle-foreground truncate mt-0.5">
+                          {tr('Chia sẻ bởi {{submittedBy}}', { submittedBy: group.submittedBy })}
+                        </p>
+                      )}
                     </div>
 
                     {/* Actions — use group */}

@@ -4,7 +4,7 @@ import { CHANNEL } from '../../../lib/channels/channelHelper';
 import { tr, trc } from '../../../../shared/i18n';
 import { retiredIntegrationOfNode } from '../../../../shared/integrations/retiredIntegrations';
 
-type ChannelTag = 'zalo' | 'facebook' | 'telegram_user' | 'telegram_bot' | 'whatsapp' | 'instagram' | 'both';
+type ChannelTag = 'zalo' | 'facebook' | 'facebook_page' | 'telegram_user' | 'telegram_bot' | 'whatsapp' | 'instagram' | 'both';
 type NodeGroupItem = { type: string; label: string; desc: string; channel?: ChannelTag };
 type NodeGroup = { label: string; color: string; items: NodeGroupItem[] };
 
@@ -31,9 +31,11 @@ export const NODE_GROUPS: NodeGroup[] = [
       { type: 'tg.trigger.message',    label: tr('Khi nhận tin nhắn Telegram'),  desc: tr('Kích hoạt khi có tin nhắn mới trên Telegram (cá nhân hoặc nhóm)'), channel: 'telegram_user' },
       { type: 'tg.trigger.unsend',     label: tr('Khi thu hồi tin nhắn Telegram'), desc: tr('Kích hoạt khi tin nhắn bị thu hồi trên Telegram'), channel: 'telegram_user' },
       { type: 'tg.trigger.groupEvent', label: tr('Sự kiện nhóm Telegram'),       desc: tr('Kích hoạt khi thành viên vào/rời nhóm Telegram'), channel: 'telegram_user' },
-      // WhatsApp / Instagram triggers
+      // WhatsApp / Instagram / Facebook Page triggers
       { type: 'wa.trigger.message', label: tr('Khi nhận tin nhắn WhatsApp'), desc: tr('Kích hoạt khi có tin nhắn mới trên WhatsApp (cá nhân, nhóm hoặc kênh)'), channel: CHANNEL.WHATSAPP },
       { type: 'ig.trigger.message', label: tr('Khi nhận tin nhắn Instagram'), desc: tr('Kích hoạt khi có tin nhắn mới trên Instagram (cá nhân hoặc nhóm)'), channel: CHANNEL.INSTAGRAM },
+      { type: 'fbp.trigger.message', label: tr('Khi khách nhắn cho Page'), desc: tr('Kích hoạt khi khách nhắn tin hoặc bấm nút trên tin của Facebook Page'), channel: CHANNEL.FACEBOOK_PAGE },
+      { type: 'fbp.trigger.comment', label: tr('Khi khách bình luận bài viết'), desc: tr('Kích hoạt khi khách bình luận dưới bài viết của Page hoặc trả lời một bình luận'), channel: CHANNEL.FACEBOOK_PAGE },
       // Telegram Bot triggers belong with every other workflow entry point.
       // Keep the Bot group below action-only, otherwise users can mistake an
       // event node for an action that sends something.
@@ -59,7 +61,7 @@ export const NODE_GROUPS: NodeGroup[] = [
     label: tr('Hành động'),
     color: 'bg-blue-600',
     items: [
-      { type: 'action.forwardCrossChannel', label: tr('Chuyển tiếp đa kênh'),    desc: tr('Gửi lại tin gốc sang tài khoản hoặc kênh khác: Zalo, Messenger, Telegram, WhatsApp, Instagram'), channel: 'both' },
+      { type: 'action.forwardCrossChannel', label: tr('Chuyển tiếp đa kênh'),    desc: tr('Gửi lại tin gốc sang tài khoản hoặc kênh khác: Zalo, Messenger, Facebook Page, Telegram, WhatsApp, Instagram'), channel: 'both' },
       { type: 'fb.action.sendMessage',    label: tr('Gửi tin nhắn'),              desc: tr('Gửi tin nhắn văn bản đến hội thoại Facebook'), channel: CHANNEL.FACEBOOK },
       { type: 'fb.action.sendImage',      label: tr('Gửi tệp đính kèm'),          desc: tr('Gửi ảnh, video, audio hoặc file vào hội thoại Facebook'), channel: CHANNEL.FACEBOOK },
       { type: 'fb.action.addReaction',    label: tr('Thả reaction'),               desc: tr('Thả emoji reaction vào tin nhắn Facebook'), channel: CHANNEL.FACEBOOK },
@@ -99,7 +101,7 @@ export const NODE_GROUPS: NodeGroup[] = [
       { type: 'tg.leaveGroup',      label: tr('Rời nhóm'),                 desc: tr('Rời khỏi nhóm Telegram'), channel: 'telegram_user' },
       { type: 'tg.exportInviteLink', label: tr('Lấy link mời'),             desc: tr('Lấy link mời tham gia nhóm Telegram'), channel: 'telegram_user' },
       { type: 'tg.createForumTopic', label: tr('Tạo topic mới'),            desc: tr('Tạo topic mới trong nhóm Telegram Forum'), channel: 'telegram_user' },
-      // WhatsApp / Instagram actions
+      // WhatsApp / Instagram / Facebook Page actions
       { type: 'wa.action.sendMessage', label: tr('Gửi tin nhắn'), desc: tr('Gửi tin nhắn văn bản đến hội thoại WhatsApp'), channel: CHANNEL.WHATSAPP },
       { type: 'wa.action.reply', label: tr('Trả lời tin nhắn'), desc: tr('Trả lời (trích dẫn) tin nhắn vừa nhận trên WhatsApp'), channel: CHANNEL.WHATSAPP },
       { type: 'wa.action.sendImage', label: tr('Gửi ảnh'), desc: tr('Gửi ảnh kèm chú thích vào hội thoại WhatsApp'), channel: CHANNEL.WHATSAPP },
@@ -126,6 +128,20 @@ export const NODE_GROUPS: NodeGroup[] = [
       { type: 'ig.action.markAsRead', label: tr('Đánh dấu đã đọc'), desc: tr('Đánh dấu hội thoại Instagram đã đọc'), channel: CHANNEL.INSTAGRAM },
       { type: 'ig.action.sendTyping', label: tr('Hiệu ứng đang gõ'), desc: tr('Hiển thị trạng thái đang gõ trên Instagram'), channel: CHANNEL.INSTAGRAM },
       { type: 'ig.action.acceptRequest', label: tr('Chấp nhận tin nhắn chờ'), desc: tr('Chuyển tin nhắn chờ Instagram vào hộp thư chính'), channel: CHANNEL.INSTAGRAM },
+      { type: 'fbp.action.sendMessage', label: tr('Gửi tin nhắn'), desc: tr('Page gửi tin nhắn văn bản cho khách'), channel: CHANNEL.FACEBOOK_PAGE },
+      { type: 'fbp.action.reply', label: tr('Trả lời tin nhắn'), desc: tr('Page trả lời (trích dẫn) tin nhắn vừa nhận của khách'), channel: CHANNEL.FACEBOOK_PAGE },
+      { type: 'fbp.action.sendImage', label: tr('Gửi ảnh'), desc: tr('Page gửi ảnh cho khách'), channel: CHANNEL.FACEBOOK_PAGE },
+      { type: 'fbp.action.sendVideo', label: tr('Gửi video'), desc: tr('Page gửi video cho khách'), channel: CHANNEL.FACEBOOK_PAGE },
+      { type: 'fbp.action.sendFile', label: tr('Gửi file đính kèm'), desc: tr('Page gửi tài liệu (PDF, Excel, ...) cho khách'), channel: CHANNEL.FACEBOOK_PAGE },
+      { type: 'fbp.action.sendAudio', label: tr('Gửi âm thanh'), desc: tr('Page gửi tệp âm thanh cho khách'), channel: CHANNEL.FACEBOOK_PAGE },
+      { type: 'fbp.action.sendVoice', label: tr('Gửi tin nhắn thoại'), desc: tr('Page gửi ghi âm (m4a) như tin nhắn thoại'), channel: CHANNEL.FACEBOOK_PAGE },
+      { type: 'fbp.action.react', label: tr('Thả reaction'), desc: tr('Page thả emoji reaction vào tin nhắn của khách'), channel: CHANNEL.FACEBOOK_PAGE },
+      { type: 'fbp.action.markAsRead', label: tr('Đánh dấu đã đọc'), desc: tr('Đánh dấu hội thoại của Page đã đọc'), channel: CHANNEL.FACEBOOK_PAGE },
+      { type: 'fbp.action.replyComment', label: tr('Trả lời bình luận'), desc: tr('Page trả lời công khai ngay dưới bình luận của khách'), channel: CHANNEL.FACEBOOK_PAGE },
+      { type: 'fbp.action.privateReply', label: tr('Nhắn riêng người bình luận'), desc: tr('Page gửi tin nhắn riêng cho người vừa bình luận, mỗi bình luận một lần'), channel: CHANNEL.FACEBOOK_PAGE },
+      { type: 'fbp.action.likeComment', label: tr('Thả cảm xúc bình luận'), desc: tr('Page thích hoặc thả cảm xúc vào bình luận của khách'), channel: CHANNEL.FACEBOOK_PAGE },
+      { type: 'fbp.action.hideComment', label: tr('Ẩn / bỏ ẩn bình luận'), desc: tr('Ẩn bình luận: chỉ người viết và bạn bè của họ còn thấy'), channel: CHANNEL.FACEBOOK_PAGE },
+      { type: 'fbp.action.deleteComment', label: tr('Xoá bình luận'), desc: tr('Xoá hẳn bình luận khỏi bài viết trên Facebook'), channel: CHANNEL.FACEBOOK_PAGE },
       // Telegram Bot actions
       { type: 'tgbot.action.sendMessage', label: tr('Gửi tin nhắn / Keyboard'), desc: tr('Gửi text, Reply Keyboard hoặc Inline Button từ Bot'), channel: 'telegram_bot' },
       { type: 'tgbot.action.sendPhoto',   label: tr('Gửi ảnh'),                  desc: tr('Chọn ảnh từ máy tính, kèm chú thích tùy chọn'), channel: 'telegram_bot' },
@@ -444,7 +460,7 @@ export const DEFAULT_CONFIGS: Record<string, Record<string, any>> = {
   'tg.leaveGroup':      { chatId: '{{ $trigger.chatId }}' },
   'tg.exportInviteLink':{ chatId: '{{ $trigger.chatId }}' },
   'tg.createForumTopic':{ chatId: '{{ $trigger.chatId }}', title: '' },
-  // WhatsApp / Instagram
+  // WhatsApp / Instagram / Facebook Page
   'wa.trigger.message': { chatType: 'all', chatId: '', ...THREAD_LISTS, keyword: '', keywordMode: 'contains_any', ignoreOwn: true, fromId: '', debounceSeconds: 0 },
   'ig.trigger.message': { chatType: 'all', chatId: '', ...THREAD_LISTS, keyword: '', keywordMode: 'contains_any', ignoreOwn: true, fromId: '', debounceSeconds: 0 },
   'wa.action.sendMessage': { threadId: '{{ $trigger.chatId }}', message: '', continueOnError: false },
@@ -473,6 +489,22 @@ export const DEFAULT_CONFIGS: Record<string, Record<string, any>> = {
   'wa.action.removeMember': { threadId: '{{ $trigger.chatId }}', userIds: '' },
   'wa.action.setDisappearing': { threadId: '{{ $trigger.chatId }}', seconds: 604800 },
   'ig.action.acceptRequest': { threadId: '{{ $trigger.chatId }}' },
+  'fbp.trigger.message': { pressed: 'all', ...THREAD_LISTS, keyword: '', keywordMode: 'contains_any', ignoreOwn: true, debounceSeconds: 0 },
+  'fbp.action.sendMessage': { threadId: '{{ $trigger.chatId }}', message: '', continueOnError: false },
+  'fbp.action.reply': { threadId: '{{ $trigger.chatId }}', messageId: '{{ $trigger.messageId }}', message: '', continueOnError: false },
+  'fbp.action.sendImage': { threadId: '{{ $trigger.chatId }}', filePath: '', caption: '' },
+  'fbp.action.sendVideo': { threadId: '{{ $trigger.chatId }}', filePath: '', caption: '' },
+  'fbp.action.sendFile': { threadId: '{{ $trigger.chatId }}', filePath: '', caption: '' },
+  'fbp.action.sendAudio': { threadId: '{{ $trigger.chatId }}', filePath: '', caption: '' },
+  'fbp.action.sendVoice': { threadId: '{{ $trigger.chatId }}', filePath: '' },
+  'fbp.action.react': { threadId: '{{ $trigger.chatId }}', messageId: '{{ $trigger.messageId }}', emoji: '❤️' },
+  'fbp.action.markAsRead': { threadId: '{{ $trigger.chatId }}' },
+  'fbp.trigger.comment': { postIds: '', level: 'all', firstOnly: false, excludeSenderIds: '', keyword: '', keywordMode: 'contains_any', phone: 'any' },
+  'fbp.action.replyComment': { commentId: '{{ $trigger.commentId }}', message: '', continueOnError: false },
+  'fbp.action.privateReply': { commentId: '{{ $trigger.commentId }}', message: '', continueOnError: false },
+  'fbp.action.likeComment': { commentId: '{{ $trigger.commentId }}', emoji: '👍', continueOnError: false },
+  'fbp.action.hideComment': { commentId: '{{ $trigger.commentId }}', mode: 'hide', continueOnError: false },
+  'fbp.action.deleteComment': { commentId: '{{ $trigger.commentId }}', continueOnError: false },
 };
 
 /** Map: nodeType → friendly Vietnamese label (auto-built from NODE_GROUPS) */

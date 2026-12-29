@@ -241,7 +241,7 @@ export function registerLoginIpc(mainWindow: BrowserWindow | null) {
     });
 
     // ─── Delete account (optionally delete all data) ─────────────────────────
-    ipcMain.handle('login:removeAccount', async (_event, { zaloId, deleteData }) => {
+    ipcMain.handle('login:removeAccount', async (event, { zaloId, deleteData }) => {
         try {
             // Stop the account's connection the way its channel needs (channel runtime registry). A channel without a runtime is
             // refused before any data is touched, never treated as Zalo.
@@ -251,10 +251,12 @@ export function registerLoginIpc(mainWindow: BrowserWindow | null) {
             if (!stopped.success) return stopped;
 
             if (deleteData) {
-                // Delete all DB + media data
-                DatabaseService.getInstance().deleteAccountData(zaloId);
+                // Delete all DB + media data. Both run in small steps: the app stays usable while a big account is deleted
+                await DatabaseService.getInstance().deleteAccountData(zaloId, (percent) => {
+                    if (!event?.sender?.isDestroyed?.()) event?.sender?.send?.('account:deleteProgress', { zaloId, percent });
+                });
                 const FileStorageService = require('../../../src/services/file/FileStorageService').default;
-                FileStorageService.deleteAccountMedia(zaloId);
+                await FileStorageService.deleteAccountMedia(zaloId);
             } else {
                 // Legacy: only mark inactive
                 DatabaseService.getInstance().deleteAccount(zaloId);
@@ -284,7 +286,7 @@ export function registerLoginIpc(mainWindow: BrowserWindow | null) {
             // If enabled, run the cleanup immediately
             if (enabled) {
                 const FileStorageService = require('../../../src/services/file/FileStorageService').default;
-                const deleted = FileStorageService.cleanupOldMedia(zaloId, days);
+                const deleted = await FileStorageService.cleanupOldMedia(zaloId, days);
                 // R2 takes over (media is being saved to R2 + freeing disk space is on + the account is in scope): cleanup runs in the background and only
                 // deletes the on-machine copy of files that already exist on R2. Otherwise (including R2 on but keeping files on the machine), clean up as before.
                 let viaR2 = false;
@@ -313,7 +315,7 @@ export function registerLoginIpc(mainWindow: BrowserWindow | null) {
             for (const acc of accounts) {
                 const config = db.getMediaAutoDeleteConfig(acc.zalo_id);
                 if (config?.enabled && config.days > 0) {
-                    const cleaned = FileStorageService.cleanupOldMedia(acc.zalo_id, config.days);
+                    const cleaned = await FileStorageService.cleanupOldMedia(acc.zalo_id, config.days);
                     results.push({ zaloId: acc.zalo_id, cleaned, config });
                 }
             }

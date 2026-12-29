@@ -15,11 +15,13 @@ import { applyZaloBusinessFlag, refreshZaloBusinessFlag } from "./zaloBusinessFl
 import { whenStartupSettled } from "../startup/startupSettle";
 import { refreshZaloAutoDelete } from "../../services/zalo/zaloAutoDeleteSync";
 import { refreshZaloHidden, zaloHiddenApiOf } from "../../services/zalo/zaloHiddenConversations";
+import { refreshZaloConversationFlags } from "../../services/zalo/zaloConversationFlagsSync";
 import { describeZaloSocketRetry, installZaloListenerRetryGuard } from "./zaloListenerRetry";
 import { isQrLoginCancelled, qrLoginErrorText } from "../../shared/zalo/zaloQrLogin";
 import { rememberZaloApiVersion, zaloApiVersionOptions } from "./zaloApiVersion";
 import { refreshZaloProfiles } from "../../services/zalo/zaloProfileRefresh";
 import { forgetZaloLiveMark, zaloListenerConnected, zaloListenerDisconnected } from "../../services/zalo/zaloOfflineGaps";
+import { sessionLogInfo } from "./sessionLogInfo";
 import { tr } from '../../shared/i18n';
 
 const MAX_RECONNECT_ATTEMPTS = 5;
@@ -106,7 +108,8 @@ class ZaloLoginHelper {
         ZaloLoginHelper.activeQRAbortFns.set(tempId, () => { abortFn?.(); });
 
         const onQrEvent = (res: any) => {
-            console.log(`[ZaloLoginHelper] loginQR event type: ${res.type}`, JSON.stringify((res as any).data || {}).substring(0, 100));
+            // The type only: the data of the last event is the login session itself
+            console.log(`[ZaloLoginHelper] loginQR event type: ${res.type}`);
 
             if (res.type === LoginQRCallbackEventType.QRCodeGenerated) {
                 // Keep the abort function from actions
@@ -172,6 +175,13 @@ class ZaloLoginHelper {
         if (!zaloId || !context) {
             EventBroadcaster.broadcastQRUpdate(tempId, '', 'error');
             throw new Error(tr('Đăng nhập QR thất bại'));
+        }
+        // Its old data is still being deleted (Settings → Accounts → delete all data): new messages would go with it
+        try {
+            DatabaseService.getInstance().assertAccountNotBeingDeleted(zaloId);
+        } catch (busy: any) {
+            EventBroadcaster.broadcastQRUpdate(tempId, '', 'error', busy.message);
+            throw busy;
         }
 
         const cookiesJson = JSON.stringify(context.cookie.serializeSync());
@@ -389,17 +399,15 @@ class ZaloLoginHelper {
             // Always read/write boss DB (cross-workspace safe)
             const db = DatabaseService.getInstance();
             let existing: any = null;
-            let existingMembers: any[] = [];
+            let hasMembers = false;
             EventBroadcaster.runOnBossDb((bossDb) => {
                 existing = bossDb.getContactById(zaloId, groupId);
-                existingMembers = bossDb.getGroupMembers(zaloId, groupId) || [];
+                hasMembers = bossDb.hasGroupMember(zaloId, groupId);
             });
 
             // Check the DB with a single-row lookup instead of loading all contacts
             const hasRealName = existing && existing.display_name &&
                 existing.display_name !== groupId && !existing.display_name.match(/^\d+$/);
-
-            const hasMembers = Array.isArray(existingMembers) && existingMembers.length > 0;
 
             // If both the name and the members are already complete → mark and skip
             if (hasRealName && hasMembers) {
@@ -448,7 +456,7 @@ class ZaloLoginHelper {
                     }).filter((m: any) => m.memberId);
 
                     if (members.length > 0) {
-                        EventBroadcaster.runOnBossDb((bossDb) => bossDb.saveGroupMembers(zaloId, groupId, members));
+                        await EventBroadcaster.withBossDb((bossDb) => bossDb.saveGroupMembersAsync(zaloId, groupId, members));
                         Logger.log(`[ZaloLoginHelper] ✅ Saved ${members.length} members for group ${groupId}`);
                     }
                 }
@@ -563,6 +571,7 @@ class ZaloLoginHelper {
             const zaloId = api.getOwnId();
 
             if (!zaloId) throw new Error(tr('Login thất bại: không lấy được zaloId'));
+            DatabaseService.getInstance().assertAccountNotBeingDeleted(zaloId);
 
             const isNewAccount = !DatabaseService.getInstance().hasAccount(zaloId);
             const accountInfo = await api.fetchAccountInfo();
@@ -619,6 +628,7 @@ class ZaloLoginHelper {
                 if (!api) void refreshZaloBusinessFlag(zaloId, syncApi);
                 void refreshZaloAutoDelete(zaloId, syncApi);
                 void refreshZaloHidden(zaloId, zaloHiddenApiOf(syncApi));
+                void refreshZaloConversationFlags(zaloId, syncApi);
                 // Expired profile pictures (Zalo links last ~2 months) / missing names of contacts and group members
                 refreshZaloProfiles(zaloId, syncApi, () => ConnectionManager.getConnection(zaloId) === connection);
             });
@@ -703,9 +713,7 @@ class ZaloLoginHelper {
         try {
             cookieParsed = JSON.parse(auth.cookies);
         } catch {
-            const prefix = (auth.cookies || '').substring(0, 40);
-            const len = (auth.cookies || '').length;
-            console.error(`[loginZalo] JSON.parse FAIL: len=${len}, prefix="${prefix}", startsWith=${JSON.stringify((auth.cookies || '').substring(0, 5))}`);
+            console.error(`[loginZalo] JSON.parse FAIL: stored session is ${sessionLogInfo(auth.cookies)}`);
             throw new Error(
                 'Cookies tài khoản không hợp lệ (có thể bị mã hóa sai hoặc dữ liệu cũ). ' +
                 'Vui lòng đăng xuất và đăng nhập lại tài khoản này.'
@@ -870,10 +878,7 @@ class ZaloLoginHelper {
                     // ⚠️ FIX: Use a single-row lookup instead of loading all contacts.
                     // db.getContacts() loads the WHOLE contacts list on every reaction → memory spike that accumulates → OOM.
                     // Check the group member table first (if it is a group reaction)
-                    if (isGroup && threadId) {
-                        const members = db.getGroupMembers(zaloId, threadId);
-                        isKnown = members.some((m: any) => m.member_id === uidFrom);
-                    }
+                    if (isGroup && threadId) isKnown = db.hasGroupMember(zaloId, threadId, uidFrom);
                     // Check with a single-row lookup instead of loading all contacts
                     if (!isKnown) {
                         isKnown = !!db.getContactById(zaloId, uidFrom);

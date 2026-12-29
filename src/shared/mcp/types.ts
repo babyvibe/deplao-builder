@@ -251,12 +251,14 @@ export interface McpApprovalView {
     clientId: string;
     accountId: string;
     accountName: string;
-    /** 'zalo' | 'facebook' | 'telegram_user' | 'telegram_bot' | 'whatsapp' | 'instagram' */
+    /** 'zalo' | 'facebook' | 'telegram_user' | 'telegram_bot' | 'whatsapp' | 'instagram' | 'facebook_page' */
     channel: string;
     threadId: string;
     threadName: string;
     threadAvatar: string | null;
     isGroup: boolean;
+    /** Only when true: a public reply under a post (comments of a Facebook Page). */
+    isPublic?: boolean;
     text: string;
     attachments: McpApprovalAttachmentView[];
     replyToMessageId: string | null;

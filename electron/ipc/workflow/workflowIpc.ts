@@ -139,8 +139,8 @@ export function registerWorkflowIpc(): void {
     // ─── List ─────────────────────────────────────────────────────────────────
     ipcMain.handle('workflow:list', async () => {
         try {
-            const rows = DatabaseService.getInstance().getWorkflows();
             if (isEmployeeMode()) return { success: true, workflows: [] };
+            const rows = await DatabaseService.getInstance().getWorkflowsAsync();
             let workflows = rows.map(rowToWorkflow);
 
             // Employee mode: filter workflows by assigned accounts
@@ -352,7 +352,7 @@ export function registerWorkflowIpc(): void {
             if (refusal) return refusal;
             const db = DatabaseService.getInstance();
             // Only the workflows of this channel: one that sits on an account of another channel never runs, nor would its copy
-            const newIds = db.getWorkflows()
+            const newIds = (await db.getWorkflowsAsync())
                 .filter(r => normalizeWorkflowChannel(r.channel) === channel && (r.page_ids || '').split(',').includes(sourceZaloId))
                 .map(r => cloneWorkflowTo(r.id, targetZaloId))
                 .filter((newId): newId is string => !!newId);
@@ -369,7 +369,7 @@ export function registerWorkflowIpc(): void {
     // ─── Get logs ─────────────────────────────────────────────────────────────
     ipcMain.handle('workflow:getLogs', async (_e, { id, limit }: { id: string; limit?: number }) => {
         try {
-            const logs = DatabaseService.getInstance().getWorkflowRunLogs(id, limit || 50);
+            const logs = await DatabaseService.getInstance().getWorkflowRunLogsAsync(id, limit || 50);
             return { success: true, logs };
         } catch (e: any) {
             return { success: false, error: e.message, logs: [] };

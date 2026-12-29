@@ -25,14 +25,16 @@ import { openChatLink } from '@/lib/chat/links/chatLinks';
 import { Spinner } from '@/components/common/PageLoading';
 import { Button } from '@/components/ui';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
-import { ensureMediaLocal } from '@/lib/media/employeeMediaSync';
+import { ensureMediaLocal, fileOnThisMachine } from '@/lib/media/employeeMediaSync';
+import { downloadFbpFile, fbpAlbum, fbpFiles, fbpPhotos, oneFileOf, pictureSources } from '@/lib/facebookPage/fbpFiles';
+import { useAppStore } from '@/store/app/appStore';
 import type { MediaViewerImage } from '../media/MediaViewer';
 import MediaGalleryViewer, { type MediaGalleryViewerHandle } from '../media/MediaGalleryViewer';
 import { sortGalleryChronologically } from '@/lib/chat/media/mediaGallery';
 import { appendMediaPanelRows, prependMediaPanelRows, toMediaPanelPage } from '@/lib/chat/chatLoadFailures';
 import { ChartIcon, EditIcon, FileTextIcon } from '@/components/common/icons';
 import { getFirstAttachment, getFileMetadata, getRemoteMediaUrl, getLocalMediaPath, getVideoRemoteUrl, usesAttachmentJson, usesBridgeAttachments } from '@/lib/media/mediaResolver';
-import { isFacebook, isTelegram as isTelegramCh } from '@/lib/channels/channelHelper';
+import { isFacebook, isFacebookPage, isTelegram as isTelegramCh } from '@/lib/channels/channelHelper';
 import { isImageDocumentMessage } from '../../../../shared/chat/imageDocument';
 import { tr, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
@@ -49,6 +51,36 @@ const SCROLL_RETRY_COOLDOWN_MS = 2_000;
 
 // ─── Helper utils ─────────────────────────────────────────────────────────────
 
+/** A Facebook Page keeps a GIF as a silent video. */
+const isVideoRow = (msg: any): boolean =>
+  msg.msg_type === 'chat.video.msg' || msg.msg_type === 'video' || (msg.msg_type === 'gif' && isFacebookPage(msg.channel));
+
+/** A Facebook Page message can hold several photos / videos: one tile each. */
+function tilesOf(msg: any): any[] {
+  const album = fbpAlbum(msg);
+  return album.length ? album.map((file) => oneFileOf(msg, file)) : [msg];
+}
+
+/**
+ * The file of a Facebook Page message: Facebook keeps it (its link runs out) until somebody asks for it, `bring` downloads it.
+ * `isPage` false = another channel, nothing here applies.
+ */
+function usePageFile(msg: any) {
+  const [path, setPath] = useState('');
+  const [busy, setBusy] = useState(false);
+  const file = fbpFiles(msg)[0];
+  const bring = async (): Promise<string> => {
+    if (busy || !file) return '';
+    setBusy(true);
+    const got = await downloadFbpFile(msg, Number(msg.fbp_file_index ?? file.index));
+    setBusy(false);
+    if ('path' in got) { setPath(got.path); return got.path; }
+    useAppStore.getState().showNotification(tr('Không tải được file{{v1}}', { v1: got.error ? `: ${got.error}` : '' }), 'error');
+    return '';
+  };
+  return { isPage: !!file, path: path || file?.localPath || '', busy, bring };
+}
+
 /** Extract CDN URL from FB-style attachments column — now uses MediaResolver */
 function extractFBAttachment(msg: any): { url: string; name: string; type: string } | null {
   const att = getFirstAttachment(msg);
@@ -58,6 +90,11 @@ function extractFBAttachment(msg: any): { url: string; name: string; type: strin
 }
 
 function extractImgUrl(msg: any): string {
+  // Facebook Page: the saved copy before Facebook's link, a video shows its cover
+  if (isFacebookPage(msg.channel)) {
+    const shown = fbpFiles(msg).find((f) => f.type !== 'voice' && f.type !== 'file');
+    return shown ? pictureSources(shown)[0] || '' : '';
+  }
   // FB: use CDN URL directly from attachments column
   const fb = extractFBAttachment(msg);
   if (fb && ['image', 'photo', 'video', 'sticker', 'animated_image'].includes(fb.type)) {
@@ -93,7 +130,7 @@ function extractVideoFilePath(msg: any): string {
   try {
     const lp: Record<string, string> = typeof msg.local_paths === 'string'
       ? JSON.parse(msg.local_paths || '{}') : (msg.local_paths || {});
-    return lp.file || lp.video || '';
+    return lp.file || lp.video || (isFacebookPage(msg.channel) ? lp.main : '') || '';
   } catch { return ''; }
 }
 
@@ -111,8 +148,9 @@ function buildViewerImages(msgs: any[]): MediaViewerImage[] {
 
 function buildViewerImagesNewestFirst(msgs: any[]): MediaViewerImage[] {
   return msgs
-    .filter(msg => msg.msg_type !== 'chat.video.msg' && msg.msg_type !== 'video')
-    .map(msg => {
+    .filter(msg => !isVideoRow(msg))
+    .flatMap((msg): MediaViewerImage | MediaViewerImage[] => {
+      if (isFacebookPage(msg.channel)) return fbpPhotos(msg);
       // FB: use CDN URL directly
       const fb = extractFBAttachment(msg);
       if (fb && ['image', 'photo', 'sticker', 'animated_image'].includes(fb.type)) {
@@ -142,9 +180,9 @@ function buildViewerImagesNewestFirst(msgs: any[]): MediaViewerImage[] {
     .filter(img => img.src || img.displaySrc);
 }
 
-/** DB row → gallery tile (null = video / cannot be displayed). Module-level function: a stable reference for buildEntry. */
-function buildViewerEntry(msg: any): MediaViewerImage | null {
-  return buildViewerImagesNewestFirst([msg])[0] ?? null;
+/** DB row → gallery tiles (none = video / cannot be displayed). Module-level function: a stable reference for buildEntry. */
+function buildViewerEntry(msg: any): MediaViewerImage[] {
+  return buildViewerImagesNewestFirst([msg]);
 }
 
 /** One page of the tab (offset, newest → oldest). */
@@ -326,8 +364,8 @@ export default function MediaSection({ threadId, onOpenDetail }: {
   // ── Preview (inside the normal info panel) ─────────────────────────────────────
   // Filter out ghost rows (no displayable URL and no action target) before
   // slicing so they don't silently consume grid slots or skew hasMore.
-  const displayableImages = previewImages.filter(msg => {
-    const isVid = msg.msg_type === 'chat.video.msg' || msg.msg_type === 'video';
+  const displayableImages = previewImages.flatMap(tilesOf).filter(msg => {
+    const isVid = isVideoRow(msg);
     const url = extractImgUrl(msg);
     const fbAtt = extractFBAttachment(msg);
     const localFile = isVid ? extractVideoFilePath(msg) : extractLocalFilePath(msg);
@@ -670,8 +708,8 @@ function MediaDetailPanel({ threadId, activeAccountId, tab, onBack }: {
       <div className="flex-1 overflow-y-auto">
         {/* Image grid - grouped by date */}
         {activeTab === 'image' && (() => {
-          const displayableItems = items.filter(msg => {
-            const isVid = msg.msg_type === 'chat.video.msg' || msg.msg_type === 'video';
+          const displayableItems = items.flatMap(tilesOf).filter(msg => {
+            const isVid = isVideoRow(msg);
             const url = extractImgUrl(msg);
             const fbAtt = extractFBAttachment(msg);
             const localFile = isVid ? extractVideoFilePath(msg) : extractLocalFilePath(msg);
@@ -764,10 +802,11 @@ function MediaDetailPanel({ threadId, activeAccountId, tab, onBack }: {
 
 // ─── Image thumbnail cell ─────────────────────────────────────────────────────
 function ImageThumb({ msg, onClickImage }: { msg: any; onClickImage?: () => void }) {
-  const isFB = usesBridgeAttachments(msg.channel);
-  const isVideo = msg.msg_type === 'chat.video.msg' || msg.msg_type === 'video';
-  const url = extractImgUrl(msg);
-  const localFilePath = isVideo ? extractVideoFilePath(msg) : extractLocalFilePath(msg);
+  const page = usePageFile(msg);
+  const isFB = usesBridgeAttachments(msg.channel) && !page.isPage;
+  const isVideo = isVideoRow(msg);
+  const url = page.path && !isVideo ? toLocalMediaUrl(page.path) : extractImgUrl(msg);
+  const localFilePath = page.isPage ? page.path : isVideo ? extractVideoFilePath(msg) : extractLocalFilePath(msg);
   const remoteVideoUrl = isVideo ? (isFB ? (getRemoteMediaUrl(msg) || extractFBAttachment(msg)?.url || '') : extractVideoRemoteUrl(msg)) : '';
   const [previewFailed, setPreviewFailed] = useState(false);
   useEffect(() => { setPreviewFailed(false); }, [url]);
@@ -777,6 +816,15 @@ function ImageThumb({ msg, onClickImage }: { msg: any; onClickImage?: () => void
   const fbAtt = isFB ? extractFBAttachment(msg) : null;
 
   const handleClick = async () => {
+    if (page.isPage && !page.path && !isVideo && (previewFailed || !url)) {
+      await page.bring(); // the tile then shows it
+      return;
+    }
+    if (page.isPage && isVideo) {
+      const here = await fileOnThisMachine(page.path || await page.bring(), 'video');
+      if (here) void ipc.file?.openPath(here);
+      return;
+    }
     if (isVideo) {
       const mode = useEmployeeStore.getState().mode;
       if (mode === 'employee') {
@@ -822,10 +870,11 @@ function ImageThumb({ msg, onClickImage }: { msg: any; onClickImage?: () => void
   };
 
   // Return null if there is nothing to display AND nothing to open
-  if (!url && !localFilePath && (!isVideo || (!remoteVideoUrl && !fbAtt?.url))) return null;
+  if (!page.isPage && !url && !localFilePath && (!isVideo || (!remoteVideoUrl && !fbAtt?.url))) return null;
 
   return (
-    <div className="relative group/img cursor-pointer" onClick={handleClick}>
+    <div className="relative group/img cursor-pointer" onClick={handleClick}
+      title={page.busy ? tr('Đang tải…') : page.isPage && !page.path && (isVideo || previewFailed) ? tr('Bấm để tải về') : undefined}>
       {url && !previewFailed ? (
         <img src={url} alt=""
           className="pv-media w-full aspect-square object-cover rounded hover:opacity-80 transition-opacity bg-card"
@@ -840,9 +889,11 @@ function ImageThumb({ msg, onClickImage }: { msg: any; onClickImage?: () => void
       {isVideo && (
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
           <div className="w-8 h-8 bg-black/60 rounded-full flex items-center justify-center">
-            <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="white">
-              <polygon points="5 3 19 12 5 21 5 3"/>
-            </svg>
+            {page.busy ? <Spinner size={4} /> : (
+              <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="white">
+                <polygon points="5 3 19 12 5 21 5 3"/>
+              </svg>
+            )}
           </div>
         </div>
       )}
@@ -890,7 +941,8 @@ function ImageThumb({ msg, onClickImage }: { msg: any; onClickImage?: () => void
 
 // ─── File row ─────────────────────────────────────────────────────────────────
 function FileRow({ msg }: { msg: any }) {
-  const isFB = usesBridgeAttachments(msg.channel);
+  const page = usePageFile(msg);
+  const isFB = usesBridgeAttachments(msg.channel) && !page.isPage;
   const isTelegram = isTelegramCh(msg.channel);
   // Facebook / Telegram / WhatsApp / Instagram keep file metadata in attachments (Zalo reads content JSON)
   const isNonZalo = usesAttachmentJson(msg.channel);
@@ -903,7 +955,7 @@ function FileRow({ msg }: { msg: any }) {
     href  = meta.href || '';
     ext   = meta.ext || title.split('.').pop() || '';
     if (meta.fileSize) sizeStr = formatFileSize(meta.fileSize);
-    localPath = getLocalMediaPath(msg, 'file');
+    localPath = page.path || getLocalMediaPath(msg, 'file');
   } else {
     try {
       const p = JSON.parse(msg.content || '{}');
@@ -927,6 +979,11 @@ function FileRow({ msg }: { msg: any }) {
     <div className="flex items-center gap-2 px-3 py-2 hover:bg-muted transition-colors group/file">
       <button
         onClick={async () => {
+          if (page.isPage) {
+            const here = await fileOnThisMachine(localPath || await page.bring(), 'file');
+            if (here) void ipc.file?.openPath(here);
+            return;
+          }
           const mode = useEmployeeStore.getState().mode;
           if (mode === 'employee' && localPath) {
             // Employee: download the file from the Boss → local → open
@@ -946,7 +1003,7 @@ function FileRow({ msg }: { msg: any }) {
         </span>
         <div className="flex-1 min-w-0">
           <p className="pv-message text-sm text-foreground truncate font-medium">{title}</p>
-          <p className="text-11 text-muted-foreground">{sizeStr && `${sizeStr} · `}{dateStr}</p>
+          <p className="text-11 text-muted-foreground">{page.busy ? tr('Đang tải…') : <>{sizeStr && `${sizeStr} · `}{dateStr}</>}</p>
         </div>
       </button>
       {/* FB: download button pointing to CDN */}

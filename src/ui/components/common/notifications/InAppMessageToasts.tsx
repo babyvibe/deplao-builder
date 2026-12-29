@@ -12,9 +12,9 @@ import { useAccountStore, type AccountInfo } from '@/store/accounts/accountStore
 import { useChatStore } from '@/store/chat/chatStore';
 import { CloseIcon } from '@/components/common/icons';
 import { PreviewText } from '@/components/chat/messages/PreviewText';
-import { ChannelBadgeOverlay, FacebookIcon, TelegramIcon, ZaloIcon, WhatsAppIcon, InstagramIcon, MESSENGER_GRADIENT, INSTAGRAM_GRADIENT } from '../avatars/ChannelBadge';
+import { ChannelBadgeOverlay, FACEBOOK_BLUE, FacebookIcon, FacebookPageIcon, TelegramIcon, ZaloIcon, WhatsAppIcon, InstagramIcon, MESSENGER_GRADIENT, INSTAGRAM_GRADIENT } from '../avatars/ChannelBadge';
 import { getChannelLabel, resolveAccountChannel, type Channel } from '../../../../configs/channels/channelConfig';
-import { isFacebook, isTelegram, isWhatsApp, isInstagram } from '@/lib/channels/channelHelper';
+import { isFacebook, isFacebookPage, isTelegram, isWhatsApp, isInstagram } from '@/lib/channels/channelHelper';
 import { tr } from '../../../../shared/i18n';
 
 export interface InAppToastAccount {
@@ -39,11 +39,13 @@ function AccountAvatar({ account }: { account: InAppToastAccount }) {
       {src ? (
         <img src={src} alt="" className="h-9 w-9 rounded-full object-cover" onError={() => setFailed(true)} />
       ) : (
-        <span className={`flex h-9 w-9 items-center justify-center rounded-full ${isFacebook(account.channel) || isWhatsApp(account.channel) || isInstagram(account.channel) ? '' : isTelegram(account.channel) ? 'bg-sky-500' : 'bg-blue-600'}`}
+        <span className={`flex h-9 w-9 items-center justify-center rounded-full ${isFacebook(account.channel) || isFacebookPage(account.channel) || isWhatsApp(account.channel) || isInstagram(account.channel) ? '' : isTelegram(account.channel) ? 'bg-sky-500' : 'bg-blue-600'}`}
           style={isFacebook(account.channel) ? { background: MESSENGER_GRADIENT }
+            : isFacebookPage(account.channel) ? { background: FACEBOOK_BLUE }
             : isInstagram(account.channel) ? { background: INSTAGRAM_GRADIENT }
             : isWhatsApp(account.channel) ? { background: '#25D366' } : undefined}>
           {isFacebook(account.channel) ? <FacebookIcon size={16} />
+            : isFacebookPage(account.channel) ? <FacebookPageIcon size={36} />
             : isTelegram(account.channel) ? <TelegramIcon size={16} />
             : isWhatsApp(account.channel) ? <WhatsAppIcon size={16} />
             : isInstagram(account.channel) ? <InstagramIcon size={16} />

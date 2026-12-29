@@ -110,7 +110,7 @@ export function AppsApiPanel() {
           {trx('API là "cửa" để phần mềm khác làm việc với Deplao như một người dùng: đọc hội thoại, gửi tin, cập nhật khách hàng, chạy workflow… Mỗi hệ thống dùng một <0>API key</0> riêng — giống mật khẩu, kèm danh sách <1>quyền (scope)</1> cho biết key được làm gì.', { 0: <strong className="text-foreground" />, 1: <strong className="text-foreground" /> })}
         </Paragraph>
         <BulletList items={[
-          tr('{{v1}} tài khoản, chat Zalo / Facebook / WhatsApp / Instagram / Telegram, nhóm (kể cả quản lý nhóm Telegram), nhãn, danh bạ, CRM, workflow, tích hợp, tra giá, tồn kho, đơn và tiền về của shop, ERP, AI, báo cáo, media, nhân viên.', { v1: bold(tr('Hơn 300 thao tác:')) }),
+          tr('{{v1}} tài khoản, chat Zalo / Facebook / Facebook Page / WhatsApp / Instagram / Telegram, bài viết và bình luận của Facebook Page, nhóm (kể cả quản lý nhóm Telegram), nhãn, danh bạ, CRM, workflow, tích hợp, tra giá, tồn kho, đơn và tiền về của shop, ERP, AI, báo cáo, media, nhân viên.', { v1: bold(tr('Hơn 300 thao tác:')) }),
           tr('{{v1}}, cổng mặc định {{v2}} (chung server với kết nối nhân viên). {{v3}} cho tới khi bạn bật; mọi lời gọi đều cần API key do bạn tạo.', { v1: bold(tr('Chạy ngay trên máy cài Deplao')), v2: mono('9900'), v3: bold(tr('Mặc định tắt')) }),
           tr('{{v1}} tin gửi bằng API vẫn hiện trong khung chat, được lưu và kích hoạt workflow như khi bạn tự gửi.', { v1: bold(tr('Đi đúng luồng của app:')) }),
           tr('Gửi key trong header {{v1}} (hoặc {{v2}}).', { v1: mono('Authorization: Bearer dpk_…'), v2: mono('X-Api-Key') }),

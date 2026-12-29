@@ -1,7 +1,7 @@
 /**
  * The top bar's single "Tải tin nhắn cũ" button, for every channel; what it opens depends on the account:
  *  - Zalo: "Đồng bộ tin nhắn từ điện thoại" (MobileSyncButton owns that flow and draws this button through renderButton);
- *  - Facebook, personal Telegram, Instagram, WhatsApp: HistorySyncDialog (download a time range);
+ *  - Facebook, Facebook Page, personal Telegram, Instagram, WhatsApp: HistorySyncDialog (download a time range);
  *  - Telegram bots have no history: no button for them alone.
  * The account comes from the view (the open account, or the merged inbox's filter / open / first account). A Zalo account
  * that missed messages while offline turns the button red (it opens the Zalo sync, with the reminder card under it); a run

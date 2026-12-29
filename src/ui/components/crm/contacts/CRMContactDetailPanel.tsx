@@ -18,6 +18,7 @@ import { CHANNEL } from '@/lib/channels/channelHelper';
 import { CheckIcon, GiftIcon, MarsIcon, VenusIcon } from '@/components/common/icons';
 import type { Channel } from '../../../../configs/channels/channelConfig';
 import { waPhoneDigits } from '../../../../shared/crm/campaignPhones';
+import type { PersonField } from '../../../../shared/crm/personDetails';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
 import { tr, trc, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
@@ -266,6 +267,19 @@ export default function CRMContactDetailPanel({ contact, channel = CHANNEL.ZALO,
       return;
     }
 
+    // WhatsApp keeps the international digits (never the Vietnamese local form): that is what matches the same person across accounts
+    const phone = channel === 'whatsapp' ? (waPhoneDigits(manualPhone) || manualPhone.trim()) : manualPhone.trim();
+    // Only what was changed is written. A birthday without its year (Zalo gives many) does not fit the date field: left alone, it stays
+    const birthdayChanged = manualBirthday !== toBirthdayInputValue(contact.birthday);
+    const manualDetails: PersonField[] = [];
+    if (phone !== (contact.phone || '')) manualDetails.push('phone');
+    if (manualGender !== (contact.gender ?? null)) manualDetails.push('gender');
+    if (birthdayChanged) manualDetails.push('birthday');
+    if (!manualDetails.length) {
+      setEditingDetails(false);
+      return;
+    }
+
     setSavingDetails(true);
     try {
       const res = await DataAccessor.updateContactProfile({
@@ -273,12 +287,11 @@ export default function CRMContactDetailPanel({ contact, channel = CHANNEL.ZALO,
         contactId: contact.contact_id,
         displayName: contact.display_name || contact.alias || contact.contact_id,
         avatarUrl: contact.avatar || '',
-        // WhatsApp keeps the international digits (never the Vietnamese local form): that is what matches the same person across accounts
-        phone: channel === 'whatsapp' ? (waPhoneDigits(manualPhone) || manualPhone.trim()) : manualPhone.trim(),
+        phone,
         contactType: contact.contact_type || 'user',
         gender: manualGender,
-        birthday: birthday || null,
-        manualDetails: true,
+        birthday: birthdayChanged ? birthday || null : contact.birthday || null,
+        manualDetails,
       });
       if (res?.success === false) throw new Error(res.error || tr('Không thể lưu thông tin liên hệ'));
       setManualBirthday(toBirthdayInputValue(birthday));
@@ -415,6 +428,7 @@ export default function CRMContactDetailPanel({ contact, channel = CHANNEL.ZALO,
                       <label className="block text-11 text-muted-foreground">
                         {tr('Sinh nhật')}
                         <DateInput controlSize="sm" value={manualBirthday} onChange={e => setManualBirthday(e.target.value)}
+                          placeholder={contact.birthday && !toBirthdayInputValue(contact.birthday) ? contact.birthday : undefined}
                           style={{ colorScheme: 'dark' }}
                           className="mt-1 w-full" />
                       </label>

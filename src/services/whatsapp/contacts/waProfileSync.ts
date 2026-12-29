@@ -21,7 +21,10 @@ import { conversationExists, queueAvatar, refreshPeopleRows, senderName, upsertP
 import { saveWaGroup } from '../groups/waGroups';
 import { requestWaHistoryBefore, type WaHistoryAnchor } from '../history/waHistory';
 import { isQuietWaSystem, keepsQuietWaSystem, waPreview, waSystemText } from '../ingest/waMessageMap';
-import { safeEmit, waDeps, waLog, waWarn, type WaDb } from '../ingest/waIngestDeps';
+import {
+  readWaRows, readWaSetting, safeEmit, waDeps, waLog, waWarn, writeWaSetting, type WaDb,
+} from '../ingest/waIngestDeps';
+import { resumeSenderMove } from './waSenderMove';
 import { whenStartupSettled } from '../../../utils/startup/startupSettle';
 
 /** Bump when repairWaAccountData learns a new fix: every account runs it once more. */
@@ -224,6 +227,7 @@ export async function runWaProfileSync(accountId: string): Promise<void> {
   lastRun.set(accountId, waDeps().now());
   try {
     await repairWaAccountData(accountId).catch((err: any) => waWarn(`${accountId}: repair failed: ${err?.message || err}`));
+    await resumeSenderMove(accountId).catch((err: any) => waWarn(`${accountId}: moving sender ids failed: ${err?.message || err}`));
     await syncWaContacts(accountId).catch((err: any) => waWarn(`${accountId}: contacts failed: ${err?.code || err?.message || err}`));
     await syncWaBusinessNames(accountId).catch((err: any) => waWarn(`${accountId}: business names failed: ${err?.code || err?.message || err}`));
     await syncWaGroups(accountId).catch((err: any) => waWarn(`${accountId}: groups failed: ${err?.code || err?.message || err}`));
@@ -254,21 +258,6 @@ function parseAtts(raw: unknown): any[] {
   }
 }
 
-function getSetting(db: WaDb, key: string): string {
-  try {
-    return db.queryOne<{ value: string }>(`SELECT value FROM app_settings WHERE key = ?`, [key])?.value || '';
-  } catch {
-    return '';
-  }
-}
-
-function setSetting(db: WaDb, key: string, value: string): void {
-  try {
-    db.run(`INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, datetime('now'))
-            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, [key, value]);
-  } catch { /* no app_settings table (tests): the repair simply runs again */ }
-}
-
 interface SysRow { msg_id: string; thread_id: string; sender_id: string; is_sent: number; attachments: string; content: string; timestamp: number }
 
 /**
@@ -277,14 +266,14 @@ interface SysRow { msg_id: string; thread_id: string; sender_id: string; is_sent
  */
 export async function repairWaAccountData(accountId: string): Promise<number> {
   const db = openWaDb();
-  if (!db || getSetting(db, repairKey(accountId)) === 'done') return 0;
+  if (!db || readWaSetting(db, repairKey(accountId)) === 'done') return 0;
   const ctx = {
     nameOf: (jid: string) => senderName(accountId, personId(accountId, jid)) || '',
     isSelf: (jid: string) => isSelfId(accountId, jid),
   };
   let changed = 0;
   const touched = new Set<string>();
-  const rows = db.query<SysRow>(
+  const rows = await readWaRows<SysRow>(db,
     `SELECT msg_id, thread_id, sender_id, is_sent, attachments, content, timestamp FROM messages
      WHERE owner_zalo_id = ? AND channel = 'whatsapp' AND msg_type = 'system' AND attachments LIKE '%"stubType"%'`,
     [accountId]);
@@ -328,7 +317,7 @@ export async function repairWaAccountData(accountId: string): Promise<number> {
   }
   if (touched.size) safeEmit('db:unreadChanged', { zaloId: accountId, source: 'whatsapp_repair' });
   const asked = await rerequestUnsupported(db, accountId) + await refetchUnsupportedThreads(db, accountId);
-  setSetting(db, repairKey(accountId), 'done');
+  writeWaSetting(db, repairKey(accountId), 'done');
   waLog(`${accountId}: repair v${WA_REPAIR_VERSION}: ${changed} notice rows fixed, ${asked} unreadable messages asked again`);
   return changed;
 }
@@ -364,7 +353,7 @@ const REPAIR_REFETCH_THREADS = 10;
  * saveWaMessage fills the rows in. The newest message itself stays with the per-message request above.
  */
 async function refetchUnsupportedThreads(db: WaDb, accountId: string): Promise<number> {
-  const threads = db.query<{ thread_id: string; n: number }>(
+  const threads = await readWaRows<{ thread_id: string; n: number }>(db,
     `SELECT thread_id, COUNT(*) AS n FROM messages
      WHERE owner_zalo_id = ? AND channel = 'whatsapp' AND msg_type = 'unsupported'
      GROUP BY thread_id ORDER BY MAX(timestamp) DESC LIMIT ?`,
@@ -391,7 +380,7 @@ async function refetchUnsupportedThreads(db: WaDb, accountId: string): Promise<n
 
 /** Asks the phone to send again the newest messages an older version could not read (business templates, buttons, lists...). */
 async function rerequestUnsupported(db: WaDb, accountId: string): Promise<number> {
-  const rows = db.query<{ msg_id: string; thread_id: string; sender_id: string; is_sent: number }>(
+  const rows = await readWaRows<{ msg_id: string; thread_id: string; sender_id: string; is_sent: number }>(db,
     `SELECT msg_id, thread_id, sender_id, is_sent FROM messages
      WHERE owner_zalo_id = ? AND channel = 'whatsapp' AND msg_type = 'unsupported' ORDER BY timestamp DESC LIMIT ?`,
     [accountId, REPAIR_REREQUEST_MAX]);

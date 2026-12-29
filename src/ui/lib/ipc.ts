@@ -94,6 +94,8 @@ export interface MobileSyncStatus {
   stage: MobileSyncStage;
   progress: number;
   message: string;
+  /** Shown from start to end next to `message`: the older way took over from the new one. */
+  note?: string;
   pcName?: string;
   range?: MobileSyncRange;
   error?: string;
@@ -441,7 +443,7 @@ export interface PluginsIpc {
   command: (pluginId: string, buttonId: string, context?: any) => PlResult<{ result: any }>;
 }
 
-/** Event pushed by main on 'wa:event' / 'ig:event' (src/services/whatsapp/waEvents.ts, src/services/instagram/igEvents.ts). */
+/** Event pushed by main on 'wa:event' / 'ig:event' / 'fbp:event' (src/services/whatsapp/waEvents.ts, instagram/igEvents.ts, facebookPage/fbpEvents.ts). */
 export interface ChannelBridgeEvent<T = any> {
   type: string;
   accountId: string;
@@ -449,7 +451,7 @@ export interface ChannelBridgeEvent<T = any> {
 }
 
 /**
- * Generic per-channel bridge exposed by the preload (WhatsApp, Instagram): invoke('sendText', payload) calls the
+ * Generic per-channel bridge exposed by the preload (WhatsApp, Instagram, Facebook Page): invoke('sendText', payload) calls the
  * '<prefix>:sendText' handler; names must match /^[A-Za-z][A-Za-z0-9]*$/ (otherwise the promise rejects).
  */
 export interface ChannelBridgeIpc {
@@ -586,6 +588,7 @@ declare global {
         getPinConversations: (auth: any) => Promise<any>;
         setPinConversation: (params: any) => Promise<any>;
         setMute: (params: any) => Promise<any>;
+        updateArchivedChatList: (params: any) => Promise<any>;
         keepAlive: (auth: any) => Promise<any>;
         getLabels: (params: any) => Promise<any>;
         updateLabels: (params: any) => Promise<any>;
@@ -685,7 +688,7 @@ declare global {
         /** Messages after a timestamp, oldest first (scrolling down a window that does not reach the newest message) */
         getMessagesAfter: (params: { zaloId: string; threadId: string; after: number; limit?: number }) => Promise<{ success: boolean; error?: string; messages?: any[] }>;
         getContacts: (zaloId: string) => Promise<any>;
-        getContactsFiltered: (params: { zaloId: string; channel?: string; search?: string; othersOnly?: boolean; excludeOthers?: boolean; unreadOnly?: boolean; contactType?: 'user' | 'group'; unrepliedOnly?: boolean; mentionsOnly?: boolean; fromTs?: number; toTs?: number; notesOnly?: boolean; notesFromTs?: number; notesToTs?: number; appointmentsOnly?: boolean; appointmentsFromTs?: number; appointmentsToTs?: number; contactIds?: string[]; limit?: number; offset?: number }) => Promise<{ success: boolean; contacts: any[] }>;
+        getContactsFiltered: (params: { zaloId: string; channel?: string; search?: string; othersOnly?: boolean; excludeOthers?: boolean; unreadOnly?: boolean; contactType?: 'user' | 'group' | 'comment'; unrepliedOnly?: boolean; mentionsOnly?: boolean; adsOnly?: boolean; fromTs?: number; toTs?: number; notesOnly?: boolean; notesFromTs?: number; notesToTs?: number; appointmentsOnly?: boolean; appointmentsFromTs?: number; appointmentsToTs?: number; contactIds?: string[]; limit?: number; offset?: number }) => Promise<{ success: boolean; contacts: any[] }>;
         /** Workflow contact picker: accent-insensitive search + type filter + paging in the main process */
         searchContactsForPicker: (params: { zaloId: string; search?: string; type?: 'user' | 'group' | 'all'; limit?: number; offset?: number; ids?: string[] }) => Promise<{
           success: boolean;
@@ -1356,6 +1359,8 @@ declare global {
         getQuickReaction?: (params: { accountId: string }) => Promise<{ success: boolean; emoji?: string | null; error?: string }>;
         /** Fetch the official reactions again (GetMessagesReactions) and overwrite the saved ones */
         refreshReactions?: (params: { accountId: string; chatId: string; messageIds: string[] }) => Promise<{ success: boolean; applied?: number; error?: string }>;
+        /** Ask Telegram for the bot buttons of messages that do not have them stored yet */
+        refreshInlineButtons?: (params: { accountId: string; chatId: string; messageIds: string[] }) => Promise<{ success: boolean; checked?: number; error?: string }>;
         // Group management
         getGroupInfo:      (params: { accountId: string; chatId: string }) => Promise<{ success: boolean; info?: any; error?: string }>;
         joinGroup:         (params: { accountId: string; chatId: string }) => Promise<{ success: boolean; requested?: boolean; info?: any; error?: string }>;
@@ -1475,8 +1480,10 @@ declare global {
         requestAppWebView?: (params: { accountId: string; botId: string; appId: string; accessHash: string; startParam?: string; writeAllowed?: boolean; peerId?: string; themeParams?: Record<string, string> }) => Promise<{ success: boolean; webViewUrl?: string; queryId?: string; error?: string }>;
         startBot?:         (params: { accountId: string; botId: string; startParam: string }) => Promise<{ success: boolean; error?: string }>;
         /** Callback / game / copy / profile buttons of a bot message: main re-reads the [row][column] button from the message, then returns the action to take */
-        pressInlineButton?: (params: { accountId: string; chatId: string; msgId: number; row: number; col: number }) => Promise<{
+        pressInlineButton?: (params: { accountId: string; chatId: string; msgId: number; row: number; col: number; text?: string; key?: string }) => Promise<{
           success: boolean;
+          /** Not pressed: the bot changed the message's buttons, which were just redrawn */
+          changed?: boolean;
           action?:
             | { kind: 'answer'; message: string; alert: boolean; url: string }
             | { kind: 'copy'; text: string }
@@ -1519,6 +1526,8 @@ declare global {
       whatsapp?: ChannelBridgeIpc;
       /** Instagram ('ig:*'): generic bridge, typed facade in lib/instagram/igIpc.ts. */
       instagram?: ChannelBridgeIpc;
+      /** Facebook Page ('fbp:*'): generic bridge, typed facade in lib/facebookPage/fbpIpc.ts. */
+      facebookPage?: ChannelBridgeIpc;
       // ─── Proxy ───────────────────────────────────────────────────────────
       proxy: {
         list:          () => Promise<{ success: boolean; proxies: any[]; error?: string }>;
@@ -1712,6 +1721,7 @@ export const ipc = {
   telegramUser: window.electronAPI?.telegramUser,
   whatsapp: window.electronAPI?.whatsapp,
   instagram: window.electronAPI?.instagram,
+  facebookPage: window.electronAPI?.facebookPage,
   proxy: window.electronAPI?.proxy,
 
   erp,

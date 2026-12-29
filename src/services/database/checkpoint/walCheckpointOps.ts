@@ -78,6 +78,8 @@ export interface CheckpointOps {
     watch(dbPath: string): void;
     unwatch(dbPath: string): void;
     unwatchAll(): void;
+    /** Copies the WAL of this DB back right now. true = everything in it has reached the DB file. */
+    checkpointNow(dbPath: string): boolean;
     /** Paused: no checkpoint starts (DatabaseService.forceFlush runs its own TRUNCATE checkpoint on the main connection meanwhile). */
     setPaused(paused: boolean): void;
     tick(): { reports: CheckpointReport[]; failed: CheckpointFailure[] };
@@ -149,6 +151,15 @@ export function createCheckpointOps(open: OpenCheckpointConn, stat: StatWalFile,
         watched.clear();
     }
 
+    function checkpointNow(dbPath: string): boolean {
+        const w = watched.get(dbPathKey(dbPath));
+        if (paused || !w) return false;
+        if (!w.conn) w.conn = open(w.dbPath);
+        w.lastRunAt = now();
+        const r = w.conn.checkpoint();
+        return r.busy === 0 && r.checkpointed >= r.log;
+    }
+
     function dueReason(w: Watched, st: WalFileStat, at: number): CheckpointReport['reason'] | null {
         const sig = `${st.size}:${st.mtimeMs}`;
         if (sig !== w.seenSig) {
@@ -205,6 +216,7 @@ export function createCheckpointOps(open: OpenCheckpointConn, stat: StatWalFile,
         watch,
         unwatch,
         unwatchAll,
+        checkpointNow,
         setPaused: (p: boolean) => { paused = p; },
         tick,
         watchedCount: () => watched.size,

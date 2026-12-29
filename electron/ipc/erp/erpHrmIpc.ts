@@ -113,11 +113,11 @@ export function registerErpHrmIpc(): void {
     // Special mode: renderer requests ALL employees (boss/manager dashboard)
     if (input?.all === true) {
       requireErpPermission('attendance.view_others', ctx);
-      return { list: svc().listAttendance({ from: input?.from, to: input?.to }) };
+      return { list: await svc().listAttendance({ from: input?.from, to: input?.to }) };
     }
     const targetEmp = input?.employeeId || ctx.employeeId;
     if (targetEmp !== ctx.employeeId) requireErpPermission('attendance.view_others', ctx);
-    return { list: svc().listAttendance({ employeeId: targetEmp, from: input?.from, to: input?.to }) };
+    return { list: await svc().listAttendance({ employeeId: targetEmp, from: input?.from, to: input?.to }) };
   }));
 
   // ─── Leave ───────────────────────────────────────────────────────────────

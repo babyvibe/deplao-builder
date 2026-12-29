@@ -1,12 +1,15 @@
 /**
  * Quote inside a bubble (click → jump to the original message): the quoted person's name in their color, a thumbnail + caption for
  * photo / sticker messages, otherwise 2 lines of text. quote_data is stored in advance, or the original message is looked up by reply_to_id.
- * Telegram: label + cover image by the type of the quoted message (video, GIF, round video, sticker, voice, file… telegramQuoteMedia).
+ * Telegram: label + cover image by the type of the quoted message (video, GIF, round video, sticker, voice, file… telegramQuoteMedia);
+ * Facebook Page: the words typed, else a label by type.
  */
 import { peerColorIndex } from '@/lib/chat/messages/peerStyle';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import { getTelegramStickerMedia } from '@/lib/media/mediaResolver';
-import { isTelegram } from '@/lib/channels/channelHelper';
+import { isFacebookPage, isTelegram } from '@/lib/channels/channelHelper';
+import { fbpFiles, pictureSources } from '@/lib/facebookPage/fbpFiles';
+import { fbpQuoteLabel } from '../../facebookPage/fbpMessageView';
 import {
   extractMediaUrl, extractQuoteImage, getQuotedMediaCaption, isTelegramQuotePlaceholder, parseQuoteMsg, telegramQuoteMedia,
 } from '@/lib/chat/messages/messageParser';
@@ -70,7 +73,10 @@ export function QuotePreview({ ctx, msg, isSent, quoteShell, isNoBubbleMsg, post
         if (origMsg.msg_type && origMsg.msg_type !== 'text') {
           q.msgType = origMsg.msg_type;
         }
-        if (!quotedImgUrl && isMediaType(origMsg.msg_type, origMsg.content, origMsg.attachments)) {
+        if (isFacebookPage(msg.channel)) {
+          const shown = fbpFiles(origMsg).find((f) => f.type !== 'voice' && f.type !== 'file');
+          lookupImgUrl = shown ? pictureSources(shown)[0] || '' : '';
+        } else if (!quotedImgUrl && isMediaType(origMsg.msg_type, origMsg.content, origMsg.attachments)) {
           lookupImgUrl = extractMediaUrl(origMsg);
         } else if (isVideoType(origMsg.msg_type)) {
           // Video: the thumbnail (the downloaded one first); a quote's own picture may be gone with the CDN link
@@ -98,7 +104,7 @@ export function QuotePreview({ ctx, msg, isSent, quoteShell, isNoBubbleMsg, post
       ? telegramQuoteMedia(q.msgType, q.attach && q.attach !== '[]' ? q.attach : origAttachments)
       : null;
     const tgSticker = !!tgQuote?.sticker && !!telegramStickerImg;
-    const quotedVideo = isVideoType(q.msgType);
+    const quotedVideo = isVideoType(q.msgType) || (isFacebookPage(msg.channel) && q.msgType === 'gif');
     const finalImgUrl = (quotedVideo && lookupImgUrl) || quotedImgUrl || lookupImgUrl || tgQuote?.thumb || (tgSticker ? telegramStickerImg : '');
     const quoteAuthor = resolveQuoteAuthor(q);
     // Telegram: quote frame in the quoted person's color (left bar + light background + name in the same color); the quoted text
@@ -122,6 +128,8 @@ export function QuotePreview({ ctx, msg, isSent, quoteShell, isNoBubbleMsg, post
         quoteDisplayText = caption
           ? (tgQuote.prefix && !caption.startsWith(tgQuote.prefix.trim()) ? `${tgQuote.prefix}${caption}` : caption)
           : tgQuote.label;
+      } else if (isFacebookPage(msg.channel)) {
+        quoteDisplayText = String(effectiveMsgForQuote || '').trim() || fbpQuoteLabel(q.msgType);
       } else if (parsedText) {
         quoteDisplayText = parsedText;
       } else {

@@ -1,22 +1,23 @@
 /**
- * WhatsApp / Instagram stickers in the chat: the copy saved on this machine (local_paths main / att_0), else one download through the
- * channel (wa:downloadMedia / ig:downloadMedia; the main process saves the path and announces event:localPath). A copy that does not
- * load is downloaded once more; a sticker that still cannot be shown offers a retry button.
+ * WhatsApp / Instagram / Facebook Page stickers in the chat: the copy saved on this machine (local_paths main / att_0), else one
+ * download through the channel (wa / ig / fbp:downloadMedia; the main process saves the path and announces event:localPath). A copy
+ * that does not load is downloaded once more; a sticker that still cannot be shown offers a retry button.
  */
 import React from 'react';
 import { toLocalMediaUrl, appendUrlParam } from '@/lib/media/localMedia';
 import { waIpc } from '@/lib/whatsapp/waIpc';
 import { igIpc } from '@/lib/instagram/igIpc';
-import { isInstagram, isWhatsApp } from '@/lib/channels/channelHelper';
+import { fbpIpc } from '@/lib/facebookPage/fbpIpc';
+import { isFacebookPage, isInstagram, isWhatsApp } from '@/lib/channels/channelHelper';
 
 export type MetaStickerState = 'loading' | 'ready' | 'failed';
 
 /** True for the channels this hook handles. */
 export function isMetaStickerChannel(channel: unknown): boolean {
-  return isWhatsApp(channel as any) || isInstagram(channel as any);
+  return isWhatsApp(channel as any) || isInstagram(channel as any) || isFacebookPage(channel as any);
 }
 
-/** The saved sticker file of a WhatsApp / Instagram message ('' when it is not on this machine). */
+/** The saved sticker file of a message of these channels ('' when it is not on this machine). */
 export function metaStickerLocalPath(msg: any): string {
   let paths: Record<string, unknown> = {};
   try {
@@ -32,7 +33,7 @@ export function metaStickerLocalPath(msg: any): string {
 const noop = () => {};
 
 /**
- * The sticker picture of a WhatsApp / Instagram message (`enabled` false for other channels: the hook does nothing then).
+ * The sticker picture of a message of these channels (`enabled` false for other channels: the hook does nothing then).
  * `onError` is the picture's error handler, `retry` the retry button's.
  */
 export function useMetaSticker(msg: any, enabled: boolean): {
@@ -83,7 +84,7 @@ export function useMetaSticker(msg: any, enabled: boolean): {
     setPhase('running');
     const call: Promise<any> = isWhatsApp(channel)
       ? waIpc.downloadMedia({ accountId, threadId, msgId })
-      : igIpc.downloadMedia({ accountId, threadId, msgId, index: 0 });
+      : (isFacebookPage(channel) ? fbpIpc : igIpc).downloadMedia({ accountId, threadId, msgId, index: 0 });
     call.then((res) => {
       if (!aliveRef.current || latestKeyRef.current !== key) return;
       const file = res?.success === true ? String(res.localPath || res.path || '') : '';

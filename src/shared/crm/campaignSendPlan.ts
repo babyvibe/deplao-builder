@@ -42,7 +42,7 @@ export type CampaignSendStep =
 
 /** Why "combine" fell back to separate messages. */
 export type CombineFallback = 'zalo_multi_image' | 'zalo_not_photo' | 'facebook_multi_image' | 'caption_too_long'
-  | 'whatsapp_caption_too_long' | 'instagram_no_caption';
+  | 'whatsapp_caption_too_long' | 'instagram_no_caption' | 'page_no_caption';
 
 export interface BlockSendPlan {
   steps: CampaignSendStep[];
@@ -113,6 +113,8 @@ export function planBlockSend(input: {
       // Facebook sends the text as the message body of one attachment: only a single image can carry it.
       if (images.length === 1) return { steps: [{ kind: 'captioned', images }, ...trailer], fallback: null };
       fallback = 'facebook_multi_image';
+    } else if (input.channel === 'facebook_page') {
+      fallback = 'page_no_caption'; // a message of a Page holds files or text, never both: the chosen order stays
     } else if (images.length === 1 && ZALO_CAPTION_IMAGE.test(images[0])) {
       return { steps: [{ kind: 'captioned', images }, ...trailer], fallback: null };
     } else {
@@ -133,4 +135,5 @@ export const COMBINE_FALLBACK_LABEL: Record<CombineFallback, string> = {
   caption_too_long: tr('Chữ dài hơn {{TELEGRAM_CAPTION_LIMIT}} ký tự — Telegram không cho làm chú thích ảnh', { TELEGRAM_CAPTION_LIMIT }),
   whatsapp_caption_too_long: tr('Chữ dài hơn {{WHATSAPP_CAPTION_LIMIT}} ký tự — WhatsApp không cho làm chú thích ảnh', { WHATSAPP_CAPTION_LIMIT }),
   instagram_no_caption: tr('Instagram không có chú thích ảnh — ảnh gửi trước, chữ gửi sau'),
+  page_no_caption: tr('Facebook Page không gửi chữ kèm ảnh trong một tin, nên chữ và ảnh gửi riêng'),
 };

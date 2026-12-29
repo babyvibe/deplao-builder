@@ -56,19 +56,16 @@ const ADD_FRIEND_LABEL: Record<string, { title: string; hint: string }> = {
   telegram_user: { title: tr('Thêm liên hệ Telegram'), hint: tr('Theo số điện thoại hoặc @tên người dùng') },
 };
 
-function ActionItem({ icon, title, hint, reason, onSelect }: {
+function ActionItem({ icon, title, hint, onSelect }: {
   icon: React.ReactNode;
   title: string;
   hint: string;
-  /** Has a reason → the item is locked, shows the reason instead of the suggestion. */
-  reason?: string | null;
   onSelect: () => void;
 }) {
   return (
-    <DropdownMenuItem icon={icon} disabled={!!reason} onSelect={onSelect} className="py-2">
+    <DropdownMenuItem icon={icon} onSelect={onSelect} className="py-2">
       <span className="block truncate text-13">{title}</span>
-      {/* The lock reason wraps onto new lines (text is not cut): the user needs to read all of it */}
-      <span className={cn('block text-11 leading-4', reason ? 'whitespace-normal text-foreground' : 'truncate text-muted-foreground')}>{reason || hint}</span>
+      <span className="block truncate text-11 leading-4 text-muted-foreground">{hint}</span>
     </DropdownMenuItem>
   );
 }
@@ -111,7 +108,6 @@ export default function QuickActionsButton({ activeThread, onOpenConversation }:
     return 'reason' in support ? support.reason : null;
   }, []);
   const joinDisabledReason = useCallback((account: AccountInfo) => supportReason('joinLink', account), [supportReason]);
-  const canJoinAny = accounts.some(account => !supportReason('joinLink', account));
 
   // Switching screen (account ↔ action): the item just clicked disappears → move focus to the first item so ↑/↓ keys keep working.
   const viewChanged = useRef(false);
@@ -127,17 +123,13 @@ export default function QuickActionsButton({ activeThread, onOpenConversation }:
 
   if (accounts.length === 0 && !erp.event && !erp.note) return null;
 
-  const createReason = supportReason('createGroup', selected);
   const createLabel = CREATE_GROUP_LABEL[channel] || { title: tr('Tạo nhóm'), hint: '' };
-  const friendReason = supportReason('addFriend', selected);
   const friendLabel = ADD_FRIEND_LABEL[channel] || { title: tr('Thêm bạn'), hint: '' };
   const hasMergedSection = entries.some(entry => entry.inMerged);
   const botSelected = isTelegramBot(selected?.channel);
-  /** Another account is selected: the dialog opens on the first bot and has its own picker. */
-  const botMenuItem = ownerView && accounts.some(account => isTelegramBot(account.channel)) && (
-    <ActionItem icon={<MenuIcon />} title={tr('Cài đặt menu cho bot')} hint={tr('Bảng giá, Đặt hàng… để khách bấm chọn')}
-      onSelect={() => openBotMenuDialog({ accountId: botSelected && selected ? selected.zalo_id : null })} />
-  );
+  const can = (action: QuickActionId) => !!selected && quickActionVisible(action, channel);
+  const showBotMenu = ownerView && botSelected;
+  const hasAccountActions = showBotMenu || (['createGroup', 'createChannel', 'joinLink', 'addFriend', 'contacts', 'calls'] as const).some(can);
 
   return (
     <>
@@ -148,9 +140,9 @@ export default function QuickActionsButton({ activeThread, onOpenConversation }:
         className="w-72 p-1.5"
         trigger={(
           <button type="button" title={tr('Tạo nhóm / kênh, tham gia nhóm, thêm bạn, danh bạ, cuộc gọi, lịch hẹn, ghi chú')} aria-label={tr('Thao tác nhanh')}
-            className={cn('press-sm', 
-              'flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground',
-              menuOpen && 'bg-muted text-foreground',
+            className={cn('press-sm',
+              'flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full border border-border-strong bg-muted/60 text-muted-foreground transition-colors hover:border-primary/50 hover:bg-muted hover:text-foreground',
+              menuOpen && 'border-primary/50 bg-muted text-foreground',
             )}>
             <PlusIcon className="h-[1.125rem] w-[1.125rem]" />
           </button>
@@ -232,41 +224,54 @@ export default function QuickActionsButton({ activeThread, onOpenConversation }:
                 </>
               )}
 
-              {accounts.length > 0 && (
+              {selected && (
                 <>
-                  {botSelected && botMenuItem && <>{botMenuItem}<DropdownMenuSeparator /></>}
-                  <ActionItem icon={<UsersIcon />} title={createLabel.title} hint={createLabel.hint} reason={createReason}
-                    onSelect={() => { if (selected) open({ kind: 'createGroup', account: selected }); }} />
-                  {selected && quickActionVisible('createChannel', channel) && (
+                  {showBotMenu && (
+                    <>
+                      <ActionItem icon={<MenuIcon />} title={tr('Cài đặt menu cho bot')} hint={tr('Bảng giá, Đặt hàng… để khách bấm chọn')}
+                        onSelect={() => openBotMenuDialog({ accountId: selected.zalo_id })} />
+                      {(can('createGroup') || can('joinLink') || can('addFriend')) && <DropdownMenuSeparator />}
+                    </>
+                  )}
+                  {can('createGroup') && (
+                    <ActionItem icon={<UsersIcon />} title={createLabel.title} hint={createLabel.hint}
+                      onSelect={() => open({ kind: 'createGroup', account: selected })} />
+                  )}
+                  {can('createChannel') && (
                     <ActionItem icon={<MegaphoneGlyph />} title={tr('Kênh mới')} hint={tr('Phát tin tới nhiều người theo dõi')}
-                      reason={supportReason('createChannel', selected)}
                       onSelect={() => open({ kind: 'createChannel', account: selected })} />
                   )}
-                  <ActionItem icon={<LinkIcon />} title={tr('Tham gia nhóm bằng link')} hint={tr('Dán link Zalo / Telegram / WhatsApp, tự chọn tài khoản')}
-                    reason={canJoinAny ? null : tr('Cần tài khoản Zalo, Telegram hoặc WhatsApp')}
-                    onSelect={() => open({ kind: 'joinLink', accountId: selected && !supportReason('joinLink', selected) ? selected.zalo_id : null })} />
-                  <ActionItem icon={<UserPlusIcon />} title={friendLabel.title} hint={friendLabel.hint} reason={friendReason}
-                    onSelect={() => { if (selected) open({ kind: 'addFriend', account: selected }); }} />
-                  {selected && (quickActionVisible('contacts', channel) || quickActionVisible('calls', channel)) && (
+                  {can('joinLink') && (
+                    <ActionItem icon={<LinkIcon />} title={tr('Tham gia nhóm bằng link')} hint={tr('Dán link Zalo / Telegram / WhatsApp, tự chọn tài khoản')}
+                      onSelect={() => open({ kind: 'joinLink', accountId: selected.zalo_id })} />
+                  )}
+                  {can('addFriend') && (
+                    <ActionItem icon={<UserPlusIcon />} title={friendLabel.title} hint={friendLabel.hint}
+                      onSelect={() => open({ kind: 'addFriend', account: selected })} />
+                  )}
+                  {(can('contacts') || can('calls')) && (
                     <>
                       <DropdownMenuSeparator />
-                      {quickActionVisible('contacts', channel) && (
+                      {can('contacts') && (
                         <ActionItem icon={<BookIcon />} title={tr('Danh bạ')} hint={tr('Liên hệ Telegram · trạng thái, nhắn tin')}
-                          reason={supportReason('contacts', selected)} onSelect={() => open({ kind: 'contacts', account: selected })} />
+                          onSelect={() => open({ kind: 'contacts', account: selected })} />
                       )}
-                      {quickActionVisible('calls', channel) && (
+                      {can('calls') && (
                         <ActionItem icon={<PhoneIcon />} title={tr('Cuộc gọi')} hint={tr('Lịch sử cuộc gọi, gọi nhỡ')}
-                          reason={supportReason('calls', selected)} onSelect={() => open({ kind: 'calls', account: selected })} />
+                          onSelect={() => open({ kind: 'calls', account: selected })} />
                       )}
                     </>
                   )}
-                  {!botSelected && botMenuItem && <><DropdownMenuSeparator />{botMenuItem}</>}
+                  {/* Nothing this account can do: say why instead of leaving the section empty */}
+                  {!hasAccountActions && (
+                    <p className="px-2 py-1.5 text-11 leading-4 text-muted-foreground">{supportReason('createGroup', selected)}</p>
+                  )}
                 </>
               )}
 
               {(erp.event || erp.note) && (
                 <>
-                  {accounts.length > 0 && <DropdownMenuSeparator />}
+                  {selected && <DropdownMenuSeparator />}
                   <DropdownMenuLabel className="pb-1 pt-1 text-10 uppercase tracking-wide">{tr('Công việc của tôi')}</DropdownMenuLabel>
                   {erp.event && (
                     <ActionItem icon={<CalendarIcon />} title={tr('Thêm lịch hẹn')}

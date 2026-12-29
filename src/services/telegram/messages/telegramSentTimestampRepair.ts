@@ -5,7 +5,7 @@
  *
  * Does not call Telegram: Telegram message ids increase in send order within a conversation, so a message's real time lies between the server time of the
  * neighbouring message before it and after it (by id) → clamp the old stamp into that range (changed only when the order is wrong; within the same second the UI
- * sorts by id). Looks at the last 30 days, runs after the app settles, one day at a time (yielding the main thread between parts), and marks each account done in app_settings.
+ * sorts by id). Looks at the last 30 days, runs after the app settles, one day at a time (read in the read worker), and marks each account done in app_settings.
  */
 import DatabaseService from '../../database/DatabaseService';
 import Logger from '../../../utils/Logger';
@@ -31,7 +31,7 @@ export function repairedSentTimestamp(stored: number, prevServerTs: number | nul
 interface SentRow { id: number; thread_id: string; msg_id: string; timestamp: number }
 
 /** The DatabaseService part used here (tests pass their own SQLite DB). */
-export type RepairDb = Pick<DatabaseService, 'query' | 'queryOne' | 'run'>;
+export type RepairDb = Pick<DatabaseService, 'queryAsync' | 'queryOneAsync' | 'run'>;
 
 const yieldToMain = () => new Promise<void>(resolve => setImmediate(resolve));
 
@@ -41,23 +41,24 @@ export async function repairTelegramSentTimestampsForAccount(
 ): Promise<number> {
   let fixed = 0;
   for (let start = now - REPAIR_DAYS * DAY_MS; start < now; start += DAY_MS) {
-    const rows = db.query<SentRow>(
+    const rows = await db.queryAsync<SentRow>(
       `SELECT id, thread_id, msg_id, timestamp FROM messages
         WHERE owner_zalo_id = ? AND timestamp >= ? AND timestamp < ? AND is_sent = 1 AND timestamp % 1000 != 0`,
       [accountId, start, start + DAY_MS],
+      'heavy',
     );
     for (const row of rows) {
       const msgId = String(row.msg_id || '');
       if (!REAL_ID.test(msgId)) continue;
       const near = [accountId, row.thread_id, row.timestamp - NEIGHBOR_WINDOW_MS, row.timestamp + NEIGHBOR_WINDOW_MS, Number(msgId)];
       // Messages with a server time (whole seconds, real id) after / before it by id
-      const next = db.queryOne<{ ts: number | null }>(
+      const next = await db.queryOneAsync<{ ts: number | null }>(
         `SELECT MIN(timestamp) AS ts FROM messages
           WHERE owner_zalo_id = ? AND thread_id = ? AND timestamp BETWEEN ? AND ? AND timestamp % 1000 = 0
             AND LENGTH(msg_id) <= 11 AND CAST(msg_id AS INTEGER) > ?`,
         near,
       );
-      const prev = db.queryOne<{ ts: number | null }>(
+      const prev = await db.queryOneAsync<{ ts: number | null }>(
         `SELECT MAX(timestamp) AS ts FROM messages
           WHERE owner_zalo_id = ? AND thread_id = ? AND timestamp BETWEEN ? AND ? AND timestamp % 1000 = 0
             AND LENGTH(msg_id) <= 11 AND CAST(msg_id AS INTEGER) < ?`,
@@ -65,7 +66,9 @@ export async function repairTelegramSentTimestampsForAccount(
       );
       const ts = repairedSentTimestamp(row.timestamp, prev?.ts ?? null, next?.ts ?? null);
       if (ts !== row.timestamp) {
-        db.run('UPDATE messages SET timestamp = ? WHERE id = ?', [ts, row.id]);
+        // Account and conversation too: another workspace may have been opened since the read
+        db.run('UPDATE messages SET timestamp = ? WHERE id = ? AND owner_zalo_id = ? AND thread_id = ? AND timestamp = ?',
+          [ts, row.id, accountId, row.thread_id, row.timestamp]);
         fixed++;
       }
     }

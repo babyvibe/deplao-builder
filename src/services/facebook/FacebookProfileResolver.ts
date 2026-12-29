@@ -94,14 +94,14 @@ export class FacebookProfileResolver {
         return added;
     }
 
-    /** Queue the one-to-one conversations of the account that still miss a name or a usable picture. */
-    sweep(now = Date.now()): number {
+    /** Queue the one-to-one conversations of the account that still miss a name or a usable picture (looks at all of them: in the read worker). */
+    async sweep(now = Date.now()): Promise<number> {
         try {
             const db = DatabaseService.getInstance();
             const owner = this.deps.ownerId();
             const accountAvatar = db.queryOne<{ avatar_url?: string }>(
                 `SELECT avatar_url FROM fb_accounts WHERE id = ?`, [this.deps.accountId])?.avatar_url || '';
-            const rows = db.query<{ id: string; name: string | null; avatar: string | null }>(
+            const rows = await db.queryAsync<{ id: string; name: string | null; avatar: string | null }>(
                 `SELECT c.contact_id AS id, c.display_name AS name, c.avatar_url AS avatar
                  FROM contacts c
                  LEFT JOIN fb_threads t ON t.id = c.contact_id AND t.account_id = ?
@@ -111,7 +111,7 @@ export class FacebookProfileResolver {
                    AND (c.display_name IS NULL OR trim(c.display_name) = '' OR c.display_name = c.contact_id
                         OR c.avatar_url IS NULL OR trim(c.avatar_url) = '' OR c.avatar_url LIKE '%oe=%')
                  ORDER BY COALESCE(c.last_message_time, 0) DESC LIMIT 500`,
-                [this.deps.accountId, owner, owner]);
+                [this.deps.accountId, owner, owner], 'heavy');
             const stale = rows.filter(r => this.needsProfile(r.id, r.name, r.avatar, accountAvatar, now)).map(r => r.id);
             return this.enqueue(stale.slice(0, SWEEP_LIMIT), now);
         } catch (err: any) {

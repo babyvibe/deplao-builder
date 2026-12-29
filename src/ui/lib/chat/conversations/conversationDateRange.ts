@@ -74,7 +74,9 @@ export function toDateInputValue(ts: number): string {
 }
 
 /** The conversation's last message is inside the range (null = no filter). */
-export function inConversationDateRange(lastMessageTime: unknown, range: ConversationDateRange | null | undefined): boolean {
+export function inConversationDateRange(
+  lastMessageTime: unknown, range: Pick<ConversationDateRange, 'fromTs' | 'toTs'> | null | undefined,
+): boolean {
   if (!range) return true;
   let ts = Number(lastMessageTime) || 0;
   if (ts > 0 && ts < 1e11) ts *= 1000;

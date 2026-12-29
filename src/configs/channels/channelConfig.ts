@@ -5,7 +5,7 @@
 
 import { tr } from '../../shared/i18n';
 
-export type Channel = 'zalo' | 'facebook' | 'telegram_bot' | 'telegram_user' | 'whatsapp' | 'instagram';
+export type Channel = 'zalo' | 'facebook' | 'telegram_bot' | 'telegram_user' | 'whatsapp' | 'instagram' | 'facebook_page';
 
 export interface ChannelCapability {
   // ─── Channel info ─────────────────────────────────────────
@@ -43,7 +43,7 @@ export interface ChannelCapability {
   /** Product catalog (Zalo Business, SRS ZL-04); the button only shows when the account is zBusiness. */
   supportsProductCatalog: boolean;
   supportsTextStyle: boolean;
-  supportsAlias: boolean;        // Aliases (Zalo API)
+  supportsAlias: boolean;        // Aliases (synced via API on Zalo, stored locally on other channels)
   supportsMuteSync: boolean;     // Sync mute to the server
   supportsPinConversation: boolean; // Pin a conversation (Zalo API)
   supportsCreateGroup: boolean;  // Create a group from users
@@ -82,7 +82,8 @@ export interface ChannelCapability {
   supportsCampaigns: boolean;
 
   // ─── Sign in ─────────────────────────────────────────────
-  loginMethods: ('qr' | 'cookie' | 'auth_json' | 'credentials' | 'phone_otp' | 'pair_code')[];
+  /** 'host_account': opened with an account of another channel that is in Deplao already (a Page with a Messenger account). */
+  loginMethods: ('qr' | 'cookie' | 'auth_json' | 'credentials' | 'phone_otp' | 'pair_code' | 'host_account')[];
 
   // ─── Template message sync mode ──────────────────────────
   quickMessageSyncMode: 'remote' | 'local';  // remote = synced from the server, local = local only
@@ -258,7 +259,7 @@ export const CHANNEL_CONFIG: Record<Channel, ChannelCapability> = {
     supportsBankCard: false,
     supportsProductCatalog: false,
     supportsTextStyle: false,
-    supportsAlias: false,
+    supportsAlias: true,
     supportsMuteSync: false,
     supportsPinConversation: false,
     supportsCreateGroup: false,      // Bot can't create groups
@@ -329,7 +330,7 @@ export const CHANNEL_CONFIG: Record<Channel, ChannelCapability> = {
     supportsBankCard: false,
     supportsProductCatalog: false,
     supportsTextStyle: false,
-    supportsAlias: false,
+    supportsAlias: true,
     supportsMuteSync: false,
     supportsPinConversation: true,
     supportsCreateGroup: false,
@@ -394,7 +395,7 @@ export const CHANNEL_CONFIG: Record<Channel, ChannelCapability> = {
     supportsBankCard: false,
     supportsProductCatalog: false,
     supportsTextStyle: true,
-    supportsAlias: false,
+    supportsAlias: true,
     supportsMuteSync: true,
     supportsPinConversation: true,
     supportsCreateGroup: true,
@@ -455,7 +456,7 @@ export const CHANNEL_CONFIG: Record<Channel, ChannelCapability> = {
     supportsBankCard: false,
     supportsProductCatalog: false,
     supportsTextStyle: false,       // the bridge sends plain text: bold / italic would be dropped
-    supportsAlias: false,
+    supportsAlias: true,
     supportsMuteSync: true,
     supportsPinConversation: true,
     supportsCreateGroup: true,
@@ -487,6 +488,67 @@ export const CHANNEL_CONFIG: Record<Channel, ChannelCapability> = {
     supportsInviteToGroup: true,
     supportsCampaigns: true,
     loginMethods: ['credentials'],
+    quickMessageSyncMode: 'local',
+  },
+  facebook_page: {
+    id: 'facebook_page',
+    label: 'Facebook Page',
+    icon: 'facebook_page',
+    color: '#1877F2',
+    available: true,
+    supportsDM: true,
+    supportsGroup: false,            // the inbox of a Page only has customers, one by one
+    supportsText: true,
+    supportsImage: true,
+    supportsVideo: true,
+    supportsFile: true,
+    supportsAudio: true,
+    supportsGif: true,
+    supportsSticker: false,          // received stickers are drawn; sending one is not tried yet
+    supportsPoll: false,
+    supportsReminder: false,
+    supportsReply: true,
+    supportsReaction: true,
+    supportsUnsend: false,           // Facebook gives a Page neither unsend nor edit
+    supportsForward: true,           // no native forward: Deplao re-sends the text / files (forwardSend.ts)
+    supportsPin: true,               // kept in Deplao only
+    supportsEdit: false,
+    supportsBusinessCard: false,
+    supportsBankCard: false,
+    supportsProductCatalog: false,
+    supportsTextStyle: false,
+    supportsAlias: true,
+    supportsMuteSync: false,
+    supportsPinConversation: false,  // kept in Deplao only
+    supportsCreateGroup: false,
+    supportsMutualGroups: false,
+    supportsBlock: false,
+    supportsReport: false,
+    supportsRemoveFriend: false,
+    supportsGroupRename: false,
+    supportsGroupEmoji: false,
+    supportsGroupNickname: false,
+    supportsGroupLink: false,
+    supportsGroupAdmin: false,
+    supportsGroupBoard: false,
+    supportsGroupLock: false,
+    supportsFriendRequest: false,
+    supportsLabel: false,
+    supportsSeenStatus: true,
+    supportsTypingIndicator: false,
+    supportsCRMSearch: false,        // finding a person by phone number is only wired to Zalo
+    supportsCRMHistory: true,
+    supportsCRMPhoneImport: false,
+    supportsCRMGroups: false,
+    supportsChangeGroupAvatar: false,
+    supportsGroupManage: false,
+    supportsPendingApproval: false,
+    supportsLeaveGroup: false,
+    supportsGroupReload: false,
+    supportsQuickMessages: true,
+    supportsInviteToGroup: false,
+    supportsCampaigns: true,         // only to customers who already wrote to the Page: it cannot start a chat
+    loginMethods: ['host_account'],
     quickMessageSyncMode: 'local',
   },
 };
@@ -523,6 +585,7 @@ const CHANNEL_DISPLAY: Record<Channel, () => string> = {
   telegram_bot: () => 'Telegram Bot',
   whatsapp: () => 'WhatsApp',
   instagram: () => 'Instagram',
+  facebook_page: () => 'Facebook Page',
 };
 
 export function getChannelLabel(channel: Channel): string {

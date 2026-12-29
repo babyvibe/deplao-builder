@@ -7,8 +7,8 @@ import { tr } from '../../../../shared/i18n';
 
 export type ChannelFilterValue = 'all' | Channel;
 
-/** Filter order: personal Zalo, Messenger, Telegram, Telegram Bot, WhatsApp, Instagram (only the available ones). */
-const FILTER_ORDER: Channel[] = [CHANNEL.ZALO, CHANNEL.FACEBOOK, CHANNEL.TELEGRAM_USER, CHANNEL.TELEGRAM_BOT, CHANNEL.WHATSAPP, CHANNEL.INSTAGRAM] as Channel[];
+/** Filter order: personal Zalo, Messenger, Facebook Page, Telegram, Telegram Bot, WhatsApp, Instagram (only the available ones). */
+const FILTER_ORDER: Channel[] = [CHANNEL.ZALO, CHANNEL.FACEBOOK, CHANNEL.FACEBOOK_PAGE, CHANNEL.TELEGRAM_USER, CHANNEL.TELEGRAM_BOT, CHANNEL.WHATSAPP, CHANNEL.INSTAGRAM] as Channel[];
 const filterChannels = (): Channel[] => FILTER_ORDER.filter(ch => getAvailableChannels().includes(ch));
 
 /** Channel logo with its name for tooltip and screen readers (the logo alone tells the channels apart). */

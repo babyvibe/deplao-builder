@@ -29,7 +29,7 @@ export function registerErpNoteIpc(): void {
   }));
 
   ipcMain.handle('erp:note:list', withErpAuth('erp.access', async (input: any, ctx) => ({
-    notes: svc().listNotesForEmployee(ctx.employeeId, input ?? {}),
+    notes: await svc().listNotesForEmployee(ctx.employeeId, input ?? {}),
   })));
 
   ipcMain.handle('erp:note:get', withErpAuth('erp.access', async (input: any, ctx) => {

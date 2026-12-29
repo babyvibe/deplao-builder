@@ -11,7 +11,7 @@ import { create } from 'zustand';
 import ipc from '@/lib/ipc';
 import { parseContent } from '@/lib/chat/messages/messageParser';
 import {
-  albumCaption, photoCaption, rtfText, telegramFileCaption, videoCaption, zaloLinkText,
+  albumCaption, fileCaption, photoCaption, rtfText, videoCaption, zaloLinkText,
 } from '@/lib/chat/messages/messageCaption';
 import {
   isBankCardType, isCardType, isEcardType, isFileType, isLocationType, isMediaType, isRtfMsg, isStickerType, isVideoType, isVoiceType,
@@ -77,7 +77,7 @@ function contentObject(content: string): any {
 
 /**
  * The text a message shows that gets translated, by kind (same order as components/chat/window/rows/messageKind): a text
- * message's text; the caption of a photo / video / GIF / Telegram file; what was typed with a Zalo link; a Zalo formatted
+ * message's text; the caption of a photo / video / GIF / Telegram or Page file; what was typed with a Zalo link; a Zalo formatted
  * message. '' for stickers, voice, contact cards, polls, locations, OA cards, a photo without a caption…
  * An album's caption sits on one of its photos: translationSource.
  */
@@ -99,7 +99,7 @@ export function translatableText(msg: { content?: unknown; msg_type?: unknown; c
   if (isVoiceType(type) || isBankCardType(type, content) || isLocationType(type)) return '';
   if (type === FB_TEMPLATE_MSG_TYPE || isZinstantMsgType(type, content)) return '';
   if (isMediaType(type, content, attachments)) return photoCaption(msg);
-  if (isFileType(type, content, attachments)) return telegramFileCaption(msg);
+  if (isFileType(type, content, attachments)) return fileCaption(msg);
   return parseContent(content, type, channel ?? null).trim();
 }
 

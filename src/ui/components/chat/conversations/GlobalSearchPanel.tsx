@@ -8,7 +8,7 @@ import { useAppStore } from '@/store/app/appStore';
 import GroupAvatar from '../../common/avatars/GroupAvatar';
 import AddFriendModal from '../../common/profile/AddFriendModal';
 import { channelSupports } from '@/../configs/channels/channelConfig';
-import { CHANNEL, isFacebook, isInstagram, isTelegram, isWhatsApp } from '@/lib/channels/channelHelper';
+import { CHANNEL, isFacebook, isInstagram, isTelegram, isTelegramUser, isWhatsApp } from '@/lib/channels/channelHelper';
 import { Spinner } from '@/components/common/PageLoading';
 import { ChatIcon, CloseIcon} from '@/components/common/icons';
 import { lookupZaloUserByPhone } from '@/lib/chat/zalo/zaloPhoneLookup';
@@ -18,6 +18,11 @@ import WhatsAppStartChatRow from './WhatsAppStartChatRow';
 import { looksLikeWaPhone } from '../../../../services/whatsapp/contacts/waPhoneInput';
 import { useHiddenLockedPredicate } from '@/hooks/zalo/useZaloHidden';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
+import { AccountAvatar } from '@/components/common/accounts/AccountAvatar';
+import type { AccountInfo } from '@/store/accounts/accountStore';
+import { ConversationAccountMarks } from './ConversationAccountMarks';
+import { ConversationAdMark, ConversationKindIcon } from './ConversationKindMarks';
+import { SearchAccountScope } from './SearchAccountScope';
 import {
   buildSearchIndex, contactSearchFields, filterSearchIndex, foldForSearch, friendSearchFields, matchesSearch,
   MESSAGE_SEARCH_DEBOUNCE_MS, MESSAGE_SEARCH_MIN_LENGTH,
@@ -26,6 +31,7 @@ import { highlightParts, isSearchableResult, resultKind, resultText } from '@/li
 import { splitPreviewEmoji } from '@/lib/chat/messages/previewEmoji';
 import { PreviewKindIcon } from '@/components/chat/messages/PreviewText';
 import { tr, trc, appLocale } from '../../../../shared/i18n';
+import { isCommentChat } from '../../../../shared/chat/commentChat';
 import { trx } from '@/lib/i18n/trx';
 
 // Contact / friend matching (accent-insensitive, d-stroke counts as d, key precomputed): lib/chat/conversations/conversationSearch.
@@ -119,8 +125,10 @@ function formatTime(ts: number): string {
 }
 
 // ─── ContactResultItem ────────────────────────────────────────────────────────
-function ContactResultItem({ contact, query, onClick, groupInfoCache }: {
+function ContactResultItem({ contact, account, query, onClick, groupInfoCache }: {
   contact: any;
+  /** The account of the conversation, given while several accounts are searched: its marks are drawn on the picture. */
+  account?: AccountInfo;
   query: string;
   onClick: () => void;
   groupInfoCache?: { [zaloId: string]: { [groupId: string]: any } };
@@ -132,8 +140,8 @@ function ContactResultItem({ contact, query, onClick, groupInfoCache }: {
   const groupInfo = isGroup && zaloId && groupInfoCache?.[zaloId]?.[contact.contact_id];
 
   return (
-    <button onClick={onClick} className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-muted/60 transition-colors text-left group">
-      <div className="pv-avatar flex-shrink-0">
+    <button onClick={onClick} className="w-full flex items-center gap-4 px-3 py-3 hover:bg-muted/60 transition-colors text-left group">
+      <div className="pv-avatar relative flex-shrink-0">
         {isGroup ? (
           <GroupAvatar
             avatarUrl={contact.avatar_url}
@@ -161,10 +169,16 @@ function ContactResultItem({ contact, query, onClick, groupInfoCache }: {
               }} />
             : <PeerInitials id={contact.contact_id} name={name} className="w-11 h-11 text-sm" />
         )}
+        <ConversationAdMark contact={contact} />
+        {account && <ConversationAccountMarks account={account} channel={contact.channel} />}
       </div>
       <div className="flex-1 min-w-0">
-        <p className="pv-name text-sm text-foreground truncate">{highlightText(name, query)}</p>
+        <div className="flex min-w-0 items-center gap-1">
+          <ConversationKindIcon contact={contact} />
+          <p className="pv-name min-w-0 text-sm text-foreground truncate">{highlightText(name, query)}</p>
+        </div>
         {isGroup && <p className="text-xs text-muted-foreground mt-0.5">{tr('Nhóm')}</p>}
+        {isCommentChat(contact) && <p className="pv-message text-xs text-muted-foreground mt-0.5 truncate">{[tr('Bình luận bài viết'), contact.last_message].filter(Boolean).join(': ')}</p>}
         {contact._isFriendOnly && <p className="text-xs text-green-500 mt-0.5">{tr('Bạn bè')}</p>}
       </div>
       <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground opacity-0 group-hover:opacity-100 flex-shrink-0 transition-opacity"><polyline points="9 18 15 12 9 6"/></svg>
@@ -173,15 +187,17 @@ function ContactResultItem({ contact, query, onClick, groupInfoCache }: {
 }
 
 // ─── MessageResultItem ────────────────────────────────────────────────────────
-function MessageResultItem({ msg, query, contacts, onClick, groupInfoCache }: {
+function MessageResultItem({ msg, contact, account, query, onClick, groupInfoCache }: {
   msg: any;
+  /** The conversation of the message, in the account the message belongs to. */
+  contact?: any;
+  /** Given while several accounts are searched: its marks are drawn on the picture. */
+  account?: AccountInfo;
   query: string;
-  contacts: any[];
   onClick: () => void;
   groupInfoCache?: { [zaloId: string]: { [groupId: string]: any } };
 }) {
   const [avatarFailed, setAvatarFailed] = useState(false);
-  const contact = contacts.find(c => c.contact_id === msg.thread_id);
   const convName = contact?.alias || contact?.display_name || msg.thread_id || tr('Hội thoại');
   // The text the index matched (caption, file name, link title…); rows from an old Boss have only content
   const matched = resultText(msg);
@@ -196,9 +212,9 @@ function MessageResultItem({ msg, query, contacts, onClick, groupInfoCache }: {
   const groupInfo = isGroup && zaloId && groupInfoCache?.[zaloId]?.[msg.thread_id];
 
   return (
-    <button onClick={onClick} className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-muted/60 transition-colors text-left">
-      {isGroup ? (
-        <span className="pv-avatar flex-shrink-0">
+    <button onClick={onClick} className="w-full flex items-center gap-4 px-3 py-3 hover:bg-muted/60 transition-colors text-left">
+      <div className="pv-avatar relative flex-shrink-0">
+        {isGroup ? (
           <GroupAvatar
             avatarUrl={contact?.avatar_url}
             groupInfo={groupInfo}
@@ -206,23 +222,28 @@ function MessageResultItem({ msg, query, contacts, onClick, groupInfoCache }: {
             id={msg.thread_id}
             size="search"
           />
-        </span>
-      ) : (
-        contact?.avatar_url && !avatarFailed
-          ? <img src={toLocalMediaUrl(contact.avatar_url)} alt={convName} className="pv-avatar w-11 h-11 rounded-full object-cover flex-shrink-0" onError={() => {
-              setAvatarFailed(true);
-              const ownerId = msg.owner_zalo_id;
-              if (ownerId) {
-                ipc.fb.refreshContactAvatar({ accountId: ownerId, userId: msg.thread_id })
-                  .then(res => { if (res.success && res.avatarUrl) setAvatarFailed(false); })
-                  .catch(() => {});
-              }
-            }} />
-          : <PeerInitials id={msg.thread_id} name={convName} className="pv-avatar w-11 h-11 text-sm" />
-      )}
+        ) : (
+          contact?.avatar_url && !avatarFailed
+            ? <img src={toLocalMediaUrl(contact.avatar_url)} alt={convName} className="w-11 h-11 rounded-full object-cover" onError={() => {
+                setAvatarFailed(true);
+                const ownerId = msg.owner_zalo_id;
+                if (ownerId) {
+                  ipc.fb.refreshContactAvatar({ accountId: ownerId, userId: msg.thread_id })
+                    .then(res => { if (res.success && res.avatarUrl) setAvatarFailed(false); })
+                    .catch(() => {});
+                }
+              }} />
+            : <PeerInitials id={msg.thread_id} name={convName} className="w-11 h-11 text-sm" />
+        )}
+        {contact && <ConversationAdMark contact={contact} />}
+        {account && <ConversationAccountMarks account={account} channel={contact?.channel || msg.channel} />}
+      </div>
       <div className="flex-1 min-w-0">
         <div className="flex items-center justify-between gap-2">
-          <p className="pv-name text-sm text-foreground font-medium truncate">{convName}</p>
+          <div className="flex min-w-0 items-center gap-1">
+            {contact && <ConversationKindIcon contact={contact} />}
+            <p className="pv-name min-w-0 text-sm text-foreground font-medium truncate">{convName}</p>
+          </div>
           <span className="text-xs text-muted-foreground flex-shrink-0">{formatTime(msg.timestamp)}</span>
         </div>
         <p className="pv-preview text-xs text-muted-foreground truncate mt-0.5">
@@ -313,6 +334,29 @@ function UsernameResultCard({ result, searching, onOpen }: {
   );
 }
 
+// ─── AccountChoices ───────────────────────────────────────────────────────────
+/** Several accounts could look the number / the @username up: which one does. */
+function AccountChoices({ accounts, label, onPick }: { accounts: AccountInfo[]; label: React.ReactNode; onPick: (account: AccountInfo) => void }) {
+  return (
+    <div className="px-3 py-3">
+      <p className="text-xs text-yellow-400 mb-2 flex items-center gap-1">
+        <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        <span>{label}</span>
+      </p>
+      <div className="flex flex-wrap gap-1.5">
+        {accounts.map(account => (
+          <button key={account.zalo_id}
+            onClick={() => onPick(account)}
+            className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-muted hover:bg-accent text-xs text-foreground transition-colors press">
+            <AccountAvatar account={account} size={24} />
+            <span className="truncate max-w-[5.625rem]">{account.full_name || account.phone || account.zalo_id}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // ─── Types & constants ────────────────────────────────────────────────────────
 type SearchTab = 'all' | 'contacts' | 'messages';
 /** Typing @username: wait this long after the last keystroke before asking Telegram (resolveUsername is rate-limited). */
@@ -323,9 +367,14 @@ const PAGE_SIZE = 20;
 /** Messages read from the DB per request ("Tải thêm" asks for the next ones). */
 const MESSAGE_DB_PAGE = 100;
 
-/** Contact search results from the Boss side (employee mode) + that account's keywords. */
-interface ServerContactResults { accountId: string; query: string; items: any[] }
-const NO_SERVER_CONTACTS: ServerContactResults = { accountId: '', query: '', items: [] };
+/** Names of the conversations found by the message search are waited for this long; later ones fill in the rows already shown. */
+const RESULT_NAMES_WAIT_MS = 300;
+
+/** Contacts found in the DB for one account, and the keyword they were found with. */
+interface ServerContactResults { query: string; items: any[] }
+
+/** The same conversation id can be in several accounts (a shared group, a customer of two Telegram accounts). */
+const conversationKey = (accountId: unknown, conversationId: unknown): string => `${accountId || ''}_${conversationId || ''}`;
 
 /** Contacts matching the keyword (alias, name, phone, ID), using the same filter as the in-memory conversation list. */
 /** Whether the contact matches the accent-folded keyword (foldForSearch), using the same rule as the precomputed keys. */
@@ -346,20 +395,36 @@ function LoadFailedRow({ text, onRetry }: { text: string; onRetry: () => void })
 export interface GlobalSearchPanelProps {
   query: string;
   activeAccountId: string | null;
+  /** Accounts searched (visibleAccountIds): the one picked on the left, every merged account, or the open account. */
+  accountIds: string[];
+  /** Loaded conversations; the ones of accounts that are not searched are left out. */
   contacts: any[];
-  allAccounts: any[];
-  mergedInboxMode: boolean;
-  mergedInboxAccounts: string[];
+  allAccounts: AccountInfo[];
+  /** Merged inbox narrowed to one account: the line on top names it, its button searches every merged account. */
+  onSearchAllAccounts?: () => void;
   groupInfoCache?: { [zaloId: string]: { [groupId: string]: any } };
-  onSelectConversation: (contactId: string, threadType: number, overrideZaloId?: string, userInfo?: { display_name: string; avatar_url: string; channel?: string }) => void;
-  onSelectMessage: (msg: any) => void;
+  /**
+   * `accountId`: the account the result belongs to, in the merged inbox often not the one in use. `conversation`: its DB row,
+   * given when the list has not loaded that conversation.
+   */
+  onSelectConversation: (contactId: string, threadType: number, accountId?: string, userInfo?: { display_name: string; avatar_url: string; channel?: string }, conversation?: any) => void;
+  onSelectMessage: (msg: any, conversation?: any) => void;
 }
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 export default function GlobalSearchPanel({
-  query, activeAccountId, contacts, allAccounts, mergedInboxMode, mergedInboxAccounts,
+  query, activeAccountId, accountIds, contacts, allAccounts, onSearchAllAccounts,
   groupInfoCache: groupInfoCacheProp, onSelectConversation, onSelectMessage,
 }: GlobalSearchPanelProps) {
+  // Every source below covers these accounts and runs again when they change (another account picked on the left, filter removed)
+  const scopeKey = accountIds.join(',');
+  const scopeIds = useMemo(() => (scopeKey ? scopeKey.split(',') : []), [scopeKey]);
+  const scopeAccounts = useMemo(
+    () => scopeIds.map(id => allAccounts.find(a => a.zalo_id === id)).filter((a): a is AccountInfo => !!a),
+    [scopeIds, allAccounts],
+  );
+  /** Owner of a row saved without one. */
+  const defaultOwner = (scopeIds.length === 1 ? scopeIds[0] : activeAccountId) || '';
   // The conversation list no longer tracks the group avatar cache → the search panel (only while open) reads it itself
   const storeGroupInfoCache = useAppStore(s => s.groupInfoCache);
   const showNotification = useAppStore(s => s.showNotification);
@@ -368,10 +433,14 @@ export default function GlobalSearchPanel({
   const [rawMsgResults, setMsgResults] = useState<any[]>([]);
   // Conversations hidden behind a Zalo PIN (ZL-03) while the account is locked: do not show them in search results
   const isHiddenLocked = useHiddenLockedPredicate();
-  const msgResults = useMemo(
-    () => rawMsgResults.filter((m: any) => !isHiddenLocked(String(m.owner_zalo_id || activeAccountId || ''), String(m.thread_id || ''))),
-    [rawMsgResults, isHiddenLocked, activeAccountId],
-  );
+  const msgResults = useMemo(() => {
+    // Rows of an account no longer searched leave at once, before the new search answers
+    const scope = new Set(scopeIds);
+    return rawMsgResults.filter((m: any) => {
+      const owner = String(m.owner_zalo_id || defaultOwner);
+      return scope.has(owner) && !isHiddenLocked(owner, String(m.thread_id || ''));
+    });
+  }, [rawMsgResults, isHiddenLocked, defaultOwner, scopeIds]);
   const [searching, setSearching] = useState(false);
   const [contactsPage, setContactsPage] = useState(1);
   const [messagesPage, setMessagesPage] = useState(1);
@@ -386,10 +455,10 @@ export default function GlobalSearchPanel({
   const [usernameSearching, setUsernameSearching] = useState(false);
   const [usernamePendingAccounts, setUsernamePendingAccounts] = useState(false);
 
-  // Contact search in the DB: every conversation of the account, also those the list has not loaded yet (employee: Boss DB). On error →
-  // keep the previous results (filtered by the current keyword), mark the error so "Thử lại" (Retry) is shown.
-  const [serverContacts, setServerContacts] = useState<ServerContactResults>(NO_SERVER_CONTACTS);
-  const [serverSearchFailed, setServerSearchFailed] = useState(false);
+  // Contact search in the DB: every conversation of the accounts, also those the list has not loaded yet (employee: Boss DB). On error →
+  // keep that account's previous results (filtered by the current keyword), mark the error so "Thử lại" (Retry) is shown.
+  const [serverContacts, setServerContacts] = useState<Record<string, ServerContactResults>>({});
+  const [serverFailedIds, setServerFailedIds] = useState<string[]>([]);
   const contactSearchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const serverSearchSeqRef = useRef(0);
 
@@ -401,15 +470,12 @@ export default function GlobalSearchPanel({
   // keep that account's previous list instead of emptying it
   const [friendsByAccount, setFriendsByAccount] = useState<Record<string, any[]>>({});
   const [friendsFailed, setFriendsFailed] = useState<Record<string, boolean>>({});
-  const friendAccountIds = useMemo(
-    () => (mergedInboxMode && mergedInboxAccounts.length > 0 ? mergedInboxAccounts : (activeAccountId ? [activeAccountId] : [])),
-    [mergedInboxMode, mergedInboxAccounts, activeAccountId],
-  );
   const friendsList = useMemo(
-    () => friendAccountIds.flatMap(id => friendsByAccount[id] || []),
-    [friendAccountIds, friendsByAccount],
+    () => scopeIds.flatMap(id => friendsByAccount[id] || []),
+    [scopeIds, friendsByAccount],
   );
-  const friendsLoadFailed = friendAccountIds.some(id => friendsFailed[id]);
+  const friendsLoadFailed = scopeIds.some(id => friendsFailed[id]);
+  const failedServerIds = scopeIds.filter(id => serverFailedIds.includes(id));
 
   // Messages: a search error ≠ "no messages" (keep the previous results for the same keyword, show "Thử lại")
   const [msgSearchFailed, setMsgSearchFailed] = useState(false);
@@ -456,16 +522,14 @@ export default function GlobalSearchPanel({
   }, []);
 
   useEffect(() => {
-    void loadFriends(friendAccountIds);
-  }, [friendAccountIds, loadFriends]);
+    void loadFriends(scopeIds);
+  }, [scopeIds, loadFriends]);
 
-  // Reset pagination + phone when query or tab changes
+  // Reset pagination when the query, the accounts searched or the tab change
   useEffect(() => {
     setContactsPage(1);
     setMessagesPage(1);
-    setPhoneResult(null);
-    setPhonePendingAccounts(false);
-  }, [query]);
+  }, [query, scopeKey]);
 
   useEffect(() => {
     setContactsPage(1);
@@ -474,32 +538,40 @@ export default function GlobalSearchPanel({
 
   // ── Contact search in the DB ─────────────────────────────────────────────────
   // The list loads conversations page by page: the in-memory filter misses the ones not loaded yet (old groups, a big account).
-  const runServerContactSearch = useCallback(async (accountId: string, q: string) => {
+  // Accounts are asked together and shown together: the rows below move once, not once per account.
+  const runServerContactSearch = useCallback(async (ids: string[], q: string) => {
     const seq = ++serverSearchSeqRef.current;
-    const res: any = await DataAccessor.searchConversations(accountId, q).catch(() => null);
-    if (seq !== serverSearchSeqRef.current) return; // keyword / account changed while waiting
-    if (!res || isReadFailure(res)) {
-      if (res) console.warn('[GlobalSearchPanel] Không tìm được liên hệ phía BOSS:', readFailureMessage(res));
-      setServerSearchFailed(true); // keep the old results (contactResults re-filtered by the current keyword)
-      return;
+    const results = await Promise.all(ids.map(async accountId => {
+      const res: any = await DataAccessor.searchConversations(accountId, q).catch(() => null);
+      return { accountId, res, failed: !res || isReadFailure(res) };
+    }));
+    if (seq !== serverSearchSeqRef.current) return; // keyword / accounts changed while waiting
+    const failedOnes = results.filter(r => r.failed);
+    if (failedOnes.length) {
+      console.warn('[GlobalSearchPanel] Không tìm được liên hệ trong CSDL:', failedOnes.map(r => `${r.accountId}: ${readFailureMessage(r.res) || 'lỗi không rõ'}`).join('; '));
     }
-    setServerContacts({ accountId, query: q, items: Array.isArray(res.items) ? res.items : [] });
-    setServerSearchFailed(false);
+    setServerContacts(prev => {
+      const next = { ...prev };
+      for (const { accountId, res, failed } of results) {
+        if (!failed) next[accountId] = { query: q, items: Array.isArray(res.items) ? res.items : [] };
+      }
+      return next;
+    });
+    setServerFailedIds(failedOnes.map(r => r.accountId));
   }, []);
 
   useEffect(() => {
     if (contactSearchTimerRef.current) clearTimeout(contactSearchTimerRef.current);
-    if (!query.trim() || !activeAccountId) {
-      serverSearchSeqRef.current += 1; // drop the running search
-      setServerContacts(NO_SERVER_CONTACTS);
-      setServerSearchFailed(false);
+    serverSearchSeqRef.current += 1; // drop the running search (another keyword / other accounts)
+    if (!query.trim() || scopeIds.length === 0) {
+      setServerContacts({});
+      setServerFailedIds([]);
       return;
     }
-    const accountId = activeAccountId;
     const q = query.trim();
-    contactSearchTimerRef.current = setTimeout(() => { void runServerContactSearch(accountId, q); }, 300);
+    contactSearchTimerRef.current = setTimeout(() => { void runServerContactSearch(scopeIds, q); }, 300);
     return () => { if (contactSearchTimerRef.current) clearTimeout(contactSearchTimerRef.current); };
-  }, [query, activeAccountId, runServerContactSearch]);
+  }, [query, scopeIds, runServerContactSearch]);
 
   // ── Contact filtering with Vietnamese normalization ──────────────────────────
   // Search key (accent-folded, d-stroke counts as d) of each conversation / friend, computed ONCE when the list changes; each keystroke
@@ -507,21 +579,23 @@ export default function GlobalSearchPanel({
   // Keyword filter is deferred (useDeferredValue): the input stays smooth, and the large merged inbox filters when idle.
   const deferredQuery = useDeferredValue(query);
 
-  // Build a set of contact IDs already in conversations for quick lookup
-  const contactIdSet = useMemo(() => {
-    const set = new Set<string>();
+  /** Loaded conversations of the accounts searched, by account + id. */
+  const conversationByKey = useMemo(() => {
+    const scope = new Set(scopeIds);
+    const map = new Map<string, any>();
     for (const c of contacts) {
-      set.add(c.contact_id);
+      const owner = String(c.owner_zalo_id || defaultOwner);
+      if (scope.has(owner)) map.set(conversationKey(owner, c.contact_id), c);
     }
-    return set;
-  }, [contacts]);
+    return map;
+  }, [contacts, scopeIds, defaultOwner]);
 
   // Alias and full name are separate fields: "Em yêu" still matches when the alias is only "Em"
-  const contactIndex = useMemo(() => buildSearchIndex(contacts, contactSearchFields), [contacts]);
+  const contactIndex = useMemo(() => buildSearchIndex([...conversationByKey.values()], contactSearchFields), [conversationByKey]);
   // Friends with no conversation yet (those with one are already in contactIndex)
   const friendIndex = useMemo(
-    () => buildSearchIndex(friendsList.filter(f => !contactIdSet.has(f.userId)), friendSearchFields),
-    [friendsList, contactIdSet],
+    () => buildSearchIndex(friendsList.filter(f => !conversationByKey.has(conversationKey(f._ownerZaloId, f.userId))), friendSearchFields),
+    [friendsList, conversationByKey],
   );
 
   const contactResults = useMemo(() => {
@@ -539,7 +613,7 @@ export default function GlobalSearchPanel({
         avatar_url: f.avatar || '',
         phone: f.phoneNumber || '',
         contact_type: 'user',
-        owner_zalo_id: f._ownerZaloId || activeAccountId || '',
+        owner_zalo_id: f._ownerZaloId || defaultOwner,
         is_friend: 1,
         unread_count: 0,
         _isFriendOnly: true, // flag to indicate this is from friends table, no conversation yet
@@ -548,20 +622,49 @@ export default function GlobalSearchPanel({
     // 3. Merge the DB results (conversations not loaded in the list), one row per account + conversation (merged inbox: the
     // same Telegram group can be in two accounts). Results of the previous keyword (a new search is pending / just failed)
     // keep only the contacts that still match the current keyword.
-    const keyOf = (c: any) => `${c.owner_zalo_id || activeAccountId || ''}_${c.contact_id}`;
+    const keyOf = (c: any) => conversationKey(c.owner_zalo_id || defaultOwner, c.contact_id);
     const seenIds = new Set([...fromContacts.map(keyOf), ...fromFriends.map(keyOf)]);
-    const serverItems = serverContacts.accountId !== (activeAccountId || '')
-      ? []
-      : serverContacts.query === deferredQuery.trim()
-        ? serverContacts.items
-        : serverContacts.items.filter(c => contactMatchesQuery(c, needle));
-    const fromServer = serverItems
-      .filter(c => c.contact_id && !seenIds.has(keyOf(c)))
-      .map(c => ({ ...c, _isServerResult: true }));
+    const typed = deferredQuery.trim();
+    const fromServer = scopeIds
+      .flatMap(accountId => {
+        const found = serverContacts[accountId];
+        if (!found) return [];
+        const items = found.query === typed ? found.items : found.items.filter(c => contactMatchesQuery(c, needle));
+        return items.map(c => ({ ...c, owner_zalo_id: c.owner_zalo_id || accountId, _row: c })); // _row: not loaded in the list
+      })
+      .filter(c => c.contact_id && !seenIds.has(keyOf(c)));
+    // Several accounts: newest first over all of them, like the merged list
+    if (scopeIds.length > 1) fromServer.sort((a, b) => (b.last_message_time || 0) - (a.last_message_time || 0));
 
     return [...fromContacts, ...fromFriends, ...fromServer]
-      .filter((c: any) => !isHiddenLocked(String(c.owner_zalo_id || activeAccountId || ''), String(c.contact_id || '')));
-  }, [contactIndex, friendIndex, deferredQuery, activeAccountId, serverContacts, isHiddenLocked]);
+      .filter((c: any) => !isHiddenLocked(String(c.owner_zalo_id || defaultOwner), String(c.contact_id || '')));
+  }, [contactIndex, friendIndex, deferredQuery, defaultOwner, scopeIds, serverContacts, isHiddenLocked]);
+
+  // ── Conversations of the message results ─────────────────────────────────────
+  // A message found in a conversation the list has not loaded: its name and picture are read by id, from the account of the message
+  const [resultConversations, setResultConversations] = useState<Record<string, any>>({});
+  const resultConversationsRef = useRef(resultConversations);
+  resultConversationsRef.current = resultConversations;
+  const conversationByKeyRef = useRef(conversationByKey);
+  conversationByKeyRef.current = conversationByKey;
+  const loadResultConversations = useCallback(async (messages: any[]) => {
+    const missing = new Map<string, Set<string>>();
+    for (const m of messages) {
+      const owner = String(m.owner_zalo_id || '');
+      const key = conversationKey(owner, m.thread_id);
+      if (!owner || !m.thread_id || conversationByKeyRef.current.has(key) || resultConversationsRef.current[key]) continue;
+      const ids = missing.get(owner) || new Set<string>();
+      missing.set(owner, ids.add(String(m.thread_id)));
+    }
+    if (missing.size === 0) return;
+    const found: Record<string, any> = {};
+    await Promise.all([...missing].map(async ([owner, ids]) => {
+      const res: any = await DataAccessor.getConversationsByIds(owner, [...ids]).catch(() => null);
+      if (!Array.isArray(res?.items)) return; // read error: the row keeps the id as its name
+      for (const c of res.items) found[conversationKey(owner, c.contact_id)] = { ...c, owner_zalo_id: owner };
+    }));
+    if (Object.keys(found).length > 0) setResultConversations(prev => ({ ...prev, ...found }));
+  }, []);
 
   // ── Message search (debounced) ───────────────────────────────────────────────
   // Every account in view (the merged inbox: all of its accounts, like the contacts), newest first, page by page
@@ -570,7 +673,7 @@ export default function GlobalSearchPanel({
     const seq = offset === 0 ? ++msgSearchSeqRef.current : msgSearchSeqRef.current;
     const key = `${accountIds.join(',')}\u0001${q}`;
     if (offset === 0) setSearching(true);
-    else setLoadingMoreMsgs(true);
+    setLoadingMoreMsgs(offset > 0); // a new search drops the page still being loaded
     let res: any = null;
     try {
       res = await DataAccessor.searchMessages({
@@ -593,6 +696,8 @@ export default function GlobalSearchPanel({
     } else {
       const rows: any[] = res?.results || [];
       const shown = rows.filter(isSearchableResult);
+      await Promise.race([loadResultConversations(shown), new Promise(resolve => setTimeout(resolve, RESULT_NAMES_WAIT_MS))]);
+      if (seq !== msgSearchSeqRef.current) return;
       setMsgResults(prev => (offset === 0 ? shown : [...prev, ...shown]));
       setMsgFetched(offset + rows.length);
       setMsgHasMore(!!res?.hasMore);
@@ -602,45 +707,43 @@ export default function GlobalSearchPanel({
     }
     if (offset === 0) setSearching(false);
     else setLoadingMoreMsgs(false);
-  }, []);
+  }, [loadResultConversations]);
 
   // One-letter keyword: only filter contacts, do not search messages (matches almost every message, just costs DB time)
   const msgQueryTooShort = query.trim().length > 0 && query.trim().length < MESSAGE_SEARCH_MIN_LENGTH;
 
   // A phone number also searches the messages (the number written in a chat), next to the Zalo lookup
-  const searchAccountKey = friendAccountIds.join(',');
   useEffect(() => {
     if (timerRef.current) clearTimeout(timerRef.current);
     const q = query.trim();
-    const accountIds = searchAccountKey ? searchAccountKey.split(',') : [];
-    if (!q || accountIds.length === 0 || q.length < MESSAGE_SEARCH_MIN_LENGTH) {
-      msgSearchSeqRef.current += 1; // drop the running search
+    msgSearchSeqRef.current += 1; // drop the running search (another keyword / other accounts)
+    if (!q || scopeIds.length === 0 || q.length < MESSAGE_SEARCH_MIN_LENGTH) {
       msgResultsKeyRef.current = '';
       setMsgResults([]); setMsgFetched(0); setMsgHasMore(false); setLoadingMoreMsgs(false);
       setSearching(false); setMsgSearchFailed(false); return;
     }
     setSearching(true);
     setMessagesPage(1);
-    timerRef.current = setTimeout(() => { void runMessageSearch(accountIds, q); }, MESSAGE_SEARCH_DEBOUNCE_MS);
+    timerRef.current = setTimeout(() => { void runMessageSearch(scopeIds, q); }, MESSAGE_SEARCH_DEBOUNCE_MS);
     return () => { if (timerRef.current) clearTimeout(timerRef.current); };
-  }, [query, searchAccountKey, runMessageSearch]);
+  }, [query, scopeIds, runMessageSearch]);
 
   /** "Tải thêm" past the rows already read: the next DB page. */
   const loadMoreMessages = () => {
     const q = query.trim();
-    if (!q || !msgHasMore || loadingMoreMsgs || friendAccountIds.length === 0) return;
-    void runMessageSearch(friendAccountIds, q, msgFetched);
+    if (!q || !msgHasMore || loadingMoreMsgs || scopeIds.length === 0) return;
+    void runMessageSearch(scopeIds, q, msgFetched);
   };
 
-  /** Retry the sources that failed (friends, Boss-side contact search, message search): the "Thử lại" (Retry) button, reconnect. */
+  /** Retry the sources that failed (friends, contact search in the DB, message search): the "Thử lại" (Retry) button, reconnect. */
   const retryFailedSources = (opts: { allFriends?: boolean } = {}) => {
     const tasks: Promise<unknown>[] = [];
-    const friendIds = opts.allFriends ? friendAccountIds : friendAccountIds.filter(id => friendsFailed[id]);
+    const friendIds = opts.allFriends ? scopeIds : scopeIds.filter(id => friendsFailed[id]);
     if (friendIds.length) tasks.push(loadFriends(friendIds));
     const q = query.trim();
-    if (q && activeAccountId) {
-      if (serverSearchFailed) tasks.push(runServerContactSearch(activeAccountId, q));
-      if (msgSearchFailed) tasks.push(runMessageSearch(friendAccountIds, q));
+    if (q && scopeIds.length > 0) {
+      if (failedServerIds.length > 0) tasks.push(runServerContactSearch(failedServerIds, q));
+      if (msgSearchFailed) tasks.push(runMessageSearch(scopeIds, q));
     }
     return Promise.allSettled(tasks);
   };
@@ -649,32 +752,36 @@ export default function GlobalSearchPanel({
   useEmployeeResync(() => retryFailedSources({ allFriends: true }));
 
   // ── Phone number search ──────────────────────────────────────────────────────
-  const doPhoneSearch = async (acc: any, phone: string) => {
-    if (!channelSupports(acc.channel || CHANNEL.ZALO, 'supportsFriendRequest')) {
-      setPhoneResult({ _notFound: true }); setPhoneSearching(false); return;
-    }
+  /** Accounts searched that can look a phone number up. */
+  const phoneAccounts = scopeAccounts.filter(a => channelSupports(a.channel || CHANNEL.ZALO, 'supportsFriendRequest'));
+  const phoneSeqRef = useRef(0);
+  const doPhoneSearch = async (acc: AccountInfo, phone: string) => {
+    const seq = ++phoneSeqRef.current;
     setPhoneSearching(true); setPhoneResult(null); setPhonePendingAccounts(false);
     try {
       // Shares the search with the conversation list search box (same number): does not call Zalo findUser twice
-      setPhoneResult(await lookupZaloUserByPhone(acc, phone));
-    } catch {} finally { setPhoneSearching(false); }
+      const found = await lookupZaloUserByPhone(acc, phone);
+      if (seq === phoneSeqRef.current) setPhoneResult(found);
+    } catch {} finally { if (seq === phoneSeqRef.current) setPhoneSearching(false); }
   };
 
   useEffect(() => {
-    if (!isPhoneNumber(query) || !query.trim()) return;
-    if (mergedInboxMode && mergedInboxAccounts.length > 1) {
-      setPhonePendingAccounts(true); setPhoneResult(null); return;
-    }
-    const accId = mergedInboxMode ? (mergedInboxAccounts[0] ?? activeAccountId) : activeAccountId;
-    const acc = allAccounts.find(a => a.zalo_id === accId);
-    if (acc) doPhoneSearch(acc, query);
+    // A lookup still running is for another number / another account
+    phoneSeqRef.current += 1;
+    setPhoneSearching(false); setPhoneResult(null); setPhonePendingAccounts(false);
+    if (!isPhoneNumber(query) || scopeAccounts.length === 0) return;
+    if (phoneAccounts.length > 1) setPhonePendingAccounts(true);
+    else if (phoneAccounts.length === 1) void doPhoneSearch(phoneAccounts[0], query);
+    else setPhoneResult({ _notFound: true });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, activeAccountId]);
+  }, [query, scopeKey]);
 
   // ── Telegram username search ─────────────────────────────────────────────────
   // Each search carries a sequence number: results of an older keyword arriving late do not overwrite the new ones (this used to show the wrong person).
   const usernameSeqRef = useRef(0);
-  const doUsernameSearch = async (acc: any, rawQuery: string) => {
+  /** Accounts searched that can look a @username up. */
+  const usernameAccounts = scopeAccounts.filter(a => isTelegramUser(a.channel));
+  const doUsernameSearch = async (acc: AccountInfo, rawQuery: string) => {
     const username = rawQuery.trim().replace(/^@/, '');
     if (!username) return;
     const seq = ++usernameSeqRef.current;
@@ -715,41 +822,39 @@ export default function GlobalSearchPanel({
   };
 
   useEffect(() => {
-    if (!isTelegramUsername(query) || !query.trim()) {
-      usernameSeqRef.current += 1; // drop the running search
-      setUsernameResult(null);
-      setUsernameSearching(false);
-      setUsernamePendingAccounts(false);
-      return;
-    }
-    // Only search Telegram accounts
-    const telegramAccounts = (mergedInboxMode ? mergedInboxAccounts : [activeAccountId])
-      .map(id => allAccounts.find(a => a.zalo_id === id))
-      .filter(a => a && isTelegram(a.channel));
-    if (telegramAccounts.length === 0) {
+    usernameSeqRef.current += 1; // drop the running search
+    setUsernameResult(null);
+    setUsernameSearching(false);
+    setUsernamePendingAccounts(false);
+    if (!isTelegramUsername(query)) return;
+    if (usernameAccounts.length === 0) {
       setUsernameResult({ _notFound: true, _query: query.replace(/^@/, '') });
       return;
     }
-    if (telegramAccounts.length > 1) {
+    if (usernameAccounts.length > 1) {
       setUsernamePendingAccounts(true);
-      setUsernameResult(null);
       return;
     }
     // Debounce typing: before, every key after "@abcde" triggered another resolveUsername + getUserProfile call to Telegram
     // (Telegram rate-limits resolveUsername very strictly, so FLOOD_WAIT is easy to hit).
-    usernameSeqRef.current += 1;
     setUsernameSearching(true);
-    setUsernameResult(null);
-    const acc = telegramAccounts[0];
+    const acc = usernameAccounts[0];
     const timer = setTimeout(() => { void doUsernameSearch(acc, query); }, TELEGRAM_USERNAME_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, activeAccountId]);
+  }, [query, scopeKey]);
 
   // ── Derived display data ─────────────────────────────────────────────────────
-  // The one account being searched (open account, or the only account of the merged inbox): channel rows depend on its channel
-  const searchedAccountId = mergedInboxMode ? (mergedInboxAccounts.length === 1 ? mergedInboxAccounts[0] : '') : activeAccountId;
-  const searchedAccount = searchedAccountId ? allAccounts.find(a => a.zalo_id === searchedAccountId) : null;
+  // The one account being searched (none while there are several): channel rows depend on its channel
+  const searchedAccount = scopeIds.length === 1 ? scopeAccounts[0] : undefined;
+  /** Rows carry the marks of their account only while several accounts are searched. */
+  const rowAccount = (row: any): AccountInfo | undefined => (scopeIds.length > 1
+    ? scopeAccounts.find(a => a.zalo_id === String(row.owner_zalo_id || defaultOwner))
+    : undefined);
+  const conversationOf = (msg: any) => {
+    const key = conversationKey(msg.owner_zalo_id || defaultOwner, msg.thread_id);
+    return conversationByKey.get(key) || resultConversations[key];
+  };
   const waSearchAccountId = searchedAccount && isWhatsApp(searchedAccount.channel) ? String(searchedAccount.zalo_id) : '';
   const igSearchAccountId = searchedAccount && isInstagram(searchedAccount.channel) ? String(searchedAccount.zalo_id) : '';
   // Zalo phone lookup does not apply to a WhatsApp account: its own "Nhắn tin tới" row handles numbers
@@ -762,18 +867,14 @@ export default function GlobalSearchPanel({
     ? <p className="px-3 pb-1.5 text-11 text-muted-foreground">{tr('Đang lập chỉ mục tin nhắn cũ ({{percent}}%): tin cũ có thể chưa hiện đủ', { percent: indexingPercent })}</p>
     : null;
   // A search source that just failed to read (employee mode: Boss connection lost) → "Không tải được - Thử lại" (Failed to load, retry) instead of "Không tìm thấy"
-  const contactSourcesFailed = friendsLoadFailed || serverSearchFailed;
+  const contactSourcesFailed = friendsLoadFailed || failedServerIds.length > 0;
   const anySearchFailed = contactSourcesFailed || msgSearchFailed;
   const failedSearchText = msgSearchFailed && contactSourcesFailed
     ? tr('Không tải được kết quả tìm kiếm')
     : msgSearchFailed ? tr('Không tải được kết quả tin nhắn') : tr('Không tải được đầy đủ danh bạ');
   const retrySearch = () => { void retryFailedSources(); };
   // Facebook account being searched (one account): Messenger's people search is shown under the contacts
-  const fbSearchAccountId = (() => {
-    const id = mergedInboxMode ? (mergedInboxAccounts.length === 1 ? mergedInboxAccounts[0] : '') : activeAccountId;
-    const acc = id ? allAccounts.find(a => a.zalo_id === id) : null;
-    return acc && isFacebook(acc.channel) ? String(acc.zalo_id) : '';
-  })();
+  const fbSearchAccountId = searchedAccount && isFacebook(searchedAccount.channel) ? String(searchedAccount.zalo_id) : '';
   const isEmpty = !searching && !isPhone && !isUsername && !phoneSearching && !usernameSearching && query.trim()
     && contactResults.length === 0 && msgResults.length === 0 && !anySearchFailed && !fbSearchAccountId && !igSearchAccountId
     && !(waSearchAccountId && looksLikeWaPhone(query));
@@ -812,21 +913,23 @@ export default function GlobalSearchPanel({
   /** Open the conversation from a contact search result (including friends with no conversation yet). */
   const handleOpenContact = (c: any) => {
     const threadType = c.contact_type === 'group' ? 1 : 0;
-    if (c._isFriendOnly) {
-      // Friend without conversation → pass userInfo to create contact in store
-      const overrideZaloId = (mergedInboxMode && c.owner_zalo_id !== activeAccountId) ? c.owner_zalo_id : undefined;
-      const userInfo = {
-        display_name: c.display_name || c.contact_id,
-        avatar_url: c.avatar_url || '',
-      };
-      onSelectConversation(c.contact_id, threadType, overrideZaloId, userInfo);
-    } else {
-      onSelectConversation(c.contact_id, threadType);
-    }
+    const accountId = String(c.owner_zalo_id || defaultOwner) || undefined;
+    // Friend without conversation → pass userInfo to create contact in store
+    const userInfo = c._isFriendOnly
+      ? { display_name: c.display_name || c.contact_id, avatar_url: c.avatar_url || '' }
+      : undefined;
+    onSelectConversation(c.contact_id, threadType, accountId, userInfo, c._row);
+  };
+
+  const handleOpenMessage = (msg: any) => {
+    const key = conversationKey(msg.owner_zalo_id || defaultOwner, msg.thread_id);
+    onSelectMessage(msg, conversationByKey.has(key) ? undefined : resultConversations[key]);
   };
 
   return (
     <div className="flex flex-col h-full bg-background text-foreground">
+      {onSearchAllAccounts && searchedAccount && <SearchAccountScope account={searchedAccount} onSearchAll={onSearchAllAccounts} />}
+
       {/* Tab bar */}
       <div className="flex border-b border-border flex-shrink-0 bg-card/80">
         {TABS.map(t => (
@@ -854,30 +957,10 @@ export default function GlobalSearchPanel({
           </div>
         )}
 
-        {/* ── Phone number: account picker (merged mode) ── */}
+        {/* ── Phone number: several accounts can look it up → pick one ── */}
         {isPhone && !phoneSearching && phonePendingAccounts && !phoneResult && (
-          <div className="px-3 py-3">
-            <p className="text-xs text-yellow-400 mb-2 flex items-center gap-1">
-              <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-              {trx('Chọn trang để tìm <0>{{query}}</0>:', { 0: <span className="text-foreground font-medium" />, query })}
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {mergedInboxAccounts.map(zaloId => {
-                const acc = allAccounts.find(a => a.zalo_id === zaloId);
-                if (!acc) return null;
-                return (
-                  <button key={zaloId}
-                    onClick={() => doPhoneSearch(acc, query)}
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-muted hover:bg-accent text-xs text-foreground transition-colors press">
-                    {acc.avatar_url
-                      ? <img src={acc.avatar_url} alt="" className="w-5 h-5 rounded-full object-cover flex-shrink-0" />
-                      : <div className="w-5 h-5 rounded-full bg-blue-600 flex items-center justify-center text-white text-9 font-bold flex-shrink-0">{(acc.full_name || zaloId).charAt(0).toUpperCase()}</div>}
-                    <span className="truncate max-w-[5.625rem]">{acc.full_name || acc.phone || zaloId}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          <AccountChoices accounts={phoneAccounts} onPick={acc => { void doPhoneSearch(acc, query); }}
+            label={trx('Chọn trang để tìm <0>{{query}}</0>:', { 0: <span className="text-foreground font-medium" />, query })} />
         )}
 
         {/* ── Phone result card ── */}
@@ -898,30 +981,10 @@ export default function GlobalSearchPanel({
           />
         )}
 
-        {/* ── Telegram username: account picker (merged mode) ── */}
+        {/* ── Telegram username: several accounts can look it up → pick one ── */}
         {isUsername && !usernameSearching && usernamePendingAccounts && !usernameResult && (
-          <div className="px-3 py-3">
-            <p className="text-xs text-yellow-400 mb-2 flex items-center gap-1">
-              <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-              {trx('Chọn tài khoản Telegram để tìm <0>{{query}}</0>:', { 0: <span className="text-foreground font-medium" />, query })}
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {mergedInboxAccounts
-                .map(id => allAccounts.find(a => a.zalo_id === id))
-                .filter(a => a && isTelegram(a.channel))
-                .map(acc => acc!)  // TypeScript narrowing
-                .map(acc => (
-                  <button key={acc.zalo_id}
-                    onClick={() => doUsernameSearch(acc, query)}
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-muted hover:bg-accent text-xs text-foreground transition-colors press">
-                    {acc.avatar_url
-                      ? <img src={acc.avatar_url} alt="" className="w-5 h-5 rounded-full object-cover flex-shrink-0" />
-                      : <div className="w-5 h-5 rounded-full bg-cyan-600 flex items-center justify-center text-white text-9 font-bold flex-shrink-0">{(acc.full_name || acc.zalo_id).charAt(0).toUpperCase()}</div>}
-                    <span className="truncate max-w-[5.625rem]">{acc.full_name || acc.zalo_id}</span>
-                  </button>
-                ))}
-            </div>
-          </div>
+          <AccountChoices accounts={usernameAccounts} onPick={acc => { void doUsernameSearch(acc, query); }}
+            label={trx('Chọn tài khoản Telegram để tìm <0>{{query}}</0>:', { 0: <span className="text-foreground font-medium" />, query })} />
         )}
 
         {/* ── Username result card ── */}
@@ -944,7 +1007,7 @@ export default function GlobalSearchPanel({
                   <span className="text-xs text-foreground/80 font-semibold">{trx('Liên hệ ({{count}})', { count: contactResults.length })}</span>
                 </div>
                 {contactsForAll.map(c => (
-                  <ContactResultItem key={c.contact_id + (c.owner_zalo_id || '')} contact={c} query={query} groupInfoCache={groupInfoCache}
+                  <ContactResultItem key={c.contact_id + (c.owner_zalo_id || '')} contact={c} account={rowAccount(c)} query={query} groupInfoCache={groupInfoCache}
                     onClick={() => handleOpenContact(c)} />
                 ))}
                 {contactResults.length > ALL_CONTACT_LIMIT && (
@@ -962,21 +1025,21 @@ export default function GlobalSearchPanel({
               <FacebookPeopleResults
                 accountId={fbSearchAccountId}
                 query={query}
-                onOpen={(threadId, threadType, info) => onSelectConversation(threadId, threadType, fbSearchAccountId !== activeAccountId ? fbSearchAccountId : undefined, info)}
+                onOpen={(threadId, threadType, info) => onSelectConversation(threadId, threadType, fbSearchAccountId, info)}
               />
             )}
             {waSearchAccountId && !isUsername && (
               <WhatsAppStartChatRow
                 accountId={waSearchAccountId}
                 query={query}
-                onOpen={(threadId, threadType, info) => onSelectConversation(threadId, threadType, waSearchAccountId !== activeAccountId ? waSearchAccountId : undefined, info)}
+                onOpen={(threadId, threadType, info) => onSelectConversation(threadId, threadType, waSearchAccountId, info)}
               />
             )}
             {igSearchAccountId && (
               <InstagramPeopleResults
                 accountId={igSearchAccountId}
                 query={query}
-                onOpen={(threadId, threadType, info) => onSelectConversation(threadId, threadType, igSearchAccountId !== activeAccountId ? igSearchAccountId : undefined, info)}
+                onOpen={(threadId, threadType, info) => onSelectConversation(threadId, threadType, igSearchAccountId, info)}
               />
             )}
             {/* Messages section */}
@@ -989,8 +1052,8 @@ export default function GlobalSearchPanel({
                 </div>
                 {indexingNote}
                 {msgsForAll.map((msg, i) => (
-                  <MessageResultItem key={msg.msg_id + i} msg={msg} query={query} contacts={contacts} groupInfoCache={groupInfoCache}
-                    onClick={() => onSelectMessage(msg)} />
+                  <MessageResultItem key={msg.msg_id + i} msg={msg} contact={conversationOf(msg)} account={rowAccount(msg)} query={query} groupInfoCache={groupInfoCache}
+                    onClick={() => handleOpenMessage(msg)} />
                 ))}
                 {(msgResults.length > ALL_MESSAGE_LIMIT || msgHasMore) && (
                   <button
@@ -1016,7 +1079,7 @@ export default function GlobalSearchPanel({
               </div>
             )}
             {contactsForTab.map(c => (
-              <ContactResultItem key={c.contact_id + (c.owner_zalo_id || '')} contact={c} query={query} groupInfoCache={groupInfoCache}
+              <ContactResultItem key={c.contact_id + (c.owner_zalo_id || '')} contact={c} account={rowAccount(c)} query={query} groupInfoCache={groupInfoCache}
                 onClick={() => handleOpenContact(c)} />
             ))}
             {contactResults.length > contactsPage * PAGE_SIZE && (
@@ -1046,8 +1109,8 @@ export default function GlobalSearchPanel({
             )}
             {!searching && msgResults.length > 0 && indexingNote}
             {msgsForTab.map((msg, i) => (
-              <MessageResultItem key={msg.msg_id + i} msg={msg} query={query} contacts={contacts} groupInfoCache={groupInfoCache}
-                onClick={() => onSelectMessage(msg)} />
+              <MessageResultItem key={msg.msg_id + i} msg={msg} contact={conversationOf(msg)} account={rowAccount(msg)} query={query} groupInfoCache={groupInfoCache}
+                onClick={() => handleOpenMessage(msg)} />
             ))}
             {(msgResults.length > messagesPage * PAGE_SIZE || msgHasMore) && (
               <button

@@ -12,6 +12,7 @@ import { labelExtraRoutes } from './labelsExtra';
 import { groupRoutes } from './groups';
 import { groupExtraRoutes } from './groupsExtra';
 import { zaloFeatureRoutes } from './zaloFeatures';
+import { facebookPageRoutes } from './facebookPage';
 import { crmRoutes } from './crm';
 import { workflowRoutes } from './workflows';
 import { integrationRoutes } from './integrations';
@@ -40,6 +41,7 @@ export function buildRoutes(deps: RouteDeps): RouteDef[] {
         groupRoutes(),
         groupExtraRoutes({ uploads: deps.uploads }),
         zaloFeatureRoutes({ uploads: deps.uploads }),
+        facebookPageRoutes({ uploads: deps.uploads }),
         crmRoutes(),
         workflowRoutes(),
         integrationRoutes(),

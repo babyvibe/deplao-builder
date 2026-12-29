@@ -3,7 +3,8 @@
  * The conversation's marks (contacts.peer_delivered_ts / peer_read_ts / peer_read_max_id + event:receipt, main
  * services/receipts/peerReceipts.ts): a message at or before the mark = delivered / read; Telegram compares by message id.
  *
- * Supported channels: personal Telegram (sent / read: Telegram has no "delivered"), Zalo, Facebook and WhatsApp (all 3 states).
+ * Supported channels: personal Telegram (sent / read: Telegram has no "delivered"), Zalo, Facebook, Facebook Pages and WhatsApp
+ * (all 3 states).
  * Channels without these (Telegram Bot...) → no tick is shown.
  */
 
@@ -29,7 +30,7 @@ export function receiptSupport(channel: string | null | undefined): ReceiptSuppo
   if (ch === 'telegram_user') return { delivered: false, readById: true };
   // Instagram only reports "seen" (peer_read_ts, compared by time): sent until then
   if (ch === 'instagram') return { delivered: false, readById: false };
-  if (ch === 'zalo' || ch === 'facebook' || ch === 'whatsapp') return { delivered: true, readById: false };
+  if (ch === 'zalo' || ch === 'facebook' || ch === 'facebook_page' || ch === 'whatsapp') return { delivered: true, readById: false };
   return null;
 }
 

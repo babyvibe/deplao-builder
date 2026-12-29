@@ -1,0 +1,12 @@
+Deplao, the copyright holder, grants the following special exception for the
+files in this folder (src/services/facebookPage), as an additional permission
+under section 7 of the GNU AGPL version 3:
+
+* to everyone the right to combine them with the rest of the Deplao app
+  (https://github.com/babyvibe/deplao-builder), changed or unchanged, and to use
+  and distribute the collective work without applying the license to the whole.
+  The other parts of the app keep their own licenses.
+
+The exception is only valid under the condition that any modifications to the
+files in this folder remain publicly available under the terms of the GNU AGPL
+version 3 or later.

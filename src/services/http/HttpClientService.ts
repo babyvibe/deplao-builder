@@ -668,7 +668,7 @@ class HttpClientService {
                     if (data.action === 'upsert' && data.label) {
                         db.upsertLocalLabel(data.label);
                     } else if (data.action === 'delete' && data.labelId != null) {
-                        db.deleteLocalLabel(data.labelId);
+                        void db.deleteLocalLabel(data.labelId);
                     } else if (data.action === 'active' && data.labelId != null) {
                         db.setLocalLabelActive(data.labelId, data.isActive);
                     } else if (data.action === 'reorder' && data.labelId != null) {

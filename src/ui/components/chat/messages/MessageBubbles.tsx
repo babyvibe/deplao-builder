@@ -18,7 +18,7 @@ import DataAccessor from '@/lib/data/DataAccessor';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import { useFacebookSticker } from '@/lib/media/facebookSticker';
 import { isMetaStickerChannel, useMetaSticker } from '@/lib/media/metaSticker';
-import { ensureMediaLocal } from '@/lib/media/employeeMediaSync';
+import { ensureMediaLocal, fileOnThisMachine } from '@/lib/media/employeeMediaSync';
 import { formatPhone } from '@/lib/contacts/phoneUtils';
 import PhoneDisplay from '../../common/inputs/PhoneDisplay';
 import { ZALO_CODE_TO_EMOJI, convertZaloEmojis } from '@/lib/chat/messages/emojiUtils';
@@ -40,10 +40,13 @@ import { ZaloReminderCard } from '../zalo/messages/ZaloReminderCard';
 import { parseZaloReminderCard } from '../../../../shared/zalo/zaloReminderCard';
 import { isZinstantMsgType } from '../../../../shared/zalo/zaloZinstant';
 import { toZaloJpgUrl } from '../../../../utils/zalo/zaloImageUrl';
-import { isFacebook, isInstagram, isNonZalo, isTelegram, isTelegramUser, isWhatsApp } from '@/lib/channels/channelHelper';
+import { isFacebook, isFacebookPage, isInstagram, isNonZalo, isTelegram, isTelegramUser, isWhatsApp } from '@/lib/channels/channelHelper';
+import { downloadFbpFile, fbpAlbum, fbpFiles } from '@/lib/facebookPage/fbpFiles';
+import { FbpAlbumBubble, FbpInlineVideo } from '../facebookPage/FbpMedia';
 import { rem } from '@/lib/app/uiScale';
 import { FilmIcon, LandmarkIcon, StickerIcon, VideoIcon } from '@/components/common/icons';
 import { tr, appLocale } from '../../../../shared/i18n';
+import { isFbpCommentThread } from '../../../../shared/facebookPage/ids';
 import { trx } from '@/lib/i18n/trx';
 
 // ── RTF style constants ───────────────────────────────────────────────────────
@@ -174,7 +177,7 @@ function StickerBubble({ msg }: { msg: any }) {
   const [unsupported, setUnsupported] = React.useState(false);
   // Facebook: the saved copy, else the Messenger link while the main process downloads the file (history pages are saved without it)
   const facebookSticker = useFacebookSticker(msg, isFacebook(msg.channel));
-  // WhatsApp / Instagram: the saved copy, else one download through the channel
+  // WhatsApp / Instagram / Facebook Page: the saved copy, else one download through the channel
   const metaSticker = useMetaSticker(msg, isMetaStickerChannel(msg.channel));
 
   React.useEffect(() => {
@@ -182,8 +185,8 @@ function StickerBubble({ msg }: { msg: any }) {
 
     // ── Facebook sticker: useFacebookSticker ─────────────────────────────
     if (isFacebook(msg.channel)) return;
-    // WhatsApp / Instagram stickers are not Zalo catalog stickers: never query the Zalo sticker API for them
-    if (isWhatsApp(msg.channel) || isInstagram(msg.channel)) return;
+    // WhatsApp / Instagram / Facebook Page stickers are not Zalo catalog stickers: never query the Zalo sticker API for them
+    if (isMetaStickerChannel(msg.channel)) return;
 
     // ── Telegram sticker: from local_paths (already downloaded) ───────────────
     if (isTelegram(msg.channel)) {
@@ -558,7 +561,7 @@ function MediaBubble({ msg, isSelf, onView }: { msg: any; isSelf: boolean; onVie
   const caption = photoCaption(msg);
   try {
     // Telegram content is the caption, never Zalo's media JSON
-    const parsed = (isTelegram(msg.channel) || isWhatsApp(msg.channel) || isInstagram(msg.channel)) ? null : JSON.parse(msg.content || '{}');
+    const parsed = (isTelegram(msg.channel) || isWhatsApp(msg.channel) || isInstagram(msg.channel) || isFacebookPage(msg.channel)) ? null : JSON.parse(msg.content || '{}');
     if (parsed && typeof parsed === 'object') {
       let paramsObj: any = parsed.params;
       if (typeof paramsObj === 'string') { try { paramsObj = JSON.parse(paramsObj); } catch { paramsObj = null; } }
@@ -835,6 +838,7 @@ function FacebookVideoBubble({ msg }: { msg: any }) {
 // ── VideoBubble (router) ─────────────────────────────────────────────────────
 // Routes to correct implementation based on channel
 function VideoBubble({ msg }: { msg: any }) {
+  if (isFacebookPage(msg.channel)) return <FbpInlineVideo msg={msg} />;
   // Facebook / WhatsApp / Instagram keep video info in attachments + local_paths; only Zalo parses its content JSON
   if (usesBridgeAttachments(msg.channel)) return <FacebookVideoBubble msg={msg} />;
   return <ZaloVideoBubble msg={msg} />;
@@ -864,6 +868,13 @@ function VoiceBubble({ msg, isSelf }: { msg: any; isSelf: boolean }) {
       const rawDur = Number(params.duration || params.dur || 0);
       _paramsDur = rawDur > 300 ? rawDur / 1000 : rawDur;
     } catch {}
+
+    // Facebook Page: the link and the length are in the attachment
+    const pageFile = fbpFiles(msg)[0];
+    if (pageFile) {
+      _voiceUrl = pageFile.url;
+      _paramsDur = pageFile.durationSec;
+    }
 
     let _localPath = '';
     try {
@@ -1121,7 +1132,10 @@ function FileBubble({ msg, isSelf }: { msg: any; isSelf: boolean }) {
           return;
         }
       }
-      if (localFilePath) await ipc.file?.openPath(localFilePath);
+      const pageFile = localFilePath ? undefined : fbpFiles(msg)[0];
+      const saved = pageFile ? await downloadFbpFile(msg, pageFile.index) : null;
+      const path = saved && 'path' in saved ? await fileOnThisMachine(saved.path, 'file') : localFilePath;
+      if (path) await ipc.file?.openPath(path);
       else if (fileHref) ipc.shell?.openExternal(fileHref);
     } catch {} finally { setOpening(false); }
   };
@@ -1811,7 +1825,6 @@ export function MessageBubble({ msg, isSelf, senderName, onManage, onView, onOpe
 
   const mt = msg.msg_type || '';
   const mc = msg.content || '';
-  console.log(`[MESSAGE_RENDER] msg_id=${msg.msg_id} msg_type=${mt} channel=${msg.channel} isSelf=${isSelf} sender_id=${msg.sender_id} content="${(mc||'').slice(0,30)}" local_paths=${typeof msg.local_paths === 'string' ? msg.local_paths.slice(0,80) : typeof msg.local_paths}`); // DEBUG FULL MSG
   const cls = isSelf
     ? 'bg-bubble-out text-foreground border border-bubble-out-border'
     : 'bg-bubble-in text-foreground border border-bubble-in-border';
@@ -1902,7 +1915,7 @@ export function MessageBubble({ msg, isSelf, senderName, onManage, onView, onOpe
   if (mt === 'gif') {
     return (
       <div className={`flex ${isSelf ? 'justify-end' : 'justify-start'} mb-0.5`}>
-        <GifBubble msg={msg} onView={onView} />
+        {isFacebookPage(msg.channel) ? <VideoBubble msg={msg} /> : <GifBubble msg={msg} onView={onView} />}
       </div>
     );
   }
@@ -1977,6 +1990,17 @@ export function MessageBubble({ msg, isSelf, senderName, onManage, onView, onOpe
 
   // ── Image / Media ──
   if (isMediaType(mt, mc, msg.attachments)) {
+    const album = fbpAlbum(msg);
+    if (album.length > 0) {
+      const albumText = photoCaption(msg);
+      return (
+        <div className={`flex ${isSelf ? 'justify-end' : 'justify-start'} mb-0.5`}>
+          <FbpAlbumBubble msg={msg} files={album} isSent={isSelf} caption={albumText && linkifyText(albumText)}
+            onOpenImages={(images, index) => onView?.(images[index].displaySrc || images[index].src)}
+            onPlayVideo={(video) => void fileOnThisMachine(fbpFiles(video)[0].localPath, 'video').then((path) => path && ipc.file?.openPath(path))} />
+        </div>
+      );
+    }
     return (
       <div className={`flex ${isSelf ? 'justify-end' : 'justify-start'} mb-0.5`}>
         <MediaBubble msg={msg} isSelf={isSelf} onView={onView} />
@@ -2103,7 +2127,10 @@ export function RecalledBubble({
           <polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 00-4-4H4"/>
         </svg>
         <span>
-          {isSelf
+          {isFbpCommentThread(msg.thread_id)
+            // A comment may have been deleted by its author, by the Page or by Facebook: nobody tells which
+            ? tr('Bình luận đã bị xoá')
+            : isSelf
             ? tr('Bạn đã thu hồi tin nhắn')
             : trx('{{v1}} đã thu hồi tin nhắn', { v1: <span className="pv-name">{displayName && displayName !== msg.sender_id ? displayName : tr('Người dùng')}</span> })}
         </span>

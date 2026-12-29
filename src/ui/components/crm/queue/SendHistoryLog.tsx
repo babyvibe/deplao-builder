@@ -341,6 +341,9 @@ export default function SendHistoryLog(_props: SendHistoryLogProps) {
                       {log.channel === 'facebook' && (
                         <span className="text-9 text-blue-400 flex-shrink-0 bg-blue-400/10 px-1 rounded">Messenger</span>
                       )}
+                      {log.channel === 'facebook_page' && (
+                        <span className="text-9 text-blue-400 flex-shrink-0 bg-blue-400/10 px-1 rounded">Facebook Page</span>
+                      )}
                       {log.channel === 'whatsapp' && (
                         <span className="text-9 text-green-400 flex-shrink-0 bg-green-400/10 px-1 rounded">WhatsApp</span>
                       )}

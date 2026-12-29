@@ -9,7 +9,9 @@
  * cast Community…" and the whole load fails; Deplao code also treats every chat as a group / channel. Deplao does not support communities yet, so they are removed
  * from the results before GramJS / Deplao read them (the groups / channels inside a community are still separate conversations).
  */
+import { createHash } from 'crypto';
 import { tr } from '../../../shared/i18n';
+import type { TelegramInlineButton } from '../../../shared/telegram/inlineButtons';
 
 const UNSUPPORTED_CHAT_CLASSES = new Set(['Community', 'CommunityForbidden']);
 const UNSUPPORTED_DIALOG_CLASSES = new Set(['DialogCommunity']);
@@ -32,12 +34,19 @@ export function stripUnsupportedTelegramPeers<T>(result: T): T {
   return result;
 }
 
-export interface InlineButtonInfo {
-  text: string;
-  /** url_auth = the "đăng nhập bằng Telegram" (log in with Telegram) button (keyboardButtonUrlAuth): messages.requestUrlAuth needs a buttonId. */
-  type: 'url' | 'url_auth' | 'webview' | 'callback';
-  url?: string;
-  buttonId?: number;
+export type InlineButtonInfo = TelegramInlineButton;
+
+/** Kind of button + what it does, the same under both layers (their class names differ only by prefix). */
+function inlineButtonKey(button: any, type: any): string {
+  const kind = String(type?.className || button?.className || '').replace(/^.*?(KeyboardButton|InlineButtonType)/, '');
+  const pick = (name: string) => button?.[name] ?? type?.[name];
+  const hash = createHash('sha1').update(kind);
+  for (const name of ['data', 'copyText', 'userId', 'query']) {
+    const value = pick(name);
+    hash.update('\0');
+    if (value !== undefined && value !== null) hash.update(value instanceof Uint8Array ? value : String(value));
+  }
+  return hash.digest('hex').slice(0, 10);
 }
 
 /**
@@ -61,7 +70,7 @@ export function inlineButtonInfo(button: any): InlineButtonInfo {
     return { text, type: 'webview', url: String(button?.url || type?.url || '') };
   }
   // Callback and other buttons (games, buy, switch inline, copy…): show the text only
-  return { text: text || kind, type: 'callback' };
+  return { text: text || kind, type: 'callback', key: inlineButtonKey(button, type) };
 }
 
 /**

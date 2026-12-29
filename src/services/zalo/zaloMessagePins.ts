@@ -163,7 +163,8 @@ function publicSenderName(zaloId: string, threadId: string, isGroup: boolean, se
       return String(account?.full_name || '');
     }
     if (isGroup) {
-      const member = db.getGroupMembers(zaloId, threadId).find(m => String(m.member_id) === senderUid);
+      const member = db.queryOne<{ display_name: string }>(
+        'SELECT display_name FROM page_group_member WHERE owner_zalo_id = ? AND group_id = ? AND member_id = ?', [zaloId, threadId, senderUid]);
       if (member?.display_name) return String(member.display_name);
     }
     const contact: any = db.getContactById(zaloId, senderUid);

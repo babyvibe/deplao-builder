@@ -7,7 +7,7 @@
 import React, { useMemo, useState } from 'react';
 import { Button, DateInput, SegmentedControl, Tooltip } from '@/components/ui';
 import {
-  AtSignIcon, BoxIcon, CalendarIcon, ChatIcon, CheckCircleIcon, CheckIcon, ChevronDownIcon, CloseIcon, StarIcon,
+  AdIcon, AtSignIcon, BoxIcon, CalendarIcon, ChatIcon, CheckCircleIcon, CheckIcon, ChevronDownIcon, CloseIcon, PostIcon, StarIcon,
 } from '@/components/common/icons';
 import ChannelBadge from '../../common/avatars/ChannelBadge';
 import NotesFilterMenuItem from './NotesFilterMenuItem';
@@ -23,6 +23,7 @@ import {
 import type {
   ConversationAppointmentsFilter, ConversationContactTypeFilter, ConversationNotesFilter,
 } from '@/lib/chat/conversations/conversationListFilters';
+import { isFacebookPage } from '@/lib/channels/channelHelper';
 import { getAvailableChannels, getChannelLabel, type Channel } from '@/../configs/channels/channelConfig';
 import { tr, trc } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
@@ -35,6 +36,8 @@ export interface ConversationMoreMenuProps {
   onContactTypeChange: (next: ConversationContactTypeFilter) => void;
   mentionsOnly: boolean;
   onToggleMentionsOnly: () => void;
+  adsOnly: boolean;
+  onToggleAdsOnly: () => void;
   dateRange: ConversationDateRange | null;
   onDateRangeChange: (range: ConversationDateRange | null) => void;
   notesFilter: ConversationNotesFilter | null;
@@ -51,6 +54,8 @@ export interface ConversationMoreMenuProps {
   onChannelFilterChange: (next: Channel | 'all') => void;
   /** Channels of the accounts currently shown in the list (duplicates allowed). */
   accountChannels: Channel[];
+  /** Posts of the Facebook Page in the list, with every comment under them. */
+  onOpenPagePosts: () => void;
   onClose: () => void;
 }
 
@@ -62,6 +67,8 @@ export default function ConversationMoreMenu({
   onContactTypeChange,
   mentionsOnly,
   onToggleMentionsOnly,
+  adsOnly,
+  onToggleAdsOnly,
   dateRange,
   onDateRangeChange,
   notesFilter,
@@ -77,12 +84,14 @@ export default function ConversationMoreMenu({
   channelFilter,
   onChannelFilterChange,
   accountChannels,
+  onOpenPagePosts,
   onClose,
 }: ConversationMoreMenuProps) {
   const [customRangeOpen, setCustomRangeOpen] = useState(false);
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
   const [autoOpen, setAutoOpen] = useState(false);
+  const hasPage = accountChannels.some((channel) => isFacebookPage(channel));
 
   const channelOptions = useMemo(() => {
     const present = new Set<Channel>(accountChannels);
@@ -144,11 +153,25 @@ export default function ConversationMoreMenu({
         {starredCount > 0 && <span className={FILTER_MENU_COUNT}>{starredCount}</span>}
       </button>
 
+      {hasPage && (
+        <button
+          type="button"
+          onClick={() => {
+            onOpenPagePosts();
+            onClose();
+          }}
+          className={FILTER_MENU_ROW}
+        >
+          <span className="shrink-0"><PostIcon className="w-4 h-4" /></span>
+          <span className="min-w-0 truncate">{tr('Bài viết của Page')}</span>
+        </button>
+      )}
+
       {/* Filters */}
       <div className={FILTER_MENU_GROUP}>
         <div role="presentation" className={FILTER_MENU_TITLE}>{tr('Lọc')}</div>
 
-        {/* Conversation type: All | 1:1 | Group */}
+        {/* Conversation type: All | 1:1 | Group, and comments when a Facebook Page is in the list */}
         <div className="px-1.5 pb-1">
           <SegmentedControl
             size="sm"
@@ -163,6 +186,7 @@ export default function ConversationMoreMenu({
               { value: 'all', label: tr('Tất cả') },
               { value: 'user', label: tr('Cá nhân') },
               { value: 'group', label: trc('tên mục', 'Nhóm') },
+              ...(hasPage || contactType === 'comment' ? [{ value: 'comment', label: tr('Bình luận') }] : []),
             ]}
           />
         </div>
@@ -175,7 +199,9 @@ export default function ConversationMoreMenu({
             onClose();
           }}
           className={cn(FILTER_MENU_ROW, filter === 'unreplied' && FILTER_MENU_ROW_ON)}
-          title={tr('Hội thoại 1:1 mà tin nhắn cuối là của khách, đã đọc hay chưa đều tính')}
+          title={hasPage
+            ? tr('Hội thoại 1:1 hoặc bình luận mà lời cuối là của khách, đã đọc hay chưa đều tính')
+            : tr('Hội thoại 1:1 mà tin nhắn cuối là của khách, đã đọc hay chưa đều tính')}
         >
           <span className="shrink-0"><ChatIcon className="w-4 h-4" /></span>
           <span className="min-w-0 truncate">{tr('Chưa trả lời')}</span>
@@ -196,6 +222,23 @@ export default function ConversationMoreMenu({
           <span className="min-w-0 truncate">{tr('Nhắc đến tôi')}</span>
           {mentionsOnly && <CheckIcon className={FILTER_MENU_CHECK} />}
         </button>
+
+        {/* From an ad: only a Facebook Page knows it (stays while on, so it can be turned off) */}
+        {(hasPage || adsOnly) && (
+          <button
+            type="button"
+            onClick={() => {
+              onToggleAdsOnly();
+              onClose();
+            }}
+            className={cn(FILTER_MENU_ROW, adsOnly && FILTER_MENU_ROW_ON)}
+            title={tr('Khách của Facebook Page nhắn đến từ quảng cáo')}
+          >
+            <span className="shrink-0"><AdIcon className="w-4 h-4" /></span>
+            <span className="min-w-0 truncate">{tr('Từ quảng cáo')}</span>
+            {adsOnly && <CheckIcon className={FILTER_MENU_CHECK} />}
+          </button>
+        )}
 
         {/* By the date range of the last message: one item, opens the From / To boxes */}
         <div className={cn('flex items-center rounded-lg', dateRange && FILTER_MENU_ROW_ON)}>

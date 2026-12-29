@@ -24,6 +24,7 @@ import {
 import { tr } from '../../src/shared/i18n';
 import { whatsappRuntime } from '../../src/services/whatsapp/whatsappRuntime';
 import { instagramRuntime } from '../../src/services/instagram/instagramRuntime';
+import { facebookPageRuntime } from '../../src/services/facebookPage/facebookPageRuntime';
 
 let loginServiceInstance: LoginService | null = null;
 const loginService = (): LoginService => (loginServiceInstance ??= new LoginService());
@@ -220,6 +221,7 @@ export function registerDefaultChannelRuntimes(): void {
   registerChannelRuntime(bridgesRuntime);
   registerChannelRuntime(whatsappRuntime);
   registerChannelRuntime(instagramRuntime);
+  registerChannelRuntime(facebookPageRuntime);
 }
 
 /** IPC handlers of each channel, registered by main.ts in this order. A new channel adds its register call here. */
@@ -230,11 +232,12 @@ export const CHANNEL_IPC_REGISTRARS: ReadonlyArray<() => void> = [
   () => (require('../ipc/telegram/telegramUserIpc') as typeof import('../ipc/telegram/telegramUserIpc')).registerTelegramUserIpc(),
   () => (require('../ipc/whatsapp/whatsappIpc') as typeof import('../ipc/whatsapp/whatsappIpc')).registerWhatsAppIpc(),
   () => (require('../ipc/instagram/instagramIpc') as typeof import('../ipc/instagram/instagramIpc')).registerInstagramIpc(),
+  () => (require('../ipc/facebookPage/facebookPageIpc') as typeof import('../ipc/facebookPage/facebookPageIpc')).registerFacebookPageIpc(),
 ];
 
 /**
  * Startup registration of the channels' IPC handlers (main.ts, right after registerDefaultChannelRuntimes) and of their
- * workflow node families (wa.*, ig.*). The families load the workflow engine, so they are registered here and not in
+ * workflow node families (wa.*, ig.*, fbp.*). The families load the workflow engine, so they are registered here and not in
  * registerDefaultChannelRuntimes (which loginIpc also calls).
  */
 export function registerChannelIpcs(): void {

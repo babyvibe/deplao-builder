@@ -1,5 +1,6 @@
 import { useChatStore } from '@/store/chat/chatStore';
 import { useAppStore } from '@/store/app/appStore';
+import { unreadRows } from '@/lib/accounts/accountUnread';
 
 /**
  * Total unread count for the taskbar badge.
@@ -13,8 +14,7 @@ export function getFilteredUnreadCount(): number {
 
   let total = 0;
   for (const [zaloId, contacts] of Object.entries(allContacts)) {
-    for (const c of contacts) {
-      if ((c.unread_count || 0) <= 0) continue;
+    for (const c of unreadRows(contacts)) {
       if (isInOthers(zaloId, c.contact_id)) continue;
       if (isZaloHidden(zaloId, c.contact_id)) continue;
       if (isMuted(zaloId, c.contact_id)) continue;

@@ -9,6 +9,7 @@ import { getMentionRanges, parseContent } from '@/lib/chat/messages/messageParse
 import { TextWithMentions } from '../../messages/ChatWindowBubbles';
 import MessengerFormattedText from '../../facebook/MessengerFormattedText';
 import { isFacebook } from '@/lib/channels/channelHelper';
+import { isFbpUnavailable } from '../../facebookPage/fbpMessageView';
 import { getTelegramWebpageMeta, TelegramLinkPreviewCard } from '../../telegram/messages/TelegramLinkPreview';
 import TelegramRichMessageBody from '../../telegram/messages/TelegramRichMessageBody';
 import { MessageTranslationBlock } from './MessageTranslationBlock';
@@ -24,6 +25,8 @@ export function TextMessageBody({ ctx, msg, isSent, content, richBlocks, telegra
       {richBlocks ? (
         <TelegramRichMessageBody msg={msg} onOpenImages={openImageList} highlight={searchHighlightQuery}
           allContacts={contactList} groupMembersList={groupMembers} />
+      ) : isFbpUnavailable(msg) ? (
+        <span className="italic text-muted-foreground">{content}</span>
       ) : isFacebook(msg.channel) ? (
       // Messenger draws *bold*, _italic_, ~strike~, `code`, code blocks and quotes typed in the text
       <MessengerFormattedText text={content} channel={msg.channel} allContacts={contactList} groupMembersList={groupMembers}

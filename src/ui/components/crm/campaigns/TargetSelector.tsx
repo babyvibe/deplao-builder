@@ -83,6 +83,9 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
   const channelCap = getCapability(channel);
   const supportsPhoneTargets = channelCap.supportsCRMPhoneImport;
   const supportsZaloLabels = channelCap.supportsLabel;
+  // A Facebook Page has neither friends nor groups: those tabs would always be empty
+  const customersOnly = !channelCap.supportsGroup;
+  const hasMode = (key: SelectMode) => (key === 'by_phone' ? supportsPhoneTargets : !(customersOnly && ['friends_only', 'groups_only', 'by_group'].includes(key)));
   const [mode, setMode] = useState<SelectMode>('manual');
   const [selectedZaloLabelIds, setSelectedZaloLabelIds] = useState<number[]>([]);
   const [selectedLocalLabelIds, setSelectedLocalLabelIds] = useState<number[]>([]);
@@ -222,10 +225,11 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
     setGroupConfirmError(null);
   }, [mode, selectedZaloLabelIds, selectedLocalLabelIds, zaloId]);
 
-  // Switching to a channel without "Theo SĐT" / Zalo label while it is open → back to a mode that is available
+  // Switching to a channel without the open mode → back to a mode that is available
+  const modeAvailable = hasMode(mode);
   useEffect(() => {
-    if (!supportsPhoneTargets && mode === 'by_phone') setMode('manual');
-  }, [supportsPhoneTargets, mode]);
+    if (!modeAvailable) setMode('manual');
+  }, [modeAvailable]);
 
   // Switching account while open (rare): the phone / UID matched from the previous account's contacts is not used for this account
   const resolvedForRef = useRef(zaloId);
@@ -669,13 +673,19 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
             { key: 'friends_only' as const, label: tr('Bạn bè') },
             { key: 'groups_only' as const, label: trc('tên mục', 'Nhóm') },
             { key: 'by_group' as const, label: tr('Theo thành viên nhóm') },
-          ]).filter(({ key }) => key !== 'by_phone' || supportsPhoneTargets).map(({ key, label }) => (
+          ]).filter(({ key }) => hasMode(key)).map(({ key, label }) => (
             <button key={key} onClick={() => setMode(key)}
               className={`text-xs px-3 py-1.5 rounded-lg border transition-colors whitespace-nowrap flex-shrink-0 ${
                 mode === key ? 'border-blue-500 bg-blue-500/20 text-blue-300' : 'border-input text-muted-foreground hover:border-border-strong'
               } press`}>{label}</button>
           ))}
         </div>
+
+        {channel === 'facebook_page' && (
+          <p className="border-b border-border flex-shrink-0 px-4 py-2 text-13 leading-5 text-muted-foreground">
+            {tr('Page chỉ nhắn được cho khách đã từng nhắn cho Page. Khách im lặng quá 24 giờ thì Facebook có thể không nhận tin.')}
+          </p>
+        )}
 
         {/* ── Label filter (by_label mode) ── */}
         {mode === 'by_label' && (

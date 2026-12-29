@@ -7,7 +7,7 @@
  * deleteChatUser/editChatTitle/exportChatInvite/revokeInviteLink/leaveChat,
  * fb:changeThreadName, db:getFriends, zalo:getFriends, db:getFriendRequests, zalo:getSentFriendRequests,
  * zalo:sendFriendRequest, zalo:acceptFriendRequest, zalo:rejectFriendRequest, zalo:undoFriendRequest,
- * zalo:removeFriend, db:removeFriend, zalo:getUserInfo, zalo:findUser, db:searchContactByPhone.
+ * zalo:removeFriend, db:removeFriend, zalo:getUserInfo, zalo:findUser, db:searchContactByPhone, fbp:customerCard.
  */
 import { s } from '../schema';
 import { AccountInfo, ApiContext, ApiError, route, RouteDef } from '../types';
@@ -15,7 +15,9 @@ import { CHANNELS, requireOnline, unsupported } from '../channels/ChannelActions
 import { accountParams, isAvatarFile, mapConversation, offsetPage, pageShape, scrub, withoutMachinePaths } from './common';
 import { streamFile } from './chat';
 import { isTelegramAccount, telegramGroupCall } from './telegramGroups';
+import type { FbpCustomerCard } from '../../../models/facebookPage';
 import { foldSearchText } from '../../../shared/chat/searchFold';
+import { FBP_CHANNEL } from '../../../shared/facebookPage/ids';
 import { isLocalMediaUrl, localMediaUrlToPath } from '../../../shared/media/localMediaUrl';
 import type { TelegramMissingInvitee } from '../../../shared/telegram/telegramQuickModel';
 import { tr } from '../../../shared/i18n';
@@ -329,13 +331,25 @@ export function groupRoutes(): RouteDef[] {
         }),
         route({
             method: 'GET', path: '/accounts/:accountId/users/:userId', scope: 'contacts:read', tags: ctags, operationId: 'getUserProfile',
-            summary: tr('Hồ sơ người dùng từ Zalo'),
+            summary: tr('Hồ sơ người dùng'),
+            description: tr('Zalo: hồ sơ lấy từ Zalo. Kênh khác: liên hệ đã lưu trong Deplao. Facebook Page có thêm `facebook_profile`: link trang cá nhân của khách, thông tin công khai theo lời của Facebook (`info`) và múi giờ; null = chưa hỏi được Facebook.'),
             params: userParams,
             handler: async ctx => {
                 const acc = await ctx.account(ctx.params.accountId);
                 if (acc.channel !== CHANNELS.ZALO) {
-                    const c = await ctx.call('db:getContactById', { zaloId: acc.id, contactId: ctx.params.userId });
-                    return mapConversation(c?.contact);
+                    const [c, asked] = await Promise.all([
+                        ctx.call('db:getContactById', { zaloId: acc.id, contactId: ctx.params.userId }),
+                        acc.channel === FBP_CHANNEL
+                            ? ctx.call('fbp:customerCard', { accountId: acc.id, threadId: ctx.params.userId }, { timeoutMs: 60_000 }).catch(() => ({ card: null })) : null,
+                    ]);
+                    const contact = mapConversation(c?.contact);
+                    if (!asked) return contact;
+                    const card = asked.card as FbpCustomerCard | null;
+                    return {
+                        // Somebody who only wrote comments has no conversation of their own
+                        ...(contact ?? { thread_id: ctx.params.userId, account_id: acc.id, channel: acc.channel }),
+                        facebook_profile: card && { url: card.link, info: card.lines, utc_offset_minutes: card.utcOffset, read_at: card.readAt },
+                    };
                 }
                 const r = await zaloCall(ctx, acc, 'zalo:getUserInfo', { userId: ctx.params.userId });
                 return scrub(r?.changed_profiles?.[ctx.params.userId] ?? r?.unchanged_profiles?.[ctx.params.userId] ?? r);

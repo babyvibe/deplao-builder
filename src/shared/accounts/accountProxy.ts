@@ -5,11 +5,11 @@
  * Main process: support follows the channel runtime registry (src/services/accounts/channelRuntime.ts: a runtime with `proxy`),
  * installed through setAccountProxySupport on the first registration.
  * Renderer (no registry there): the static list below, which mirrors the runtimes that have `proxy`. Add the channel here too
- * when its runtime gets proxy support. Today: Zalo (zca-js), Facebook (session + MQTT), WhatsApp and Instagram (Go bridge);
- * Telegram is not supported yet.
+ * when its runtime gets proxy support. Today: Zalo (zca-js), Facebook (session + MQTT), WhatsApp and Instagram (Go bridge),
+ * Facebook Page (its own proxy, else the one of the Messenger account it is opened with); Telegram is not supported yet.
  */
 
-const PROXY_CHANNELS: readonly string[] = ['zalo', 'facebook', 'whatsapp', 'instagram'];
+const PROXY_CHANNELS: readonly string[] = ['zalo', 'facebook', 'whatsapp', 'instagram', 'facebook_page'];
 
 let resolver: ((channel: string) => boolean) | null = null;
 

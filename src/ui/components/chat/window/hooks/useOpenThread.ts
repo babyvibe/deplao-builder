@@ -10,6 +10,7 @@ import { useAccountStore } from '@/store/accounts/accountStore';
 import { useAppStore } from '@/store/app/appStore';
 import { getCapability } from '@/../configs/channels/channelConfig';
 import { isNonZalo, isTelegramUser, resolveChannel } from '@/lib/channels/channelHelper';
+import { newContactType } from '@/lib/chat/conversations/openConversation';
 import { inferredPeerReadTs, mergePeerReceipts } from '@/lib/chat/messages/messageStatus';
 import { useTelegramGroupAdmins } from '@/lib/chat/telegram/telegramGroupAdmins';
 import { useTelegramPostStats } from '@/hooks/chat/useTelegramPostStats';
@@ -36,6 +37,8 @@ export function useOpenThread() {
     ? getMessageCacheKey(activeAccountId, activeThreadId, activeTopicId)
     : '';
   const msgs = useChatStore(s => (threadKey ? s.messages[threadKey] : undefined)) ?? EMPTY_MESSAGES;
+  // A conversation that just got a new id and has nothing in memory yet: still loading, not empty
+  const readingMoved = useChatStore(s => !!threadKey && s.readingMovedThread === threadKey);
   // The slice (lib/chat/messages/messageWindow): detached from the newest message, the row the "Tin nhắn chưa đọc" bar sits above
   const hasNewer = useChatStore(s => (threadKey ? !!s.messageWindows[threadKey]?.hasNewer : false));
   const unreadAnchorId = useChatStore(s => (threadKey ? s.messageWindows[threadKey]?.unreadAnchorId ?? null : null));
@@ -58,7 +61,7 @@ export function useOpenThread() {
     if (!isNonZalo(accountChannel)) return undefined;
     return {
       owner_zalo_id: activeAccountId, contact_id: activeThreadId, display_name: '', avatar_url: '', is_friend: 0,
-      contact_type: activeThreadType === 1 ? 'group' : 'user', unread_count: 0, last_message: '', last_message_time: 0,
+      contact_type: newContactType(activeThreadId, activeThreadType), unread_count: 0, last_message: '', last_message_time: 0,
       channel: resolveChannel(null, { channel: accountChannel }),
     } as ContactItem;
   }, [activeAccountId, activeThreadId, activeThreadType, contactList, accountChannel]);
@@ -88,7 +91,8 @@ export function useOpenThread() {
   return {
     activeAccountId, getActiveAccount, allAccounts,
     activeThreadId, activeTopicId, activeForumTopicId, activeTopicTitle, threadKey,
-    prependMessages, setMessages, setReplyTo, setEditingMsg, removeMessage, updateContact, messagesLoading,
+    prependMessages, setMessages, setReplyTo, setEditingMsg, removeMessage, updateContact,
+    messagesLoading: messagesLoading || (readingMoved && msgs.length === 0),
     msgs, hasNewer, unreadAnchorId, contactList, threadSeen, threadGroupInfo, activeContact, channelCap, threadReceipt,
     telegramGroupAdmins, postReplierPeers, showNotification, searchHighlightQuery,
   };

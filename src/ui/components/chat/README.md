@@ -20,5 +20,7 @@ Mỗi thư mục là một vùng / tính năng của màn chat. Phần riêng m�
 | `zalo/` | Riêng Zalo: `catalog/` danh mục sản phẩm, `presence/` trạng thái truy cập, `hidden/` hội thoại ẩn, `messages/` thẻ OA / media hết hạn; tự xoá tin |
 | `facebook/` | Riêng Facebook: thẻ tin mẫu của Page |
 
+Nút đi kèm tin nhắn (thẻ Page, thẻ OA, bot Telegram, Instagram, WhatsApp) luôn dùng `messages/MessageButtons`, không tự vẽ. Thứ tự trong tin: chữ, nút, rồi giờ gửi ở góc phải dưới cùng.
+
 Thêm tính năng: đặt file vào thư mục của vùng / tính năng đó; chỉ một kênh dùng thì vào thư mục của kênh.
 Thêm kênh chat mới: xem `window/README.md` (mục "Thêm kênh chat mới"). Quy tắc: không có nhánh "mặc định Zalo"; kênh chưa hỗ trợ một việc thì ẩn nút bằng cờ khả năng, không gọi nhầm API kênh khác.

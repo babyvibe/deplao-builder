@@ -63,7 +63,8 @@ export default class ErpNoteService {
 
   // ─── Notes ─────────────────────────────────────────────────────────────────
 
-  listNotes(filter: { folderId?: number; tagId?: number; search?: string; authorId?: string; limit?: number; offset?: number }): ErpNote[] {
+  /** Read in the read worker (a search reads the text of every note). */
+  async listNotes(filter: { folderId?: number; tagId?: number; search?: string; authorId?: string; limit?: number; offset?: number }): Promise<ErpNote[]> {
     let sql = `SELECT n.* FROM erp_notes n WHERE 1=1`;
     const params: any[] = [];
     if (filter.folderId !== undefined) { sql += ' AND n.folder_id = ?'; params.push(filter.folderId); }
@@ -79,14 +80,14 @@ export default class ErpNoteService {
     const offset = Math.max(0, filter.offset ?? 0);
     sql += ' LIMIT ? OFFSET ?';
     params.push(limit, offset);
-    const notes = this.db().query<ErpNote>(sql, params);
+    const notes = await this.db().queryAsync<ErpNote>(sql, params);
     if (!notes.length) return notes;
 
     // Batch-load tags for every returned note in ONE query (avoids N+1 issue
     // flagged in audit m13 when rendering long note lists).
     const ids = notes.map(n => n.id);
     const placeholders = ids.map(() => '?').join(',');
-    const rows = this.db().query<any>(
+    const rows = await this.db().queryAsync<any>(
       `SELECT m.note_id AS note_id, t.id, t.name, t.color
        FROM erp_note_tag_map m
        JOIN erp_note_tags t ON t.id = m.tag_id
@@ -102,16 +103,17 @@ export default class ErpNoteService {
     return notes.map(n => ({ ...n, tags: byNote.get(n.id) ?? [] }));
   }
 
-  listNotesForEmployee(
+  async listNotesForEmployee(
     employeeId: string,
     filter: { folderId?: number; tagId?: number; search?: string; authorId?: string; limit?: number; offset?: number },
-  ): ErpNote[] {
-    return this.listNotes({
+  ): Promise<ErpNote[]> {
+    const notes = await this.listNotes({
       ...filter,
       authorId: filter.authorId,
       limit: filter.limit,
       offset: filter.offset,
-    }).filter(note => this.getNotePermission(note.id, employeeId) !== null);
+    });
+    return notes.filter(note => this.getNotePermission(note.id, employeeId) !== null);
   }
 
   getNote(id: string): ErpNote | undefined {

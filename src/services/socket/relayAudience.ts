@@ -59,8 +59,8 @@ export const GLOBAL_RELAY_CHANNELS: ReadonlySet<string> = new Set([
 ]);
 
 /** Chat / CRM / Facebook channels always belong to ONE account: without an account id nobody is sent the event (safer than sending it to everyone). */
-// wa: / ig: reserved for the WhatsApp / Instagram channel events (per account, like fb:)
-export const ACCOUNT_REQUIRED_PREFIXES: readonly string[] = ['event:', 'crm:', 'fb:', 'wa:', 'ig:'];
+// wa: / ig: / fbp: reserved for the WhatsApp / Instagram / Facebook Page channel events (per account, like fb:)
+export const ACCOUNT_REQUIRED_PREFIXES: readonly string[] = ['event:', 'crm:', 'fb:', 'wa:', 'ig:', 'fbp:'];
 
 /**
  * Config channels (db:*, library:*) whose data belongs to ONE conversation / account: if the sender forgets the account id, nobody
@@ -84,9 +84,10 @@ export const ACCOUNT_REQUIRED_CHANNELS: ReadonlySet<string> = new Set([
   'library:itemAdded',
   'library:itemUpdated',
   'library:itemDeleted',
-  // WhatsApp / Instagram events always name their account (payload.accountId): never sent to every employee
+  // WhatsApp / Instagram / Facebook Page events always name their account (payload.accountId): never sent to every employee
   'wa:event',
   'ig:event',
+  'fbp:event',
 ]);
 
 /**

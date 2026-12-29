@@ -80,7 +80,8 @@ export function applyIgThread(db: IgDb, accountId: string, thread: IgThread & { 
   const existing = db.queryOne<{ id: number }>(
     `SELECT id FROM contacts WHERE owner_zalo_id = ? AND contact_id = ?`, [accountId, threadId],
   );
-  const unread = opts.freshUnread ? 0 : Math.max(0, Number(thread.unreadCount) || 0);
+  // Marked unread by hand there: the list shows the count, so it is 1 at least
+  const unread = opts.freshUnread ? 0 : Math.max(thread.markedUnread ? 1 : 0, Number(thread.unreadCount) || 0);
   if (!existing) {
     db.run(
       `INSERT INTO contacts (owner_zalo_id, contact_id, display_name, avatar_url, is_friend, contact_type, unread_count,
@@ -184,7 +185,7 @@ export function applyIgPin(db: IgDb, accountId: string, threadId: string, pinned
     )
     : db.runChanges(`DELETE FROM local_pinned_conversations WHERE owner_zalo_id = ? AND thread_id = ?`, [accountId, threadId]);
   if (changed > 0 && opts.emit !== false) {
-    safeEmit('db:unreadChanged', { zaloId: accountId, source: 'instagram_pins' });
+    safeEmit('db:pinnedConversationChanged', { ownerZaloId: accountId, threadId, isPinned: pinned });
     safeEmitIg('threadPin', accountId, { threadId, pinned });
   }
   return changed > 0;

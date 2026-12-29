@@ -5,6 +5,8 @@
  * The chat window is only there on the chat page. A request from another page (the calendar, the log of the AI agents) is kept here
  * until the window appears; the window event alone went unheard there.
  */
+import { resolveMovedThread } from '../conversations/movedThreadIds';
+
 export interface JumpRequest {
   accountId: string;
   threadId: string;
@@ -19,7 +21,8 @@ export const JUMP_WAIT_MS = 20_000;
 let waiting: JumpRequest | null = null;
 
 export function jumpToMessage(target: { accountId: string; threadId: string; messageId: string }): void {
-  const detail = { accountId: target.accountId, threadId: target.threadId, messageId: String(target.messageId) };
+  const threadId = resolveMovedThread(target.accountId, target.threadId);
+  const detail = { accountId: target.accountId, threadId, messageId: String(target.messageId) };
   waiting = { ...detail, at: Date.now() };
   window.dispatchEvent(new CustomEvent('chat:jumpToMessage', { detail }));
 }

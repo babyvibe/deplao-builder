@@ -7,10 +7,10 @@
  * UI code calls the resolver instead of checking msg.channel === 'facebook' itself.
  */
 
-import { isFacebook, isTelegram, isWhatsApp, isInstagram } from '@/lib/channels/channelHelper';
+import { isFacebook, isFacebookPage, isTelegram, isWhatsApp, isInstagram } from '@/lib/channels/channelHelper';
 
-/** Facebook, WhatsApp and Instagram keep media in the attachments JSON column (never in Zalo content params). */
-export const usesBridgeAttachments = (ch?: string | null): boolean => isFacebook(ch || undefined) || isWhatsApp(ch || undefined) || isInstagram(ch || undefined);
+/** Facebook, Facebook Pages, WhatsApp and Instagram keep media in the attachments JSON column (never in Zalo content params). */
+export const usesBridgeAttachments = (ch?: string | null): boolean => isFacebook(ch || undefined) || isFacebookPage(ch || undefined) || isWhatsApp(ch || undefined) || isInstagram(ch || undefined);
 /** Channels whose media metadata is read from msg.attachments (the rest = Zalo, which reads content params). */
 export const usesAttachmentJson = (ch?: string | null): boolean => usesBridgeAttachments(ch) || isTelegram(ch || undefined);
 import { isTelegramMetaAttachment } from '../../../shared/telegram/telegramAttachmentTypes';

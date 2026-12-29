@@ -9,13 +9,20 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as zlib from 'zlib';
 import { promisify } from 'util';
-import { ackDirty, dirtyStats, dropTracking, ensureTracking, ensureWorkspaceUid, hasDirtyRows, hasTracking } from './DirtyTracker';
+import { ackDirty, dirtyStats, dropTracking, ensureTracking, ensureWorkspaceUid, hasDirtyRows, hasTracking, touchDirty } from './DirtyTracker';
 import { applyPostRestoreSafety } from './postRestore';
 import { isEffectivelyEmpty, prepareRestoreCopy, rebuildFts, verifyRestoredDb } from './restoreDb';
 import { applySegment, packSegment } from './Segment';
 import { gunzipFile, gzipFile, prepareSnapshotCopy, removeQuietly } from './Snapshot';
 import { OpenSqlConn, SqlConn } from './sqlConn';
 import { appendLog, readLog, updateLog } from './syncLog';
+
+/** Pushed rows deleted at once: grows and shrinks with how fast the disk is. */
+const ACK_FIRST_ROWS = 500;
+const ACK_MIN_ROWS = 50;
+const ACK_MAX_ROWS = 5_000;
+const ACK_SLOW_MS = 20;
+const ACK_MIN_PAUSE_MS = 30;
 
 const gzip = promisify(zlib.gzip);
 const gunzip = promisify(zlib.gunzip);
@@ -85,6 +92,30 @@ export function createOpsHandler(openConn: OpenSqlConn, emit: (ev: DbOpsEvent) =
         conns.clear();
     };
 
+    /**
+     * Deletes the pushed rows in slices with a pause in between: as long as a write transaction of this worker is open, every message the app saves waits for
+     * it on the app's main thread, and after a base snapshot there can be hundreds of thousands of rows.
+     */
+    async function ackInSlices(dbPath: string, upToId: number): Promise<number> {
+        const key = keyOf(dbPath);
+        const c = conn(dbPath);
+        let total = 0;
+        let limit = ACK_FIRST_ROWS;
+        for (;;) {
+            touchDirty(c, upToId, limit);
+            const started = Date.now();
+            const deleted = ackDirty(c, upToId, limit);
+            const took = Date.now() - started;
+            total += deleted;
+            if (deleted < limit) return total;
+            if (took > ACK_SLOW_MS) limit = Math.max(ACK_MIN_ROWS, Math.floor(limit / 2));
+            else if (took < ACK_SLOW_MS / 2) limit = Math.min(ACK_MAX_ROWS, limit * 2);
+            await new Promise(resolve => setTimeout(resolve, Math.max(ACK_MIN_PAUSE_MS, took * 2)));
+            // Let go of the file in the meantime (another data folder, workspace deleted): the rest is pushed once more later, which changes nothing
+            if (conns.get(key) !== c) return total;
+        }
+    }
+
     async function handle(op: string, a: any): Promise<any> {
         switch (op) {
             case 'ping':
@@ -108,7 +139,7 @@ export function createOpsHandler(openConn: OpenSqlConn, emit: (ev: DbOpsEvent) =
                 return { ...meta, rawBytes: jsonl.length, gz };
             }
             case 'ack':
-                return ackDirty(conn(a.dbPath), Number(a.upToId) || 0);
+                return ackInSlices(String(a.dbPath), Number(a.upToId) || 0);
             case 'snapshot': {
                 const live = conn(a.dbPath);
                 const tmpDir = String(a.tmpDir);

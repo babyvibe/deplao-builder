@@ -64,7 +64,7 @@ function accountFilter(column: string, ids: string[]): string {
     return ids.length === 1 ? `${column} = ?` : `${column} IN (${ids.map(() => '?').join(', ')})`;
 }
 
-export function shipOrdersReport(db: ReportDb, opts: ShipOrdersReportOptions): ShipOrdersReport {
+export async function shipOrdersReport(db: ReportDb, opts: ShipOrdersReportOptions): Promise<ShipOrdersReport> {
     const accountIds = Array.from(new Set((opts.accountIds || []).map(id => String(id ?? '').trim()).filter(Boolean)));
     const daily = localDayBuckets(opts.sinceTs, opts.untilTs).map(bucket => ({ day: bucket.key, orders: 0, cod: 0, delivered: 0, codDelivered: 0 }));
     const report: ShipOrdersReport = {
@@ -93,7 +93,7 @@ export function shipOrdersReport(db: ReportDb, opts: ShipOrdersReportOptions): S
     };
 
     // `creating` is the app's own state before the carrier answered (or after a failed create): not an order yet.
-    const createdRows = db.query<any>(
+    const createdRows = await db.query<any>(
         `SELECT ${sqlLocalDay('created_at')} AS day, status_group AS status_group, COALESCE(created_by, '') AS created_by,
                 COALESCE(source, 'app') AS source, COUNT(*) AS orders, COALESCE(SUM(cod_amount), 0) AS cod
          FROM shipping_orders
@@ -131,7 +131,7 @@ export function shipOrdersReport(db: ReportDb, opts: ShipOrdersReportOptions): S
         }
     }
 
-    const deliveredRows = db.query<any>(
+    const deliveredRows = await db.query<any>(
         `SELECT ${sqlLocalDay('delivered_at')} AS day, COUNT(*) AS orders, COALESCE(SUM(cod_amount), 0) AS cod
          FROM shipping_orders
          WHERE ${accountFilter('account_id', accountIds)} AND status_group = 'delivered' AND delivered_at >= ? AND delivered_at <= ?

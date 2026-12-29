@@ -8,6 +8,8 @@
 import { s } from '../schema';
 import { messageText, threadTypeName } from '../channels/ChannelActions';
 import { messageCard } from '../../../shared/chat/messageCard';
+import { adIdsOf, isAdChat } from '../../../shared/chat/adChat';
+import { isCommentChat } from '../../../shared/chat/commentChat';
 import { ApiContext, ApiError, Pagination, paged } from '../types';
 import { isLocalRequest } from '../http/ip';
 import { getApiSettingBool } from '../settings';
@@ -34,6 +36,8 @@ export const pageShape = {
 };
 
 export const threadTypeSchema = s.enum(['user', 'group'] as const).describe(tr('user = chat 1-1, group = nhóm'));
+/** What a list can be limited to: comments under the posts of a Facebook Page are conversations of their own. */
+export const conversationTypeSchema = s.enum(['user', 'group', 'comment'] as const);
 
 export function parseJson<T>(raw: any, fallback: T): T {
     if (raw === null || raw === undefined || raw === '') return fallback;
@@ -158,7 +162,7 @@ export function mapConversation(row: any): any {
         thread_id: String(row.contact_id ?? ''),
         account_id: String(row.owner_zalo_id ?? ''),
         channel: row.channel || 'zalo',
-        type: row.contact_type === 'group' ? 'group' : 'user',
+        type: row.contact_type === 'group' ? 'group' : isCommentChat(row) ? 'comment' : 'user',
         display_name: row.display_name || '',
         alias: row.alias || '',
         avatar_url: avatarFile ? '' : (row.avatar_url || ''),
@@ -172,6 +176,7 @@ export function mapConversation(row: any): any {
         mute_until: Number(row.mute_until) || 0,
         is_in_others: !!row.is_in_others,
         has_mention: !!row.has_mention,
+        ...(isAdChat(row) ? { ad_ids: adIdsOf(row.ad_ids) } : {}),
     };
 }
 

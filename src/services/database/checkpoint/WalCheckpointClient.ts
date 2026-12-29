@@ -5,7 +5,7 @@
  * attach(dbPath, conn): DatabaseService.openDb hands over each connection it opens. Once the worker has opened the same DB, the
  * connection stops checkpointing by itself (wal_autocheckpoint = 0) and gets journal_size_limit. Until then, and whenever the worker
  * cannot do it (not enabled: tests; worker file missing / crashed; the DB kept failing in the worker), SQLite's own auto-checkpoint
- * stays on, exactly as before.
+ * stays on, exactly as before. Except for the missing file that is not for good: the worker is asked again every few minutes.
  *
  * detachSync / detachAllSync: right before closing a connection or replacing / moving its file (Windows cannot replace an open file):
  * the worker closes its connection to that DB and main WAITS for it. pauseSync / resume: around forceFlush's TRUNCATE checkpoint, which
@@ -16,6 +16,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { noteIoPressure } from '../../../utils/startup/ioPressure';
+import { WORKER_REST_MS, WorkerRest } from '../worker/workerRest';
 import { CheckpointReport, WAL_SIZE_LIMIT_BYTES, dbPathKey } from './walCheckpointOps';
 
 /** SQLite's default: the connection that commits copies the WAL back every 1000 pages. */
@@ -25,14 +26,16 @@ export const SLOW_CHECKPOINT_MS = 1_500;
 const VERY_SLOW_CHECKPOINT_MS = 5_000;
 const VERY_SLOW_LOG_EVERY_MS = 5 * 60_000;
 const REPLY_TIMEOUT_MS = 15_000;
+/** checkpointNow: a very busy disk can need this long for one checkpoint. */
+const CHECKPOINT_NOW_TIMEOUT_MS = 2 * 60_000;
 /**
  * detach / pause wait for a checkpoint that is already running in the worker (it cannot be interrupted). Usually that takes milliseconds;
  * under a very busy disk it can take seconds, and closing / copying the DB file before it has finished would be wrong.
  */
 const DETACH_WAIT_MS = 15_000;
 const PAUSE_WAIT_MS = 30_000;
-/** If the worker dies unexpectedly this many times, stop using it (SQLite checkpoints on the main connection until the app is reopened). */
-const MAX_CRASHES = 3;
+/** A DB the worker does not look after (it crashed too often, did not answer, could not open the file) is offered to it again after this long. */
+export const HAND_OFF_RETRY_MS = WORKER_REST_MS + 5_000;
 
 type Worker = import('worker_threads').Worker;
 
@@ -47,6 +50,7 @@ export interface CheckpointExecutor {
     watch(dbPath: string): void;
     unwatch(dbPath: string): void;
     unwatchAll(): void;
+    checkpointNow?(dbPath: string): boolean;
     setPaused(paused: boolean): void;
 }
 
@@ -56,12 +60,15 @@ interface Attachment {
     conn: PragmaConn;
     /** The worker checkpoints this DB; the connection's own auto-checkpoint is off. */
     handedOff: boolean;
+    /** Already written to the log that the worker cannot look after this DB. */
+    told?: boolean;
 }
 
 type WorkerOp =
     | { op: 'watch'; dbPath: string }
     | { op: 'unwatch'; dbPath: string }
     | { op: 'unwatchAll' }
+    | { op: 'checkpoint'; dbPath: string }
     | { op: 'pause' }
     | { op: 'resume' };
 
@@ -91,8 +98,10 @@ const isOpen = (conn: PragmaConn): boolean => conn.open !== false;
 
 export class WalCheckpointClient {
     private enabled = false;
-    private disabled = false;
-    private crashes = 0;
+    /** walCheckpointWorker.js is not there: nothing to try again. */
+    private missing = false;
+    private readonly rest = new WorkerRest();
+    private retryTimer: ReturnType<typeof setTimeout> | null = null;
     private executor: CheckpointExecutor | null = null;
     private worker: Worker | null = null;
     private seq = 0;
@@ -100,6 +109,8 @@ export class WalCheckpointClient {
     private readonly attached = new Map<string, Attachment>();
     private pauseDepth = 0;
     private lastVerySlowLogAt = 0;
+    /** One log line per error, not one per try. */
+    private lastReplyError = '';
     private log: (msg: string) => void = () => undefined;
     private onReport: ((report: CheckpointReport) => void) | null = null;
 
@@ -151,6 +162,15 @@ export class WalCheckpointClient {
     }
 
     /**
+     * Copies the WAL back now, in the worker, for a long run of writes that waits in between (purge/messagePurge.ts): with no pause the worker never
+     * catches up, and the WAL grows by gigabytes. false = not everything is in the DB file yet (a reader still needs it, a very slow disk).
+     */
+    checkpointNow(dbPath: string): Promise<boolean> {
+        const a = this.attached.get(dbPathKey(dbPath));
+        return a?.handedOff ? this.send({ op: 'checkpoint', dbPath: a.dbPath }, CHECKPOINT_NOW_TIMEOUT_MS) : Promise.resolve(false);
+    }
+
+    /**
      * forceFlush: no checkpoint may run in the worker until resume() (a checkpoint already running finishes first; main waits for
      * it, at most timeoutMs). false = the worker did not answer in time.
      */
@@ -172,13 +192,30 @@ export class WalCheckpointClient {
     }
 
     private usable(): boolean {
-        return !!this.executor || (this.enabled && !this.disabled);
+        return !!this.executor || (this.enabled && !this.missing);
+    }
+
+    /** Offers the DBs that checkpoint on the main thread to the worker again, a little later. */
+    private retryLater(): void {
+        if (this.retryTimer) return;
+        this.retryTimer = setTimeout(() => {
+            this.retryTimer = null;
+            for (const a of this.attached.values()) if (!a.handedOff) void this.handOff(a);
+        }, HAND_OFF_RETRY_MS);
+        (this.retryTimer as { unref?: () => void }).unref?.();
     }
 
     private async handOff(a: Attachment): Promise<void> {
         if (!this.usable()) return;
         const ok = await this.send({ op: 'watch', dbPath: a.dbPath });
-        if (!ok || this.attached.get(a.key) !== a || !isOpen(a.conn)) return;
+        if (this.attached.get(a.key) !== a || !isOpen(a.conn)) return;
+        if (!ok) {
+            if (!a.told) this.log('[WAL] Luồng phụ chưa nhận việc ghi dồn: tạm ghi trên luồng chính, sẽ thử lại');
+            a.told = true;
+            if (this.usable()) this.retryLater();
+            return;
+        }
+        a.told = false;
         try {
             a.conn.pragma(`journal_size_limit = ${WAL_SIZE_LIMIT_BYTES}`);
             a.conn.pragma('wal_autocheckpoint = 0');
@@ -197,22 +234,23 @@ export class WalCheckpointClient {
         try { a.conn.pragma(`wal_autocheckpoint = ${SQLITE_DEFAULT_AUTOCHECKPOINT}`); } catch { /* closing */ }
     }
 
-    private runExecutor(msg: WorkerOp): void {
+    private runExecutor(msg: WorkerOp): boolean {
         const ex = this.executor!;
         switch (msg.op) {
             case 'watch': ex.watch(msg.dbPath); break;
             case 'unwatch': ex.unwatch(msg.dbPath); break;
             case 'unwatchAll': ex.unwatchAll(); break;
+            case 'checkpoint': return !!ex.checkpointNow?.(msg.dbPath);
             case 'pause': ex.setPaused(true); break;
             case 'resume': ex.setPaused(false); break;
         }
+        return true;
     }
 
-    private send(msg: WorkerOp): Promise<boolean> {
+    private send(msg: WorkerOp, timeoutMs = REPLY_TIMEOUT_MS): Promise<boolean> {
         if (this.executor) {
             try {
-                this.runExecutor(msg);
-                return Promise.resolve(true);
+                return Promise.resolve(this.runExecutor(msg));
             } catch (err: any) {
                 this.log(`[WAL] ${err?.message || err}`);
                 return Promise.resolve(false);
@@ -224,7 +262,7 @@ export class WalCheckpointClient {
             const id = ++this.seq;
             const timer = setTimeout(() => {
                 if (this.pending.delete(id)) resolve(false);
-            }, REPLY_TIMEOUT_MS);
+            }, timeoutMs);
             (timer as { unref?: () => void }).unref?.();
             this.pending.set(id, { resolve, timer });
             try {
@@ -264,10 +302,10 @@ export class WalCheckpointClient {
 
     private spawn(): Worker | null {
         if (this.worker) return this.worker;
-        if (this.disabled) return null;
+        if (this.missing || this.rest.leftMs() > 0) return null;
         const file = resolveWorkerPath();
         if (!file) {
-            this.disabled = true;
+            this.missing = true;
             this.log('[WAL] Không tìm thấy walCheckpointWorker.js: ghi dồn trên luồng chính như cũ');
             return null;
         }
@@ -283,8 +321,8 @@ export class WalCheckpointClient {
             this.worker = w;
             return w;
         } catch (err: any) {
-            this.disabled = true;
-            this.log(`[WAL] Không tạo được worker (${err?.message || err}): ghi dồn trên luồng chính như cũ`);
+            this.rest.begin();
+            this.log(`[WAL] Không tạo được worker (${err?.message || err}): tạm ghi dồn trên luồng chính`);
             return null;
         }
     }
@@ -299,10 +337,9 @@ export class WalCheckpointClient {
         }
         // Every connection checkpoints by itself again until a new worker has opened its DB
         for (const a of this.attached.values()) this.restore(a);
-        this.crashes++;
-        if (this.crashes >= MAX_CRASHES) {
-            this.disabled = true;
-            this.log(`[WAL] Worker dừng ${this.crashes} lần (mã ${code}): ghi dồn trên luồng chính như cũ`);
+        if (this.rest.crashed()) {
+            this.log(`[WAL] Worker chết nhiều lần (mã ${code}): tạm ghi dồn trên luồng chính`);
+            this.retryLater();
             return;
         }
         for (const a of this.attached.values()) void this.handOff(a);
@@ -317,7 +354,8 @@ export class WalCheckpointClient {
         if (m.type === 'failed') {
             const a = this.attached.get(dbPathKey(String(m.dbPath || '')));
             if (a) this.restore(a);
-            this.log(`[WAL] Luồng phụ không ghi dồn được ${m.dbPath} (${m.error}): ghi trên luồng chính như cũ`);
+            this.log(`[WAL] Luồng phụ không ghi dồn được ${m.dbPath} (${m.error}): tạm ghi trên luồng chính`);
+            this.retryLater();
             return;
         }
         if (m.type === 'error') {
@@ -329,7 +367,8 @@ export class WalCheckpointClient {
         if (!p) return;
         this.pending.delete(m.id);
         clearTimeout(p.timer);
-        if (!m.ok && m.error) this.log(`[WAL] Luồng phụ không mở được DB (${m.error}): ghi dồn trên luồng chính như cũ`);
+        if (!m.ok && m.error && this.lastReplyError !== m.error) this.log(`[WAL] Luồng phụ báo lỗi: ${m.error}`);
+        this.lastReplyError = m.ok ? '' : String(m.error || '');
         p.resolve(!!m.ok);
     }
 

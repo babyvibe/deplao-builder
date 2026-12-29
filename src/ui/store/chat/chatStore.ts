@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import { clearReplyDrafts } from '@/lib/chat/composer/replyDrafts';
+import { clearComposerDrafts } from '@/lib/chat/composer/composerDrafts';
 import { clearRestoredThread } from '@/lib/chat/read/restoredThread';
+import { clearMovedThreads, resolveMovedThread } from '@/lib/chat/conversations/movedThreadIds';
 import ipc from "@/lib/ipc";
 import type { Channel } from '@/../configs/channels/channelConfig';
 import { CHANNEL, isZalo } from '@/lib/channels/channelHelper';
@@ -11,6 +13,8 @@ import {
   type MessageWindowState,
 } from '@/lib/chat/messages/messageWindow';
 import { replyStateFromMessages } from '../../../shared/chat/replyState';
+import { COMMENT_CHAT_TYPE } from '../../../shared/chat/commentChat';
+import { isFbpCommentThread } from '../../../shared/facebookPage/ids';
 import { compareMessageOrder } from '../../../shared/chat/messageOrder';
 import { mergeZaloReactionAliases } from '../../../shared/zalo/zaloReactions';
 import { FB_TEMPLATE_MSG_TYPE, fbTemplateFromAttachments, shouldUpgradeFbTemplate } from '../../../shared/facebook/facebookTemplate';
@@ -192,7 +196,7 @@ export interface MessageItem {
   media_type?: 'text' | 'image' | 'file' | 'video' | 'voice' | 'sticker' | 'link';
   /** Upload progress (0-100), applies to media only */
   upload_progress?: number;
-  /** Telegram inline keyboard buttons (JSON string) */
+  /** Telegram inline keyboard: JSON button rows. NULL = unknown, '[]' = no buttons for sure, '[[…]]' = the rows. */
   inline_buttons?: string;
 }
 
@@ -229,6 +233,10 @@ export interface ContactItem {
   zalo_auto_delete_ttl?: number;
   /** 1 = conversation is hidden on Zalo (ZL-03, a PIN is needed to view it) */
   zalo_hidden?: number;
+  /** 1 = opened from the search before its page of the list was loaded: not counted for the offset of the next page (renderer only) */
+  outside_pages?: number;
+  /** Numbers of the Facebook ads the customer came from, comma separated ('0' = an ad without a known number, '' = none): shared/chat/adChat */
+  ad_ids?: string;
   /** Time when the other side received / saw my messages (ms; Telegram by message id): ✓ / ✓✓ marks, lib/chat/messages/messageStatus */
   peer_delivered_ts?: number;
   peer_read_ts?: number;
@@ -331,7 +339,8 @@ interface ChatStore {
   prependMessages: (zaloId: string, threadId: string, messages: MessageItem[], topicRootMessageId?: string | null) => void;
   updateContact: (zaloId: string, contact: Partial<ContactItem> & { contact_id: string }) => void;
   setActiveThread: (threadId: string | null, type?: number) => void;
-  incrementUnread: (zaloId: string, contactId: string) => void;
+  /** One more unread message. `waits` false: nobody waits for an answer to it (an OA broadcast, a system notice, an answered call), the replied state stays. */
+  incrementUnread: (zaloId: string, contactId: string, opts?: { waits?: boolean }) => void;
   /** Read in Deplao: unread 0 and the "chưa đọc" mark removed. keepMark (read elsewhere / my own message): a marked conversation stays at 1. */
   clearUnread: (zaloId: string, contactId: string, opts?: { keepMark?: boolean }) => void;
   /** Set is_replied=1 + unread_count=0 for the conversation (when I sent the last message; a "chưa đọc" mark keeps it at 1) */
@@ -372,6 +381,10 @@ interface ChatStore {
   /** Mark a message's media as expired / still usable (synced with the messages.media_expired column) */
   setMessageMediaExpired: (zaloId: string, threadId: string, msgId: string, expired: boolean) => void;
   removeContact: (zaloId: string, contactId: string) => void;
+  /** The conversation has a new id (lib/chat/conversations/movedConversation): everything kept for it moves in one update. */
+  moveConversation: (zaloId: string, from: string, to: string, opts?: { reading?: boolean }) => void;
+  /** `${account}_${thread}` of a moved conversation that is on screen while its newest page is being read. */
+  readingMovedThread: string | null;
   // ── Optimistic message actions ──
   /** Update send_status + related fields for 1 temp message */
   updateMessageStatus: (zaloId: string, threadId: string, tempId: string, status: MessageItem['send_status'], extra?: Partial<MessageItem>) => void;
@@ -445,6 +458,8 @@ export const useChatStore = create<ChatStore>((set, get) => ({
   resetForWorkspaceSwitch: () => {
     // Quote drafts per conversation (MessageInput) belonging to an account of the old workspace
     clearReplyDrafts();
+    clearComposerDrafts();
+    clearMovedThreads();
     set({
       contacts: {},
       messages: {},
@@ -461,6 +476,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       perAccountThread: {},
       drafts: {},
       draftTimestamps: {},
+      readingMovedThread: null,
       typingUsers: {},
       seenInfo: {},
       peerReceipts: {},
@@ -489,6 +505,8 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     }),
 
   setMessages: (zaloId, threadId, messages, topicRootMessageId, opts) => {
+    // A late answer of a load for an id the conversation left: the new id is read on its own
+    if (resolveMovedThread(zaloId, threadId) !== threadId) return;
     const key = getMessageCacheKey(zaloId, threadId, topicRootMessageId);
     set((state) => {
       // Preserve recalled state: if the message is already recalled in the current store
@@ -548,7 +566,9 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     });
   },
 
-  addMessage: (zaloId, threadId, message, topicRootMessageId) => {
+  addMessage: (zaloId, rawThreadId, message, topicRootMessageId) => {
+    // A late add for a conversation that moved (a queued send) lands in its new list
+    const threadId = resolveMovedThread(zaloId, rawThreadId);
     const key = getMessageCacheKey(zaloId, threadId, topicRootMessageId ?? message.topic_id);
     set((state) => {
       const existing = state.messages[key] || [];
@@ -699,6 +719,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
   },
 
   appendNewerMessages: (zaloId, threadId, messages, opts) => {
+    if (resolveMovedThread(zaloId, threadId) !== threadId) return 0;
     const key = getMessageCacheKey(zaloId, threadId, opts.topicRootMessageId);
     let removed = 0;
     set((state) => {
@@ -747,6 +768,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
   },
 
   prependMessages: (zaloId, threadId, messages, topicRootMessageId) => {
+    if (resolveMovedThread(zaloId, threadId) !== threadId) return;
     const key = getMessageCacheKey(zaloId, threadId, topicRootMessageId);
     set((state) => {
       const existing = state.messages[key] || [];
@@ -777,8 +799,15 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     });
   },
 
-  updateContact: (zaloId, contact) =>
+  updateContact: (zaloId, patch) =>
     set((state) => {
+      // Something that still holds the old id of a moved conversation writes to its row, never makes a second one
+      const id = resolveMovedThread(zaloId, patch.contact_id);
+      let contact = patch;
+      if (id !== patch.contact_id) {
+        contact = { ...patch, contact_id: id };
+        if (contact.display_name === patch.contact_id) delete contact.display_name;
+      }
       const list = state.contacts[zaloId] || [];
       const exists = list.some((c) => c.contact_id === contact.contact_id);
       const fixChannel = ownerChannelFix(zaloId);
@@ -801,7 +830,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
               display_name: contact.contact_id || '',
               avatar_url: '',
               is_friend: 0,
-              contact_type: 'user',
+              contact_type: isFbpCommentThread(contact.contact_id) ? COMMENT_CHAT_TYPE : 'user',
               unread_count: 0,
               last_message: '',
               last_message_time: 0,
@@ -813,7 +842,9 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       return { contacts: { ...state.contacts, [zaloId]: updated } };
     }),
 
-  setActiveThread: (threadId, type = 0) => {
+  setActiveThread: (requested, type = 0) => {
+    const accountId = useAccountStore.getState().activeAccountId;
+    const threadId = requested && accountId ? resolveMovedThread(accountId, requested) : requested;
     // Every caller opens (or closes) a conversation on purpose: it is no longer one the account switch only brought back
     clearRestoredThread();
     set((state) => ({
@@ -827,7 +858,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     }));
   },
 
-  incrementUnread: (zaloId, contactId) =>
+  incrementUnread: (zaloId, contactId, opts) =>
     set((state) => {
       const list = state.contacts[zaloId] || [];
       return {
@@ -835,7 +866,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
           ...state.contacts,
           [zaloId]: list.map((c) =>
             c.contact_id === contactId
-              ? { ...c, unread_count: (c.unread_count || 0) + 1, is_replied: 0 }
+              ? { ...c, unread_count: (c.unread_count || 0) + 1, ...(opts?.waits === false ? {} : { is_replied: 0 }) }
               : c
           ),
         },
@@ -991,7 +1022,8 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     });
   },
 
-  removeMessage: (zaloId, threadId, msgId) => {
+  removeMessage: (zaloId, rawThreadId, msgId) => {
+    const threadId = resolveMovedThread(zaloId, rawThreadId);
     set((state) => {
       const updatedMessages = { ...state.messages };
       let changed = false;
@@ -1396,9 +1428,115 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     });
   },
 
+  readingMovedThread: null,
+
+  moveConversation: (zaloId, from, to, opts) => {
+    set((state) => {
+      const patch: Partial<ChatStore> = {};
+      const oldKey = `${zaloId}_${from}`;
+      const newKey = `${zaloId}_${to}`;
+      const isOpen = state.activeThreadId === from && useAccountStore.getState().activeAccountId === zaloId;
+      // sender_id too: in a one-to-one chat the other side is named by the conversation id (main: waSenderMove)
+      const retarget = <T extends MessageItem>(msg: T): T => (msg.thread_id === from || msg.sender_id === from
+        ? { ...msg, thread_id: msg.thread_id === from ? to : msg.thread_id, sender_id: msg.sender_id === from ? to : msg.sender_id }
+        : msg);
+      if (opts?.reading) patch.readingMovedThread = newKey;
+
+      const oldListKeys = getMessageCacheKeysForThread(state.messages, zaloId, from);
+      if (oldListKeys.length) {
+        const messages = { ...state.messages };
+        const windows = { ...state.messageWindows };
+        for (const key of oldListKeys) {
+          const target = newKey + key.slice(oldKey.length);
+          const there = messages[target];
+          let list = messages[key].map(retarget);
+          if (there) {
+            const known = new Set(there.map((m) => String(m.msg_id)));
+            list = [...there, ...list.filter((m) => !known.has(String(m.msg_id)))].sort(compareMessagesChronologically);
+          }
+          messages[target] = list;
+          delete messages[key];
+          // Both cached: the slice the user is looking at decides the window state
+          if (!there || isOpen) {
+            if (windows[key]) windows[target] = windows[key];
+            else delete windows[target];
+          }
+          delete windows[key];
+        }
+        patch.messages = messages;
+        patch.messageWindows = windows;
+      }
+
+      const rows = state.contacts[zaloId] || [];
+      const oldRow = rows.find((c) => c.contact_id === from);
+      if (oldRow) {
+        const newRow = rows.find((c) => c.contact_id === to);
+        let next: ContactItem[];
+        if (!newRow) {
+          next = rows.map((c) => (c === oldRow ? { ...c, contact_id: to } : c));
+        } else {
+          // Same rules as the SQL merge (main: whatsapp/contacts/waContacts)
+          const oldNewer = (oldRow.last_message_time || 0) > (newRow.last_message_time || 0);
+          const newest = oldNewer ? oldRow : newRow;
+          const merged: ContactItem = {
+            ...newRow,
+            unread_count: (newRow.unread_count || 0) + (oldRow.unread_count || 0),
+            marked_unread: newRow.marked_unread || oldRow.marked_unread,
+            has_mention: newRow.has_mention || oldRow.has_mention,
+            last_message: newest.last_message,
+            last_message_time: newest.last_message_time,
+            is_replied: newest.is_replied,
+            display_name: newRow.display_name || oldRow.display_name,
+            alias: newRow.alias || oldRow.alias,
+            avatar_url: newRow.avatar_url || oldRow.avatar_url,
+            phone: oldRow.phone || newRow.phone,
+          };
+          next = rows.filter((c) => c !== oldRow).map((c) => (c === newRow ? merged : c))
+            .sort((a, b) => (b.last_message_time || 0) - (a.last_message_time || 0));
+        }
+        patch.contacts = { ...state.contacts, [zaloId]: next };
+      }
+
+      const moveKey = <T>(map: Record<string, T>): Record<string, T> | null => {
+        if (!(oldKey in map)) return null;
+        const { [oldKey]: value, ...rest } = map;
+        return (newKey in rest ? rest : { ...rest, [newKey]: value }) as Record<string, T>;
+      };
+      const drafts = moveKey(state.drafts);
+      if (drafts) patch.drafts = drafts;
+      const draftTimestamps = moveKey(state.draftTimestamps);
+      if (draftTimestamps) patch.draftTimestamps = draftTimestamps;
+      const seenInfo = moveKey(state.seenInfo);
+      if (seenInfo) patch.seenInfo = seenInfo;
+      const peerReceipts = moveKey(state.peerReceipts);
+      if (peerReceipts) patch.peerReceipts = peerReceipts;
+
+      const typingKeys = Object.keys(state.typingUsers).filter((key) => key.startsWith(`${oldKey}_`));
+      if (typingKeys.length) {
+        const typingUsers = { ...state.typingUsers };
+        for (const key of typingKeys) {
+          typingUsers[newKey + key.slice(oldKey.length)] = typingUsers[key];
+          delete typingUsers[key];
+        }
+        patch.typingUsers = typingUsers;
+      }
+
+      const ofThisAccount = (msg: MessageItem | null) => !!msg && msg.owner_zalo_id === zaloId && msg.thread_id === from;
+      if (ofThisAccount(state.replyTo)) patch.replyTo = retarget(state.replyTo!);
+      if (ofThisAccount(state.editingMsg)) patch.editingMsg = retarget(state.editingMsg!);
+      if (state.perAccountThread[zaloId]?.threadId === from) {
+        patch.perAccountThread = { ...state.perAccountThread, [zaloId]: { ...state.perAccountThread[zaloId]!, threadId: to } };
+      }
+      // Not setActiveThread: this is not somebody opening a conversation
+      if (isOpen) patch.activeThreadId = to;
+      return Object.keys(patch).length ? patch : state;
+    });
+  },
+
   // ── Optimistic message actions ───────────────────────────────────────────
 
-  updateMessageStatus: (zaloId, threadId, tempId, status, extra) => {
+  updateMessageStatus: (zaloId, rawThreadId, tempId, status, extra) => {
+    const threadId = resolveMovedThread(zaloId, rawThreadId);
     set((state) => {
       const updatedMessages = { ...state.messages };
       let changed = false;
@@ -1417,7 +1555,8 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     });
   },
 
-  findPendingByRealMsgId: (zaloId, threadId, realMsgId) => {
+  findPendingByRealMsgId: (zaloId, rawThreadId, realMsgId) => {
+    const threadId = resolveMovedThread(zaloId, rawThreadId);
     const allMessages = get().messages;
     for (const key of getMessageCacheKeysForThread(allMessages, zaloId, threadId)) {
       const pending = (allMessages[key] || []).find(m =>

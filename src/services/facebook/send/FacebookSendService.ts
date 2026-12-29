@@ -46,6 +46,9 @@ export interface FBSendResult {
 
 type FBAttachmentKind = 'image' | 'video' | 'audio' | 'file';
 const ATTACHMENT_KINDS: readonly FBAttachmentKind[] = ['image', 'video', 'audio', 'file'];
+/** Recent stickers: messages looked through per step, and steps at most (accounts that hardly use stickers). */
+const RECENT_STICKER_STEP_MESSAGES = 10_000;
+const RECENT_STICKER_STEPS = 10;
 
 // ─── Service ──────────────────────────────────────────────────────────────────
 
@@ -530,18 +533,37 @@ export class FacebookSendService {
   /**
    * Stickers this account sent or received lately (newest first, unique), for the sticker tab. Stickers of encrypted
    * chats have no Messenger id (stickerId ''), only their image: they can be sent to encrypted chats.
+   * The account's messages are looked through in the read worker, newest first, only as far as needed.
    */
-  static recentStickers(accountId: string, limit = 60): Array<{ stickerId: string; key: string; url: string; localPath?: string }> {
+  static async recentStickers(accountId: string, limit = 60): Promise<Array<{ stickerId: string; key: string; url: string; localPath?: string }>> {
     const db = DatabaseService.getInstance();
     const owner = db.fbOwnerId(FacebookSendService.resolveAccountId(accountId));
-    const rows = db.query<{ attachments?: string; local_paths?: string }>(
-      `SELECT attachments, local_paths FROM messages
-       WHERE owner_zalo_id = ? AND channel = 'facebook' AND msg_type = 'sticker' AND COALESCE(is_recalled, 0) = 0
-       ORDER BY timestamp DESC LIMIT 600`,
-      [owner],
-    ) || [];
     const out: Array<{ stickerId: string; key: string; url: string; localPath?: string }> = [];
     const seen = new Set<string>();
+    let before = Number.MAX_SAFE_INTEGER;
+    for (let step = 0; step < RECENT_STICKER_STEPS && out.length < limit; step++) {
+      // Where this step ends: the time of the message that many messages further back (read from the index)
+      const end = await db.queryOneAsync<{ timestamp: number }>(
+        `SELECT timestamp FROM messages WHERE owner_zalo_id = ? AND timestamp < ? ORDER BY timestamp DESC LIMIT 1 OFFSET ?`,
+        [owner, before, RECENT_STICKER_STEP_MESSAGES - 1], 'open');
+      const from = end ? Number(end.timestamp) : 0;
+      const rows = await db.queryAsync<{ attachments?: string; local_paths?: string }>(
+        `SELECT attachments, local_paths FROM messages
+         WHERE owner_zalo_id = ? AND timestamp >= ? AND timestamp < ? AND msg_type = 'sticker' AND COALESCE(is_recalled, 0) = 0
+         ORDER BY timestamp DESC LIMIT 600`,
+        [owner, from, before], 'open') || [];
+      FacebookSendService.addStickers(rows, out, seen, limit);
+      if (!end || from <= 0) break;
+      before = from;
+    }
+    return out;
+  }
+
+  /** Adds the stickers of these messages that are not in the list yet, until it is full. */
+  private static addStickers(
+    rows: Array<{ attachments?: string; local_paths?: string }>,
+    out: Array<{ stickerId: string; key: string; url: string; localPath?: string }>, seen: Set<string>, limit: number,
+  ): void {
     for (const row of rows) {
       let att: any = null;
       try { att = (JSON.parse(row.attachments || '[]') || [])[0]; } catch {}
@@ -558,7 +580,6 @@ export class FacebookSendService {
       out.push({ stickerId, key, url, ...(localPath ? { localPath } : {}) });
       if (out.length >= limit) break;
     }
-    return out;
   }
 
   static async persistSentMessage(params: {

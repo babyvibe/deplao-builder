@@ -1,13 +1,14 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { getComposerDraftVersion, mergeDraftsWithComposerMedia, subscribeComposerDrafts } from '@/lib/chat/composer/composerDrafts';
 import { useMenuPlacement } from '@/hooks/layout/useMenuPlacement';
-import { compareMessagesChronologically, getMessageCacheKey, isMessageWindowDetached, useChatStore } from '@/store/chat/chatStore';
+import { useRoomBelow } from '@/hooks/layout/useRoomBelow';
+import { compareMessagesChronologically, getMessageCacheKey, isMessageWindowDetached, useChatStore, type ContactItem } from '@/store/chat/chatStore';
 import { useChatDisplayStore } from '@/store/chat/chatDisplayStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { useAppStore } from '@/store/app/appStore';
 import ipc, { buildZaloAuth } from '@/lib/ipc';
-import { openTelegramMiniApp } from '@/lib/chat/telegram/telegramMiniApp';
-import { MESSAGE_LOAD_LIMIT, MESSAGE_RESTORE_LIMIT, MESSAGE_SEARCH_LIMIT, PAGE_SIZE, CONVERSATION_DISPLAY_STEP, INITIAL_LOADING_TIMEOUT_MS, LABELS_DEBOUNCE_MS } from '@/lib/chat/constants';
+import { MESSAGE_LOAD_LIMIT, MESSAGE_RESTORE_LIMIT, PAGE_SIZE, CONVERSATION_DISPLAY_STEP, INITIAL_LOADING_TIMEOUT_MS, LABELS_DEBOUNCE_MS } from '@/lib/chat/constants';
 import DataAccessor, {
   isReadFailure, mergeAccountOnSuccess, nextConversationPaging, readFailureMessage, retryDelayMs,
   type ConversationPaging,
@@ -22,9 +23,7 @@ import { getFilteredUnreadCount } from '@/lib/notifications/badgeUtils';
 import { InviteToGroupModal } from '../groups/GroupModals';
 import QuickActionsButton from '../quick/QuickActionsButton';
 import ZaloHiddenMark from '../zalo/hidden/ZaloHiddenMark';
-import { ZaloOnlineDot } from '../zalo/presence/ZaloOnlinePresence';
 import { useZaloFriendOnlines } from '@/hooks/zalo/useZaloFriendOnlines';
-import { ZALO_FRIEND_ONLINES_ENABLED } from '../../../../shared/zalo/zaloPresence';
 import { showZaloPinDialog } from '../zalo/hidden/ZaloHiddenPinDialog';
 import { setZaloConversationHidden, tryUnlockHiddenFromSearch, useHiddenAutoRelock } from '@/hooks/zalo/useZaloHidden';
 import type { OpenQuickConversation } from '../quick/quickActions';
@@ -32,15 +31,15 @@ import { showConfirm, showConfirmChoice } from '../../common/ConfirmDialog';
 import LabelPicker, { EditLabelsModal } from './LabelPicker';
 import LabelFilterMenu from './LabelFilterMenu';
 import AddFriendModal from '../../common/profile/AddFriendModal';
-import ConversationGroupAvatar from './ConversationGroupAvatar';
-import TelegramAvatarSlot from './TelegramAvatarSlot';
+import ConversationRow, { MyDocumentsIcon } from './ConversationRow';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
 import { requestGroupAvatar } from '@/lib/chat/conversations/groupAvatarLoader';
 import { requestTelegramUserAvatar } from '@/lib/chat/telegram/telegramAvatarLoader';
-import { AtSignIcon, BellIcon, BellOffIcon, BoxIcon, EyeIcon, EyeOffIcon, CalendarClockIcon, CalendarIcon, ChatIcon, CheckIcon, CircleIcon, ClipboardListIcon, CloseIcon, CloudIcon, FileTextIcon, FolderIcon, ImageIcon, InboxIcon, LinkIcon, MessageCircleIcon, PluginIcon, StarIcon, TargetIcon, TrashIcon, UserIcon, UsersIcon } from '@/components/common/icons';
+import { AdIcon, AtSignIcon, BellIcon, BellOffIcon, BoxIcon, EyeIcon, EyeOffIcon, CalendarClockIcon, CalendarIcon, ChatIcon, CheckIcon, CircleIcon, ClipboardListIcon, CloseIcon, CommentIcon, FileTextIcon, FolderIcon, ImageIcon, InboxIcon, LinkIcon, MessageCircleIcon, PluginIcon, StarIcon, TargetIcon, TrashIcon, UserIcon, UsersIcon } from '@/components/common/icons';
 import { PreviewText } from '@/components/chat/messages/PreviewText';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import GlobalSearchPanel from './GlobalSearchPanel';
+import { ActiveFiltersBar, type ActiveFilter } from './ActiveFiltersBar';
 import StarredMessagesPanel from './StarredMessagesPanel';
 import AutoMarkReadModal from './AutoMarkReadModal';
 import { useAutoReadStore } from '@/store/chat/autoReadStore';
@@ -50,10 +49,9 @@ import { isInLayerAbove } from '@/components/ui/layers';
 import { markConversationRead } from '@/lib/chat/read/markConversationRead';
 import { useStarredStore } from '@/store/chat/starredStore';
 import type { StarredItem } from '@/lib/chat/messages/starredMessages';
-import { MY_DOCUMENTS_NAME, isMyDocumentsContact, isMyDocumentsThread, myDocumentsGroupSummary, myDocumentsThreadId, myDocumentsTitle, showsMyDocumentsIcon } from '@/lib/chat/zalo/myDocuments';
+import { MY_DOCUMENTS_NAME, isMyDocumentsContact, isMyDocumentsThread, myDocumentsGroupSummary, myDocumentsThreadId } from '@/lib/chat/zalo/myDocuments';
 import MyDocumentsPanel, { type MyDocumentsPanelEntry } from './MyDocumentsPanel';
-import { ConversationPinMarks, InAppPinIcon, MyDocumentsStar, PlatformPinIcon } from './ConversationPinMarks';
-import ConversationLastStatus from './ConversationLastStatus';
+import { InAppPinIcon, MyDocumentsStar, PlatformPinIcon } from './ConversationPinMarks';
 import { notesFilterLabel } from './NotesFilterMenuItem';
 import { appointmentsFilterLabel } from './AppointmentsFilterMenuItem';
 import ConversationMoreMenu from './ConversationMoreMenu';
@@ -65,37 +63,41 @@ import { NEWEST_WINDOW, prepareCachedForOpen, startOpenThreadRead } from '@/lib/
 import { openingUnreadCount, requestReadCheck } from '@/lib/chat/read/readProgress';
 import { reloadNewestPage } from '@/lib/chat/realtime/messagesSyncedReload';
 import { hiddenViewRows } from '@/lib/chat/zalo/hiddenView';
-import { registerConversationOpener } from '@/lib/chat/conversations/openConversation';
+import { newContactType, registerConversationOpener } from '@/lib/chat/conversations/openConversation';
+import { resolveMovedThread } from '@/lib/chat/conversations/movedThreadIds';
+import { jumpToMessage } from '@/lib/chat/messages/jumpToMessage';
+import { visibleAccountIds } from '@/lib/accounts/accountPanelModel';
 import {
-  activeMenuFilters, appointmentsFilterKey, appointmentsFilterQuery, isConversationListFiltered, notesFilterKey,
-  notesFilterQuery, othersFolderCount, toggleMenuFilter,
-  type ConversationAppointmentsFilter, type ConversationContactTypeFilter, type ConversationNotesFilter,
+  activeMenuFilters, appointmentsFilterKey, appointmentsFilterQuery, clashingFilters, isConversationListFiltered, labelFilterOf,
+  matchesRowFilters, needsDatabaseList, notesFilterKey, notesFilterQuery, othersFolderCount, rowsAnswerFilters, toggleMenuFilter,
+  withLiveRows, type ConversationMenuFilter, type ConversationAppointmentsFilter, type ConversationContactTypeFilter,
+  type ConversationNotesFilter,
 } from '@/lib/chat/conversations/conversationListFilters';
+import { createMergedInbox, type MergedView } from '@/lib/chat/conversations/mergedInbox';
+import { formatLastMessage, formatTime, listPreview } from '@/lib/chat/conversations/conversationRowText';
+import { unreadRows } from '@/lib/accounts/accountUnread';
 import { lookupZaloUserByPhone } from '@/lib/chat/zalo/zaloPhoneLookup';
 import { isManuallyMarkedReplied, isUnrepliedConversation } from '../../../../shared/chat/replyState';
+import { useFbpPostStore } from '@/store/facebookPage/fbpPostStore';
 import { isTelegramProfileOnlyRow } from '../../../../shared/telegram/telegramConversationRows';
 import { isFacebookProfileOnlyRow } from '../../../../shared/facebook/facebookConversationRows';
-import { stripMessengerFormatting } from '../../../../shared/facebook/messengerFormatting';
 import BulkMarkRepliedModal from './BulkMarkRepliedModal';
-import {
-  inConversationDateRange,
-  type ConversationDateRange,
-} from '@/lib/chat/conversations/conversationDateRange';
+import type { ConversationDateRange } from '@/lib/chat/conversations/conversationDateRange';
 import useIsMobile from '@/hooks/layout/useIsMobile';
-import ChannelBadge, { ChannelBadgeOverlay } from '../../common/avatars/ChannelBadge';
+import ChannelBadge from '../../common/avatars/ChannelBadge';
 import { getCapability, channelSupports, getChannelLabel, type Channel } from '@/../configs/channels/channelConfig';
 import { extractUserProfile } from '../../../../utils/zalo/profileUtils';
 import { refreshContactAlias } from '../../../hooks/chat/useZaloEvents';
 import PageLoading from '@/components/common/PageLoading';
-import { CHANNEL, isFacebook, isInstagram, isZalo, isNonZalo, isTelegram, isTelegramUser, isWhatsApp } from '@/lib/channels/channelHelper';
+import { CHANNEL, isFacebook, isFacebookPage, isInstagram, isZalo, isNonZalo, isTelegram, isTelegramUser, isWhatsApp } from '@/lib/channels/channelHelper';
 import { syncIgPin, syncIgMute, syncIgUnmute, acceptIgRequest, deleteIgChat } from '../instagram/igChatState';
 import { syncWaArchive, syncWaMarkUnread, syncWaMute, syncWaPin, syncWaUnmute } from '../whatsapp/waChatState';
 import { deleteFacebookThread, syncFacebookMute } from '@/lib/chat/facebook/facebookThreadSync';
-import { getTelegramMembershipNotice, isTelegramNonMember } from '@/lib/telegram/telegramMembership';
+import { isTelegramNonMember } from '@/lib/telegram/telegramMembership';
 import { getAdapter } from '@/lib/channels/adapters/registry';
 import ForumTopicsPanel from '../telegram/forum/ForumTopicsPanel';
 import { shouldCloseForumPanel } from '@/lib/chat/telegram/forumPanelState';
-import { tr, trc, appLocale, dateTimeFormat } from '../../../../shared/i18n';
+import { tr, trc } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { scalePx } from '@/lib/app/uiScale';
 
@@ -155,12 +157,15 @@ const ACCOUNT_SIDE_DATA_TTL_MS = 60_000;
 /** Shared empty pin set (keeps the same reference between renders, so useMemo does not run again for nothing). */
 const EMPTY_THREAD_SET: Set<string> = new Set();
 const EMPTY_PINNED_EXTRAS: any[] = [];
-/** A DB-only filter (Has notes) while its first answer is on the way: nothing, not the unfiltered list. */
+/** Shared empty list. Also a DB-only filter (Has notes) while its first answer is on the way: nothing, not the unfiltered list. */
 const NO_CONTACTS: any[] = [];
+const NO_LABELS: LabelData[] = [];
 
 const INITIAL_CONVERSATION_PAGING: ConversationPaging = {
   nextOffset: PAGE_SIZE, hasMore: false, exhausted: false, failures: 0, failedPage: null,
 };
+/** Conversations loaded page by page: an older one opened from the search is not part of a page, counting it would make the next page skip one. */
+const pagedCount = (list: Array<{ outside_pages?: number }> = []): number => list.reduce((n, c) => (c.outside_pages ? n : n + 1), 0);
 
 function samePaging(a: ConversationPaging, b: ConversationPaging): boolean {
   return a.nextOffset === b.nextOffset && a.hasMore === b.hasMore && a.exhausted === b.exhausted
@@ -208,6 +213,11 @@ export default function ConversationList() {
     // Read with getState() in JSX (only the loading indicator) → it must still re-render when it changes
     conversationsLoading: s.conversationsLoading,
   })));
+  const composerDraftVersion = useSyncExternalStore(subscribeComposerDrafts, getComposerDraftVersion);
+  const { drafts: effectiveDrafts, timestamps: effectiveDraftTimestamps } = useMemo(
+    () => mergeDraftsWithComposerMedia(drafts, draftTimestamps),
+    [drafts, draftTimestamps, composerDraftVersion],
+  );
 
   // Debug: log when contacts change
   const prevCountRef = useRef(0);
@@ -224,7 +234,13 @@ export default function ConversationList() {
   const { activeAccountId, accounts: allAccountsList, setActiveAccount } = useAccountStore(useShallow(s => ({
     activeAccountId: s.activeAccountId, accounts: s.accounts, setActiveAccount: s.setActiveAccount,
   })));
-  const activeAccountObj = allAccountsList.find(a => a.zalo_id === activeAccountId);
+  // The list asks for the account of every row it draws: looked up by id
+  const accountById = useMemo(() => new Map(allAccountsList.map((account) => [account.zalo_id, account] as const)), [allAccountsList]);
+  const accountOf = useCallback(
+    (accountId?: string | null) => (accountId ? accountById.get(accountId) : undefined),
+    [accountById],
+  );
+  const activeAccountObj = accountOf(activeAccountId);
   // groupInfoCache is NOT read here: each group avatar reads its own part (ConversationGroupAvatar); previously every time
   // a group finished loading its avatar / members, the whole list was rebuilt.
   const { labels: allLabels, setLabels, showNotification, setMuted, clearMuted, isMuted: isMutedFn, setGroupInfo,
@@ -246,7 +262,7 @@ export default function ConversationList() {
   useHiddenAutoRelock(activeAccountId, mergedInboxMode);
   // Green dot for Zalo friends who are online (ZL-01 phase 2): the account being viewed / the Zalo accounts of the merged inbox
   useZaloFriendOnlines((mergedInboxMode ? mergedInboxAccounts : [activeAccountId || ''])
-    .filter((id) => !!id && isZalo(allAccountsList.find((a) => a.zalo_id === id)?.channel)));
+    .filter((id) => !!id && isZalo(accountOf(id)?.channel)));
   useEffect(() => {
     // A hidden conversation is open and the account gets locked again → close the conversation (so the content does not stay on screen)
     if (activeThreadId && activeAccountId && hiddenLocked(activeAccountId, activeThreadId)) setActiveThread(null);
@@ -270,6 +286,7 @@ export default function ConversationList() {
   const [filter, setFilter] = useState<FilterType>('all');
   const [contactTypeFilter, setContactTypeFilter] = useState<ConversationContactTypeFilter>('all');
   const [mentionsOnly, setMentionsOnly] = useState(false);
+  const [adsOnly, setAdsOnly] = useState(false);
   /** Filter by the date range of the last message (⋮ menu), used together with every other filter. */
   const [dateRange, setDateRange] = useState<ConversationDateRange | null>(null);
   // "Có ghi chú" (Has notes), optionally by when the notes were written; the DB filters it (crm_notes)
@@ -384,6 +401,7 @@ export default function ConversationList() {
   }, [muteSubmenuId]);
   const filterRef = useRef<HTMLDivElement>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
+  const moreMenuRoom = useRoomBelow(moreMenuRef, moreMenuOpen);
   // Prevents the activeAccountId useEffect from overriding a manual merged-mode selection
   const isManualSelectingRef = React.useRef(false);
   const isEmp = useEmployeeStore(s => s.mode === 'employee');
@@ -423,7 +441,6 @@ export default function ConversationList() {
   }, [isEmp, activeAccountId]);
 
   // ── Pagination: fixed at 200 conversations per page, infinite scroll ──────
-  const [displayCount, setDisplayCount] = useState(CONVERSATION_DISPLAY_STEP);
   // Server-side paging (offset / more / done) + repeated load errors. An error keeps the offset + hasMore so it can be retried
   // (backoff / "Thử lại" (Retry) / reconnect); it stops for good only when the server says there is no more.
   const [paging, setPaging] = useState<ConversationPaging>(INITIAL_CONVERSATION_PAGING);
@@ -433,17 +450,41 @@ export default function ConversationList() {
   const [conversationLoadingMore, setConversationLoadingMore] = useState(false);
 
   // ── DB-level filtered contacts (faster than filtering in memory) ──────
-  const [dbFilteredContacts, setDbFilteredContacts] = useState<any[] | null>(null);
+  const listFilters = useMemo(() => ({
+    filter,
+    contactType: contactTypeFilter,
+    mentionsOnly,
+    adsOnly,
+    dateRange,
+    notes: notesFilter,
+    appointments: canViewCalendar ? appointmentsFilter : null,
+    channel: channelFilter,
+    hiddenView: false,
+  }), [filter, contactTypeFilter, mentionsOnly, adsOnly, dateRange, notesFilter, canViewCalendar, appointmentsFilter, channelFilter]);
+  const hasDbFilter = needsDatabaseList(listFilters, search);
+  /** The tab and every ⋮ filter: one list each. */
+  const filtersKey = [
+    filter, contactTypeFilter, mentionsOnly, adsOnly, channelFilter, dateRange?.fromTs, dateRange?.toTs, notesKey,
+    canViewCalendar && appointmentsKey,
+  ].join('|');
+  /**
+   * What the rows read from the database answer. Rows of other filters are not drawn: filtered once more they gave a wrong, often
+   * empty list until the new ones came. The typed text is left out: the rows of the letters before stay while the next ones are read.
+   */
+  const dbFilterKey = `${mergedInboxMode ? mergedInboxAccounts.join(',') : activeAccountId}|${filtersKey}`;
+  /** `rows` by account. An account that is not in it could not be read: its loaded pages stand in. */
+  const [dbFiltered, setDbFiltered] = useState<{ key: string; rows: Record<string, any[]> } | null>(null);
+  const dbRows = hasDbFilter && dbFiltered?.key === dbFilterKey ? dbFiltered.rows : null;
+  const waitingForDb = hasDbFilter && dbFiltered?.key !== dbFilterKey;
   // The filtered list is a DB snapshot. Re-read it whenever the Others flags
   // reload (they reload after every Telegram/Zalo contact refresh), so a newly
   // archived or brand-new conversation shows up without switching tabs.
   const othersSnapshotKey = mergedInboxMode ? allOthers : allOthers[activeAccountId || ''];
   useEffect(() => {
-    const activeAppointments = canViewCalendar ? appointmentsFilter : null;
-    const hasFilter = channelFilter !== 'all' || !!search || filter === 'unread' || filter === 'others'
-      || filter === 'unreplied' || contactTypeFilter !== 'all' || mentionsOnly || !!dateRange || !!notesFilter
-      || !!activeAppointments;
-    if (!hasFilter) { setDbFilteredContacts(null); return; }
+    // The search panel covers the list and asks for its own results: no read of every account for each letter typed there.
+    // Closing it runs this again.
+    if (searchPanelOpen) return undefined;
+    if (!hasDbFilter) { setDbFiltered(null); return; }
 
     let cancelled = false;
     const filterOpts = {
@@ -456,74 +497,40 @@ export default function ConversationList() {
       // Unreplied: a 1:1 conversation whose latest real message is from the other person (shared/chat/replyState, computed in the DB)
       unrepliedOnly: filter === 'unreplied' ? true : undefined,
       mentionsOnly: mentionsOnly ? true : undefined,
+      adsOnly: adsOnly ? true : undefined,
       fromTs: dateRange?.fromTs,
       toTs: dateRange?.toTs,
       ...notesFilterQuery(notesFilter),
-      ...appointmentsFilterQuery(activeAppointments),
+      ...appointmentsFilterQuery(listFilters.appointments),
     };
 
     // DataAccessor: Boss / standalone reads this machine's DB (IPC), employees read Boss's DB (REST). Previously it called IPC directly, so
     // on an employee machine every filter returned an empty list
-    if (mergedInboxMode && mergedInboxAccounts.length > 0) {
-      // Merged mode: query the DB for each account, then merge
-      Promise.all(
-        mergedInboxAccounts.map(zaloId =>
-          DataAccessor.getContactsFiltered({ zaloId, ...filterOpts })
-            .then((r) => (r?.success ? (r.contacts || []) : null))
-            .catch(() => null)
-        )
-      ).then((results) => {
-        if (cancelled) return;
-        // Every account read failed (employee lost the Boss connection): keep the list on screen, do not replace it with an empty list
-        if (results.every((items) => items === null)) return;
-        const merged = results.flatMap((items) => items || []);
-        // Dedup by contact_id (keep the latest)
-        const seen = new Map<string, any>();
-        for (const c of merged) {
-          const key = `${c.owner_zalo_id}_${c.contact_id}`;
-          if (!seen.has(key)) seen.set(key, c);
-        }
-        setDbFilteredContacts(Array.from(seen.values()));
-      });
-    } else if (activeAccountId) {
-      // Single mode: query the DB for the current account (read error → keep the list on screen)
-      DataAccessor.getContactsFiltered({ zaloId: activeAccountId, ...filterOpts })
-        .then((res) => {
-          if (!cancelled && res?.success && Array.isArray(res.contacts)) {
-            setDbFilteredContacts(res.contacts);
-          }
-        }).catch(() => {});
-    }
+    const accountIds = mergedInboxMode && mergedInboxAccounts.length > 0 ? mergedInboxAccounts : activeAccountId ? [activeAccountId] : [];
+    void Promise.all(accountIds.map((zaloId) => DataAccessor.getContactsFiltered({ zaloId, ...filterOpts })
+      .then((r) => (r?.success && Array.isArray(r.contacts) ? r.contacts : null))
+      .catch(() => null),
+    )).then((results) => {
+      if (cancelled) return;
+      const read: Record<string, any[]> = {};
+      results.forEach((rows, index) => { if (rows) read[accountIds[index]] = rows; });
+      // The read failed (employee lost the Boss connection): keep the rows on screen, do not replace them with an empty list
+      setDbFiltered((prev) => ({ key: dbFilterKey, rows: prev?.key === dbFilterKey ? { ...prev.rows, ...read } : read }));
+    });
 
     return () => { cancelled = true; };
-  }, [activeAccountId, mergedInboxMode, mergedInboxAccounts.join(','), channelFilter, search, filter, contactTypeFilter, mentionsOnly, othersSnapshotKey, dateRange?.fromTs, dateRange?.toTs, notesKey, notesVersion, appointmentsKey, canViewCalendar]);
+  }, [searchPanelOpen, activeAccountId, mergedInboxMode, mergedInboxAccounts.join(','), channelFilter, search, filter, contactTypeFilter, mentionsOnly, adsOnly, othersSnapshotKey, dateRange?.fromTs, dateRange?.toTs, notesKey, notesVersion, appointmentsKey, canViewCalendar]);
 
-  // A filtered DB query is a snapshot. Selection immediately clears unread in
-  // the Zustand store, so overlay the live item before rendering; otherwise a
-  // conversation in "Khác" (Other) keeps its 99+ badge until a tab change re-runs the
-  // database query.
+  const accountContacts: ContactItem[] = (activeAccountId && contacts[activeAccountId]) || NO_CONTACTS;
+  /** Notes and appointments are not on the rows: nothing can stand in for the database's answer. */
+  const databaseOnly = !!listFilters.notes || !!listFilters.appointments;
+  const rowsAnswer = rowsAnswerFilters(listFilters, search);
+  // The answer is a snapshot: a conversation opened since loses its unread number at once, a customer who wrote since joins the
+  // list (withLiveRows). The merged inbox does the same for each of its accounts.
   const dbFilteredContactsWithLiveState = useMemo(() => {
-    if (!dbFilteredContacts) return null;
-    // Map by account (keep the first element, like .find): previously each conversation's .find() scanned the whole contact list,
-    // and re-ran on every incoming message while filtering
-    const liveByOwner = new Map<string, Map<string, any>>();
-    const getLive = (ownerId: string, contactId: string) => {
-      let byId = liveByOwner.get(ownerId);
-      if (!byId) {
-        byId = new Map();
-        for (const item of contacts[ownerId] || []) {
-          if (!byId.has(item.contact_id)) byId.set(item.contact_id, item);
-        }
-        liveByOwner.set(ownerId, byId);
-      }
-      return byId.get(contactId);
-    };
-    return dbFilteredContacts.map((contact) => {
-      const ownerId = contact.owner_zalo_id || activeAccountId;
-      const live = ownerId ? getLive(ownerId, contact.contact_id) : undefined;
-      return live ? { ...contact, ...live } : contact;
-    });
-  }, [dbFilteredContacts, contacts, activeAccountId]);
+    const rows = !mergedInboxMode && activeAccountId ? dbRows?.[activeAccountId] : undefined;
+    return rows ? withLiveRows(rows, accountContacts, rowsAnswer) : null;
+  }, [mergedInboxMode, activeAccountId, dbRows, accountContacts, rowsAnswer]);
   const listContainerRef = useRef<HTMLDivElement | null>(null);
   // Group avatars only load when the row enters the viewport (+240px before / after scrolling): one observer for the whole list
   const [listContainerEl, setListContainerEl] = useState<HTMLDivElement | null>(null);
@@ -553,20 +560,28 @@ export default function ConversationList() {
   const sentinelRef = useRef<HTMLDivElement>(null);
 
   // ── Scroll position per list ─────────────────────────────────────────
-  // A list = account (or merged inbox) + folder / filter / label / channel. Switching to another list and back: go back to
+  // A list = account (or merged inbox) + folder / filters / labels. Switching to another list and back: go back to
   // the same place; a new list opens from the top. Previously the scroll element kept the scrollTop of the previous list while the row count
   // went back to 60 → the browser clamped it down to the END of the new list ("jumped to the bottom"); the merged inbox even did this every time it opened
   // conversations of another account (switching the open account changes the row count to 60).
   const listBaseKey = [
     mergedInboxMode ? `merged:${mergedInboxFilterAccount || ''}` : `acc:${activeAccountId || ''}`,
-    filter, filterLabelIds.join(','), channelFilter, dateRange ? `${dateRange.fromTs}-${dateRange.toTs}` : '', notesKey,
+    filterLabelIds.join(','), filtersKey,
   ].join('|');
   const listViewKey = search ? `${listBaseKey}|q:${search}` : listBaseKey;
+  // First paint after switching account / filter only mounts enough rows to fill the viewport;
+  // the rest of CONVERSATION_DISPLAY_STEP (or saved scroll depth) expands after paint via startTransition.
+  const INITIAL_SWITCH_ROWS = 24;
+  const [displayState, setDisplayState] = useState<{ key: string; count: number }>(() => ({
+    key: listViewKey,
+    count: CONVERSATION_DISPLAY_STEP,
+  }));
+  const displayCount = displayState.key === listViewKey ? displayState.count : INITIAL_SWITCH_ROWS;
   const listViewStateRef = useRef(new Map<string, { top: number; count: number }>());
   const listViewKeyRef = useRef(listViewKey);
   const lastListScrollTopRef = useRef(0);
-  const displayCountRef = useRef(displayCount);
-  displayCountRef.current = displayCount;
+  const displayStateRef = useRef(displayState);
+  displayStateRef.current = displayState;
   const pendingListScrollRef = useRef<number | null>(null);
 
   useLayoutEffect(() => {
@@ -574,16 +589,29 @@ export default function ConversationList() {
     if (prevKey === listViewKey) return;
     // Search results are temporary: their position is not remembered
     if (!prevKey.includes('|q:')) {
-      listViewStateRef.current.set(prevKey, { top: lastListScrollTopRef.current, count: displayCountRef.current });
+      const prevCount = displayStateRef.current.key === prevKey ? displayStateRef.current.count : INITIAL_SWITCH_ROWS;
+      listViewStateRef.current.set(prevKey, { top: lastListScrollTopRef.current, count: prevCount });
     }
     listViewKeyRef.current = listViewKey;
     const saved = listViewKey.includes('|q:') ? undefined : listViewStateRef.current.get(listViewKey);
-    setDisplayCount(Math.max(CONVERSATION_DISPLAY_STEP, saved?.count || 0));
     pendingListScrollRef.current = saved && saved.top > 0 ? saved.top : null;
     const el = listContainerRef.current;
     if (el) el.scrollTop = 0;
     lastListScrollTopRef.current = 0;
   }, [listViewKey]);
+
+  // Expand from the fast first-frame viewport slice to full CONVERSATION_DISPLAY_STEP (or saved scroll depth) after paint
+  useEffect(() => {
+    if (displayState.key === listViewKey) return;
+    const saved = listViewKey.includes('|q:') ? undefined : listViewStateRef.current.get(listViewKey);
+    const targetCount = Math.max(CONVERSATION_DISPLAY_STEP, saved?.count || 0);
+    const raf = requestAnimationFrame(() => {
+      startTransition(() => {
+        setDisplayState({ key: listViewKey, count: targetCount });
+      });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [listViewKey, displayState.key]);
 
   // Go back to the old place once the list has built enough rows (a list filtered from the DB can arrive a few frames later)
   useLayoutEffect(() => {
@@ -623,7 +651,7 @@ export default function ConversationList() {
 
   useEffect(() => {
     if (!activeAccountId || mergedInboxMode || conversationExhausted) return;
-    const count = contacts[activeAccountId]?.length || 0;
+    const count = pagedCount(contacts[activeAccountId]);
     if (count >= PAGE_SIZE) {
       setPaging(prev => {
         const nextOffset = Math.max(prev.nextOffset, count);
@@ -729,8 +757,9 @@ export default function ConversationList() {
     return () => clearTimeout(timer);
   }, [paging.failures, mergedInboxMode, activeAccountId]);
 
-  const labels: LabelData[] = activeAccountId ? (allLabels[activeAccountId] || []) : [];
-  const othersConversations: Set<string> = activeAccountId ? (allOthers[activeAccountId] || new Set()) : new Set();
+  // Shared empty values: a new one on every draw had the whole list filtered and sorted again each time
+  const labels: LabelData[] = (activeAccountId && allLabels[activeAccountId]) || NO_LABELS;
+  const othersConversations: Set<string> = (activeAccountId && allOthers[activeAccountId]) || EMPTY_THREAD_SET;
   const localLabels: LocalLabelData[] = mergedInboxMode
     ? (() => {
         // Merge local labels from all accounts in merged mode, dedup by name
@@ -850,18 +879,19 @@ export default function ConversationList() {
   useEffect(() => {
     if (!activeAccountId) return;
     const currentContacts = useChatStore.getState().contacts[activeAccountId] || [];
-    if (currentContacts.length > 0) {
+    const loadedCount = pagedCount(currentContacts);
+    if (loadedCount > 0) {
       setPaging(prev => {
-        const hasMore = currentContacts.length >= PAGE_SIZE && !prev.exhausted;
-        return prev.nextOffset === currentContacts.length && prev.hasMore === hasMore
+        const hasMore = loadedCount >= PAGE_SIZE && !prev.exhausted;
+        return prev.nextOffset === loadedCount && prev.hasMore === hasMore
           ? prev
-          : { ...prev, nextOffset: currentContacts.length, hasMore };
+          : { ...prev, nextOffset: loadedCount, hasMore };
       });
       // A Telegram event can create one in-memory contact before the initial
       // database hydration runs. Do not treat that partial cache as a complete
       // standalone inbox, otherwise the remaining saved conversations never
       // reach the list after an app restart.
-      if (conversationExhausted || currentContacts.length >= PAGE_SIZE) return;
+      if (conversationExhausted || loadedCount >= PAGE_SIZE) return;
     }
     void loadFirstConversationPage(activeAccountId, true);
   }, [activeAccountId, isEmp, conversationExhausted]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -949,7 +979,8 @@ export default function ConversationList() {
         });
         return;
       }
-      if (zaloId === activeAccountId) reloadLocalPins(zaloId);
+      // An account opened a moment ago keeps what was read then (ACCOUNT_SIDE_DATA_TTL_MS): its pins must not go stale either
+      if (zaloId === activeAccountId || sideDataLoadedAtRef.current.has(zaloId)) reloadLocalPins(zaloId);
     };
     window.addEventListener('local-pin-changed', handler);
     return () => window.removeEventListener('local-pin-changed', handler);
@@ -1090,18 +1121,12 @@ export default function ConversationList() {
     return () => document.removeEventListener('mousedown', handler);
   }, [ctxMenu, moreMenuOpen]);
 
-  const accountContacts = activeAccountId ? (contacts[activeAccountId] || []) : [];
-  // Do not count unread of conversations in the "Khác" folder
-  const unreadCount = accountContacts.reduce((s, c) => {
-    if (othersConversations.has(c.contact_id)) return s;
-    if (hiddenAccounts[activeAccountId || '']?.has(c.contact_id)) return s; // hidden conversations: not counted as unread
-    return s + (c.unread_count > 0 ? 1 : 0);
-  }, 0);
+  const unreadContacts = unreadRows(accountContacts);
+  // Conversations in the "Khác" folder and hidden ones do not count as unread
+  const unreadCount = unreadContacts.filter((c) => !othersConversations.has(c.contact_id)
+    && !hiddenAccounts[activeAccountId || '']?.has(c.contact_id)).length;
   // Separate unread for the "Khác" folder: only used to show the red dot
-  const othersUnreadCount = accountContacts.reduce((s, c) => {
-    if (!othersConversations.has(c.contact_id) || isTelegramNonMember(c)) return s;
-    return s + (c.unread_count > 0 ? 1 : 0);
-  }, 0);
+  const othersUnreadCount = unreadContacts.filter((c) => othersConversations.has(c.contact_id) && !isTelegramNonMember(c)).length;
   // Number of conversations in "Khác (lưu trữ)" (Other (archived)): by the flag in the DB (including pages not loaded yet). Previously it only counted the loaded part (menu 172,
   // label when the folder is opened 183)
   const othersCount = useMemo(() => othersFolderCount(
@@ -1115,10 +1140,6 @@ export default function ConversationList() {
   // Rarely gets new messages, so it is usually on a later page → loaded by id like a pinned conversation (does not build any conversation itself).
   // Telegram: Saved Messages (the conversation with yourself) is also My Documents. The merged inbox without an account filter: 1 shared
   // "My Documents" row at the top, click to pick the account, like a topic of a forum group (MyDocumentsPanel).
-  const accountOf = useCallback(
-    (accountId?: string | null) => allAccountsList.find(a => a.zalo_id === accountId),
-    [allAccountsList],
-  );
   const activeMyDocsId = myDocumentsThreadId(activeAccountObj);
 
   // Zalo pins + on-machine pins + My Documents of the account being viewed (does not apply to the merged inbox)
@@ -1201,22 +1222,74 @@ export default function ConversationList() {
 
   // "Tất cả" (All) = the full list: lit only when no filter is applied; click to clear all filters (tab, label, ⋮ menu: Other / Unreplied /
   // date range / channel) and exit viewing hidden conversations. Previously it only changed the tab: date range / channel filters were kept.
-  const listFilterState = {
-    filter,
-    contactType: contactTypeFilter,
-    mentionsOnly,
-    dateRange,
-    notes: notesFilter,
-    appointments: canViewCalendar ? appointmentsFilter : null,
-    channel: channelFilter,
-    hiddenView: !!hiddenViewContacts,
-  };
+  const listFilterState = { ...listFilters, hiddenView: !!hiddenViewContacts };
   const listFiltered = isConversationListFiltered(listFilterState);
   const menuFilters = activeMenuFilters(listFilterState);
+  const severalFilters = menuFilters.length + (filter === 'unread' || filter === 'label' ? 1 : 0) > 1;
+  const clash = clashingFilters(listFilterState);
+  const clashReason = [
+    clash.unreplied && tr('"Chưa trả lời" chỉ tính chat cá nhân.'),
+    clash.mentions && tr('"Nhắc đến tôi" chỉ có trong nhóm.'),
+    clash.ads && tr('"Từ quảng cáo" chỉ có chat cá nhân và bình luận.'),
+  ].filter(Boolean).join(' ');
+  /** The chip of a ⋮ menu filter that is on. */
+  const menuFilterChip = (kind: ConversationMenuFilter): ActiveFilter => {
+    switch (kind) {
+      case 'others':
+        return {
+          id: kind, label: tr('Khác (lưu trữ)'), icon: <BoxIcon className="size-3.5" />, title: tr('Đang xem hội thoại đã lưu trữ'),
+          removeLabel: tr('Về danh sách chính'), onRemove: () => setFilter('all'),
+        };
+      case 'contactType':
+        return {
+          id: kind,
+          label: contactTypeFilter === 'group' ? trc('tên mục', 'Nhóm') : contactTypeFilter === 'comment' ? tr('Bình luận') : tr('Cá nhân'),
+          icon: contactTypeFilter === 'group' ? <UsersIcon className="size-3.5" />
+            : contactTypeFilter === 'comment' ? <CommentIcon className="size-3.5" /> : <UserIcon className="size-3.5" />,
+          removeLabel: tr('Bỏ lọc loại hội thoại'), onRemove: () => setContactTypeFilter('all'),
+        };
+      case 'unreplied':
+        return {
+          id: kind, label: tr('Chưa trả lời'), icon: <ChatIcon className="size-3.5" />,
+          removeLabel: tr('Bỏ lọc Chưa trả lời'), onRemove: () => setFilter('all'),
+        };
+      case 'mentions':
+        return {
+          id: kind, label: tr('Nhắc đến tôi'), icon: <AtSignIcon className="size-3.5" />,
+          removeLabel: tr('Bỏ lọc Nhắc đến tôi'), onRemove: () => setMentionsOnly(false),
+        };
+      case 'ads':
+        return {
+          id: kind, label: tr('Từ quảng cáo'), icon: <AdIcon className="size-3.5" />,
+          removeLabel: tr('Bỏ lọc Từ quảng cáo'), onRemove: () => setAdsOnly(false),
+        };
+      case 'dateRange':
+        return {
+          id: kind, label: dateRange?.label, icon: <CalendarIcon className="size-3.5" />,
+          removeLabel: tr('Bỏ lọc ngày'), onRemove: () => setDateRange(null),
+        };
+      case 'notes':
+        return {
+          id: kind, label: notesFilter ? notesFilterLabel(notesFilter) : '', icon: <FileTextIcon className="size-3.5" />,
+          removeLabel: tr('Bỏ lọc ghi chú'), onRemove: () => setNotesFilter(null),
+        };
+      case 'appointments':
+        return {
+          id: kind, label: appointmentsFilter ? appointmentsFilterLabel(appointmentsFilter) : '', icon: <CalendarClockIcon className="size-3.5" />,
+          removeLabel: tr('Bỏ lọc lịch hẹn'), onRemove: () => setAppointmentsFilter(null),
+        };
+      case 'channel':
+        return {
+          id: kind, label: getChannelLabel(channelFilter as Channel), icon: <ChannelBadge channel={channelFilter as Channel} size="sm" />,
+          removeLabel: tr('Bỏ lọc kênh'), onRemove: () => setChannelFilter('all'),
+        };
+    }
+  };
   const showAllConversations = useCallback(() => {
     setFilter('all');
     setContactTypeFilter('all');
     setMentionsOnly(false);
+    setAdsOnly(false);
     setFilterLabelIds([]);
     setDateRange(null);
     setNotesFilter(null);
@@ -1239,13 +1312,32 @@ export default function ConversationList() {
     return extras.length > 0 ? [...accountContacts, ...extras] : accountContacts;
   }, [accountContacts, pinnedExtras, pinnedThreads, localPinnedThreads, activeAccountObj]);
 
+  // Merge labels from all accounts in merged mode: same name → merged into 1
+  const mergedLabels = useMemo(() => {
+    if (!mergedInboxMode) return null;
+    const seen = new Map<string, LabelData>();
+    for (const zaloId of mergedInboxAccounts) {
+      const acctLabels = allLabels[zaloId] || [];
+      for (const lbl of acctLabels) {
+        if (!seen.has(lbl.text)) {
+          seen.set(lbl.text, { ...lbl });
+        }
+      }
+    }
+    return Array.from(seen.values());
+  }, [mergedInboxMode, mergedInboxAccounts, allLabels]);
+
+  /** The "Nhãn" (Labels) tab: which conversations of an account have the chosen labels; null on the other tabs. */
+  const labelsOf = useMemo(() => (filter !== 'label' ? null : (accountId: string) => labelFilterOf({
+    source: effectiveFilterLabelSource, labelIds: filterLabelIds, mode: filterLabelMode,
+    local: localLabelThreadMapByAccount, zalo: allLabels, mergedZalo: mergedLabels,
+  }, accountId)), [filter, effectiveFilterLabelSource, filterLabelIds, filterLabelMode, localLabelThreadMapByAccount, allLabels, mergedLabels]);
+
   // ── Filtered list: use the DB result when there is a filter, memory filter as fallback ──
   const filtered = useMemo(() => {
-    // Prefer the DB-filtered result (fast, already filtered by channel / search / unread / others at the DB level). When there is no DB filter → the list
-    // is in memory right away (the snapshot from the old filter still arrives until the effect runs → the list flashes empty)
-    const hasDbFilter = channelFilter !== 'all' || !!search || filter === 'unread' || filter === 'others'
-      || filter === 'unreplied' || !!dateRange || !!notesFilter;
-    const rawSource = (hasDbFilter ? dbFilteredContactsWithLiveState : null) ?? (notesFilter ? NO_CONTACTS : accountContactsWithPinned);
+    if (mergedInboxMode) return NO_CONTACTS; // The merged inbox draws its own list
+    // The database's rows while a filter is on, once they are here (dbFiltered); the loaded pages otherwise
+    const rawSource = dbFilteredContactsWithLiveState ?? (databaseOnly ? NO_CONTACTS : accountContactsWithPinned);
     // Safety: always remove conversations in "Khác" when not on the "Khác" tab
     const source = (filter === 'others'
       ? rawSource.filter(c => othersConversations.has(c.contact_id))
@@ -1256,42 +1348,13 @@ export default function ConversationList() {
         || pinnedThreads.has(c.contact_id) || localPinnedThreads.has(c.contact_id));
 
     // Label filter in memory (DB does not support it yet). Unreplied: the DB already filtered it, re-apply on live state (just replied → remove at once)
-    const preFiltered = (filter === 'label' || filter === 'unreplied')
-      ? source.filter((c) => {
-          if (filter === 'unreplied') return isUnrepliedConversation(c);
-          // label filter
-          if (effectiveFilterLabelSource === 'local') {
-            const threadMap = localLabelThreadMapByAccount[activeAccountId || ''] || {};
-            const threadLabelIds = threadMap[c.contact_id] || [];
-            if (filterLabelIds.length > 0) {
-              return filterLabelMode === 'all'
-                ? filterLabelIds.every(id => threadLabelIds.includes(id))
-                : filterLabelIds.some(id => threadLabelIds.includes(id));
-            }
-            return threadLabelIds.length > 0;
-          } else {
-            const isGroupC = c.contact_type === 'group';
-            const labelCId = isGroupC ? `g${c.contact_id}` : c.contact_id;
-            if (filterLabelIds.length > 0) {
-              const matchFn = (id: number) => {
-                const lbl = labels.find(l => l.id === id);
-                return lbl ? (lbl.conversations.includes(labelCId) || lbl.conversations.includes(c.contact_id)) : false;
-              };
-              return filterLabelMode === 'all'
-                ? filterLabelIds.every(matchFn)
-                : filterLabelIds.some(matchFn);
-            }
-            return labels.some(l => l.conversations.includes(labelCId) || l.conversations.includes(c.contact_id));
-          }
-        })
-      : source;
+    const hasLabel = labelsOf?.(activeAccountId || '');
+    const preFiltered = hasLabel ? source.filter(hasLabel) : filter === 'unreplied' ? source.filter(isUnrepliedConversation) : source;
 
     // The DB snapshot can be stale after opening a conversation. Reapply the
-    // unread predicate against live store state so both standard and Others
+    // predicates against live store state so both standard and Others
     // views react in the same render as clearUnread().
-    const liveFiltered = (filter === 'unread' || dateRange)
-      ? preFiltered.filter(c => (filter !== 'unread' || c.unread_count > 0) && inConversationDateRange(c.last_message_time, dateRange))
-      : preFiltered;
+    const liveFiltered = preFiltered.filter(c => matchesRowFilters(c, listFilters));
 
     // Telegram: pinned chats in Telegram's order (the pin set keeps it); Zalo pins by last message as before
     const pinOrder = isTelegramUser(activeAccountObj?.channel)
@@ -1307,8 +1370,8 @@ export default function ConversationList() {
         p: pinnedThreads.has(c.contact_id) ? 1 : 0,
         pr: pinOrder?.get(c.contact_id) ?? 0,
         out: filter === 'others' && isTelegramNonMember(c) ? 1 : 0,
-        hasDraft: c.contact_id !== activeThreadId && !!drafts[draftKey],
-        draftTs: draftTimestamps[draftKey] || 0,
+        hasDraft: c.contact_id !== activeThreadId && !!effectiveDrafts[draftKey],
+        draftTs: effectiveDraftTimestamps[draftKey] || 0,
         time: c.last_message_time || 0,
       });
     }
@@ -1325,7 +1388,7 @@ export default function ConversationList() {
       if (ka.hasDraft && kb.hasDraft) return kb.draftTs - ka.draftTs;
       return kb.time - ka.time;
     });
-  }, [dbFilteredContactsWithLiveState, accountContactsWithPinned, filter, othersConversations, hiddenLocked, filterLabelIds, effectiveFilterLabelSource, filterLabelMode, labels, localLabelThreadMapByAccount, activeAccountId, localPinnedThreads, pinnedThreads, activeThreadId, drafts, draftTimestamps, activeAccountObj, dateRange, notesFilter, channelFilter, search]);
+  }, [mergedInboxMode, dbFilteredContactsWithLiveState, accountContactsWithPinned, filter, othersConversations, hiddenLocked, labelsOf, activeAccountId, localPinnedThreads, pinnedThreads, activeThreadId, effectiveDrafts, effectiveDraftTimestamps, activeAccountObj, listFilters, databaseOnly, search]);
 
   // The first Zalo label (in the account's label order) of each conversation: computed once when labels change, instead of every row
   // scanning all labels × the conversation list of the label on every render
@@ -1347,166 +1410,64 @@ export default function ConversationList() {
     ? filtered.findIndex(contact => isTelegramNonMember(contact))
     : -1;
 
-  // ── Merged inbox mode: merge contacts from all selected accounts ──────────
-  const mergedContacts = useMemo(() => {
-    if (!mergedInboxMode) return null;
-    const result: import('@/store/chat/chatStore').ContactItem[] = [];
-    for (const zaloId of mergedInboxAccounts) {
-      const acctContacts = contacts[zaloId] || [];
-      result.push(...acctContacts);
-      // My Documents on a page not loaded yet (loaded by id)
-      const account = accountOf(zaloId);
-      for (const extra of pinnedExtrasByAccount[zaloId] || []) {
-        if (isMyDocumentsContact(extra, account) && !acctContacts.some(c => c.contact_id === extra.contact_id)) result.push(extra);
-      }
+  // ── Merged inbox: one list out of every selected account (each account's part is remembered) ──────────
+  const [mergedInboxMemory] = useState(createMergedInbox);
+  const searching = !!search;
+  const mergedView = useMemo((): MergedView => ({ filters: listFilters, rowsAnswer, searching, labelsOf }), [listFilters, rowsAnswer, searching, labelsOf]);
+  const merged = useMemo(() => {
+    if (!mergedInboxMode) {
+      mergedInboxMemory.clear();
+      return null;
     }
-    // Draft priority: conversations with drafts sort to top; skip draft for the currently active thread.
-    // Key computed once per conversation (same order): the merged list may have several thousand items, re-sorting on every message.
-    const sortKeys = new Map<any, { md: number; hasDraft: boolean; draftTs: number; time: number }>();
-    for (const c of result) {
-      const draftKey = `${c.owner_zalo_id}_${c.contact_id}`;
-      sortKeys.set(c, {
-        md: isMyDocumentsContact(c, accountOf(c.owner_zalo_id)) ? 1 : 0,
-        hasDraft: c.contact_id !== activeThreadId && !!drafts[draftKey],
-        draftTs: draftTimestamps[draftKey] || 0,
-        time: c.last_message_time || 0,
-      });
-    }
-    result.sort((a, b) => {
-      const ka = sortKeys.get(a)!, kb = sortKeys.get(b)!;
-      if (ka.md !== kb.md) return kb.md - ka.md;
-      if (ka.hasDraft !== kb.hasDraft) return ka.hasDraft ? -1 : 1;
-      if (ka.hasDraft && kb.hasDraft) return kb.draftTs - ka.draftTs;
-      return kb.time - ka.time;
+    return mergedInboxMemory.build({
+      accounts: mergedInboxAccounts.map((accountId) => ({
+        accountId,
+        account: accountOf(accountId),
+        loaded: contacts[accountId] || NO_CONTACTS,
+        fromDatabase: dbRows?.[accountId] ?? (databaseOnly ? NO_CONTACTS : null),
+        readById: pinnedExtrasByAccount[accountId] || NO_CONTACTS,
+        others: allOthers[accountId] || EMPTY_THREAD_SET,
+        hidden: hiddenAccounts[accountId] || EMPTY_THREAD_SET,
+        hiddenLocked: !hiddenUnlocked[accountId],
+      })),
+      view: mergedView, onlyAccount: mergedInboxFilterAccount, drafts: effectiveDrafts, draftTimes: effectiveDraftTimestamps, openThreadId: activeThreadId, limit: displayCount,
     });
-    return result;
-  }, [mergedInboxMode, mergedInboxAccounts, contacts, drafts, draftTimestamps, activeThreadId, accountOf, pinnedExtrasByAccount]);
+  }, [mergedInboxMemory, mergedInboxMode, mergedInboxAccounts, accountOf, contacts, dbRows, databaseOnly, pinnedExtrasByAccount, allOthers, hiddenAccounts, hiddenUnlocked, mergedView, mergedInboxFilterAccount, effectiveDrafts, effectiveDraftTimestamps, activeThreadId, displayCount]);
 
-  // Merge labels from all accounts in merged mode: same name → merged into 1
-  const mergedLabels = useMemo(() => {
-    if (!mergedInboxMode) return null;
-    const seen = new Map<string, LabelData>();
-    for (const zaloId of mergedInboxAccounts) {
-      const acctLabels = allLabels[zaloId] || [];
-      for (const lbl of acctLabels) {
-        if (!seen.has(lbl.text)) {
-          seen.set(lbl.text, { ...lbl });
-        }
-      }
-    }
-    return Array.from(seen.values());
-  }, [mergedInboxMode, mergedInboxAccounts, allLabels]);
-
-  const filteredMerged = useMemo(() => {
-    if (!mergedContacts) return null;
-    // Prefer the DB-filtered result when there is a filter
-    const hasFilter = channelFilter !== 'all' || !!search || filter === 'unread' || filter === 'others'
-      || filter === 'unreplied' || !!dateRange || !!notesFilter;
-    const rawSource = (hasFilter && dbFilteredContactsWithLiveState) ? dbFilteredContactsWithLiveState : (notesFilter ? NO_CONTACTS : mergedContacts);
-
-    // Account filter (from the sidebar). No filter: each account's My Documents are grouped into 1 shared row at the top of the list
-    const accountFiltered = mergedInboxFilterAccount
-      ? rawSource.filter(c => c.owner_zalo_id === mergedInboxFilterAccount)
-      : rawSource.filter(c => !isMyDocumentsContact(c, accountOf(c.owner_zalo_id)));
-
-    // Others safety filter
-    const source = (filter === 'others'
-      ? accountFiltered.filter(c => {
-          const ownerOthers = (allOthers[c.owner_zalo_id!] || new Set()) as Set<string>;
-          return ownerOthers.has(c.contact_id) && !hiddenLocked(c.owner_zalo_id, c.contact_id);
-        })
-      : accountFiltered.filter(c => {
-          const ownerOthers = (allOthers[c.owner_zalo_id!] || new Set()) as Set<string>;
-          return !ownerOthers.has(c.contact_id) && !hiddenLocked(c.owner_zalo_id, c.contact_id);
-        }))
-      // Telegram people saved only for their name / avatar are not conversations; a search still finds them
-      .filter(c => !!search || (!isTelegramProfileOnlyRow(c) && !isFacebookProfileOnlyRow(c)));
-
-    const unreadFiltered = (filter === 'unread' || dateRange)
-      ? source.filter(c => (filter !== 'unread' || c.unread_count > 0) && inConversationDateRange(c.last_message_time, dateRange))
-      : source;
-
-    // Label filter (memory, because the DB does not support cross-account labels yet)
-    if (filter === 'label') {
-      return unreadFiltered.filter(c => {
-        if (effectiveFilterLabelSource === 'local') {
-          const threadMap = localLabelThreadMapByAccount[c.owner_zalo_id!] || {};
-          const threadLabelIds = threadMap[c.contact_id] || [];
-          if (filterLabelIds.length > 0) {
-            return filterLabelMode === 'all'
-              ? filterLabelIds.every(id => threadLabelIds.includes(id))
-              : filterLabelIds.some(id => threadLabelIds.includes(id));
-          }
-          return threadLabelIds.length > 0;
-        } else {
-          const ownerLabels: LabelData[] = allLabels[c.owner_zalo_id!] || [];
-          const isGroupC = c.contact_type === 'group';
-          const labelCId = isGroupC ? `g${c.contact_id}` : c.contact_id;
-          if (filterLabelIds.length > 0) {
-            const matchFn = (id: number) => {
-              const selectedText = mergedLabels?.find(l => l.id === id)?.text;
-              const matchingLabels = selectedText != null
-                ? ownerLabels.filter(l => l.text === selectedText)
-                : ownerLabels.filter(l => l.id === id);
-              return matchingLabels.some(l => l.conversations.includes(labelCId) || l.conversations.includes(c.contact_id));
-            };
-            return filterLabelMode === 'all'
-              ? filterLabelIds.every(matchFn)
-              : filterLabelIds.some(matchFn);
-          }
-          return ownerLabels.some(l => l.conversations.includes(labelCId) || l.conversations.includes(c.contact_id));
-        }
-      });
-    }
-
-    // Unreplied: a 1:1 conversation whose latest real message is from the other person (both read and unread count)
-    if (filter === 'unreplied') {
-      return unreadFiltered.filter(c => isUnrepliedConversation(c));
-    }
-
-    return unreadFiltered;
-  }, [mergedContacts, dbFilteredContactsWithLiveState, mergedInboxFilterAccount, channelFilter, search, filter, filterLabelIds, allOthers, hiddenLocked, allLabels, mergedLabels, effectiveFilterLabelSource, filterLabelMode, localLabelThreadMapByAccount, dateRange, notesFilter, accountOf]);
-
-  const mergedUnreadCount = mergedContacts
-    ? mergedContacts.reduce((s, c) => {
-        const ownerOthers = (allOthers[c.owner_zalo_id!] || new Set()) as Set<string>;
-        if (ownerOthers.has(c.contact_id)) return s;
-        return s + (c.unread_count > 0 ? 1 : 0);
-      }, 0) : 0;
-
-  const mergedOthersUnreadCount = mergedContacts
-    ? mergedContacts.reduce((s, c) => {
-        const ownerOthers = (allOthers[c.owner_zalo_id!] || new Set()) as Set<string>;
-        if (!ownerOthers.has(c.contact_id) || isTelegramNonMember(c)) return s;
-        return s + (c.unread_count > 0 ? 1 : 0);
-      }, 0) : 0;
+  /** What the search panel goes through: every loaded conversation of the accounts in view, newest first. */
+  const searchedContacts = useMemo(() => {
+    if (!mergedInboxMode || !searchPanelOpen) return accountContacts;
+    return mergedInboxAccounts.flatMap((accountId) => {
+      const loaded = contacts[accountId] || NO_CONTACTS;
+      const documents = merged?.myDocuments.get(accountId);
+      return documents && !loaded.includes(documents) ? [...loaded, documents] : loaded;
+    }).sort((a, b) => (b.last_message_time || 0) - (a.last_message_time || 0));
+  }, [mergedInboxMode, searchPanelOpen, accountContacts, mergedInboxAccounts, contacts, merged?.myDocuments]);
 
   // The list being drawn: if viewing hidden conversations (exact PIN typed) → only hidden conversations; otherwise the normal list
-  const listItems = hiddenViewContacts ?? (mergedInboxMode ? (filteredMerged ?? []) : filtered);
+  const listItems = hiddenViewContacts ?? merged?.rows ?? filtered;
+  /** Rows of the whole list: the merged inbox only hands over the ones to draw. */
+  const listTotal = hiddenViewContacts ? hiddenViewContacts.length : merged ? merged.total : filtered.length;
 
   // ── Merged inbox without an account filter: the accounts' My Documents (by the channel filter) are grouped into 1 shared row ──
   const myDocsGrouped = mergedInboxMode && !mergedInboxFilterAccount;
   const myDocsEntries = useMemo(() => {
-    const entries: Array<{ account: any; threadId: string; contact: import('@/store/chat/chatStore').ContactItem | null }> = [];
+    const entries: Array<{ account: any; threadId: string; contact: ContactItem | null }> = [];
     if (!myDocsGrouped) return entries;
     for (const accountId of mergedInboxAccounts) {
       const account = accountOf(accountId);
       if (!account || (channelFilter !== 'all' && (account.channel || CHANNEL.ZALO) !== channelFilter)) continue;
-      const knownId = myDocumentsThreadId(account);
-      const loaded = contacts[accountId] || [];
-      // Besides the loaded pages, take the copy loaded by id (mergedMyDocsKey); Zalo does not know send2me_id yet → matched by avatar
-      const contact = (knownId
-        ? loaded.find(c => c.contact_id === knownId) || (pinnedExtrasByAccount[accountId] || []).find((c: any) => c.contact_id === knownId)
-        : loaded.find(c => isMyDocumentsContact(c, account))) || null;
-      const threadId = knownId || contact?.contact_id || '';
+      const contact = merged?.myDocuments.get(accountId) ?? null;
+      const threadId = myDocumentsThreadId(account) || contact?.contact_id || '';
       if (threadId) entries.push({ account, threadId, contact });
     }
     return entries;
-  }, [myDocsGrouped, mergedInboxAccounts, accountOf, channelFilter, contacts, pinnedExtrasByAccount]);
+  }, [myDocsGrouped, mergedInboxAccounts, accountOf, channelFilter, merged?.myDocuments]);
   const myDocsSummary = useMemo(() => myDocumentsGroupSummary(myDocsEntries.map(entry => entry.contact)), [myDocsEntries]);
-  // The shared row only appears in the "Tất cả" (All) list (not when searching / filtering by date / viewing hidden conversations), like an account's My Documents
+  // The shared row only appears in the "Tất cả" (All) list, like an account's My Documents: not when searching, viewing hidden
+  // conversations or filtering (the channel filter picks its accounts above)
   const showMyDocsRow = myDocsGrouped && myDocsEntries.length > 0 && !hiddenViewContacts
-    && filter === 'all' && !search.trim() && !dateRange && !notesFilter;
+    && filter === 'all' && !search.trim() && menuFilters.every((kind) => kind === 'channel');
   const myDocsActiveEntry = myDocsEntries.find(entry => entry.account.zalo_id === activeAccountId && entry.threadId === activeThreadId);
   useEffect(() => {
     if (!myDocsGrouped) setMyDocsPanelOpen(false);
@@ -1514,7 +1475,7 @@ export default function ConversationList() {
 
   // Is the infinite-scroll sentinel visible: the observer must be attached again when the sentinel appears AFTER the first render
   // (the list finishes loading / a failed page is retried): previously it was only attached when the panel, filter or account changed.
-  const showConversationSentinel = displayCount < listItems.length
+  const showConversationSentinel = displayCount < listTotal
     || (!hiddenViewContacts && !mergedInboxMode && conversationHasMore);
 
   // Infinite scroll: IntersectionObserver on the sentinel element
@@ -1525,7 +1486,10 @@ export default function ConversationList() {
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries[0]?.isIntersecting) {
-          setDisplayCount(prev => prev + CONVERSATION_DISPLAY_STEP);
+          setDisplayState(prev => ({
+            key: listViewKeyRef.current,
+            count: (prev.key === listViewKeyRef.current ? prev.count : CONVERSATION_DISPLAY_STEP) + CONVERSATION_DISPLAY_STEP,
+          }));
           loadMoreConversationsRef.current();
         }
       },
@@ -1655,7 +1619,7 @@ export default function ConversationList() {
     return !dn || dn === c.contact_id || /^\d{8,15}$/.test(dn);
   };
 
-  const handleSelect = async (contactId: string, threadType: number, overrideZaloId?: string) => {
+  const handleSelect = async (requestedId: string, threadType: number, overrideZaloId?: string) => {
     // Read activeAccountId directly from the store, to avoid a stale closure
     const currentAccountId = useAccountStore.getState().activeAccountId || activeAccountId;
     const zaloId = overrideZaloId || currentAccountId;
@@ -1663,9 +1627,13 @@ export default function ConversationList() {
       console.warn(`[ConversationList] handleSelect: no zaloId (activeAccountId=${currentAccountId})`);
       return;
     }
+    // A search result loaded before a merge still holds the old id of the conversation
+    const contactId = resolveMovedThread(zaloId, requestedId);
 
     setForumChatId(null);
     setForumAccountId(null);
+    // Posts of a Facebook Page lie over the conversation: also when it is the one below them that is wanted
+    useFbpPostStore.getState().closePosts();
     // The conversation on screen clicked again: the list stays where the user is reading (not placed again, not replaced)
     const before = useChatStore.getState();
     const reopening = before.activeThreadId === contactId && !before.activeTopicId
@@ -2062,16 +2030,82 @@ export default function ConversationList() {
     setFilterDropdownOpen(false);
   };
 
+  // What a row calls. The same functions on every draw: a row whose values did not change is left alone (ConversationRow)
+  const openRowRef = useRef<(contact: ContactItem) => void>(() => {});
+  openRowRef.current = (contact) => {
+    if (mergedInboxMode) {
+      void handleMergedClick(contact);
+      return;
+    }
+    void handleSelect(contact.contact_id, contact.contact_type === 'group' ? 1 : 0, contact.owner_zalo_id || activeAccountId || undefined);
+    setFilterDropdownOpen(false);
+  };
+  const openRow = useCallback((contact: ContactItem) => openRowRef.current(contact), []);
+  const openRowMenu = useCallback((contactId: string, zaloId: string, x: number, y: number) => {
+    setCtxMenu({ contactId, zaloId, x, y });
+    setLabelPickerId(null);
+    setMuteSubmenuId(null);
+  }, []);
+  /** The picture of a conversation did not load: draw the letters, and ask its channel for a new one (Zalo, Facebook). */
+  const retryRowAvatar = useCallback((contact: ContactItem, ownerId: string) => {
+    setFailedAvatars(prev => new Set(prev).add(contact.contact_id));
+    if (!ownerId) return;
+    import('@/lib/contacts/avatarRetry').then(({ handleAvatarError }) =>
+      handleAvatarError({ ownerId, contactId: contact.contact_id, channel: contact.channel || CHANNEL.ZALO })
+    ).then(newUrl => {
+      if (newUrl) {
+        updateContact(ownerId, { contact_id: contact.contact_id, avatar_url: newUrl });
+        setFailedAvatars(prev => { const next = new Set(prev); next.delete(contact.contact_id); return next; });
+      }
+    }).catch(() => {});
+  }, [updateContact]);
+
+  /** Open a conversation in the account it belongs to: in the merged inbox a search result is often of another account than the one in use. */
+  const openInAccount = (accountId: string, threadId: string, threadType: number) => {
+    if (!accountId || accountId === (useAccountStore.getState().activeAccountId || activeAccountId)) {
+      void handleSelect(threadId, threadType);
+      return;
+    }
+    // As handleMergedClick: the thread on screen is remembered for its account, and the account switch does not bring one back
+    if (activeAccountId && activeThreadId) saveAccountThread(activeAccountId, activeThreadId, activeThreadType);
+    isManualSelectingRef.current = true;
+    setActiveAccount(accountId);
+    void handleSelect(threadId, threadType, accountId);
+  };
+
+  /** A conversation found by the search that the list has not loaded: the chat window reads its name, picture and unread count from the store. */
+  const addFoundConversation = (accountId: string, conversation?: any) => {
+    if (!conversation || (useChatStore.getState().contacts[accountId] || []).some(c => c.contact_id === conversation.contact_id)) return;
+    updateContact(accountId, { ...conversation, outside_pages: 1 });
+  };
+
+  /** Posts of the Page in use, else of the first Page in the merged inbox (the view lets choose another one). */
+  const openPagePosts = () => {
+    const pageId = [mergedInboxFilterAccount, activeAccountId, ...(mergedInboxMode ? mergedInboxAccounts : [])]
+      .find((id) => id && isFacebookPage(accountOf(id)?.channel));
+    if (!pageId) return;
+    useFbpPostStore.getState().openPosts(pageId);
+  };
+
+  /** Close the search panel: its text, and the phone number lookup of the list with it. */
+  const closeSearchPanel = () => {
+    setSearchPanelOpen(false);
+    setSearch('');
+    clearPhoneSearch();
+    searchInputRef.current?.blur();
+  };
+
   /** After a quick action (create / join a group, add a friend) finishes → open the conversation, switching account if the action used another account. */
-  const openQuickActionConversation: OpenQuickConversation = (accountId, threadId, threadType, info) => {
-    if (!accountId || !threadId) return;
+  const openQuickActionConversation: OpenQuickConversation = (accountId, requestedId, threadType, info) => {
+    if (!accountId || !requestedId) return;
+    const threadId = resolveMovedThread(accountId, requestedId);
     const existing = (useChatStore.getState().contacts[accountId] || []).find(c => c.contact_id === threadId);
     updateContact(accountId, {
       contact_id: threadId,
       ...(info?.display_name && isUidOnlyName(existing) ? { display_name: info.display_name } : {}),
       ...(info?.avatar_url && !existing?.avatar_url ? { avatar_url: info.avatar_url } : {}),
       ...(info?.channel ? { channel: info.channel as Channel } : {}),
-      ...(existing ? {} : { contact_type: threadType === 1 ? 'group' : 'user', last_message_time: Date.now() }),
+      ...(existing ? {} : { contact_type: newContactType(threadId, threadType), last_message_time: Date.now() }),
     });
     setSearchPanelOpen(false);
     if (accountId !== useAccountStore.getState().activeAccountId) {
@@ -2168,17 +2202,16 @@ export default function ConversationList() {
     () => (mergedInboxMode && mergedInboxAccounts.length ? mergedInboxAccounts : (activeAccountId ? [activeAccountId] : [])),
     [mergedInboxMode, mergedInboxAccounts, activeAccountId],
   );
-  // Number of marked messages in the panel's scope: merged inbox → all accounts being merged (or the account being filtered)
-  const starredCountIds = React.useMemo(() => {
-    if (mergedInboxMode && mergedInboxFilterAccount && starredAccountIds.includes(mergedInboxFilterAccount)) {
-      return [mergedInboxFilterAccount];
-    }
-    return starredAccountIds;
-  }, [mergedInboxMode, mergedInboxFilterAccount, starredAccountIds]);
-  const starredCount = useStarredStore(s => starredCountIds.reduce((sum, id) => sum + (s.keys[id]?.size || 0), 0));
+  // Accounts on screen (the one picked on the left, every merged account, or the open one): what the search covers and the
+  // number of marked messages counts
+  const visibleIds = React.useMemo(
+    () => visibleAccountIds({ mergedInboxMode, mergedInboxAccounts, mergedInboxFilterAccount, activeAccountId }),
+    [mergedInboxMode, mergedInboxAccounts, mergedInboxFilterAccount, activeAccountId],
+  );
+  const starredCount = useStarredStore(s => visibleIds.reduce((sum, id) => sum + (s.keys[id]?.size || 0), 0));
   useEffect(() => {
-    for (const id of starredCountIds) void useStarredStore.getState().load(id);
-  }, [starredCountIds]);
+    for (const id of visibleIds) void useStarredStore.getState().load(id);
+  }, [visibleIds]);
 
   /** Open the conversation of a marked message, then jump to the message (ChatWindow waits for the conversation to load before jumping). */
   const openStarredMessage = (item: StarredItem) => {
@@ -2325,6 +2358,7 @@ export default function ConversationList() {
     const contact = (useChatStore.getState().contacts[zId] || []).find(c => c.contact_id === contactId);
     const threadType = contact?.contact_type === 'group' ? 1 : 0;
     zaloApi('setMute', { auth, threadId: contactId, threadType, duration: -1, action: 1 }).catch(() => {});
+    zaloApi('updateArchivedChatList', { auth, isArchived: true, threadId: contactId, threadType }).catch(() => {});
   };
 
   const handleRemoveFromOthers = (contactId: string, overrideZaloId?: string) => {
@@ -2368,10 +2402,11 @@ export default function ConversationList() {
       return;
     }
     if (!isZalo(ch2) || !channelSupports(ch2, 'supportsMuteSync')) return;
-    const auth2 = { cookies: accObj2.cookies, imei: accObj2.imei, userAgent: accObj2.user_agent };
+    const auth2 = buildZaloAuth(accObj2);
     const contact = (useChatStore.getState().contacts[zId] || []).find(c => c.contact_id === contactId);
     const threadType = contact?.contact_type === 'group' ? 1 : 0;
     zaloApi('setMute', { auth: auth2, threadId: contactId, threadType, action: 3 }).catch(() => {});
+    zaloApi('updateArchivedChatList', { auth: auth2, isArchived: false, threadId: contactId, threadType }).catch(() => {});
   };
 
   /** Mark a conversation as replied / not replied (does not send a message): saved in the DB, other machines update via db:replyStateChanged. */
@@ -2748,13 +2783,13 @@ export default function ConversationList() {
             type="text"
             value={search}
             onChange={e => handleSearchChange(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Escape') { setSearchPanelOpen(false); setSearch(''); searchInputRef.current?.blur(); } }}
+            onKeyDown={e => { if (e.key === 'Escape') closeSearchPanel(); }}
             placeholder={tr('Tìm kiếm...')}
             className="h-auto flex-1 min-w-0 border-0 bg-transparent px-0 py-0 shadow-none hover:border-0 focus-visible:border-0 focus-visible:ring-0"
           />
           {search && (
             <button
-              onClick={() => { setSearch(''); clearPhoneSearch(); setSearchPanelOpen(false); searchInputRef.current?.blur(); }}
+              onClick={closeSearchPanel}
               className="w-4 h-4 rounded-full bg-accent hover:bg-gray-400 flex items-center justify-center text-gray-900 flex-shrink-0 transition-colors press-sm"
             >
               <svg width="0.5rem" height="0.5rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
@@ -2766,7 +2801,7 @@ export default function ConversationList() {
         {/* Close button when search is active */}
         {searchPanelOpen ? (
           <button
-            onClick={() => { setSearchPanelOpen(false); setSearch(''); clearPhoneSearch(); searchInputRef.current?.blur(); }}
+            onClick={closeSearchPanel}
             className="text-sm text-blue-400 hover:text-blue-300 flex-shrink-0 font-medium transition-colors"
           >
             {tr('Đóng')}
@@ -2782,90 +2817,38 @@ export default function ConversationList() {
           <GlobalSearchPanel
             query={search}
             activeAccountId={activeAccountId}
-            contacts={mergedInboxMode && mergedContacts ? mergedContacts : accountContacts}
+            contacts={searchedContacts}
+            accountIds={visibleIds}
             allAccounts={allAccountsList}
-            mergedInboxMode={mergedInboxMode}
-            mergedInboxAccounts={mergedInboxAccounts}
-            onSelectConversation={(contactId, threadType, overrideZaloId, userInfo) => {
-              // If there is userInfo from a phone / username search → update the contact before opening the conversation
+            // Merged inbox narrowed to one account on the left: the panel says so and offers to search every merged account
+            onSearchAllAccounts={mergedInboxMode && mergedInboxAccounts.length > 1 && visibleIds.length === 1 ? () => {
+              useAppStore.getState().setMergedInboxFilter(null);
+              searchInputRef.current?.focus();
+            } : undefined}
+            onSelectConversation={(contactId, threadType, accountId, userInfo, conversation) => {
+              const ownerId = accountId || activeAccountId;
+              if (!ownerId) return;
+              // Found by phone number / username, or a friend without a conversation → update the contact before opening the conversation
               if (userInfo) {
-                const targetZaloId = overrideZaloId || activeAccountId;
-                if (targetZaloId) {
-                  updateContact(targetZaloId, {
-                    contact_id: contactId,
-                    display_name: userInfo.display_name,
-                    avatar_url: userInfo.avatar_url,
-                    contact_type: 'user',
-                    ...(userInfo.channel ? { channel: userInfo.channel as Channel } : {}),
-                  });
-                }
+                updateContact(ownerId, {
+                  contact_id: contactId,
+                  display_name: userInfo.display_name,
+                  avatar_url: userInfo.avatar_url,
+                  contact_type: 'user',
+                  ...(userInfo.channel ? { channel: userInfo.channel as Channel } : {}),
+                });
               }
-              if (overrideZaloId && overrideZaloId !== activeAccountId) {
-                isManualSelectingRef.current = true;
-                setActiveAccount(overrideZaloId);
-                handleSelect(contactId, threadType, overrideZaloId);
-              } else {
-                handleSelect(contactId, threadType);
-              }
-              setSearchPanelOpen(false);
-              setSearch('');
-              searchInputRef.current?.blur();
+              addFoundConversation(ownerId, conversation);
+              openInAccount(ownerId, contactId, threadType);
+              closeSearchPanel();
             }}
-            onSelectMessage={async (msg) => {
-              const threadType = msg.thread_type ?? 0;
-              // Merged inbox: the message may belong to another account than the active one → open it in that account
-              const owner = msg.owner_zalo_id ? String(msg.owner_zalo_id) : '';
-              const activeNow = useAccountStore.getState().activeAccountId || activeAccountId;
-              handleSelect(msg.thread_id, threadType, owner && owner !== activeNow ? owner : undefined);
-              setSearchPanelOpen(false);
-              setSearch('');
-              searchInputRef.current?.blur();
-
-              // Helper: highlight + scroll to element
-              const scrollAndHighlight = (el: HTMLElement) => {
-                el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                el.classList.add('ring-2', 'ring-yellow-400', 'ring-opacity-75');
-                setTimeout(() => el.classList.remove('ring-2', 'ring-yellow-400', 'ring-opacity-75'), 2500);
-              };
-
-              // Wait for handleSelect to load initial messages
-              await new Promise(r => setTimeout(r, 400));
-              const el = document.getElementById(`msg-${msg.msg_id}`);
-              if (el) {
-                scrollAndHighlight(el);
-                return;
-              }
-
-              // Message not in initial page - load messages around its timestamp
-              const zaloId = msg.owner_zalo_id || activeAccountId;
-              if (!zaloId || !msg.thread_id || !msg.timestamp) return;
-              try {
-                const aroundRes = await DataAccessor.getMessagesAround({
-                  zaloId,
-                  threadId: msg.thread_id,
-                  timestamp: Number(msg.timestamp),
-                  limit: MESSAGE_SEARCH_LIMIT,
-                });
-                const aroundMsgs = aroundRes?.messages;
-                if (!aroundMsgs?.length) return;
-
-                // A slice around the result: scrolling down loads the newer messages (useNewerMessages)
-                setMessages(zaloId, msg.thread_id, aroundMsgs, null, { window: { hasNewer: true } });
-
-                // Wait for React to render, then scroll
-                await new Promise<void>(resolve => {
-                  requestAnimationFrame(() => {
-                    requestAnimationFrame(() => resolve());
-                  });
-                });
-
-                const el2 = document.getElementById(`msg-${msg.msg_id}`);
-                if (el2) {
-                  scrollAndHighlight(el2);
-                }
-              } catch (err) {
-                console.error('[onSelectMessage] Failed to load messages around target:', err);
-              }
+            onSelectMessage={(msg, conversation) => {
+              const ownerId = String(msg.owner_zalo_id || activeAccountId || '');
+              addFoundConversation(ownerId, conversation);
+              openInAccount(ownerId, msg.thread_id, msg.thread_type ?? 0);
+              // The chat window jumps once the conversation has loaded (a message on an older page: with the messages around it)
+              jumpToMessage({ accountId: ownerId, threadId: msg.thread_id, messageId: msg.msg_id });
+              closeSearchPanel();
             }}
           />
         </div>
@@ -2885,7 +2868,7 @@ export default function ConversationList() {
       {!searchPanelOpen && !starredPanelOpen && (<>
       <div className="flex border-b border-border relative">
         <TabBtn label={tr('Tất cả')} active={!listFiltered} onClick={showAllConversations} />
-        <TabBtn label={tr('Chưa đọc')} active={filter === 'unread'} onClick={() => { setFilter('unread'); setFilterLabelIds([]); setFilterDropdownOpen(false); setMoreMenuOpen(false); }} badge={mergedInboxMode ? mergedUnreadCount : unreadCount} />
+        <TabBtn label={tr('Chưa đọc')} active={filter === 'unread'} onClick={() => { setFilter('unread'); setFilterLabelIds([]); setFilterDropdownOpen(false); setMoreMenuOpen(false); }} badge={merged ? merged.unread : unreadCount} />
 
         {/* Labels tab (Local + Zalo) */}
         <div className="flex-1 relative" ref={filterRef}>
@@ -2966,7 +2949,12 @@ export default function ConversationList() {
               setFilterDropdownOpen(false);
               setMoreMenuOpen(p => !p);
             }}
-            className={`h-10 px-3 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors ${(menuFilters.length > 0 || moreMenuOpen) ? 'bg-muted text-foreground' : ''}`}
+            className={cn(
+              'h-10 px-3 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors',
+              moreMenuOpen && 'bg-muted text-foreground',
+              // Lit like a tab: none of the tabs says that the list is filtered from here
+              menuFilters.length > 0 && 'border-b-2 border-blue-400 text-blue-400 hover:text-blue-400',
+            )}
             title={tr('Bộ lọc khác')}
           >
             <div className="relative">
@@ -2975,7 +2963,7 @@ export default function ConversationList() {
                 <circle cx="12" cy="12" r="2"/>
                 <circle cx="12" cy="19" r="2"/>
               </svg>
-              {(mergedInboxMode ? mergedOthersUnreadCount : othersUnreadCount) > 0 && filter !== 'others' && (
+              {(merged ? merged.othersUnread : othersUnreadCount) > 0 && filter !== 'others' && (
                 <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-red-500 flex-shrink-0" />
               )}
             </div>
@@ -2985,8 +2973,9 @@ export default function ConversationList() {
           {moreMenuOpen && (
             <div
               ref={moreMenuMotionRef}
+              style={{ maxHeight: moreMenuRoom }}
               className={cn(
-                'absolute top-full left-0 z-50 mt-1 w-[19rem] max-w-[calc(100vw-1rem)] max-h-[calc(100vh-6rem)] overflow-y-auto origin-top-left',
+                'absolute top-full left-0 z-50 mt-1 w-[19rem] max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain origin-top-left',
                 FILTER_MENU_PANEL,
               )}
             >
@@ -3001,6 +2990,8 @@ export default function ConversationList() {
                 onContactTypeChange={setContactTypeFilter}
                 mentionsOnly={mentionsOnly}
                 onToggleMentionsOnly={() => setMentionsOnly((v) => !v)}
+                adsOnly={adsOnly}
+                onToggleAdsOnly={() => setAdsOnly((v) => !v)}
                 dateRange={dateRange}
                 onDateRangeChange={setDateRange}
                 notesFilter={notesFilter}
@@ -3020,6 +3011,7 @@ export default function ConversationList() {
                     ? mergedInboxAccounts.map((id) => (accountOf(id)?.channel || CHANNEL.ZALO) as Channel)
                     : [(activeAccountObj?.channel || CHANNEL.ZALO) as Channel]
                 }
+                onOpenPagePosts={openPagePosts}
                 onClose={() => setMoreMenuOpen(false)}
               />
             </div>
@@ -3029,94 +3021,22 @@ export default function ConversationList() {
 
       {/* Viewing hidden conversations (exact PIN typed): only hidden conversations, click ✕ to hide them again */}
       {hiddenViewContacts && (
-        <div className="flex items-center gap-1.5 px-3 py-1.5 border-b border-border text-11">
-          <span className="inline-flex items-center gap-1 rounded-full bg-red-500/10 text-red-500 px-2 py-0.5" title={tr('Chỉ hiện hội thoại ẩn (đã nhập đúng mã PIN)')}>
-            {trx('<0/>Hội thoại ẩn', { 0: <EyeOffIcon className="w-3 h-3" /> })}
-            <button type="button" onClick={relockHiddenView} title={tr('Ẩn lại')} aria-label={tr('Ẩn lại hội thoại ẩn')} className="hover:opacity-70">
-              <CloseIcon className="w-3 h-3" />
-            </button>
-          </span>
-          <span className="ml-auto text-muted-foreground tabular-nums">{trx('{{v1}} hội thoại', { v1: hiddenViewContacts.length.toLocaleString(appLocale()) })}</span>
-        </div>
+        <ActiveFiltersBar
+          filters={[{
+            id: 'hidden', tone: 'destructive', label: tr('Hội thoại ẩn'), icon: <EyeOffIcon className="size-3.5" />,
+            title: tr('Chỉ hiện hội thoại ẩn (đã nhập đúng mã PIN)'), removeLabel: tr('Ẩn lại hội thoại ẩn'), onRemove: relockHiddenView,
+          }]}
+          count={hiddenViewContacts.length}
+        />
       )}
 
-      {/* Filters on from the ⋮ menu: Other / Unreplied / date range / channel; click ✕ to remove each one, "Tất cả" (All) removes all */}
+      {/* Filters on from the ⋮ menu; "Bỏ lọc tất cả" = the "Tất cả" (All) tab: also the lit tab and its labels */}
       {!hiddenViewContacts && menuFilters.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 px-3 py-1.5 border-b border-border text-11">
-          {filter === 'others' && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 text-primary px-2 py-0.5" title={tr('Đang xem hội thoại đã lưu trữ')}>
-              {trx('<0/>Khác (lưu trữ)', { 0: <BoxIcon className="w-3 h-3" /> })}
-              <button type="button" onClick={() => setFilter('all')} title={tr('Về danh sách chính')} aria-label={tr('Về danh sách chính')} className="hover:opacity-70">
-                <CloseIcon className="w-3 h-3" />
-              </button>
-            </span>
-          )}
-          {contactTypeFilter !== 'all' && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 text-primary px-2 py-0.5">
-              {contactTypeFilter === 'group' ? <UsersIcon className="w-3 h-3" /> : <UserIcon className="w-3 h-3" />}
-              {contactTypeFilter === 'group' ? trc('tên mục', 'Nhóm') : tr('Cá nhân')}
-              <button type="button" onClick={() => setContactTypeFilter('all')} title={tr('Bỏ lọc')} aria-label={tr('Bỏ lọc loại hội thoại')} className="hover:opacity-70">
-                <CloseIcon className="w-3 h-3" />
-              </button>
-            </span>
-          )}
-          {filter === 'unreplied' && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 text-primary px-2 py-0.5">
-              {tr('Chưa trả lời')}
-              <button type="button" onClick={() => setFilter('all')} title={tr('Bỏ lọc')} aria-label={tr('Bỏ lọc Chưa trả lời')} className="hover:opacity-70">
-                <CloseIcon className="w-3 h-3" />
-              </button>
-            </span>
-          )}
-          {mentionsOnly && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 text-primary px-2 py-0.5">
-              <AtSignIcon className="w-3 h-3" />
-              {tr('Nhắc đến tôi')}
-              <button type="button" onClick={() => setMentionsOnly(false)} title={tr('Bỏ lọc')} aria-label={tr('Bỏ lọc Nhắc đến tôi')} className="hover:opacity-70">
-                <CloseIcon className="w-3 h-3" />
-              </button>
-            </span>
-          )}
-          {dateRange && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 text-primary px-2 py-0.5">
-              <CalendarIcon className="w-3 h-3" />
-              {dateRange.label}
-              <button type="button" onClick={() => setDateRange(null)} title={tr('Bỏ lọc ngày')} aria-label={tr('Bỏ lọc ngày')} className="hover:opacity-70">
-                <CloseIcon className="w-3 h-3" />
-              </button>
-            </span>
-          )}
-          {notesFilter && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 text-primary px-2 py-0.5">
-              <FileTextIcon className="w-3 h-3" />
-              {notesFilterLabel(notesFilter)}
-              <button type="button" onClick={() => setNotesFilter(null)} title={tr('Bỏ lọc ghi chú')} aria-label={tr('Bỏ lọc ghi chú')} className="hover:opacity-70">
-                <CloseIcon className="w-3 h-3" />
-              </button>
-            </span>
-          )}
-          {canViewCalendar && appointmentsFilter && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 text-primary px-2 py-0.5">
-              <CalendarClockIcon className="w-3 h-3" />
-              {appointmentsFilterLabel(appointmentsFilter)}
-              <button type="button" onClick={() => setAppointmentsFilter(null)} title={tr('Bỏ lọc lịch hẹn')} aria-label={tr('Bỏ lọc lịch hẹn')} className="hover:opacity-70">
-                <CloseIcon className="w-3 h-3" />
-              </button>
-            </span>
-          )}
-          {channelFilter !== 'all' && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 text-primary px-2 py-0.5">
-              <ChannelBadge channel={channelFilter as Channel} size="sm" />
-              {getChannelLabel(channelFilter as Channel)}
-              <button type="button" onClick={() => setChannelFilter('all')} title={tr('Bỏ lọc kênh')} aria-label={tr('Bỏ lọc kênh')} className="hover:opacity-70">
-                <CloseIcon className="w-3 h-3" />
-              </button>
-            </span>
-          )}
-          <span className="ml-auto text-muted-foreground tabular-nums">
-            {trx('{{v1}} hội thoại', { v1: (mergedInboxMode ? (filteredMerged?.length ?? 0) : filtered.length).toLocaleString(appLocale()) })}
-          </span>
-        </div>
+        <ActiveFiltersBar
+          filters={menuFilters.map(menuFilterChip)}
+          count={waitingForDb ? undefined : listTotal}
+          onClearAll={severalFilters ? showAllConversations : undefined}
+        />
       )}
 
       {/* Merged inbox: an account must be chosen to search for a phone number on Zalo */}
@@ -3204,7 +3124,7 @@ export default function ConversationList() {
           const latestTime = Number(myDocsSummary.latest?.last_message_time) || 0;
           return (
             <div
-              className={`group/conv relative w-full flex items-center gap-3 px-3 py-2.5 hover:bg-muted transition-colors cursor-pointer max-h-20 min-h-20 ${myDocsActiveEntry ? 'bg-selected hover:bg-selected' : ''}`}
+              className={`group/conv relative w-full flex items-center gap-4 px-3 py-2.5 hover:bg-muted transition-colors cursor-pointer max-h-20 min-h-20 ${myDocsActiveEntry ? 'bg-selected hover:bg-selected' : ''}`}
               onClick={() => { setMyDocsPanelOpen(true); setFilterDropdownOpen(false); }}>
               <div className="relative flex-shrink-0"><MyDocumentsIcon /></div>
               <div className="flex-1 min-w-0">
@@ -3248,19 +3168,20 @@ export default function ConversationList() {
               description={tr('Danh sách sẽ tự tải lại khi kết nối ổn định.')}
               action={<Button variant="outline" size="sm" onClick={retryConversationLoad}>{tr('Thử lại')}</Button>}
             />
+          ) : waitingForDb && !hiddenViewContacts ? null : !hiddenViewContacts && menuFilters.length > 0 ? (
+            <EmptyState
+              compact
+              className="h-full"
+              title={tr('Không có hội thoại nào khớp bộ lọc')}
+              description={clashReason || undefined}
+              action={<Button variant="outline" size="sm" onClick={showAllConversations}>{severalFilters ? tr('Bỏ lọc tất cả') : tr('Bỏ lọc')}</Button>}
+            />
           ) : (
           <div className="flex flex-col items-center justify-center h-full text-muted-foreground text-sm"><p>{tr('Không có hội thoại')}</p></div>
           )
         ) : listItems.slice(0, displayCount).map((contact, index) => {
-          const threadType = contact.contact_type === 'group' ? 1 : 0;
-          const membershipNotice = getTelegramMembershipNotice(contact);
-          const startsNonMemberSection = !hiddenViewContacts && index === nonMemberSectionIndex;
           const contactZaloId = contact.owner_zalo_id || activeAccountId || '';
-          const isPinned = pinnedThreads.has(contact.contact_id);
-          const isLocalPinned = localPinnedThreads.has(contact.contact_id);
-          const isMuted = contactZaloId ? isMutedFn(contactZaloId, contact.contact_id) : false;
-          const isGroupC = contact.contact_type === 'group';
-          const labelCId = isGroupC ? `g${contact.contact_id}` : contact.contact_id;
+          const labelCId = contact.contact_type === 'group' ? `g${contact.contact_id}` : contact.contact_id;
           // The row only uses the first label (in the account's label order) → look it up in the prebuilt index
           const labelIndex = firstZaloLabelIndex.get(contactZaloId);
           const labelByGroupId = labelIndex?.get(labelCId);
@@ -3268,211 +3189,29 @@ export default function ConversationList() {
           const firstLabelEntry = labelByGroupId && labelByContactId
             ? (labelByGroupId.order <= labelByContactId.order ? labelByGroupId : labelByContactId)
             : (labelByGroupId || labelByContactId);
-          const contactLabels: LabelData[] = firstLabelEntry ? [firstLabelEntry.label] : [];
-          // Local labels for this thread
-          const threadLocalLabelIds = (localLabelThreadMapByAccount[contactZaloId] || {})[contact.contact_id] || [];
-          const threadLocalLabelsArr = threadLocalLabelIds
-            .map(lid => (localLabelsByAccount[contactZaloId] || []).find(l => l.id === lid))
-            .filter(Boolean) as LocalLabelData[];
-          // Owner account badge (only in merged-inbox mode)
-          const ownerAcc = mergedInboxMode ? allAccountsList.find(a => a.zalo_id === contact.owner_zalo_id) : null;
-          const contactAccount = accountOf(contactZaloId);
-          // My Documents always pinned at the top, like Zalo (the merged inbox without an account filter: a shared row, not drawn here)
-          const isMyDocs = isMyDocumentsContact(contact, contactAccount);
           return (
-            <React.Fragment key={`${contact.owner_zalo_id}_${contact.contact_id}`}>
-            {startsNonMemberSection && (
-              <div
-                className="px-3 pt-3 pb-1 text-11 font-semibold uppercase tracking-wide text-subtle-foreground"
-                title={tr('Telegram không gửi tin nhắn của nhóm/kênh bạn không còn tham gia')}
-              >
-                {tr('Không còn là thành viên · không đồng bộ realtime')}
-              </div>
-            )}
-            {/* content-visibility: rows scrolled out of view skip style / layout / paint (80 px placeholder = the row height;
-                `auto` keeps a row's last real height). Safe here because the row menu and label picker render outside the rows. */}
-            <div
-              className={`group/conv pv-reveal relative w-full flex items-center gap-3 px-3 py-2.5 hover:bg-muted transition-colors cursor-pointer [content-visibility:auto] [contain-intrinsic-size:auto_5rem] ${threadLocalLabelsArr.length > 0 ? 'min-h-[4.5rem]' : 'max-h-20 min-h-20'} ${activeThreadId === contact.contact_id && activeAccountId === contact.owner_zalo_id ? 'bg-selected hover:bg-selected' : ''}`}
-              onClick={() => { if (mergedInboxMode) { handleMergedClick(contact); } else { handleSelect(contact.contact_id, threadType, contact.owner_zalo_id || activeAccountId); setFilterDropdownOpen(false); } }}
-              onContextMenu={(e) => {
-                // Right-click opens the row menu, like the ⋯ button
-                e.preventDefault();
-                setCtxMenu({ contactId: contact.contact_id, zaloId: contactZaloId, x: e.clientX, y: e.clientY });
-                setLabelPickerId(null); setMuteSubmenuId(null);
-              }}>
-              <div className="pv-avatar relative flex-shrink-0">
-                {isMyDocs && showsMyDocumentsIcon(contactAccount, contact.avatar_url, failedAvatars.has(contact.contact_id)) ? (
-                  <MyDocumentsIcon />
-                ) : threadType === 1 ? (
-                  <ConversationGroupAvatar
-                    accountId={contactZaloId}
-                    groupId={contact.contact_id}
-                    avatarUrl={contact.avatar_url}
-                    name={contact.alias || contact.display_name}
-                    observer={groupAvatarObserver}
-                    channel={contact.channel || contactAccount?.channel}
-                  />
-                ) : contact.avatar_url && !failedAvatars.has(contact.contact_id) ? (
-                  <img src={toLocalMediaUrl(contact.avatar_url)} alt="" loading="lazy" decoding="async" className="w-10 h-10 rounded-full object-cover"
-                    onError={() => {
-                      setFailedAvatars(prev => new Set(prev).add(contact.contact_id));
-                      // Retry the avatar for both Zalo + Facebook
-                      const ownerId = contact.owner_zalo_id || activeAccountId;
-                      if (ownerId) {
-                        import('@/lib/contacts/avatarRetry').then(({ handleAvatarError }) =>
-                          handleAvatarError({ ownerId, contactId: contact.contact_id, channel: contact.channel || CHANNEL.ZALO })
-                        ).then(newUrl => {
-                          if (newUrl) {
-                            updateContact(ownerId, { contact_id: contact.contact_id, avatar_url: newUrl });
-                            setFailedAvatars(prev => { const next = new Set(prev); next.delete(contact.contact_id); return next; });
-                          }
-                        }).catch(() => {});
-                      }
-                    }} />
-                ) : !contact.avatar_url && !isMyDocs && isTelegramUser(contact.channel || contactAccount?.channel) ? (
-                  // A new Telegram account has no avatars yet: the row asks for its photo when it comes into view
-                  <TelegramAvatarSlot accountId={contactZaloId} userId={contact.contact_id} observer={groupAvatarObserver}>
-                    <PeerInitials id={contact.contact_id} name={contact.alias || contact.display_name} className="w-10 h-10 text-sm" />
-                  </TelegramAvatarSlot>
-                ) : (
-                  <PeerInitials id={contact.contact_id} name={contact.alias || contact.display_name} className="w-10 h-10 text-sm" />
-                )}
-                {/* Zalo friends who are online (merged inbox: top-right corner; the bottom corner is the account badge); temporarily off: see ZALO_FRIEND_ONLINES_ENABLED */}
-                {ZALO_FRIEND_ONLINES_ENABLED && threadType === 0 && !isMyDocs && isZalo(contact.channel || contactAccount?.channel) && (
-                  <ZaloOnlineDot accountId={contactZaloId} userId={contact.contact_id}
-                    className={mergedInboxMode ? '-top-0.5 -right-0.5' : 'bottom-0 right-0'} />
-                )}
-                {/* Account badge: only shown in merged-inbox mode */}
-                {mergedInboxMode && ownerAcc && (
-                  <div className="absolute -bottom-1.5 -right-1.5 w-5 h-5 rounded-full border border-border overflow-hidden z-10 flex-shrink-0" title={ownerAcc.full_name || ownerAcc.zalo_id}>
-                    {ownerAcc.avatar_url
-                      ? <img src={ownerAcc.avatar_url} alt="" className="w-full h-full object-cover" />
-                      : <div className="w-full h-full bg-purple-600 flex items-center justify-center text-white text-6 font-bold">{(ownerAcc.full_name || ownerAcc.zalo_id).charAt(0).toUpperCase()}</div>
-                    }
-                  </div>
-                )}
-                {/* Channel badge overlay: shown in merged-inbox mode */}
-                {mergedInboxMode && (
-                  <div className="absolute top-1 left-1 z-10">
-                    <ChannelBadgeOverlay channel={(contact.channel || CHANNEL.ZALO) as Channel} size="sm" />
-                  </div>
-                )}
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-sm font-medium text-foreground truncate flex items-center gap-1">
-                    {isMyDocs
-                      ? <MyDocumentsStar />
-                      : <ConversationPinMarks channel={contact.channel || contactAccount?.channel} platformPinned={isPinned} localPinned={isLocalPinned} />}
-                    <span className="pv-name truncate">{isMyDocs ? myDocumentsTitle(contact, contactAccount) : (contact.alias || contact.display_name || contact.contact_id)}</span>
-                    {membershipNotice && (
-                      <span
-                        className="flex-shrink-0 rounded px-1.5 py-0.5 text-10 font-medium leading-none bg-amber-500/15 text-amber-400"
-                        title={membershipNotice.description}
-                      >
-                        {membershipNotice.label}
-                      </span>
-                    )}
-                  </span>
-                  {/* Fixed-width slot: always reserve space to prevent layout shift on hover */}
-                  <div className="flex-shrink-0 w-14 flex items-center justify-end gap-1">
-                    {/* On hover: the ⋯ button replaces the time (CSS group-hover: a hover state would re-render the whole list on every mouse move) */}
-                    {/* 2rem × 1.75rem hit area; the negative margin keeps the line 1rem tall, so the row does not move on hover */}
-                    <button onClick={(e) => { e.stopPropagation(); setCtxMenu({ contactId: contact.contact_id, zaloId: contactZaloId, x: e.clientX, y: e.clientY }); setLabelPickerId(null); }}
-                      title={tr('Tuỳ chọn')} aria-label={tr('Tuỳ chọn')}
-                      className="hidden group-hover/conv:flex w-8 h-7 -my-1.5 items-center justify-center rounded-md hover:bg-accent text-muted-foreground hover:text-foreground press-sm">
-                      {/* Horizontal 3-dot (⋯) */}
-                      <svg width="1.125rem" height="1.125rem" viewBox="0 0 24 24" fill="currentColor">
-                        <circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>
-                      </svg>
-                    </button>
-                    {contact.last_message_time ? (
-                      <span className="text-xs text-muted-foreground whitespace-nowrap group-hover/conv:hidden">{formatTime(contact.last_message_time)}</span>
-                    ) : null}
-                  </div>
-                </div>
-                <div className="flex items-center justify-between gap-1 mt-1">
-                  <span className="text-sm text-muted-foreground truncate flex items-center gap-1">
-                    {/* Zalo label icon before lastMessage */}
-                    {contactLabels.length > 0 && (
-                      <span
-                        className="inline-flex items-center justify-center w-4 h-4 rounded flex-shrink-0"
-                        style={{ backgroundColor: contactLabels[0].color || '#3b82f6' }}
-                        title={contactLabels[0].text}
-                      >
-                        <svg width="0.75rem" height="0.75rem" viewBox="0 0 24 24" fill="white" stroke="none"><path d="M20.59 13.41l-7.17 7.17a2 2 0 01-2.83 0L2 12V2h10l8.59 8.59a2 2 0 010 2.82z"/><circle cx="7" cy="7" r="1.5"/></svg>
-                      </span>
-                    )}
-                    <span className="pv-preview truncate">
-                      {(() => {
-                        const draftKey = `${contactZaloId}_${contact.contact_id}`;
-                        const draftText = contact.contact_id !== activeThreadId ? drafts[draftKey] : undefined;
-                        if (draftText) {
-                          return <><span className="text-red-400">{tr('Chưa gửi:')} </span><span className="text-muted-foreground">{draftText}</span></>;
-                        }
-                        const preview = listPreview(contact.last_message, contact.channel);
-                        if (preview) return <PreviewText text={preview} />;
-                        return contact.phone ? `${contact.phone}` : '';
-                      })()}
-                    </span>
-                  </span>
-                  <div className="flex items-center gap-1 flex-shrink-0">
-                    {isMuted && <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted-foreground"><path d="M11 5L6 9H2v6h4l5 4V5z"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>}
-                    {contact.has_main_app === 1 && isTelegramUser(contact.channel) && (
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          // The bot's main app, opened inside the app like Telegram (lib/chat/telegram/telegramMiniApp)
-                          openTelegramMiniApp({
-                            accountId: contact.owner_zalo_id, botId: contact.contact_id, peerId: contact.contact_id, kind: 'main',
-                            botName: contact.alias || contact.display_name || undefined,
-                          });
-                        }}
-                        // A filled pill like Telegram's chat list, same green as the composer's main app button
-                        className="text-xs font-semibold leading-none px-2.5 py-1 rounded-full bg-green-600 hover:bg-green-500 text-white-important transition-colors"
-                      >
-                        {tr('Open')}
-                      </button>
-                    )}
-                    {!membershipNotice && contact.has_mention === 1 && contact.unread_count > 0 && (
-                      <span className="bg-cyan-600 text-white-important text-10 rounded-full w-4 h-4 flex items-center justify-center font-bold">@</span>
-                    )}
-                    {/* A left group's unread count is frozen from when the account was in it. */}
-                    {!membershipNotice && contact.unread_count > 0
-                      ? <span className="bg-primary text-primary-foreground text-10 font-medium leading-none tabular-nums rounded-full h-[1.125rem] min-w-[1.125rem] px-1.5 inline-flex items-center justify-center">{contact.unread_count > 99 ? '99+' : contact.unread_count}</span>
-                      : (
-                        <ConversationLastStatus
-                          accountId={contactZaloId}
-                          contactId={contact.contact_id}
-                          channel={isMyDocs ? null : (contact.channel || contactAccount?.channel)}
-                          peerType={contact.telegram_peer_type}
-                          isReplied={contact.is_replied}
-                          lastOutgoing={contact.last_outgoing}
-                          peerDeliveredTs={contact.peer_delivered_ts}
-                          peerReadTs={contact.peer_read_ts}
-                          peerReadMaxId={contact.peer_read_max_id}
-                        />
-                      )
-                    }
-                  </div>
-                </div>
-                {/* Local labels: pill tags on conversation item */}
-                {threadLocalLabelsArr.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1 mt-1.5">
-                    {threadLocalLabelsArr.map(label => (
-                      <span key={label.id}
-                        className="inline-flex items-center gap-0.5 px-2 py-1 rounded-full text-11 flex-shrink-0 max-w-40 leading-none"
-                        style={{ backgroundColor: label.color || '#3b82f6', color: label.text_color || '#ffffff' }}
-                        title={label.name}
-                      >
-                        <span className="truncate">{label.name}</span>
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-            </React.Fragment>
+            <ConversationRow
+              key={`${contact.owner_zalo_id}_${contact.contact_id}`}
+              contact={contact}
+              accountId={contactZaloId}
+              account={accountOf(contactZaloId)}
+              merged={mergedInboxMode}
+              selected={activeThreadId === contact.contact_id && activeAccountId === contact.owner_zalo_id}
+              platformPinned={pinnedThreads.has(contact.contact_id)}
+              localPinned={localPinnedThreads.has(contact.contact_id)}
+              muted={contactZaloId ? isMutedFn(contactZaloId, contact.contact_id) : false}
+              zaloLabel={firstLabelEntry?.label}
+              localLabels={localLabelsByAccount[contactZaloId]}
+              localLabelIds={localLabelThreadMapByAccount[contactZaloId]?.[contact.contact_id]}
+              draft={contact.contact_id !== activeThreadId ? effectiveDrafts[`${contactZaloId}_${contact.contact_id}`] : undefined}
+              time={contact.last_message_time ? formatTime(contact.last_message_time) : ''}
+              avatarFailed={failedAvatars.has(contact.contact_id)}
+              avatarObserver={groupAvatarObserver}
+              startsNonMembers={!hiddenViewContacts && index === nonMemberSectionIndex}
+              onOpen={openRow}
+              onMenu={openRowMenu}
+              onAvatarError={retryRowAvatar}
+            />
           );
         })}
         {/* The next page (or the first page once a few conversations are shown) failed to load: keep the list, show a compact message + retry */}
@@ -3638,9 +3377,10 @@ export default function ConversationList() {
   );
 }
 
+/** Little side padding: the tabs share the free space anyway, and in the narrowest column (240) the ⋮ button must still fit beside them. */
 function TabBtn({ label, active, onClick, badge, fullWidth }: { label: string; active: boolean; onClick: () => void; badge?: number; fullWidth?: boolean }) {
   return (
-    <button onClick={onClick} className={`${fullWidth ? 'w-full' : 'flex-1'} h-10 flex items-center justify-center text-sm font-medium transition-colors whitespace-nowrap px-3 ${active ? 'text-blue-400 border-b-2 border-blue-400' : 'text-muted-foreground hover:text-foreground/80'}`}>
+    <button onClick={onClick} className={`${fullWidth ? 'w-full' : 'flex-1'} h-10 flex items-center justify-center text-sm font-medium transition-colors whitespace-nowrap px-1 ${active ? 'text-blue-400 border-b-2 border-blue-400' : 'text-muted-foreground hover:text-foreground/80'}`}>
       {label}
       {badge !== undefined && badge > 0 && <span className="ml-1 bg-blue-600 text-white text-9 rounded-full px-1.5 min-w-4 text-center">{badge > 99 ? '99+' : badge}</span>}
     </button>
@@ -3657,158 +3397,6 @@ function CtxItem({ icon, label, onClick, hasArrow, danger }: { icon: React.React
   );
 }
 
-/** My Documents image when Zalo has no folder image (Telegram always uses it): a cloud on a blue background. */
-function MyDocumentsIcon() {
-  return (
-    <div className="w-10 h-10 rounded-full flex items-center justify-center bg-gradient-to-br from-sky-400 to-blue-600" style={{ color: '#fff' }} title={MY_DOCUMENTS_NAME}>
-      <CloudIcon className="w-5 h-5" />
-    </div>
-  );
-}
-
-/** List preview of a conversation; Messenger formatting marks are dropped so the line reads clean (the bubble shows the formatting). */
-function listPreview(msg: string | undefined, channel?: string | null): string {
-  const text = formatLastMessage(msg);
-  return isFacebook(channel) ? stripMessengerFormatting(text) : text;
-}
-
-function formatLastMessage(msg: string | undefined): string {
-  if (!msg) return '';
-  if (!msg.startsWith('{')) {
-    // Handle legacy "text[Type]" format stored from old Zalo API responses
-    // e.g. "0[Hình ảnh]" (empty text + image) or "Hello[Hình ảnh]" (text + image)
-    const bracketMatch = msg.match(/^(.*?)\[([^\]]+)\]$/);
-    if (bracketMatch) {
-      const textPart = bracketMatch[1];
-      const typePart = bracketMatch[2];
-      // Return the text part if it's meaningful (not empty / "0" / "null")
-      if (textPart && textPart !== '0' && textPart !== 'null' && textPart.trim()) return textPart;
-      // Otherwise map type label to emoji label
-      const typeMap: Record<string, string> = {
-        'Hình ảnh': tr('🖼 Hình ảnh'),
-        'Video': '🎥 Video',
-        'Sticker': tr('🎭 Nhãn dán'),
-        'GIF': '🎬 GIF',
-        'File': 'File: ',
-        'Giọng nói': tr('🎙 Tin nhắn thoại'),
-        'Âm thanh': tr('🎙 Tin nhắn thoại'),
-      };
-      return typeMap[typePart] ?? `[${typePart}]`;
-    }
-    return msg;
-  }
-  try {
-    const p = JSON.parse(msg);
-    const mt = (p?.msgType || '').toLowerCase();
-    // chat.recommended with a call action (recommened.calltime / recommened.misscall)
-    const action = String(p?.action || '');
-    if (action === 'recommened.misscall') return tr('📵 Cuộc gọi nhỡ');
-    if (action === 'recommened.calltime') {
-      const params = (() => { try { const pr = p?.params; return typeof pr === 'string' ? JSON.parse(pr) : (pr || {}); } catch { return {}; } })();
-      const secs = params.duration || 0;
-      if (secs > 0) {
-        const m = Math.floor(secs / 60), s = secs % 60;
-        return tr('Cuộc gọi ({{v1}}{{s}}s)', { v1: m > 0 ? `${m}p ` : '', s });
-      }
-      return tr('📞 Cuộc gọi');
-    }
-    // Handle chat.recommended messages
-    if (action.startsWith('recommened.') || action.startsWith('chat.recommended')) {
-      const params = (() => { try { const pr = p?.params; return typeof pr === 'string' ? JSON.parse(pr) : (pr || {}); } catch { return {}; } })();
-
-      // Link preview (recommened.link) - show media title prominently
-      if (action === 'recommened.link') {
-        const mediaTitle = params.mediaTitle || params.src || '';
-        // Only show title, not description (matching Zalo's conversation list style)
-        if (mediaTitle) {
-          return mediaTitle;
-        }
-        // Fallback to URL hostname if no title
-        const href = p?.href || p?.title || '';
-        if (href && href.includes('://')) {
-          try {
-            const url = new URL(href);
-            return `Link: ${url.hostname}`;
-          } catch { }
-        }
-        return 'Link: ';
-      }
-
-      // Other recommended messages (text suggestions, etc.)
-      const textContent = params.content || params.message || params.text || p?.content || p?.msg;
-      if (textContent && typeof textContent === 'string' && textContent.trim()) {
-        return textContent;
-      }
-      return tr('[Tin nhắn gợi ý]');
-    }
-    // Call messages (legacy format)
-    if (mt.includes('call') || p?.call_id || p?.callId || p?.callType !== undefined) {
-      if (p?.missed || p?.status === 2) return tr('📵 Cuộc gọi nhỡ');
-      const secs = p?.duration || p?.call_duration;
-      if (secs) {
-        const m = Math.floor(secs / 60), s = secs % 60;
-        return tr('Cuộc gọi ({{v1}}{{s}}s)', { v1: m > 0 ? `${m}p ` : '', s });
-      }
-      return tr('📞 Cuộc gọi');
-    }
-    // Voice / audio messages
-    if (mt.includes('voice') || mt.includes('audio')) {
-      const secs = p?.duration || 0;
-      return tr('🎙 Tin nhắn thoại{{v1}}', { v1: secs ? ` (${secs}s)` : '' });
-    }
-    // Sticker
-    if (mt.includes('sticker') || p?.sticker_id || p?.stickerId) {
-      return tr('🎭 Nhãn dán');
-    }
-    // GIF
-    if (mt.includes('gif')) {
-      return '🎬 GIF';
-    }
-    // Video
-    if (mt.includes('video')) {
-      return '🎥 Video';
-    }
-    // File with title - only when msgType is file OR content has file-specific fields
-    if (mt.includes('file') || mt === 'share.file') return p?.title ? `File: ${p.title}` : 'File: ';
-    // Location
-    if (mt === 'chat.location.new') {
-      const desc = p?.description || '';
-      return desc ? `📍 ${desc}` : tr('📍 [Vị trí]');
-    }
-    // Parse params for further checks
-    const par = (() => { try { return typeof p?.params === 'string' ? JSON.parse(p.params) : (p?.params || {}); } catch { return {}; } })();
-    // File heuristic: title + file-specific fields
-    if (p?.title && (par?.fileSize || par?.fileExt || par?.fileUrl || p?.normalUrl || p?.fileUrl)) return `File: ${p.title}`;
-    // Image (by URL fields) - but prefer text content if the message has both
-    if (p?.href || par?.hd || par?.rawUrl || p?.thumb) {
-      const textContent = (typeof p?.content === 'string' ? p.content : null) || (typeof p?.msg === 'string' ? p.msg : null);
-      if (textContent && textContent.trim() && textContent !== '0' && textContent !== 'null') return textContent;
-      return tr('🖼 Hình ảnh');
-    }
-    // title without file markers → plain text (reminder, link preview, etc.)
-    if (p?.title && typeof p.title === 'string') return p.title;
-    // Wrapped text
-    if (p?.content && typeof p.content === 'string') return p.content;
-    if (p?.msg && typeof p.msg === 'string') return p.msg;
-    return tr('[Đính kèm]');
-  } catch {}
-  return msg;
-}
-
-function formatTime(timestamp: number): string {
-  const date = new Date(timestamp);
-  if (Number.isNaN(date.getTime())) return '';
-  const now = new Date();
-  const diff = now.getTime() - date.getTime();
-  const days = Math.floor(diff / (1000 * 60 * 60 * 24));
-  // Cached formatters: every row formats its time on every render of the list
-  if (days === 0) return dateTimeFormat(LIST_TIME).format(date);
-  if (days === 1) return tr('Hôm qua');
-  if (days < 7) return tr('{{days}} ngày', { days });
-  return dateTimeFormat(LIST_DAY_MONTH).format(date);
-}
-const LIST_TIME: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' };
-const LIST_DAY_MONTH: Intl.DateTimeFormatOptions = { day: '2-digit', month: '2-digit' };
 
 
 // ─── InlineLabelPickerPopup ───────────────────────────────────────────────────

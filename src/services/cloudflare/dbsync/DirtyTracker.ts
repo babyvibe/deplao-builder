@@ -301,8 +301,23 @@ export function hasDirtyRows(conn: SqlConn): boolean {
     }
 }
 
-/** Delete the pushed rows (id ≤ upToId). A row touched again during the push already has a new id > upToId, so it stays. */
-export function ackDirty(conn: SqlConn, upToId: number): number {
+/**
+ * Delete the pushed rows (id ≤ upToId). A row touched again during the push already has a new id > upToId, so it stays.
+ * `limit` > 0: at most this many, the oldest first.
+ */
+export function ackDirty(conn: SqlConn, upToId: number, limit = 0): number {
     if (!(upToId > 0) || !tableExists(conn, DIRTY_TABLE)) return 0;
+    if (limit > 0) {
+        return toNumber(conn.prepare('DELETE FROM _cloud_dirty WHERE id IN (SELECT id FROM _cloud_dirty WHERE id <= ? ORDER BY id LIMIT ?)')
+            .run(upToId, limit).changes);
+    }
     return toNumber(conn.prepare('DELETE FROM _cloud_dirty WHERE id <= ?').run(upToId).changes);
+}
+
+/** Reads the pages the next ackDirty with this limit needs, without the write lock. */
+export function touchDirty(conn: SqlConn, upToId: number, limit: number): void {
+    try {
+        conn.prepare(`SELECT count(b.id) AS n FROM (SELECT tbl, rid FROM _cloud_dirty WHERE id <= ? ORDER BY id LIMIT ?) AS a
+            CROSS JOIN _cloud_dirty AS b INDEXED BY sqlite_autoindex__cloud_dirty_1 ON b.tbl = a.tbl AND b.rid = a.rid`).get(upToId, limit);
+    } catch { /* only a head start */ }
 }

@@ -12,6 +12,8 @@ export interface WaDb {
   queryOne<T>(sql: string, params?: any[]): T | undefined | null;
   /** Opens one write transaction; the returned function commits. Must be called before the next await. */
   beginWriteBatch(): () => void;
+  /** The same query in the read worker (the tests' database has none: readWaRows). */
+  queryAsync?<T>(sql: string, params?: any[], lane?: 'open' | 'heavy'): Promise<T[]>;
 }
 
 export interface WaIngestDeps {
@@ -72,6 +74,26 @@ export function waDeps(): WaIngestDeps {
 /** Tests: replace some or all dependencies (null restores the defaults). */
 export function setWaIngestDepsForTests(patch: Partial<WaIngestDeps> | null): void {
   current = patch ? { ...defaultDeps(), ...patch } : null;
+}
+
+/** Rows of a query that reads many pages (every message of an account): away from the thread that draws the window. */
+export async function readWaRows<T>(db: WaDb, sql: string, params: any[] = []): Promise<T[]> {
+  return db.queryAsync ? db.queryAsync<T>(sql, params, 'heavy') : db.query<T>(sql, params);
+}
+
+export function readWaSetting(db: WaDb, key: string): string {
+  try {
+    return db.queryOne<{ value: string }>(`SELECT value FROM app_settings WHERE key = ?`, [key])?.value || '';
+  } catch {
+    return '';
+  }
+}
+
+export function writeWaSetting(db: WaDb, key: string, value: string): void {
+  try {
+    db.run(`INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, datetime('now'))
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, [key, value]);
+  } catch { /* no app_settings table (tests): what the setting guards simply runs again */ }
 }
 
 export function waLog(message: string): void {

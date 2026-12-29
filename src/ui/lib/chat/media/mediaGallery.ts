@@ -34,6 +34,8 @@ export interface GalleryItemLike {
   src?: string;
   displaySrc?: string;
   msgId?: string;
+  /** Which file of the message, for a message that holds several photos (Facebook Page); 0 / missing = its first. */
+  fileIndex?: number;
   timestamp?: number;
 }
 
@@ -51,9 +53,10 @@ export interface GalleryRowLike {
   msg_id?: string | number | null;
 }
 
-/** Stable identity of an item: its message id, else its URL. Survives pages merged in front of it. */
+/** Stable identity of an item: its message id (and file), else its URL. Survives pages merged in front of it. */
 export function galleryItemKey(item: GalleryItemLike): string {
-  return item.msgId ? `m:${item.msgId}` : `u:${item.displaySrc || item.src || ''}`;
+  if (!item.msgId) return `u:${item.displaySrc || item.src || ''}`;
+  return item.fileIndex ? `m:${item.msgId}#${item.fileIndex}` : `m:${item.msgId}`;
 }
 
 /** Same key as the old viewer dedupe (src + displaySrc); '' when the item has no URL. */
@@ -68,9 +71,10 @@ function comparePosition(aTs: number, aId: string, bTs: number, bId: string): nu
   return aId < bId ? -1 : 1;
 }
 
-/** Oldest → newest comparator for gallery items (ties: message id). */
+/** Oldest → newest comparator for gallery items (ties: message id, then the file of the message). */
 export function compareGalleryItems(a: GalleryItemLike, b: GalleryItemLike): number {
-  return comparePosition(Number(a.timestamp) || 0, a.msgId || '', Number(b.timestamp) || 0, b.msgId || '');
+  return comparePosition(Number(a.timestamp) || 0, a.msgId || '', Number(b.timestamp) || 0, b.msgId || '')
+    || (a.fileIndex || 0) - (b.fileIndex || 0);
 }
 
 /** Cursor at an item, or null when it has no usable time (cannot be placed in the thread's media). */
@@ -82,7 +86,7 @@ export function galleryCursorOf(item: GalleryItemLike | null | undefined): Galle
 }
 
 /**
- * Adds `incoming` to a gallery list without reloading it: skips items already present (same message id, or same
+ * Adds `incoming` to a gallery list without reloading it: skips items already present (same message id and file, or same
  * src + displaySrc like the old dedupe), keeps the existing objects (stable keys / React identity) and returns the
  * list oldest → newest. Returns `existing` itself when nothing was added.
  */
@@ -91,17 +95,17 @@ export function mergeGalleryItems<T extends GalleryItemLike>(existing: T[], inco
   const ids = new Set<string>();
   const urls = new Set<string>();
   for (const item of existing) {
-    if (item.msgId) ids.add(item.msgId);
+    if (item.msgId) ids.add(galleryItemKey(item));
     const key = urlKey(item);
     if (key) urls.add(key);
   }
   const added: T[] = [];
   for (const item of incoming) {
     if (!item) continue;
-    if (item.msgId && ids.has(item.msgId)) continue;
+    if (item.msgId && ids.has(galleryItemKey(item))) continue;
     const key = urlKey(item);
     if (key && urls.has(key)) continue;
-    if (item.msgId) ids.add(item.msgId);
+    if (item.msgId) ids.add(galleryItemKey(item));
     if (key) urls.add(key);
     added.push(item);
   }

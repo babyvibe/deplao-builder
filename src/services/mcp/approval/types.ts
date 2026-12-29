@@ -56,11 +56,13 @@ export interface SendApprovalAttachment extends McpApprovalAttachmentView {
 /** Facts for the card that only the tool knows (it already read the account and the conversation). */
 export interface SendApprovalDisplay {
     accountName: string;
-    /** 'zalo' | 'facebook' | 'telegram_user' | 'telegram_bot' | 'whatsapp' | 'instagram' */
+    /** 'zalo' | 'facebook' | 'telegram_user' | 'telegram_bot' | 'whatsapp' | 'instagram' | 'facebook_page' */
     channel: string;
     threadName: string;
     threadAvatar?: string | null;
     isGroup: boolean;
+    /** The message will be a public reply under a post (comments of a Facebook Page). */
+    isPublic?: boolean;
 }
 
 export interface SendApprovalSendContext {

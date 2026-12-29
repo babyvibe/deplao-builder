@@ -9,6 +9,7 @@ import { gunzipToText } from '@/lib/media/tgs';
 import { BubbleTime } from '../../messages/MessageTime';
 import { applyZinstantData, parseZinstantCard, type ZinstantButton, type ZinstantCard } from '../../../../../shared/zalo/zaloZinstant';
 import { tr } from '../../../../../shared/i18n';
+import { MessageButton, MessageButtonList } from '@/components/chat/messages/MessageButtons';
 
 const MAX_UNPACKED = 200;
 const unpacked = new Map<string, Promise<any | null>>();
@@ -45,22 +46,13 @@ function OaImage({ src, onClick }: { src: string; onClick?: () => void }) {
     : <div className="w-full bg-foreground/5">{img}</div>;
 }
 
-function Buttons({ buttons }: { buttons: ZinstantButton[] }) {
+function Buttons({ buttons, tone }: { buttons: ZinstantButton[]; tone: 'in' | 'out' }) {
   return (
-    <div className="flex flex-col divide-y divide-foreground/10 border-t border-foreground/10">
+    <MessageButtonList>
       {buttons.map((button, index) => (
-        <button
-          key={`${index}_${button.text}`}
-          type="button"
-          disabled={!button.url}
-          title={button.url || button.text}
-          onClick={(e) => { e.stopPropagation(); openUrl(button.url); }}
-          className={`px-3 py-2 text-13 transition-colors truncate ${button.url ? 'text-primary hover:bg-foreground/5 cursor-pointer' : 'text-muted-foreground cursor-default'} ${button.primary ? 'font-semibold' : 'font-medium'}`}
-        >
-          {button.text}
-        </button>
+        <MessageButton key={`${index}_${button.text}`} tone={tone} title={button.url || button.text} pressable={!!button.url} label={button.text} onPress={() => openUrl(button.url)} />
       ))}
-    </div>
+    </MessageButtonList>
   );
 }
 
@@ -85,7 +77,7 @@ export default function ZaloOaCard({ msg, isSent }: { msg: any; isSent: boolean 
   const hasBody = !!(card.title || card.description || card.paragraphs.length);
 
   return (
-    <div className={`flex flex-col overflow-hidden rounded-lg w-80 max-w-full border text-left text-foreground ${tone}`} data-zalo-oa-card="1">
+    <div className={`flex flex-col overflow-hidden rounded-xl w-80 max-w-full border shadow-card text-left text-foreground ${tone}`} data-zalo-oa-card="1">
       {card.imageUrl && <OaImage src={card.imageUrl} onClick={card.url ? () => openUrl(card.url) : undefined} />}
       <div className="px-3 pt-2.5 pb-2 flex flex-col gap-1 select-text">
         {card.title && <p className="text-sm font-semibold leading-snug break-words whitespace-pre-line">{card.title}</p>}
@@ -95,8 +87,8 @@ export default function ZaloOaCard({ msg, isSent }: { msg: any; isSent: boolean 
         ))}
         {!hasBody && <p className="text-13 leading-snug break-words whitespace-pre-line">{card.text || tr('Tin từ Official Account')}</p>}
       </div>
-      {card.buttons.length > 0 && <Buttons buttons={card.buttons} />}
-      <BubbleTime timestamp={msg?.timestamp} className="px-3 pb-2" />
+      {card.buttons.length > 0 && <Buttons buttons={card.buttons} tone={isSent ? 'out' : 'in'} />}
+      <BubbleTime timestamp={msg?.timestamp} className={`self-end px-3 pb-2${card.buttons.length ? '' : ' -mt-1'}`} />
     </div>
   );
 }

@@ -47,7 +47,7 @@ export function registerErpTaskIpc(): void {
   // ─── Tasks ─────────────────────────────────────────────────────────────────
 
   ipcMain.handle('erp:task:list', withErpAuth('erp.access', async (input: any) => ({
-    tasks: svc().listTasks(input ?? {}),
+    tasks: await svc().listTasks(input ?? {}),
   })));
 
   ipcMain.handle('erp:task:get', withErpAuth('erp.access', async (input: any) => {
@@ -146,7 +146,7 @@ export function registerErpTaskIpc(): void {
 
   ipcMain.handle('erp:task:listMyInbox', withErpAuth('erp.access', async (input: any, ctx) => {
     const viewAll = erpAllowed('task.edit_any', ctx); // owner, admin, manager (+ own permissions)
-    return { tasks: svc().getMyInbox(ctx.employeeId, input?.filter || 'week', viewAll) };
+    return { tasks: await svc().getMyInbox(ctx.employeeId, input?.filter || 'week', viewAll) };
   }));
 
   // ─── Watchers / Dependencies (Phase 2) ───────────────────────────────────

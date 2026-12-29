@@ -5,6 +5,7 @@
  * src/__tests__/chat/composer/replyDrafts.test.ts.
  */
 import type { MessageItem } from '@/store/chat/chatStore';
+import { resolveMovedThread } from '@/lib/chat/conversations/movedThreadIds';
 
 const drafts = new Map<string, MessageItem>();
 
@@ -19,6 +20,20 @@ export function saveReplyDraft(key: string, reply: MessageItem | null | undefine
   if (!key) return;
   if (reply) drafts.set(key, reply);
   else drafts.delete(key);
+}
+
+/**
+ * Keeps the reply of the conversation being left. A conversation that only got a new id (WhatsApp merge) is not left: the reply
+ * goes under the new id, and no reply here does not erase one saved there.
+ */
+export function leaveReplyDraft(
+  accountId: string | null | undefined, threadId: string | null | undefined, topicId: string | number | null | undefined,
+  reply: MessageItem | null | undefined,
+): void {
+  if (!accountId || !threadId) return;
+  const now = resolveMovedThread(accountId, threadId);
+  if (now !== threadId && !reply) return;
+  saveReplyDraft(replyDraftKey(accountId, now, topicId), reply);
 }
 
 /** The conversation's unfinished reply (null if none). */

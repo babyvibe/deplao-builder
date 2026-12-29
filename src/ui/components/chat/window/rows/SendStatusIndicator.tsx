@@ -74,8 +74,10 @@ export function SendStatusIndicator({ ctx, msg }: SendStatusIndicatorProps) {
                           body: msg.content,
                           threadType: msg.thread_type,
                           auth,
+                          // Shown with a quote: it answers the same message again (a comment would go to another one)
+                          ...(msg.quote_data ? { quote: msg.quote_data } : {}),
                         });
-                        return { success: result.success, msgId: result.messageId, error: result.error };
+                        return { success: result.success, msgId: result.messageId, uncertain: result.uncertain, error: result.error };
                       } catch (err: any) { return { success: false, error: err?.message || String(err) }; }
                     },
                   });

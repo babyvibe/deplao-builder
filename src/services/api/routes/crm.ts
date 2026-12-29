@@ -149,7 +149,8 @@ export function crmRoutes(): RouteDef[] {
                         avatarUrl: c.contact.avatar_url,
                         phone: b.phone ?? c.contact.phone,
                         contactType: c.contact.contact_type,
-                        manualDetails: true,
+                        // Gender and birthday are not part of this request (nor is the phone, when only the name changes): they stay
+                        manualDetails: b.phone !== undefined && ['phone'],
                     });
                 }
                 if (b.alias !== undefined) await ctx.call('db:setContactAlias', { zaloId: acc.id, contactId: id, alias: b.alias });

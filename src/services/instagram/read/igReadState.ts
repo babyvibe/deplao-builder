@@ -79,20 +79,26 @@ export function applyIgMarkRead(db: IgDb, accountId: string, threadId: string, t
     `UPDATE contacts SET unread_count = ?, marked_unread = 0 WHERE owner_zalo_id = ? AND contact_id = ? AND channel = '${IG}'`,
     [unread, accountId, threadId],
   );
-  safeEmit('db:unreadChanged', { zaloId: accountId, contactId: threadId, unread, source: 'instagram_read_elsewhere' });
+  safeEmit('db:unreadChanged', {
+    zaloId: accountId, contactId: threadId, unread, source: 'instagram_read_elsewhere', ...(num(row.marked_unread) ? { markedUnread: 0 } : {}),
+  });
   if (num(row.marked_unread)) {
     safeEmit('db:contactFlagsChanged', { ownerZaloId: accountId, contactId: threadId, flags: { marked_unread: 0 } });
   }
 }
 
+/** Marked unread on another device, or that taken back. The list shows the count: at least 1 with the mark, and a 1 that was only the mark goes with it. */
 export function applyIgMarkUnread(db: IgDb, accountId: string, threadId: string, markedUnread: boolean): void {
+  const mark = markedUnread ? 1 : 0;
+  const count = markedUnread ? 'MAX(COALESCE(unread_count, 0), 1)' : 'CASE WHEN COALESCE(unread_count, 0) > 1 THEN unread_count ELSE 0 END';
   const changed = db.runChanges(
-    `UPDATE contacts SET marked_unread = ? WHERE owner_zalo_id = ? AND contact_id = ? AND channel = '${IG}' AND COALESCE(marked_unread, 0) != ?`,
-    [markedUnread ? 1 : 0, accountId, threadId, markedUnread ? 1 : 0],
+    `UPDATE contacts SET marked_unread = ?, unread_count = ${count}
+     WHERE owner_zalo_id = ? AND contact_id = ? AND channel = '${IG}' AND COALESCE(marked_unread, 0) != ?`,
+    [mark, accountId, threadId, mark],
   );
-  if (changed > 0) {
-    safeEmit('db:contactFlagsChanged', { ownerZaloId: accountId, contactId: threadId, flags: { marked_unread: markedUnread ? 1 : 0 } });
-  }
+  if (changed <= 0) return;
+  const row = db.queryOne<{ unread_count: number }>(`SELECT unread_count FROM contacts WHERE owner_zalo_id = ? AND contact_id = ?`, [accountId, threadId]);
+  safeEmit('db:contactFlagsChanged', { ownerZaloId: accountId, contactId: threadId, flags: { marked_unread: mark, unread_count: num(row?.unread_count) } });
 }
 
 /** typing event -> event:typing (only "started": the renderer clears it on its own timer, like Telegram). */

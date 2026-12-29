@@ -11,6 +11,7 @@
 
 export interface DialogPinsDb {
   query<T = any>(sql: string, params?: any[]): T[];
+  queryAsync<T = any>(sql: string, params?: any[], lane?: 'open' | 'heavy'): Promise<T[]>;
   run(sql: string, params?: any[]): unknown;
   getSetting(key: string): string | null;
   setSetting(key: string, value: string): void;
@@ -86,17 +87,19 @@ export function releaseFromArchive(db: DialogPinsDb, accountId: string, chatIds:
  * Chats stored as archived that a COMPLETE archive listing does not contain (unarchived while Deplao was closed, or a pinned chat
  * an earlier archive pass took as archived) go back to the main list. `archivedIds` = the archive listing without the main list's
  * pinned chats; `listedIds` = every chat the account still has (main or archive listing): rows of other chats are left alone.
+ * Reads every conversation of the account: in the read worker.
  */
-export function releaseUnlistedArchived(
+export async function releaseUnlistedArchived(
   db: DialogPinsDb,
   accountId: string,
   archivedIds: ReadonlySet<string>,
   listedIds: ReadonlySet<string>,
-): string[] {
-  const stale = db.query<{ contact_id: string }>(
+): Promise<string[]> {
+  const archived = await db.queryAsync<{ contact_id: string }>(
     `SELECT contact_id FROM contacts
      WHERE owner_zalo_id = ? AND channel = 'telegram_user' AND (telegram_folder_id = 1 OR telegram_archived = 1)`,
-    [accountId],
-  ).map(row => String(row.contact_id)).filter(id => listedIds.has(id) && !archivedIds.has(id));
+    [accountId], 'heavy',
+  );
+  const stale = archived.map(row => String(row.contact_id)).filter(id => listedIds.has(id) && !archivedIds.has(id));
   return releaseFromArchive(db, accountId, stale);
 }

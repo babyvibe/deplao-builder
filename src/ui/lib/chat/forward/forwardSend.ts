@@ -4,21 +4,22 @@
  * a photo album is sent in one batch, Zalo videos / voice messages / contact cards / links / stickers are re-sent as the same type, other
  * media is sent from the local file on the machine (downloaded first if missing), Facebook media without a local file uses Facebook's forward.
  *
- * WhatsApp / Instagram: a WhatsApp message to a chat of the same WhatsApp account uses WhatsApp's own forward; otherwise media is
- * downloaded through the channel (waIpc / igIpc downloadMedia) and re-sent, every photo / video of an Instagram message included.
+ * WhatsApp / Instagram / Facebook Page: a WhatsApp message to a chat of the same WhatsApp account uses WhatsApp's own forward;
+ * otherwise media is downloaded through the channel (waIpc / igIpc / fbpIpc downloadMedia) and re-sent, every file of a message included.
  */
 import ipc, { buildZaloAuth } from '@/lib/ipc';
 import * as channelIpc from '@/lib/channels/channelIpc';
 import { useChatStore } from '@/store/chat/chatStore';
 import { getAdapter } from '@/lib/channels/adapters/registry';
 import { getLocalMediaPath } from '@/lib/media/mediaResolver';
-import { CHANNEL, isInstagram, isNonZalo, isTelegram as isTelegramCh, isWhatsApp, isZalo } from '@/lib/channels/channelHelper';
+import { CHANNEL, isFacebookPage, isInstagram, isNonZalo, isTelegram as isTelegramCh, isWhatsApp, isZalo } from '@/lib/channels/channelHelper';
 import type { Channel } from '@/../configs/channels/channelConfig';
 import { waIpc } from '@/lib/whatsapp/waIpc';
 import { igIpc } from '@/lib/instagram/igIpc';
+import { fbpIpc } from '@/lib/facebookPage/fbpIpc';
 import {
   getForwardCaption, getForwardPlan, getWhatsAppRichText, getZaloCardInfo, getZaloLinkInfo, getZaloRichText,
-  getZaloStickerId, getZaloVideoInfo, getZaloVoiceUrl, instagramMediaAttachments, parseAttachmentList,
+  getZaloStickerId, getZaloVideoInfo, getZaloVoiceUrl, holdsSeveralFiles, messageFileAttachments, parseAttachmentList,
   type ForwardKind, type ForwardTextOptions, type ZaloTextStyle,
 } from '@/lib/chat/forward/forwardSupport';
 import { forwardThroughTelegram, planForwardRuns, unitsToSendAsNew } from '@/lib/chat/forward/telegramForward';
@@ -106,8 +107,8 @@ function whatsAppNameOf(msg: any): ForwardTextOptions['nameOf'] {
 }
 
 /**
- * Downloads a media file of a WhatsApp / Instagram message through its channel (the service saves local_paths and announces
- * event:localPath to the open chat). `index` = position in the attachments list (Instagram); WhatsApp has one file per message.
+ * Downloads a media file of a WhatsApp / Instagram / Facebook Page message through its channel (the service saves local_paths and
+ * announces event:localPath to the open chat). `index` = position in the attachments list; WhatsApp has one file per message.
  */
 async function downloadBridgeMedia(msg: any, index: number | undefined, onError?: (error: string) => void): Promise<string> {
   const accountId = String(msg?.owner_zalo_id || '');
@@ -115,7 +116,8 @@ async function downloadBridgeMedia(msg: any, index: number | undefined, onError?
   const msgId = String(msg?.msg_id || '');
   if (!accountId || !threadId || !msgId) return '';
   const args = { accountId, threadId, msgId, ...(index !== undefined ? { index } : {}) };
-  const res: any = await (isWhatsApp(msg.channel) ? waIpc.downloadMedia(args) : igIpc.downloadMedia(args))
+  const channelApi = isWhatsApp(msg.channel) ? waIpc : isFacebookPage(msg.channel) ? fbpIpc : igIpc;
+  const res: any = await channelApi.downloadMedia(args)
     .catch((err: any) => ({ success: false, error: err?.message || String(err) }));
   if (res?.success && res.localPath) return String(res.localPath);
   if (res?.error) {
@@ -127,7 +129,7 @@ async function downloadBridgeMedia(msg: any, index: number | undefined, onError?
 
 interface ForwardFile { path: string; kind: ForwardKind }
 
-const IG_FILE_KIND: Record<string, ForwardKind> = {
+const FILE_KIND: Record<string, ForwardKind> = {
   image: 'image', video: 'video', gif: 'gif', sticker: 'sticker', voice: 'voice', audio: 'voice',
 };
 
@@ -140,19 +142,19 @@ function parseLocalPaths(msg: any): Record<string, unknown> {
   }
 }
 
-/** Instagram message holding several photos / videos (each must be forwarded, not only the first). */
-const isMultiMediaMessage = (msg: any) => instagramMediaAttachments(msg).length > 1;
+/** Message holding several files (each must be forwarded, not only the first). */
+const isMultiMediaMessage = (msg: any) => messageFileAttachments(msg).length > 1;
 
 /**
- * Every media file of a WhatsApp / Instagram message, downloaded first when missing. All or nothing: a file that cannot be
+ * Every media file of a WhatsApp / Instagram / Facebook Page message, downloaded first when missing. All or nothing: a file that cannot be
  * downloaded returns [] before anything is sent (forwarding 2 of 3 photos without a word would mislead).
  */
 async function ensureBridgeMediaFiles(msg: any, kind: ForwardKind, onError: (error: string) => void): Promise<ForwardFile[]> {
-  if (!isInstagram(msg?.channel)) {
+  if (!holdsSeveralFiles(msg?.channel)) {
     const file = await ensureForwardLocalPath(msg, kind, onError);
     return file ? [{ path: file, kind }] : [];
   }
-  const media = instagramMediaAttachments(msg);
+  const media = messageFileAttachments(msg);
   const paths = parseLocalPaths(msg);
   const files: ForwardFile[] = [];
   for (let n = 0; n < media.length; n++) {
@@ -160,7 +162,7 @@ async function ensureBridgeMediaFiles(msg: any, kind: ForwardKind, onError: (err
     const known = [paths[`att_${att.index}`], n === 0 ? paths.main : ''].find((value) => typeof value === 'string' && value) as string | undefined;
     const file = known || await downloadBridgeMedia(msg, att.index, onError);
     if (!file) return [];
-    files.push({ path: file, kind: kind === 'album' ? IG_FILE_KIND[att.type] || 'file' : kind });
+    files.push({ path: file, kind: kind === 'album' || isFacebookPage(msg.channel) ? FILE_KIND[att.type] || 'file' : kind });
   }
   return files;
 }
@@ -174,14 +176,14 @@ const FORWARD_DOWNLOAD_KINDS: Partial<Record<ForwardKind, 'image' | 'gif' | 'fil
 
 /**
  * Local file used to re-send media. Not downloaded yet (message synced from the phone, old message...) → the main process downloads it from the CDN link
- * in content (Zalo), or the WhatsApp / Instagram channel downloads it, then local_paths is updated so the bubble shows "đã có trên máy" (already on this machine).
+ * in content (Zalo), or the WhatsApp / Instagram / Facebook Page channel downloads it, then local_paths is updated so the bubble shows "đã có trên máy" (already on this machine).
  */
 async function ensureForwardLocalPath(msg: any, kind: ForwardKind, onError?: (error: string) => void): Promise<string> {
   const existing = getForwardLocalPath(msg, kind);
   if (existing) return existing;
   if (isWhatsApp(msg?.channel)) return downloadBridgeMedia(msg, undefined, onError);
-  if (isInstagram(msg?.channel)) {
-    const first = instagramMediaAttachments(msg)[0];
+  if (holdsSeveralFiles(msg?.channel)) {
+    const first = messageFileAttachments(msg)[0];
     return first ? downloadBridgeMedia(msg, first.index, onError) : '';
   }
   const downloadKind = FORWARD_DOWNLOAD_KINDS[kind];
@@ -233,8 +235,10 @@ const FORWARD_ALBUM_PRECHECK_ERROR_RE = /Không tìm thấy một trong các t�
 const TELEGRAM_FORWARD_ALBUM_MAX = 10;
 
 const isTelegramForwardTarget = (channel?: string) => isTelegramCh(channel);
+/** A Page sends several photos as one message, without words of their own. */
+const isPageForwardTarget = (channel?: string) => isFacebookPage(channel);
 
-/** A message that is one photo (an Instagram message with several photos is sent on its own, all its photos together). */
+/** A message that is one photo (a message with several photos is sent on its own, all its photos together). */
 const isSinglePhotoMessage = (msg: any) => getForwardPlan(msg).kind === 'image' && !isMultiMediaMessage(msg);
 
 /**
@@ -267,12 +271,12 @@ export function mergeForwardPhotoUnits(units: any[][], channel?: string): any[][
 }
 
 /**
- * Local files of the album when it can be sent as one batch: the target is Zalo / Telegram, every message is a photo, and each has
- * (or can download) a JPG/PNG/WebP file (formats both album APIs accept). Otherwise null → send each message separately.
+ * Local files of the album when it can be sent as one batch: the target is Zalo / Telegram / a Page, every message is a photo, and
+ * each has (or can download) a JPG/PNG/WebP file (formats every album API accepts). Otherwise null → send each message separately.
  */
 async function prepareForwardAlbum(unit: any[], channel?: string): Promise<string[] | null> {
   if (unit.length < 2) return null;
-  if (!isZaloForwardTarget(channel) && !isTelegramForwardTarget(channel)) return null;
+  if (!isZaloForwardTarget(channel) && !isTelegramForwardTarget(channel) && !isPageForwardTarget(channel)) return null;
   if (!unit.every(isSinglePhotoMessage)) return null;
   const paths: string[] = [];
   for (const m of unit) {
@@ -309,12 +313,24 @@ async function sendForwardAlbum(
     return;
   }
 
-  const result = await ipc.zalo?.sendImages({ auth, filePaths, threadId: target.threadId, type: target.threadType });
-  ensureForwardSuccess(result, tr('Không gửi được album ảnh Zalo'));
+  if (isPageForwardTarget(channel)) {
+    await sendPagePhotos(channel, accountId, target, filePaths);
+  } else {
+    const result = await ipc.zalo?.sendImages({ auth, filePaths, threadId: target.threadId, type: target.threadType });
+    ensureForwardSuccess(result, tr('Không gửi được album ảnh Zalo'));
+  }
   for (const msg of unit) {
     const caption = getForwardCaption(msg, 'image');
     if (caption) await sendForwardText(auth, channel, accountId, target, caption);
   }
+}
+
+async function sendPagePhotos(channel: string | undefined, accountId: string | undefined, target: ForwardTarget, filePaths: string[]): Promise<void> {
+  if (!accountId) throw new Error(tr('Không tìm thấy tài khoản gửi'));
+  const result = await channelIpc.sendAttachments(channel as Channel, {
+    accountId, threadId: target.threadId, threadType: target.threadType, filePaths, fileType: 'image',
+  });
+  ensureForwardSuccess(result, tr('Không gửi được tệp đính kèm'));
 }
 
 function getForwardVideoThumbPath(msg: any): string {
@@ -502,7 +518,7 @@ async function sendForwardFile(
 }
 
 /**
- * Sends the files of one message in order. Several photos go to Zalo / Telegram as one album (Telegram: 10 per album);
+ * Sends the files of one message in order. Several photos go to Zalo / Telegram / a Page as one album (Telegram: 10 per album);
  * a Zalo album refused before upload (format check) falls back to one photo at a time.
  */
 async function sendForwardFiles(
@@ -528,6 +544,10 @@ async function sendForwardFiles(
       });
       ensureForwardSuccess(result, tr('Không chuyển tiếp được album ảnh Telegram'));
     }
+    return;
+  }
+  if (photoAlbum && isPageForwardTarget(channel)) {
+    await sendPagePhotos(channel, accountId, target, files.map((f) => f.path));
     return;
   }
   for (const file of files) await sendForwardFile(auth, msg, file.kind, file.path, target, channel, accountId);
@@ -604,7 +624,7 @@ export async function sendOneForward(
   const textOptions: ForwardTextOptions = { targetChannel: channel, nameOf: whatsAppNameOf(msg) };
   const caption = getForwardCaption(msg, kind, textOptions);
   const toZalo = isZaloForwardTarget(channel);
-  const fromBridge = isWhatsApp(msg?.channel) || isInstagram(msg?.channel);
+  const fromBridge = isWhatsApp(msg?.channel) || holdsSeveralFiles(msg?.channel);
 
   if (await tryWhatsAppNativeForward(msg, target, channel, accountId)) return;
 
@@ -621,7 +641,7 @@ export async function sendOneForward(
 
   if (isZalo(msg.channel) && await sendZaloStructuredForward(auth, msg, kind, target, channel, accountId)) return;
 
-  // WhatsApp / Instagram media: every file of the message, downloaded through the channel when missing
+  // WhatsApp / Instagram / Facebook Page media: every file of the message, downloaded through the channel when missing
   if (fromBridge) {
     let downloadError = '';
     const files = await ensureBridgeMediaFiles(msg, kind, (error) => { downloadError ||= error; });

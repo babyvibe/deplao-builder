@@ -53,7 +53,6 @@ export default function SharedGroupsSection({ activeAccountId, onJoinGroup }: Sh
     setLoading(true);
     try {
       const res = await getSharedGroups({
-        pageId: activeAccountId,
         categoryId: selectedCategoryId || undefined,
       });
       if (res.success) {

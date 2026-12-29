@@ -4,7 +4,7 @@ import { FileTextIcon } from '@/components/common/icons';
 import { BulletList, Card, Paragraph, SectionTitle } from './introUi';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
-import { GITHUB_ISSUES_URL, linkLabel } from '@/lib/app/appLinks';
+import { GITHUB_ISSUES_URL, TERMS_URL, linkLabel } from '@/lib/app/appLinks';
 
 
 export function PolicyPanel() {
@@ -12,7 +12,12 @@ export function PolicyPanel() {
     <div className="space-y-4">
       <div className="bg-primary/5 border border-primary/30 rounded-xl p-4">
         <p className="text-primary text-xs font-semibold mb-1">{trx('<0/> Chính sách sử dụng & Tuyên bố miễn trách nhiệm pháp lý', { 0: <FileTextIcon className="w-4 h-4 inline" /> })}</p>
-        <p className="text-muted-foreground text-11">{tr('Phiên bản 1.0 - có hiệu lực từ ngày 01/01/2025')}</p>
+        <p className="text-muted-foreground text-11">
+          {trx('Đây là bản tóm tắt. Bản đầy đủ, có số phiên bản và ngày hiệu lực: <0>{{url}}</0>', {
+            0: <button type="button" className="text-primary hover:underline" onClick={() => ipc.shell?.openExternal(TERMS_URL)} />,
+            url: linkLabel(TERMS_URL),
+          })}
+        </p>
       </div>
 
       <Card>
@@ -33,6 +38,7 @@ export function PolicyPanel() {
         <SectionTitle>{tr('2. Dữ liệu người dùng & Quyền riêng tư')}</SectionTitle>
         <BulletList items={[
           tr('<strong class="text-foreground">Dữ liệu lưu hoàn toàn cục bộ</strong> trên máy tính của người dùng. Chúng tôi <em>không</em> thu thập, lưu trữ hoặc xử lý nội dung tin nhắn, danh bạ hay thông tin khách hàng của bạn trên bất kỳ server nào của chúng tôi.'),
+          tr('<strong class="text-foreground">Số liệu sử dụng</strong>: mỗi ngày một lần, app gửi về deplaoapp.com để đếm số tài khoản theo từng kênh: một mã cố định cho mỗi tài khoản (tính ngay trên máy, không phải UID, Page ID hay số điện thoại), tên kênh, phiên bản app, một mã máy ngẫu nhiên và thời điểm gửi. Không gửi tên, số điện thoại hay tin nhắn.'),
           tr('<strong class="text-foreground">Không chia sẻ với bên thứ 3</strong>: Deplao không tích hợp bất kỳ SDK thu thập dữ liệu, analytics hay quảng cáo của bên thứ 3.'),
           tr('<strong class="text-foreground">Phiên Zalo</strong>: Cookie phiên Zalo được mã hóa AES và lưu cục bộ, chỉ dùng để duy trì kết nối Zalo từ máy bạn.'),
           tr('<strong class="text-foreground">Tin nhắn tự xoá trên Zalo</strong>: khi hội thoại bật "Tự xoá tin nhắn", Zalo xoá tin trên các thiết bị Zalo nhưng Deplao <em>vẫn giữ</em> bản đã lưu trên máy bạn (và trong bản sao lưu nếu có).'),
@@ -52,9 +58,10 @@ export function PolicyPanel() {
         <SectionTitle>{tr('4. Tuyên bố miễn trách nhiệm')}</SectionTitle>
         <BulletList items={[
           tr('Deplao là công cụ hỗ trợ. Người dùng <strong class="text-foreground">hoàn toàn chịu trách nhiệm</strong> về cách sử dụng phần mềm và tuân thủ pháp luật hiện hành.'),
-          tr('Chúng tôi không chịu trách nhiệm nếu tài khoản Zalo của bạn bị Zalo hạn chế do sử dụng không đúng cách hoặc vi phạm điều khoản Zalo.'),
+          tr('Kết nối Zalo, Facebook (gồm Facebook Page), WhatsApp và Instagram <strong class="text-foreground">không phải cách chính thức</strong> của các nền tảng này. Họ có thể bắt xác minh, hạn chế hoặc khoá tài khoản, kể cả tài khoản Messenger quản trị Page. Chúng tôi không chịu trách nhiệm khi điều đó xảy ra.'),
           tr('Dữ liệu lưu trên máy bạn là trách nhiệm của bạn. Hãy sao lưu định kỳ để tránh mất mát.'),
           tr('Phần mềm được cung cấp "nguyên trạng" (as-is). Chúng tôi không đảm bảo phần mềm hoạt động hoàn toàn không có lỗi trong mọi môi trường.'),
+          tr('<strong class="text-foreground">Giấy phép</strong>: Deplao theo PolyForm Shield 1.0.0. Phần kết nối Facebook Page, Messenger và Instagram theo AGPL-3.0, WhatsApp dùng thư viện MPL-2.0, Zalo và Telegram dùng thư viện MIT. Danh sách đầy đủ nằm trong thư mục licenses của app và tệp THIRD_PARTY_NOTICES.md trên GitHub.'),
         ]} />
       </Card>
 

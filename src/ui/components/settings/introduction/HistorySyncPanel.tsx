@@ -38,11 +38,11 @@ export function HistorySyncPanel() {
         </Paragraph>
         <BulletList items={[
           tr('{{v1}} nút {{v2}} mở {{v3}}: lấy lịch sử từ Zalo trên điện thoại.', { v1: b('Zalo:'), v2: b(tr('Tải tin nhắn cũ')), v3: b(tr('Đồng bộ tin nhắn từ điện thoại')) }),
-          tr('{{v1}} tin bị lỡ tự tải khi kết nối lại. Tin cũ hơn: cùng nút {{v2}}, chọn khoảng thời gian cần tải.', { v1: b(tr('Facebook, Telegram cá nhân, Instagram, WhatsApp:')), v2: b(tr('Tải tin nhắn cũ')) }),
+          tr('{{v1}} tin bị lỡ tự tải khi kết nối lại. Tin cũ hơn: cùng nút {{v2}}, chọn khoảng thời gian cần tải.', { v1: b(tr('Facebook, Facebook Page, Telegram cá nhân, Instagram, WhatsApp:')), v2: b(tr('Tải tin nhắn cũ')) }),
           tr('{{v1}} cuộn lên trong hội thoại là tự tải thêm tin cũ (xem cuối trang).', { v1: b(tr('Telegram cá nhân:')) }),
         ]} />
         <Callout tone="info" icon={<InfoIcon className="w-4 h-4" />} title={tr('Tìm nút đồng bộ ở đâu?')}>
-          {tr('Một nút đồng hồ "Tải tin nhắn cũ" trên thanh trên cùng cho mọi kênh, hiện khi đang mở tài khoản Zalo, Facebook, Telegram cá nhân, Instagram hoặc WhatsApp (hoặc khi Gộp trang có tài khoản đó). Nút đỏ: một tài khoản Zalo vừa mất kết nối từ 2 phút, có thể đã lỡ tin; trên máy Boss, ngay dưới nút có thẻ nhắc để bấm Đồng bộ ngay hoặc Để sau. Đồng bộ chạy trên máy đang đăng nhập tài khoản, máy nhân viên không có nút này.')}
+          {tr('Một nút đồng hồ "Tải tin nhắn cũ" trên thanh trên cùng cho mọi kênh, hiện khi đang mở tài khoản Zalo, Facebook, Facebook Page, Telegram cá nhân, Instagram hoặc WhatsApp (hoặc khi Gộp trang có tài khoản đó). Nút đỏ: một tài khoản Zalo vừa mất kết nối từ 2 phút, có thể đã lỡ tin; trên máy Boss, ngay dưới nút có thẻ nhắc để bấm Đồng bộ ngay hoặc Để sau. Đồng bộ chạy trên máy đang đăng nhập tài khoản, máy nhân viên không có nút này.')}
         </Callout>
       </Card>
 
@@ -62,7 +62,7 @@ export function HistorySyncPanel() {
           },
           {
             title: tr('Chọn cách đồng bộ'),
-            desc: tr('{{v1}} (mặc định): như Zalo Web, điện thoại gửi tin của từng hội thoại trong khoảng đã chọn. {{v2}}: điện thoại tạo bản sao lưu rồi gửi sang, chỉ dùng khi cách mới không chạy.', { v1: b(tr('Cách mới')), v2: b(tr('Cách cũ')) }),
+            desc: tr('{{v1}} (mặc định): như Zalo Web, điện thoại gửi tin của từng hội thoại trong khoảng đã chọn. {{v2}}: điện thoại tạo bản sao lưu rồi gửi sang. Khi Zalo thay đổi làm cách mới không chạy, Deplao tự chuyển sang cách cũ và báo trong hộp thoại.', { v1: b(tr('Cách mới')), v2: b(tr('Cách cũ')) }),
           },
           {
             title: tr('Bấm "Bắt đầu đồng bộ" rồi xác nhận trên điện thoại'),
@@ -90,9 +90,9 @@ export function HistorySyncPanel() {
       </Card>
 
       <Card>
-        <SectionTitle>{trx('<0/> Facebook, Telegram, Instagram, WhatsApp - Tin bị lỡ và tin nhắn cũ', { 0: <HistoryIcon className="w-4 h-4 inline" /> })}</SectionTitle>
+        <SectionTitle>{trx('<0/> Facebook, Facebook Page, Telegram, Instagram, WhatsApp - Tin bị lỡ và tin nhắn cũ', { 0: <HistoryIcon className="w-4 h-4 inline" /> })}</SectionTitle>
         <Paragraph>
-          {tr('Tin đến lúc Deplao tắt, máy ngủ hoặc mất mạng tự tải khi kết nối lại, không cần bấm gì: Facebook tối đa 7 ngày, Telegram và Instagram tải tiếp từ chỗ dừng, WhatsApp do máy chủ gửi lại.')}
+          {tr('Tin đến lúc Deplao tắt, máy ngủ hoặc mất mạng tự tải khi kết nối lại, không cần bấm gì: Facebook tối đa 7 ngày, Telegram, Instagram và Facebook Page tải tiếp từ chỗ dừng, WhatsApp do máy chủ gửi lại.')}
         </Paragraph>
         <Paragraph>
           {tr('Cần tin cũ hơn thì dùng "Tải tin nhắn cũ": tải mọi hội thoại có hoạt động trong khoảng thời gian bạn chọn, từng trang tới hết khoảng, chạy nền và huỷ được.')}
@@ -111,7 +111,7 @@ export function HistorySyncPanel() {
           },
           {
             title: tr('Bắt đầu tải'),
-            desc: tr('Facebook và Instagram: đọc cảnh báo, tích {{v1}} (lượt tải nào cũng phải tích lại). Bấm {{v2}}.', { v1: b(tr('Tôi hiểu rủi ro và vẫn muốn tải')), v2: b(tr('Bắt đầu đồng bộ')) }),
+            desc: tr('Facebook, Facebook Page và Instagram: đọc cảnh báo, tích {{v1}} (lượt tải nào cũng phải tích lại). Bấm {{v2}}.', { v1: b(tr('Tôi hiểu rủi ro và vẫn muốn tải')), v2: b(tr('Bắt đầu đồng bộ')) }),
           },
           {
             title: tr('Theo dõi hoặc để chạy nền'),
@@ -128,6 +128,8 @@ export function HistorySyncPanel() {
         ]} />
         <BulletList items={[
           tr('{{v1}} mọi hội thoại có tin trong khoảng, cả mục Lưu trữ, tối đa 5.000 tin mỗi hội thoại. Ảnh, video tải khi bạn mở tới. Telegram bắt chờ quá lâu thì tải dừng và báo thời gian chờ.', { v1: b(tr('Telegram cá nhân:')) }),
+          tr('{{v1}} thêm Page xong là danh sách toàn bộ hội thoại tự về. Mở hội thoại nào thì tin của hội thoại đó về ngay, 300 hội thoại gần nhất được tải dần ở chế độ nền. Chỉ dùng nút này khi cần có sẵn mọi tin trong một khoảng thời gian.', { v1: b('Facebook Page:') }),
+          tr('{{v1}} 300 hội thoại bình luận mới nhất tải dần ở chế độ nền, bình luận cũ hơn tải khi bạn mở bài đó trong Bài viết của Page. Nút này chỉ tải tin nhắn, không tải bình luận.', { v1: b(tr('Bình luận của Facebook Page:')) }),
           tr('{{v1}} gồm cả tin nhắn chờ, giãn nhịp như Facebook (cũng phải tích "Tôi hiểu rủi ro") và tự dừng khi Instagram đòi xác minh hoặc phiên hết hạn.', { v1: b('Instagram:') }),
           tr('{{v1}} tin cũ do điện thoại gửi, mỗi lần 50 tin, tối đa 5.000 tin mỗi hội thoại. Điện thoại phải bật và có mạng suốt lúc tải; điện thoại không trả lời thì tải dừng và báo.', { v1: b('WhatsApp:') }),
         ]} />

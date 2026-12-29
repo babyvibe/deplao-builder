@@ -96,7 +96,7 @@ export function registerCallSettingsIpc(): void {
             const ext = path.extname(src).toLowerCase().replace(/^\./, '') || 'mp3';
             if (!RINGTONE_EXTS.includes(ext)) return { success: false, error: tr('Định dạng nhạc chuông không hỗ trợ') };
             const dest = path.join(dir, `ring-${Date.now()}-${toSafeFileName(path.basename(src, path.extname(src)), 'ringtone')}.${ext}`);
-            fs.copyFileSync(src, dest);
+            await fs.promises.copyFile(src, dest);
             return { success: true, path: dest, url: encodedLocalMediaUrl(dest) };
         } catch (err: any) {
             Logger.warn(`[callSettingsIpc] pickRingtone: ${err?.message || err}`);

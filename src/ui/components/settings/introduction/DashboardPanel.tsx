@@ -18,7 +18,7 @@ export function DashboardPanel() {
       <Card>
         <SectionTitle>{trx('<0/> Dashboard - Quản lý tài khoản', { 0: <DashboardIcon className="w-4 h-4 inline" /> })}</SectionTitle>
         <Paragraph>
-          {trx('Dashboard là trang mở ra đầu tiên khi vào app (mục <0>Dashboard</0> trên menu chính). Mỗi tài khoản Zalo, Facebook, WhatsApp, Instagram, Telegram, Telegram Bot là một thẻ, kèm trạng thái kết nối và các thao tác nhanh.', { 0: <strong className="text-foreground" /> })}
+          {trx('Dashboard là trang mở ra đầu tiên khi vào app (mục <0>Dashboard</0> trên menu chính). Mỗi tài khoản Zalo, Facebook, Facebook Page, WhatsApp, Instagram, Telegram, Telegram Bot là một thẻ, kèm trạng thái kết nối và các thao tác nhanh.', { 0: <strong className="text-foreground" /> })}
         </Paragraph>
         <BulletList items={[
           tr('<strong class="text-foreground">Thanh công cụ:</strong> số tài khoản; nút <em>Thêm tài khoản</em>; <em>Gộp tài khoản</em> (khi có từ 2 tài khoản); <em>Thêm workspace</em> (mở Cài đặt → Workspace); <em>Hỗ trợ, báo lỗi</em> (mở trang GitHub của Deplao).'),
@@ -43,8 +43,8 @@ export function DashboardPanel() {
         <BulletList items={[
           tr('<strong class="text-foreground">Thông tin trên thẻ:</strong> ảnh đại diện kèm biểu tượng kênh và chấm trạng thái, tên, UID (bấm để sao chép), số điện thoại hoặc @username.'),
           tr('<strong class="text-foreground">Nút nhanh:</strong> <em>Chat</em> mở hội thoại của tài khoản; <em>Ngắt kết nối</em> dừng nhận tin (tài khoản chuyển Offline); <em>Kết nối lại</em> để nhận tin trở lại.'),
-          tr('<strong class="text-foreground">Menu ⋮:</strong> <em>Cập nhật thông tin</em> (Zalo: số điện thoại · Facebook: tên, ảnh · Telegram: ảnh đại diện · WhatsApp, Instagram tự cập nhật khi kết nối), <em>Mở Chat</em>, <em>Sao chép UID</em>, <em>Xóa tài khoản</em>.'),
-          tr('<strong class="text-foreground">Mất kết nối nhận tin:</strong> nút Chat tạm ẩn, thay bằng <em>Kết nối lại</em> và <em>Quét QR mới</em> (Zalo) hoặc <em>Đăng nhập lại</em> (Facebook, WhatsApp, Instagram, Telegram). Đăng nhập lại đúng tài khoản cũ thì dữ liệu chat được giữ - xem chi tiết ở mục Đa tài khoản.'),
+          tr('<strong class="text-foreground">Menu ⋮:</strong> <em>Cập nhật thông tin</em> (Zalo: số điện thoại · Facebook: tên, ảnh · Telegram: ảnh đại diện · WhatsApp, Instagram, Facebook Page tự cập nhật khi kết nối), <em>Mở Chat</em>, <em>Sao chép UID</em>, <em>Xóa tài khoản</em>.'),
+          tr('<strong class="text-foreground">Mất kết nối nhận tin:</strong> nút Chat tạm ẩn, thay bằng <em>Kết nối lại</em> và <em>Quét QR mới</em> (Zalo) hoặc <em>Đăng nhập lại</em> (Facebook, WhatsApp, Instagram, Telegram; với Facebook Page là đăng nhập lại tài khoản Messenger quản trị Page). Đăng nhập lại đúng tài khoản cũ thì dữ liệu chat được giữ - xem chi tiết ở mục Đa tài khoản.'),
           tr('<strong class="text-foreground">Xóa tài khoản:</strong> gỡ tài khoản khỏi app nhưng giữ tin nhắn, hội thoại và dữ liệu CRM trên máy (mọi kênh); muốn dùng lại thì đăng nhập lại đúng tài khoản đó. Muốn xoá cả dữ liệu, hãy xoá ở Cài đặt → Tài khoản → <em>Xoá tài khoản…</em> → <em>Xoá tất cả dữ liệu</em> (xoá vĩnh viễn, không khôi phục được).'),
         ]} />
       </Card>

@@ -148,6 +148,8 @@ interface AppStore {
   /** Conversation shown in the quick-message popup: its new messages count as viewed (no bell / card, marked as read) */
   quickChatThread: { zaloId: string; threadId: string; threadType: number } | null;
   setQuickChatThread: (thread: { zaloId: string; threadId: string; threadType: number } | null) => void;
+  /** A conversation got a new id: its mute, "Khác" / hidden mark, AI choices and the small window follow. */
+  moveThreadSettings: (zaloId: string, from: string, to: string) => void;
   openQuickChat: (opts?: { target?: QuickChatTarget; zaloId?: string }) => void;
   closeQuickChat: () => void;
   labels: Record<string, LabelData[]>;
@@ -274,6 +276,8 @@ interface AppStore {
   // Group info cache
   groupInfoCache: Record<string, Record<string, CachedGroupInfo>>;
   setGroupInfo: (zaloId: string, groupId: string, info: CachedGroupInfo) => void;
+  /** setGroupInfo for many groups of one account in ONE update: each update wakes every subscriber of the store. */
+  setGroupInfos: (zaloId: string, infos: CachedGroupInfo[]) => void;
   getGroupInfo: (zaloId: string, groupId: string) => CachedGroupInfo | undefined;
   clearGroupInfo: (zaloId: string, groupId: string) => void;
 
@@ -711,6 +715,36 @@ export const useAppStore = create<AppStore>((set, get) => ({
     const current = state.quickChatThread;
     if (current?.zaloId === thread?.zaloId && current?.threadId === thread?.threadId && current?.threadType === thread?.threadType) return state;
     return { quickChatThread: thread };
+  }),
+
+  moveThreadSettings: (zaloId, from, to) => set((s) => {
+    const patch: Record<string, any> = {};
+    const quick = s.quickChatThread;
+    if (quick?.zaloId === zaloId && quick.threadId === from) patch.quickChatThread = { ...quick, threadId: to };
+
+    const muted = s.mutedThreads[zaloId];
+    if (muted && from in muted) {
+      const { [from]: until, ...rest } = muted;
+      patch.mutedThreads = { ...s.mutedThreads, [zaloId]: to in rest ? rest : { ...rest, [to]: until } };
+    }
+    for (const name of ['othersConversations', 'hiddenConversations'] as const) {
+      if (!s[name][zaloId]?.has(from)) continue;
+      const ids = new Set(s[name][zaloId]);
+      ids.delete(from);
+      ids.add(to);
+      patch[name] = { ...s[name], [zaloId]: ids };
+    }
+    for (const [name, storageKey] of [
+      ['aiThreadAssistantMap', 'ai_thread_assistant_map'], ['aiSuggestDisabledThreads', 'ai_disabled_threads'],
+    ] as const) {
+      const oldKey = `${zaloId}_${from}`;
+      if (!(oldKey in s[name])) continue;
+      const { [oldKey]: value, ...rest } = s[name] as Record<string, any>;
+      const next = { [`${zaloId}_${to}`]: value, ...rest };
+      try { localStorage.setItem(storageKey, JSON.stringify(next)); } catch {}
+      patch[name] = next;
+    }
+    return Object.keys(patch).length ? patch : s;
   }),
 
   setView: (view) => set({ view }),
@@ -1194,6 +1228,15 @@ export const useAppStore = create<AppStore>((set, get) => ({
       [zaloId]: { ...(s.groupInfoCache[zaloId] || {}), [groupId]: info },
     },
   })),
+
+  setGroupInfos: (zaloId, infos) => {
+    if (infos.length === 0) return;
+    set((s) => {
+      const accountCache = { ...(s.groupInfoCache[zaloId] || {}) };
+      for (const info of infos) accountCache[info.groupId] = info;
+      return { groupInfoCache: { ...s.groupInfoCache, [zaloId]: accountCache } };
+    });
+  },
 
   getGroupInfo: (zaloId, groupId) => {
     return (get().groupInfoCache[zaloId] || {})[groupId];

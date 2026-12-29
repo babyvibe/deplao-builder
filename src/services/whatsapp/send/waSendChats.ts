@@ -13,7 +13,7 @@ import { normalizeWaDialInput, WA_MIN_DIAL_DIGITS } from '../contacts/waPhoneInp
 import { findWaMessage } from '../ingest/waMessages';
 import { waDeps } from '../ingest/waIngestDeps';
 import { downloadWaMessageMedia, loadWaMoreHistory, markWaChatRead } from '../ingest';
-import { forgetWaMediaRetry, isWaMediaRetryPending } from '../media/waMedia';
+import { forgetWaMediaRetry, isWaMediaExpired, isWaMediaRetryPending } from '../media/waMedia';
 import { handleChatState } from '../read/waRead';
 import { historySyncBridgeActions } from '../../chat/history/historyRangeSyncActions';
 import { whatsappHistoryDriverFor } from '../history/waRangeSync';
@@ -140,7 +140,11 @@ export async function downloadMedia(p: WaChatPayload & { msgId: string; index?: 
     err.code = 'MEDIA_RETRY_PENDING';
     throw err;
   }
-  if (!file) throw new Error(tr('Không tải được tệp. Có thể tệp đã hết hạn trên WhatsApp.'));
+  if (!file) {
+    const err: any = new Error(tr('Không tải được tệp. Có thể tệp đã hết hạn trên WhatsApp.'));
+    if (isWaMediaExpired(accountId, threadId, msgId)) err.code = 'NOT_FOUND';
+    throw err;
+  }
   return { localPath: file, path: file };
 }
 

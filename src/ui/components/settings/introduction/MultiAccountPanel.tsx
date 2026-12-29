@@ -30,14 +30,14 @@ export function MultiAccountPanel() {
   return (
     <div className="space-y-4">
       <Card>
-        <SectionTitle>{trx('<0/> Thêm tài khoản Zalo, Messenger, WhatsApp, Instagram, Telegram', { 0: <UserPlusIcon className="w-4 h-4 inline" /> })}</SectionTitle>
+        <SectionTitle>{trx('<0/> Thêm tài khoản Zalo, Messenger, Facebook Page, WhatsApp, Instagram, Telegram', { 0: <UserPlusIcon className="w-4 h-4 inline" /> })}</SectionTitle>
         <Paragraph>
-          {trx('Deplao cho phép đăng nhập <0>không giới hạn tài khoản</0> Zalo (cá nhân / Business), Facebook Messenger, WhatsApp, Instagram, Telegram (tài khoản cá nhân) và Telegram Bot trong một giao diện. Mỗi tài khoản có phiên đăng nhập riêng (Zalo, Facebook, WhatsApp, Instagram gắn được proxy riêng) và hoạt động độc lập với nhau.', { 0: <strong className="text-foreground font-semibold" /> })}
+          {trx('Deplao cho phép đăng nhập <0>không giới hạn tài khoản</0> Zalo (cá nhân / Business), Facebook Messenger, Facebook Page, WhatsApp, Instagram, Telegram (tài khoản cá nhân) và Telegram Bot trong một giao diện. Mỗi tài khoản có phiên đăng nhập riêng (Zalo, Facebook, WhatsApp, Instagram gắn được proxy riêng) và hoạt động độc lập với nhau.', { 0: <strong className="text-foreground font-semibold" /> })}
         </Paragraph>
         <StepList steps={[
           { title: tr('Mở hộp "Thêm tài khoản"'), desc: tr('Bấm <strong class="text-foreground">Thêm tài khoản</strong> trên Dashboard, hoặc nút <strong class="text-foreground">+</strong> (viền nét đứt) dưới danh sách avatar ở thanh bên trái.') },
-          { title: tr('Chọn kênh'), desc: tr('<strong class="text-foreground">Zalo cá nhân</strong> (QR Code hoặc Cookie) · <strong class="text-foreground">Facebook Messenger</strong> (đăng nhập tài khoản) · <strong class="text-foreground">WhatsApp</strong> (quét QR hoặc mã ghép nối) · <strong class="text-foreground">Instagram</strong> (tài khoản và mật khẩu) · <strong class="text-foreground">Telegram</strong> (số điện thoại) · <strong class="text-foreground">Telegram Bot</strong> (Bot Token).') },
-          { title: tr('Chọn proxy (Zalo, Facebook, WhatsApp, Instagram)'), desc: tr('Ở bước <em>Chọn Proxy (tuỳ chọn)</em>: chọn proxy đã lưu rồi bấm <em>Test ngay</em>, hoặc chọn <em>Không dùng proxy</em> để kết nối trực tiếp. Bỏ qua cũng được: thêm hoặc đổi proxy sau ở Cài đặt → Tài khoản. Telegram không có bước này.') },
+          { title: tr('Chọn kênh'), desc: tr('<strong class="text-foreground">Zalo cá nhân</strong> (QR Code hoặc Cookie) · <strong class="text-foreground">Facebook Messenger</strong> (đăng nhập tài khoản) · <strong class="text-foreground">Facebook Page</strong> (chọn từ tài khoản Messenger quản trị Page) · <strong class="text-foreground">WhatsApp</strong> (quét QR hoặc mã ghép nối) · <strong class="text-foreground">Instagram</strong> (tài khoản và mật khẩu) · <strong class="text-foreground">Telegram</strong> (số điện thoại) · <strong class="text-foreground">Telegram Bot</strong> (Bot Token).') },
+          { title: tr('Chọn proxy (Zalo, Facebook, WhatsApp, Instagram)'), desc: tr('Ở bước <em>Chọn Proxy (tuỳ chọn)</em>: chọn proxy đã lưu rồi bấm <em>Test ngay</em>, hoặc chọn <em>Không dùng proxy</em> để kết nối trực tiếp. Bỏ qua cũng được: thêm hoặc đổi proxy sau ở Cài đặt → Tài khoản. Telegram không có bước này, Facebook Page dùng proxy của tài khoản Messenger đi cùng.') },
           { title: tr('Đăng nhập'), desc: tr('Làm theo hướng dẫn từng kênh ở mục bên dưới. Xong, tài khoản hiện trên Dashboard và thanh bên trái, tin nhắn mới bắt đầu về.') },
           { title: tr('Dùng tiếp những lần sau'), desc: tr('Phiên đăng nhập được lưu trên máy: mở app là tự kết nối lại, không phải đăng nhập lại (trừ khi phiên hết hạn). Khi mất mạng, app tự thử kết nối lại.') },
           { title: tr('Chuyển tài khoản'), desc: tr('Bấm avatar ở thanh bên trái, hoặc giữ <strong class="text-foreground">Ctrl</strong> và nhấn <strong class="text-foreground">Tab</strong> để chọn rồi thả Ctrl (Shift+Tab: đi ngược, Esc: huỷ). Ở màn Chat, nút <strong class="text-foreground">»</strong> trên cùng danh sách tài khoản mở rộng danh sách kèm ô tìm kiếm.') },
@@ -56,6 +56,13 @@ export function MultiAccountPanel() {
             tr('<strong class="text-foreground">Đăng nhập tài khoản</strong>: nhập email / tên người dùng và mật khẩu Facebook, rồi làm bước xác minh nếu Facebook yêu cầu - mã 6 số từ ứng dụng xác thực, mã SMS / WhatsApp / email, mã dự phòng, captcha, thử thách trong <em>cửa sổ xác minh</em>, hoặc đồng ý trên thiết bị khác (app tự đi tiếp khi bạn đồng ý). Muốn đổi cách xác minh: <em>Thử cách xác minh khác</em>.'),
             tr('App chưa hỗ trợ xác minh bằng tài khoản Google: hãy thêm ứng dụng xác thực hoặc SMS làm xác thực hai lớp cho Facebook.'),
             tr('Mật khẩu chỉ dùng lúc đăng nhập, app không lưu lại. App tự quản lý phiên đăng nhập, bạn không phải tự thay cookie.'),
+          ]} />
+          <ChannelLogin title="Facebook Page" note={tr('hộp thư của fanpage')} items={[
+            tr('Không có bước đăng nhập riêng: Deplao mở hộp thư của Page bằng <strong class="text-foreground">tài khoản Messenger đang quản trị Page</strong> đó. Chưa có thì bấm <em>Đăng nhập Messenger</em>, xong app quay lại đúng bước này.'),
+            tr('Chọn tài khoản Messenger, tích một hay nhiều Page trong danh sách rồi bấm <em>Thêm Page</em>. Không thấy Page thì bấm <em>Không thấy Page cần thêm?</em> và dán link hộp thư của Page.'),
+            tr('Lần đầu app tải danh sách toàn bộ hội thoại. Tin nhắn về khi bạn mở hội thoại, phần còn lại tải dần ở chế độ nền.'),
+            tr('Bình luận dưới bài viết của Page cũng về Deplao. Không cần thì tắt riêng cho từng Page: Cài đặt → Tài khoản, chọn Page rồi tắt <em>Nhận bình luận</em>.'),
+            tr('Đây không phải cách kết nối chính thức của Meta: tài khoản quản trị Page có thể bị Facebook bắt xác minh hoặc khoá. Nên gửi tin vừa phải và để Page có thêm một quản trị viên khác.'),
           ]} />
           <ChannelLogin title="WhatsApp" note={tr('tài khoản cá nhân')} items={[
             tr('<strong class="text-foreground">Quét mã QR</strong>: mở WhatsApp trên điện thoại → Thiết bị đã liên kết → Liên kết thiết bị → quét mã trên màn hình. Mã tự đổi sau ít giây, cứ để màn hình mở.'),
@@ -84,7 +91,7 @@ export function MultiAccountPanel() {
 
       <Card>
         <SectionTitle>{trx('<0/> Proxy riêng cho từng tài khoản', { 0: <GlobeIcon className="w-4 h-4 inline" /> })}</SectionTitle>
-        <Highlight>{tr('Mỗi tài khoản Zalo, Facebook, WhatsApp, Instagram gắn được một proxy riêng - tách IP giữa các tài khoản.')}</Highlight>
+        <Highlight>{tr('Mỗi tài khoản Zalo, Facebook, Facebook Page, WhatsApp, Instagram gắn được một proxy riêng - tách IP giữa các tài khoản.')}</Highlight>
         <Paragraph>
           {tr('Dùng khi cần tách IP cho từng tài khoản, dùng proxy của công ty, hoặc đăng nhập tài khoản từ vùng địa lý khác.')}
         </Paragraph>
@@ -99,7 +106,7 @@ export function MultiAccountPanel() {
 
       <Card>
         <SectionTitle>{trx('<0/> Chế độ Gộp tài khoản (Gộp trang)', { 0: <InboxIcon className="w-4 h-4 inline" /> })}</SectionTitle>
-        <Highlight>{tr('Xem và trả lời tin nhắn của nhiều tài khoản Zalo, Facebook, WhatsApp, Instagram, Telegram trong một danh sách hội thoại - không phải chuyển qua lại.')}</Highlight>
+        <Highlight>{tr('Xem và trả lời tin nhắn của nhiều tài khoản Zalo, Facebook, Facebook Page, WhatsApp, Instagram, Telegram trong một danh sách hội thoại - không phải chuyển qua lại.')}</Highlight>
         <BulletList items={[
           tr('<strong class="text-foreground">Bật:</strong> Dashboard → <em>Gộp tài khoản</em> (hiện khi có từ 2 tài khoản) → chọn tài khoản (mặc định chọn tất cả, tối thiểu 2) → <em>Vào chế độ gộp</em>. App mở màn Chat với danh sách hội thoại chung, mới nhất ở trên.'),
           tr('<strong class="text-foreground">Lọc theo tài khoản:</strong> thanh bên trái hiện biểu tượng "tất cả tài khoản" và avatar từng tài khoản đã gộp (kèm số hội thoại chưa đọc) - bấm một avatar để chỉ xem hội thoại của tài khoản đó, bấm lại để bỏ lọc.'),
@@ -117,6 +124,7 @@ export function MultiAccountPanel() {
           tr('<strong class="text-foreground">Thử trước:</strong> bấm <em>Kết nối lại</em> trên thẻ để kết nối lại bằng phiên đang lưu.'),
           tr('<strong class="text-foreground">Zalo:</strong> nếu vẫn lỗi, bấm <em>Quét QR mới</em> (mở hộp Thêm tài khoản) → chọn Zalo và quét bằng đúng tài khoản Zalo đó.'),
           tr('<strong class="text-foreground">Facebook, Instagram, Telegram:</strong> bấm <em>Đăng nhập lại</em> → mở thẳng bước đăng nhập của kênh đó; Facebook chọn sẵn proxy đang dùng.'),
+          tr('<strong class="text-foreground">Facebook Page:</strong> đăng nhập lại tài khoản Messenger quản trị Page, các Page mở bằng tài khoản đó tự kết nối lại.'),
           tr('<strong class="text-foreground">WhatsApp:</strong> bấm <em>Đăng nhập lại</em> rồi quét QR hoặc nhập mã ghép nối bằng đúng số điện thoại cũ.'),
           tr('Đăng nhập lại bằng <strong class="text-foreground">đúng tài khoản cũ</strong> thì hội thoại, tin nhắn và dữ liệu CRM được giữ nguyên - không cần xoá tài khoản rồi thêm lại.'),
         ]} />

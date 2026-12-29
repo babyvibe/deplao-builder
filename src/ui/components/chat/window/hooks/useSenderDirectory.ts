@@ -5,6 +5,7 @@
 import React from 'react';
 import type { ErpSourceMessage } from '@/lib/chat/erp/messageToErp';
 import { extractMsgText } from '@/lib/chat/messages/messageParser';
+import { fbpCommentThread, fbpPageId } from '../../../../../shared/facebookPage/ids';
 import { tr } from '../../../../../shared/i18n';
 
 const EMPTY_MEMBERS: any[] = [];
@@ -25,7 +26,9 @@ export function useSenderDirectory(deps: {
     contactList.forEach(c => map.set(c.contact_id, c));
     return map;
   }, [contactList]);
-  const getContact = (senderId: string) => contactMap.get(senderId);
+  // Comments under a post: the customer stands in the list as this conversation (a Messenger chat of theirs is another row, or none)
+  const commenterId = fbpCommentThread(activeThreadId)?.customerId;
+  const getContact = (senderId: string) => (commenterId && senderId === commenterId && contactMap.get(activeThreadId!)) || contactMap.get(senderId);
 
   // Cache group members for current thread
   const groupMembers: any[] = threadGroupInfo?.members || EMPTY_MEMBERS;
@@ -67,11 +70,14 @@ export function useSenderDirectory(deps: {
   // The name of the sender of the quoted message. Zalo sends `fromD` already; old Telegram quotes / self-sent replies and Facebook do not
   // → look up by senderId (or the sender of the original message on the page): contact → group member; your own message → the account name.
   const resolveQuoteAuthor = (q: any): string => {
-    const stored = String(q?.fromD || '').trim();
+    // Comments: the person answered is often another customer, whose name only the quote knows
+    const stored = String(q?.fromD || (commenterId && q?.senderName) || '').trim();
     if (stored) return stored;
     const orig = q?.msgId ? findMsgById(String(q.msgId)) : undefined;
     const senderId = String(q?.senderId || q?.uidFrom || orig?.sender_id || '');
-    if ((senderId && senderId === activeAccountId) || (!senderId && orig?.is_sent)) {
+    // A Facebook Page signs its messages with its Page id, not with the account id
+    const mine = senderId ? senderId === activeAccountId || senderId === fbpPageId(activeAccountId) : !!orig?.is_sent;
+    if (mine) {
       return String(allAccounts.find((a) => a.zalo_id === activeAccountId)?.full_name || '');
     }
     if (!senderId) return '';

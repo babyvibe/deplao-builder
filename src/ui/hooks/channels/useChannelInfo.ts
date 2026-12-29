@@ -16,7 +16,7 @@ import { useMemo } from 'react';
 import { useChatStore } from '@/store/chat/chatStore';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { type Channel, type ChannelCapability, channelSupports, getCapability } from '../../../configs/channels/channelConfig';
-import { isZalo as _isZalo, isTelegram as _isTelegram, isFacebook as _isFacebook, isNonZalo as _isNonZalo, isWhatsApp as _isWhatsApp, isInstagram as _isInstagram, CHANNEL } from '@/lib/channels/channelHelper';
+import { isZalo as _isZalo, isTelegram as _isTelegram, isFacebook as _isFacebook, isNonZalo as _isNonZalo, isWhatsApp as _isWhatsApp, isInstagram as _isInstagram, isFacebookPage as _isFacebookPage, CHANNEL } from '@/lib/channels/channelHelper';
 
 export interface ChannelInfo {
   channel: Channel;
@@ -25,6 +25,7 @@ export interface ChannelInfo {
   isFacebook: boolean;
   isWhatsApp: boolean;
   isInstagram: boolean;
+  isFacebookPage: boolean;
   isTelegram: boolean;
   isTelegramBot: boolean;
   isTelegramUser: boolean;
@@ -51,6 +52,7 @@ export function useChannelInfo(): ChannelInfo {
       isFacebook: _isFacebook(ch),
       isWhatsApp: _isWhatsApp(ch),
       isInstagram: _isInstagram(ch),
+      isFacebookPage: _isFacebookPage(ch),
       isTelegram: _isTelegram(ch),
       isTelegramBot: ch === 'telegram_bot',
       isTelegramUser: ch === 'telegram_user',
@@ -72,6 +74,7 @@ export function getChannelInfo(ch: Channel) {
     isFacebook: _isFacebook(ch),
     isWhatsApp: _isWhatsApp(ch),
     isInstagram: _isInstagram(ch),
+    isFacebookPage: _isFacebookPage(ch),
     isTelegram: _isTelegram(ch),
     isTelegramBot: ch === 'telegram_bot',
     isTelegramUser: ch === 'telegram_user',

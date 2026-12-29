@@ -14,6 +14,7 @@ import type { ErpZaloNotifySettings, ErpZaloNotifyStatus } from '../../../shared
 import type { CampaignEngagementResponse } from '../../../shared/analytics/messageEngagement';
 import type { CampaignCloneParams, CampaignCloneResponse } from '../../../shared/crm/campaignCopy';
 import type { NoteImageAttachment } from '../../../shared/crm/noteAttachments';
+import type { ManualDetails } from '../../../shared/crm/personDetails';
 import { tr } from '../../../shared/i18n';
 
 // ── Helper ──────────────────────────────────────────────────────────
@@ -450,7 +451,7 @@ export class DataAccessor {
    */
   static async getContactsFiltered(params: {
     zaloId: string; channel?: string; search?: string; unreadOnly?: boolean; othersOnly?: boolean; excludeOthers?: boolean;
-    contactType?: 'user' | 'group'; unrepliedOnly?: boolean; mentionsOnly?: boolean; fromTs?: number; toTs?: number;
+    contactType?: 'user' | 'group' | 'comment'; unrepliedOnly?: boolean; mentionsOnly?: boolean; adsOnly?: boolean; fromTs?: number; toTs?: number;
     notesOnly?: boolean; notesFromTs?: number; notesToTs?: number;
     appointmentsOnly?: boolean; appointmentsFromTs?: number; appointmentsToTs?: number;
     limit?: number; offset?: number;
@@ -1639,7 +1640,7 @@ export class DataAccessor {
   static async updateContactProfile(params: {
     zaloId: string; contactId: string; displayName: string; avatarUrl: string;
     phone?: string; contactType?: string; gender?: number | null; birthday?: string | null;
-    isBot?: number | null; manualDetails?: boolean;
+    isBot?: number | null; manualDetails?: ManualDetails;
   }) {
     if (isEmployee()) {
       return restWriteResult(await rest().post('/api/command/conversations/update-profile', params));

@@ -277,6 +277,9 @@ export function registerWorkspaceIpc(mainWindow: BrowserWindow | null): void {
                 }
             }
 
+            // The folder can only go when nothing of ours holds the DB file any more
+            const deleted = wm().getWorkspaceById(id);
+            if (deleted?.dbPath) db.releaseDbFile(wm().resolveDbPath(deleted.dbPath));
             const result = wm().deleteWorkspace(id);
             // Cannot delete (e.g. the default workspace): reopen the DB with its previous state
             if (!result.success && (wasRuntime || (wasActive && wasRemote))) await syncWorkspaceDatabases();
@@ -329,16 +332,14 @@ export function registerWorkspaceIpc(mainWindow: BrowserWindow | null): void {
                 // Clear AppModeManager override so it derives mode from workspace
                 AppModeManager.getInstance().clearOverride();
 
-                // Flush pending DB writes before switching
-                DatabaseService.getInstance().forceFlush();
-
-                // Clear event hooks to prevent accumulation across switches
-                EventBroadcaster.clearBeforeSendHooks();
-
                 // DB / media: the local workspace running in the background stays the same when switching to / leaving an employee (remote) workspace;
                 // when switching between two local workspaces, the main DB + media switch with it
                 const prevMainDbPath = runInRuntimeScope(() => DatabaseService.getInstance().getDbPath());
                 const runtimeChanged = await syncWorkspaceDatabases();
+
+                // Clear event hooks to prevent accumulation across switches. Only once the DB has opened: a switch that failed leaves the relay, the API
+                // and the workflows of the old workspace working
+                EventBroadcaster.clearBeforeSendHooks();
 
                 // Re-hook HttpRelayService into EventBroadcaster (clearBeforeSendHooks removed them)
                 try {

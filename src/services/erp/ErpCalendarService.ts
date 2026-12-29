@@ -11,6 +11,9 @@ import { erpTimeRangeText, erpWhenText } from '../../shared/erp/erpNotifyText';
 import { erpPersonName } from './erpPeople';
 import { tr } from '../../shared/i18n';
 
+/** The person (`?`) is invited to event `e`. */
+const ATTENDS_EVENT = 'EXISTS (SELECT 1 FROM erp_event_attendees a WHERE a.event_id = e.id AND a.employee_id = ?)';
+
 export default class ErpCalendarService {
   private static instance: ErpCalendarService;
   private reminderTimers: Map<number, ReturnType<typeof setTimeout>> = new Map();
@@ -31,21 +34,21 @@ export default class ErpCalendarService {
 
   // ─── Events ────────────────────────────────────────────────────────────────
 
-  listEvents(filter: { from: number; to: number; organizerId?: string; attendeeId?: string; limit?: number; offset?: number }): ErpCalendarEvent[] {
+  /** Read in the read worker (every event before `to` is looked at: a long one may still be running). */
+  async listEvents(filter: { from: number; to: number; organizerId?: string; attendeeId?: string; limit?: number; offset?: number }): Promise<ErpCalendarEvent[]> {
     let sql = `
-      SELECT DISTINCT e.* FROM erp_calendar_events e
-      LEFT JOIN erp_event_attendees a ON a.event_id = e.id
+      SELECT e.* FROM erp_calendar_events e
       WHERE e.start_at <= ? AND COALESCE(e.end_at, e.start_at) >= ?
     `;
     const params: any[] = [filter.to, filter.from];
     if (filter.organizerId && filter.attendeeId) {
-      sql += ' AND (e.organizer_id = ? OR a.employee_id = ?)';
+      sql += ` AND (e.organizer_id = ? OR ${ATTENDS_EVENT})`;
       params.push(filter.organizerId, filter.attendeeId);
     } else if (filter.organizerId) {
       sql += ' AND e.organizer_id = ?';
       params.push(filter.organizerId);
     } else if (filter.attendeeId) {
-      sql += ' AND a.employee_id = ?';
+      sql += ` AND ${ATTENDS_EVENT}`;
       params.push(filter.attendeeId);
     }
     sql += ' ORDER BY e.start_at ASC';
@@ -54,16 +57,16 @@ export default class ErpCalendarService {
     const offset = Math.max(0, filter.offset ?? 0);
     sql += ' LIMIT ? OFFSET ?';
     params.push(limit, offset);
-    const events = this.db().query<ErpCalendarEvent>(sql, params);
+    const events = await this.db().queryAsync<ErpCalendarEvent>(sql, params);
     if (!events.length) return events;
 
     // Fix N+1: batch-load reminders + attendees in 2 queries instead of 2N.
     const ids = events.map(e => e.id);
     const ph = ids.map(() => '?').join(',');
-    const reminders = this.db().query<any>(
+    const reminders = await this.db().queryAsync<any>(
       `SELECT * FROM erp_event_reminders WHERE event_id IN (${ph})`, ids
     );
-    const attendees = this.db().query<any>(
+    const attendees = await this.db().queryAsync<any>(
       `SELECT * FROM erp_event_attendees WHERE event_id IN (${ph})`, ids
     );
     const remBy = new Map<string, any[]>();
@@ -81,7 +84,7 @@ export default class ErpCalendarService {
     }));
   }
 
-  listEventsForEmployee(employeeId: string, filter: { from: number; to: number; limit?: number; offset?: number }): ErpCalendarEvent[] {
+  listEventsForEmployee(employeeId: string, filter: { from: number; to: number; limit?: number; offset?: number }): Promise<ErpCalendarEvent[]> {
     return this.listEvents({
       from: filter.from,
       to: filter.to,
@@ -231,14 +234,13 @@ export default class ErpCalendarService {
     this.deleteEvent(id);
   }
 
-  checkConflict(employeeIds: string[], start_at: number, end_at: number, excludeEventId?: string): ConflictResult[] {
+  async checkConflict(employeeIds: string[], start_at: number, end_at: number, excludeEventId?: string): Promise<ConflictResult[]> {
     const results: ConflictResult[] = [];
     for (const eid of employeeIds) {
       if (!eid) continue;
-      const rows = this.db().query<any>(`
-        SELECT DISTINCT e.id, e.title FROM erp_calendar_events e
-        LEFT JOIN erp_event_attendees a ON a.event_id = e.id
-        WHERE (e.organizer_id = ? OR a.employee_id = ?)
+      const rows = await this.db().queryAsync<any>(`
+        SELECT e.id, e.title FROM erp_calendar_events e
+        WHERE (e.organizer_id = ? OR ${ATTENDS_EVENT})
           AND e.start_at < ? AND e.end_at > ?
           ${excludeEventId ? 'AND e.id <> ?' : ''}
       `, excludeEventId
@@ -372,24 +374,25 @@ export default class ErpCalendarService {
   initSchedulers(): void {
     const now = Date.now();
     const lookahead = now + 24 * 60 * 60_000; // 24h lookahead
-    const events = this.listEvents({ from: now, to: lookahead });
-    for (const event of events) {
-      this.scheduleEventReminders(event);
-    }
-    Logger.log(`[ErpCalendarService] Scheduled reminders for ${events.length} upcoming events`);
+    this.listEvents({ from: now, to: lookahead }).then((events) => {
+      for (const event of events) {
+        this.scheduleEventReminders(event);
+      }
+      Logger.log(`[ErpCalendarService] Scheduled reminders for ${events.length} upcoming events`);
+    }).catch((err: any) => Logger.warn(`[ErpCalendarService] upcoming reminders: ${err?.message || err}`)); // the cron below still catches them
 
     // Safety-net cron: every 60s, fire any reminder whose fireAt already passed but
     // whose timer was never set (e.g. app was offline, or event is >24h away but
     // was rescheduled during this uptime into lookahead window).
     if (this.cronInterval) clearInterval(this.cronInterval);
-    this.cronInterval = setInterval(() => this._cronTick(), 60_000);
+    this.cronInterval = setInterval(() => { void this._cronTick(); }, 60_000);
   }
 
-  private _cronTick(): void {
+  private async _cronTick(): Promise<void> {
     try {
       const now = Date.now();
-      // Reminders whose fire time has passed, not yet triggered.
-      const due = this.db().query<any>(`
+      // Reminders whose fire time has passed, not yet triggered (_fireReminder looks again: its own timer may fire it meanwhile).
+      const due = await this.db().queryAsync<any>(`
         SELECT r.id as reminder_id, r.event_id, r.minutes_before, e.*
         FROM erp_event_reminders r
         JOIN erp_calendar_events e ON e.id = r.event_id

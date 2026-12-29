@@ -1,5 +1,5 @@
 /**
- * "Tải tin nhắn cũ" for personal Telegram, Instagram and WhatsApp: downloads every conversation active in the time range the
+ * "Tải tin nhắn cũ" for personal Telegram, Instagram, WhatsApp and Facebook Pages: downloads every conversation active in the time range the
  * user picked, in the background on the machine that holds the connection, one run per account. Progress goes out as
  * `event:historySync` (Boss renderer); when the run ends, `event:messagesSynced` tells the employees to reload. Facebook has
  * its own service (FacebookHistorySyncService: Messenger pacing, E2EE, automatic catch-up) with the same status shape.
@@ -63,7 +63,7 @@ interface Job {
 const EMIT_INTERVAL_MS = 400;
 /** event:messagesSynced source per channel. */
 const SYNC_SOURCE: Record<Exclude<HistorySyncChannel, 'facebook'>, MessagesSyncSource> = {
-  telegram_user: 'telegram', instagram: 'instagram', whatsapp: 'whatsapp',
+  telegram_user: 'telegram', instagram: 'instagram', whatsapp: 'whatsapp', facebook_page: 'facebook_page',
 };
 /** Pauses shorter than this are not shown. */
 const SHOW_PAUSE_FROM_MS = 4_000;
@@ -245,7 +245,7 @@ export default class HistoryRangeSyncService {
     this.emit(job, true);
     // Pages were saved without an event per message: employees reload what they show (also after a stop or an error midway)
     if (s.messagesSaved > 0) {
-      EventBroadcaster.emit('event:messagesSynced', { zaloId: s.accountId, source: SYNC_SOURCE[s.channel as keyof typeof SYNC_SOURCE] || 'telegram', inserted: s.messagesSaved } satisfies MessagesSyncedEvent);
+      EventBroadcaster.emit('event:messagesSynced', { zaloId: s.accountId, source: SYNC_SOURCE[s.channel as keyof typeof SYNC_SOURCE] || 'telegram', inserted: s.messagesSaved, asked: true } satisfies MessagesSyncedEvent);
     }
   }
 }

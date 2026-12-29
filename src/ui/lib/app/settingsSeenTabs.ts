@@ -103,13 +103,14 @@ export const FEATURE_SEEN_EVENT = 'feature:seen';
  * webhooks: the Webhook section (moved from Settings → Webhooks; red dot so users find the new place) ·
  * communityTelegram: the "Cộng đồng Telegram" link (dot on the top bar ⋯ button and on the item until it is clicked) ·
  * shipNhanh: Ship Nhanh in the chat "Tích hợp nhanh" panel (dot on the header link button and on the Ship Nhanh column
- * until Ship Nhanh is clicked there) · newChannels: the add-account + button (dot until the channel picker is opened) ·
- * channelWhatsapp / channelInstagram: the "Mới" corner tag on that channel's card in the picker (until it is picked) ·
+ * until Ship Nhanh is clicked there) · newChannels2: the add-account + button (dot until the channel picker is opened; the
+ * number goes up when a channel is added, so the dot shows once more) · channelWhatsapp / channelInstagram /
+ * channelFacebookPage: the "Mới" corner tag on that channel's card in the picker (until it is picked) ·
  * mcp: the Kết nối AI Agent (MCP) item in the Tools group (dot until the page is opened).
  */
 export type FeatureKey =
   | 'mobileSync' | 'plugins' | 'api' | 'webhooks' | 'communityTelegram'
-  | 'shipNhanh' | 'newChannels' | 'channelWhatsapp' | 'channelInstagram' | 'mcp';
+  | 'shipNhanh' | 'newChannels2' | 'channelWhatsapp' | 'channelInstagram' | 'channelFacebookPage' | 'mcp';
 
 function loadSeenFeatures(): Set<string> {
   try {

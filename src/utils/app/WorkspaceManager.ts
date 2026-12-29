@@ -2,6 +2,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { app } from 'electron';
 import Logger from '../Logger';
+import { readJsonFile, writeJsonFile } from './jsonFile';
 import { inUiRemoteScope } from '../../services/database/dbScope';
 import { tr } from '../../shared/i18n';
 
@@ -184,24 +185,26 @@ class WorkspaceManager {
     // ─── Config persistence ──────────────────────────────────────────
 
     private loadConfig(): void {
+        let reason = 'no workspace in it';
         try {
-            const raw = fs.readFileSync(this.configPath, 'utf-8');
-            const parsed = JSON.parse(raw) as WorkspaceConfig;
-            if (parsed.workspaces && Array.isArray(parsed.workspaces) && parsed.workspaces.length > 0) {
+            const parsed = readJsonFile<WorkspaceConfig>(this.configPath);
+            if (Array.isArray(parsed?.workspaces) && parsed.workspaces.length > 0) {
                 this.config = parsed;
-            } else {
-                Logger.warn('[WorkspaceManager] Invalid config, running migration');
-                this.migrateFromLegacy();
+                return;
             }
         } catch (err: any) {
-            Logger.error(`[WorkspaceManager] Failed to load config: ${err.message}`);
-            this.migrateFromLegacy();
+            reason = err.message;
         }
+        // A new list goes in its place: the old file is the only trace of the other workspaces, so it stays under another name
+        const kept = `${this.configPath}.broken-${Date.now()}`;
+        try { fs.copyFileSync(this.configPath, kept); } catch { /* not readable at all */ }
+        Logger.error(`[WorkspaceManager] ${CONFIG_FILENAME} cannot be used (${reason}), kept as ${kept}`);
+        this.migrateFromLegacy();
     }
 
     private saveConfig(): void {
         try {
-            fs.writeFileSync(this.configPath, JSON.stringify(this.config, null, 2), 'utf-8');
+            writeJsonFile(this.configPath, this.config);
         } catch (err: any) {
             Logger.error(`[WorkspaceManager] Failed to save config: ${err.message}`);
         }
@@ -294,6 +297,20 @@ class WorkspaceManager {
         return { success: true };
     }
 
+    /** A workspace holds thousands of pictures: out of sight at once (renamed), then deleted without keeping the window waiting. */
+    private deleteFolderInBackground(folder: string): void {
+        let target = `${folder}.deleted-${Date.now()}`;
+        try {
+            fs.renameSync(folder, target);
+        } catch {
+            target = folder; // a file in it is still open
+        }
+        void fs.promises.rm(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }).then(
+            () => Logger.log(`[WorkspaceManager] Deleted workspace folder: ${folder}`),
+            (err: any) => Logger.warn(`[WorkspaceManager] Workspace folder not deleted completely: ${target}: ${err?.message || err}`),
+        );
+    }
+
     public deleteWorkspace(id: string): { success: boolean; error?: string } {
         if (id === DEFAULT_WORKSPACE_ID) {
             return { success: false, error: tr('Không thể xóa workspace mặc định') };
@@ -333,8 +350,7 @@ class WorkspaceManager {
             try {
                 // Only delete if it's a workspace subfolder (not the root dbFolder)
                 if (wsFolder !== rootDbFolder && fs.existsSync(wsFolder)) {
-                    fs.rmSync(wsFolder, { recursive: true, force: true });
-                    Logger.log(`[WorkspaceManager] Deleted workspace folder: ${wsFolder}`);
+                    this.deleteFolderInBackground(wsFolder);
                 } else if (fs.existsSync(fullDbPath)) {
                     fs.unlinkSync(fullDbPath);
                     Logger.log(`[WorkspaceManager] Deleted DB file: ${fullDbPath}`);

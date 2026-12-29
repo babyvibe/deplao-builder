@@ -10,6 +10,7 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
+import { resolveUploadPath } from '../../file/uploadPath';
 import { IG, igDeps, igLog, igWarn, requireDb, safeEmit, safeEmitIg, type IgDb } from '../ingest/igIngestDeps';
 import { IG_SHARE_ATTACHMENT, mapIgAttachment } from '../ingest/igMessageMap';
 
@@ -133,7 +134,8 @@ async function runJob(job: Omit<Job, 'resolve'>): Promise<string | null> {
   if (!media?.ref && !media?.url) return null;
   const key = job.share ? `share_${job.index}` : `att_${job.index}`;
   const existing = parse<Record<string, string>>(row.local_paths, {})[key];
-  if (existing) return existing;
+  // A copy somebody deleted is fetched again
+  if (existing && fs.existsSync(resolveUploadPath(existing, () => igDeps().mediaBaseDir()))) return existing;
   const target = igMediaTarget(job.accountId, job.msgId, key, media.mimeType, media.type || 'image', Number(row.timestamp));
   try {
     fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -168,6 +170,13 @@ export function downloadIgAttachment(accountId: string, threadId: string, msgId:
   const row = readRow(db, accountId, threadId, msgId);
   const att = parse<any[]>(row?.attachments, [])[index];
   return enqueue({ accountId, threadId, msgId, index, share: att?.type === IG_SHARE_ATTACHMENT }, true);
+}
+
+/** Instagram said for good that it no longer has a file of this message. */
+export function isIgMediaExpired(accountId: string, threadId: string, msgId: string): boolean {
+  return !!requireDb().queryOne(
+    `SELECT 1 AS x FROM messages WHERE owner_zalo_id = ? AND thread_id = ? AND msg_id = ? AND channel = '${IG}' AND media_expired = 1`,
+    [accountId, threadId, msgId]);
 }
 
 /**

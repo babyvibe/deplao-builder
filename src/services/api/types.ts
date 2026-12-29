@@ -11,7 +11,7 @@ import type { Schema, ObjectSchema } from './schema';
 import { tr } from '../../shared/i18n';
 
 /** Every channel the API names (filters, workflow channel); same list as channelConfig's Channel. */
-export const API_CHANNELS = ['zalo', 'facebook', 'telegram_user', 'telegram_bot', 'whatsapp', 'instagram'] as const;
+export const API_CHANNELS = ['zalo', 'facebook', 'telegram_user', 'telegram_bot', 'whatsapp', 'instagram', 'facebook_page'] as const;
 export type ApiChannel = typeof API_CHANNELS[number];
 
 // ─── Scope ───────────────────────────────────────────────────────────────────
@@ -138,6 +138,7 @@ export const ERROR_CODES: Record<string, { status: number; description: string }
     PAYLOAD_TOO_LARGE: { status: 413, description: tr('Body vượt giới hạn') },
     CONFLICT: { status: 409, description: tr('Xung đột trạng thái') },
     ACCOUNT_OFFLINE: { status: 409, description: tr('Tài khoản chưa kết nối') },
+    MEDIA_PENDING: { status: 409, description: tr('WhatsApp không còn giữ tệp, đang xin lại từ điện thoại: gọi lại sau một phút') },
     AI_LOOP: { status: 409, description: tr('Ứng dụng không thể gọi trợ lý do chính nó cung cấp') },
     CHANNEL_UNSUPPORTED: { status: 422, description: tr('Kênh của tài khoản không hỗ trợ thao tác này') },
     RATE_LIMITED: { status: 429, description: tr('Vượt giới hạn tốc độ do bạn tự đặt cho key') },

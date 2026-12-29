@@ -1,8 +1,8 @@
 /**
- * "Tải tin nhắn cũ" dialog of the top bar button, one UI for every channel other than Zalo (Facebook, personal Telegram,
+ * "Tải tin nhắn cũ" dialog of the top bar button, one UI for every channel other than Zalo (Facebook, Facebook Page, personal Telegram,
  * Instagram, WhatsApp; Zalo has its phone sync). Missed messages load by themselves on every channel; this downloads the
  * history of a time range the user picks, for every conversation active in it, in the background on the Boss machine.
- * Each channel shows its own notes: Facebook and Instagram ask to confirm the checkpoint risk, WhatsApp needs the phone
+ * Each channel shows its own notes: Facebook, a Page and Instagram ask to confirm the checkpoint risk, WhatsApp needs the phone
  * online, Telegram stops at 5,000 messages per chat. A running Facebook catch-up shows here too and can be stopped; starting
  * a download replaces it. Closing the dialog leaves the run going (HistorySyncWatcher reports the end).
  */
@@ -89,6 +89,19 @@ function channelCopy(channel: HistorySyncChannel): ChannelCopy {
         risk: trx('Tin mới và tin bị lỡ vẫn tự về, không cần tải. Tải lịch sử gửi nhiều yêu cầu tới Instagram: Deplao đã giãn nhịp như người dùng thật và tự dừng khi Instagram có dấu hiệu hạn chế, nhưng <0>vẫn có thể bị checkpoint</0> (Instagram đòi xác minh hoặc tạm khoá tài khoản). Chọn khoảng thời gian ngắn nhất đủ dùng.', { 0: <strong className="text-orange-300" /> }),
         failed: failedGeneric,
         slowdown: tr('Instagram đang chậm, giãn thêm thời gian'),
+      };
+    case 'facebook_page':
+      return {
+        intro: tr('Tải tin nhắn của Page trong khoảng thời gian bạn chọn, cho mọi hội thoại có hoạt động trong khoảng đó. Tải lần lượt từng trang.'),
+        notes: [
+          autoOnReconnect,
+          tr('Mở hội thoại nào thì tin mới nhất của hội thoại đó tự về, kéo lên để xem tin cũ hơn. Chỉ tải ở đây khi cần có sẵn tất cả.'),
+          tr('Tin đã có được bỏ qua. Video, tệp tải khi bạn mở tới.'),
+        ],
+        allHint: checkpointAll,
+        risk: trx('Tin mới và tin bị lỡ vẫn tự về, không cần tải. Tải lịch sử gửi nhiều yêu cầu tới Facebook: Deplao đã giãn nhịp như người dùng thật và tự dừng khi Facebook có dấu hiệu hạn chế, nhưng <0>tài khoản quản trị Page vẫn có thể bị checkpoint</0> (Facebook đòi xác minh hoặc tạm khoá tài khoản). Chọn khoảng thời gian ngắn nhất đủ dùng.', { 0: <strong className="text-orange-300" /> }),
+        failed: failedGeneric,
+        slowdown: tr('Facebook đang chậm, giãn thêm thời gian'),
       };
     case 'telegram_user':
       return {

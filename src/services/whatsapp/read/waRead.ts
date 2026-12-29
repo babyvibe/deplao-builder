@@ -71,11 +71,12 @@ export function handleReceipt(accountId: string, data: any): void {
   }
 }
 
-function markReadLocally(db: WaDb, accountId: string, threadId: string, source: string): void {
+/** `unmarked`: the "chưa đọc" mark went too (without it a marked conversation stays at 1, in the database and on screen). */
+function markReadLocally(db: WaDb, accountId: string, threadId: string, source: string, unmarked = false): void {
   const changed = db.runChanges(
     `UPDATE contacts SET unread_count = 0, has_mention = 0 WHERE owner_zalo_id = ? AND contact_id = ? AND (COALESCE(unread_count, 0) <> 0 OR COALESCE(has_mention, 0) <> 0)`,
     [accountId, threadId]);
-  if (changed > 0) safeEmit('db:unreadChanged', { zaloId: accountId, contactId: threadId, unread: 0, source });
+  if (changed > 0) safeEmit('db:unreadChanged', { zaloId: accountId, contactId: threadId, unread: 0, source, ...(unmarked ? { markedUnread: 0 } : {}) });
 }
 
 export function handleTyping(accountId: string, data: any): void {
@@ -102,6 +103,10 @@ export function handleChatState(accountId: string, data: any): void {
   if (!db || !data?.action) return;
   const threadId = data.chat ? threadIdFor(accountId, data.chat) : '';
   const now = waDeps().now();
+  // After pairing the phone sends the state of every chat: the list is read again once or twice instead of being told about each
+  const tell = (channel: string, payload: unknown) => (data.fromFullSync
+    ? safeEmit('db:unreadChanged', { zaloId: accountId, source: 'whatsapp_state' })
+    : safeEmit(channel, payload));
   switch (data.action) {
     case 'pin':
       if (!threadId) return;
@@ -111,14 +116,17 @@ export function handleChatState(accountId: string, data: any): void {
       } else {
         db.run(`DELETE FROM local_pinned_conversations WHERE owner_zalo_id = ? AND thread_id = ?`, [accountId, threadId]);
       }
-      safeEmit('db:unreadChanged', { zaloId: accountId, source: 'whatsapp_pin' });
+      tell('db:pinnedConversationChanged', { ownerZaloId: accountId, threadId, isPinned: !!data.pinned });
       break;
-    case 'archive':
+    case 'archive': {
       if (!threadId) return;
       // Shared "archived" flag of the conversation list (named after Telegram, used by every channel that has archives).
       db.run(`UPDATE contacts SET telegram_archived = ? WHERE owner_zalo_id = ? AND contact_id = ?`, [data.archived ? 1 : 0, accountId, threadId]);
-      safeEmit('db:unreadChanged', { zaloId: accountId, source: 'whatsapp_archive' });
+      // The list has one folder for both: a chat put into "Khác" in Deplao stays there when the phone takes it out of its archive
+      const row = db.queryOne<{ is_in_others: number | null }>(`SELECT is_in_others FROM contacts WHERE owner_zalo_id = ? AND contact_id = ?`, [accountId, threadId]);
+      tell('db:contactFlagsChanged', { ownerZaloId: accountId, contactId: threadId, flags: { is_in_others: data.archived || Number(row?.is_in_others) === 1 ? 1 : 0 } });
       break;
+    }
     case 'mute': {
       if (!threadId) return;
       const until = Number(data.mutedUntil) || 0;
@@ -126,18 +134,19 @@ export function handleChatState(accountId: string, data: any): void {
       const flags = { is_muted: forever ? 1 : 0, mute_until: forever ? 0 : Math.max(0, until) };
       db.run(`UPDATE contacts SET is_muted = ?, mute_until = ? WHERE owner_zalo_id = ? AND contact_id = ?`,
         [flags.is_muted, flags.mute_until, accountId, threadId]);
-      safeEmit('db:contactFlagsChanged', { ownerZaloId: accountId, zaloId: accountId, contactId: threadId, flags });
+      tell('db:contactFlagsChanged', { ownerZaloId: accountId, zaloId: accountId, contactId: threadId, flags });
       break;
     }
     case 'read':
       if (!threadId) return;
       if (data.read) {
         db.run(`UPDATE contacts SET marked_unread = 0 WHERE owner_zalo_id = ? AND contact_id = ?`, [accountId, threadId]);
-        markReadLocally(db, accountId, threadId, 'whatsapp_read_elsewhere');
+        markReadLocally(db, accountId, threadId, 'whatsapp_read_elsewhere', true);
       } else {
         db.run(`UPDATE contacts SET marked_unread = 1, unread_count = MAX(COALESCE(unread_count, 0), 1) WHERE owner_zalo_id = ? AND contact_id = ?`,
           [accountId, threadId]);
-        safeEmit('db:unreadChanged', { zaloId: accountId, contactId: threadId, unread: 1, source: 'whatsapp_marked_unread' });
+        const row = db.queryOne<{ unread_count: number }>(`SELECT unread_count FROM contacts WHERE owner_zalo_id = ? AND contact_id = ?`, [accountId, threadId]);
+        if (row) tell('db:contactFlagsChanged', { ownerZaloId: accountId, contactId: threadId, flags: { marked_unread: 1, unread_count: num(row.unread_count) } });
       }
       break;
     case 'star': {

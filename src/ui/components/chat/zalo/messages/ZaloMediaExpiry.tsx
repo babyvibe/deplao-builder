@@ -8,11 +8,12 @@
  * Facebook: encrypted files Messenger no longer serves (signed link expired, 403 / 404 / 410) get the same flag from
  * FacebookMediaRepair.
  * WhatsApp: the server no longer has the file and the phone could not upload it again (waMedia in the main process).
+ * Facebook Page: Facebook no longer gives a link for the file (fbpMedia in the main process).
  */
 import React from 'react';
 import ipc from '@/lib/ipc';
 import {useChatStore} from '@/store/chat/chatStore';
-import {isFacebook, isWhatsApp, isZalo} from '@/lib/channels/channelHelper';
+import {isFacebook, isFacebookPage, isWhatsApp, isZalo} from '@/lib/channels/channelHelper';
 import {isTransferring, useMessageMediaProgress} from '@/lib/media/mediaProgress';
 import {VideoDownloadOverlay} from '../../media/MediaDownloadProgress';
 import { rem } from '@/lib/app/uiScale';
@@ -20,9 +21,9 @@ import { tr } from '../../../../../shared/i18n';
 
 export type ExpiredMediaKind = 'image' | 'video';
 
-/** Zalo / Facebook / WhatsApp message marked as having expired media. */
+/** Zalo / Facebook / WhatsApp / Facebook Page message marked as having expired media. */
 export function isMediaExpired(msg: any): boolean {
-    return (isZalo(msg?.channel) || isFacebook(msg?.channel) || isWhatsApp(msg?.channel)) && Number(msg?.media_expired) === 1;
+    return (isZalo(msg?.channel) || isFacebook(msg?.channel) || isWhatsApp(msg?.channel) || isFacebookPage(msg?.channel)) && Number(msg?.media_expired) === 1;
 }
 
 /** Update the expired flag in the store so the message bubble re-renders at once. */
@@ -106,7 +107,8 @@ export function ExpiredMediaPlaceholder({kind, compact = false, onRetry, retryin
     const label = kind === 'video' ? tr('Video đã hết hạn') : tr('Ảnh đã hết hạn');
     const hint = isFacebook(channel) ? tr('Messenger không còn lưu file này')
         : isWhatsApp(channel) ? tr('WhatsApp không còn lưu file này')
-            : tr('Zalo không còn lưu file này');
+            : isFacebookPage(channel) ? tr('Facebook không còn lưu file này')
+                : tr('Zalo không còn lưu file này');
 
     if (compact) {
         return (

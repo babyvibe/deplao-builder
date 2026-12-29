@@ -44,6 +44,12 @@ SOFTWARE.
 
 Their full notices are in `src/services/zalo/calls/NOTICE` (in the app: `licenses/zalo-calls-NOTICE.txt`).
 
+## Zalo phone sync
+
+`src/services/zalo/mobileSync/zprotoModule.ts` contains code ported from zca-js (https://github.com/RFS-ADRENO/zca-js),
+Copyright (c) 2024 - 2025 RFS-ADRENO, truong9c2208, JustKemForFun, under the MIT License: the permission notice printed
+above, with this copyright line.
+
 ## Messenger and Instagram bridges
 
 The installers include separate programs that Deplao starts and talks to over standard input and output:
@@ -75,6 +81,20 @@ Source code: each release is built from https://github.com/babyvibe/deplao-build
 - golang.org/x modules, BSD 3-Clause License (see Go below).
 
 Notice: `src/bridge-whatsapp/NOTICE` (in the app: `licenses/whatsapp-bridge-NOTICE.txt`).
+
+## Facebook Page connector
+
+`src/services/facebookPage`, the part of Deplao that connects a Facebook Page, is Deplao code, Copyright (C) 2026
+babyvibe, written with mautrix-meta (https://github.com/mautrix/meta, AGPL-3.0) as a reference. It is licensed under the
+GNU Affero General Public License, version 3 or later, with an exception that lets it be used and shared as a part of
+Deplao while the rest of the app keeps its own license.
+
+- License text: `src/services/facebookPage/LICENSE` (in the app: `licenses/facebook-page-LICENSE.txt`);
+- exception: `src/services/facebookPage/LICENSE.exceptions` (in the app: `licenses/facebook-page-LICENSE-exceptions.txt`);
+- notice: `src/services/facebookPage/NOTICE` (in the app: `licenses/facebook-page-NOTICE.txt`).
+
+Source code: that folder in https://github.com/babyvibe/deplao-builder, at the tag of each release. It uses the npm
+packages axios, ws and mime-types, each under the MIT License, unmodified.
 
 ## Bridge core, plugin SDK and plugin CLI
 

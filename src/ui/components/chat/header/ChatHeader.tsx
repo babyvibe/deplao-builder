@@ -20,14 +20,16 @@ import { fetchContactInfo } from '@/hooks/chat/useZaloEvents';
 import { extractUserProfile } from '../../../../utils/zalo/profileUtils';
 import { fetchAllAliases } from '@/lib/zalo/zaloAliasUtils';
 import { Spinner } from '@/components/common/PageLoading';
-import { BotIcon, ClockIcon, CloudIcon, PhoneIcon, RefreshIcon, VideoIcon } from '@/components/common/icons';
+import { BotIcon, ClockIcon, CloudIcon, CommentIcon, PhoneIcon, PostIcon, RefreshIcon, VideoIcon } from '@/components/common/icons';
 import { useStartZaloCall, useZaloCallAvailable } from '@/hooks/zalo/useZaloCall';
 import { zaloAutoDeleteLabel } from '../../../../shared/zalo/zaloAutoDelete';
 import { disappearingLabel } from '../../../../shared/facebook/facebookDisappearing';
 import { isMyDocumentsThread, isSavedMessagesAccount, myDocumentsTitle, showsMyDocumentsIcon } from '@/lib/chat/zalo/myDocuments';
 import { PluginPanelToggle } from '@/components/plugins/contributions/PluginChatPanel';
 import { useFeatureSeen } from '@/lib/app/settingsSeenTabs';
-import { CHANNEL, isZalo, isFacebook, isTelegram, isTelegramUser, resolveChannel } from '@/lib/channels/channelHelper';
+import { CHANNEL, isZalo, isFacebook, isFacebookPage, isTelegram, isTelegramUser, resolveChannel } from '@/lib/channels/channelHelper';
+import { openPostOfThread } from '../facebookPage/comments/fbpCommentActions';
+import { fbpCommentThread } from '../../../../shared/facebookPage/ids';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
 import { ZaloHeaderPresence } from '../zalo/presence/ZaloOnlinePresence';
 import { tr } from '../../../../shared/i18n';
@@ -99,6 +101,13 @@ export default function ChatHeader() {
   const [groupNameEditPos, setGroupNameEditPos] = useState<{ x: number; y: number } | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Number of the newest search: the answers of older ones are left out. */
+  const searchSeqRef = useRef(0);
+  const dropSearch = () => {
+    searchSeqRef.current += 1;
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    setSearching(false);
+  };
 
   // Local labels for the active thread. A failed read (employee mode: Boss connection lost) keeps the labels already there for the right
   // account / conversation (not replaced with empty) and shows a compact "Thử lại" (Retry) on the label row.
@@ -164,6 +173,7 @@ export default function ChatHeader() {
     if (searchOpen) {
       setTimeout(() => searchInputRef.current?.focus(), 50);
     } else {
+      dropSearch();
       setSearchQuery('');
       setSearchResults([]);
       setCurrentResultIdx(0);
@@ -172,6 +182,7 @@ export default function ChatHeader() {
 
   // Reset search when thread changes
   useEffect(() => {
+    dropSearch();
     setSearchOpen(false);
     setSearchQuery('');
     setSearchResults([]);
@@ -262,8 +273,10 @@ export default function ChatHeader() {
         .then((res: any) => {
           const profile = res?.profile;
           if (!res?.success || !profile) return;
-          const name = profile.displayName || [profile.firstName, profile.lastName].filter(Boolean).join(' ') || profile.username || activeThreadId;
+          const profileName = profile.displayName || [profile.firstName, profile.lastName].filter(Boolean).join(' ') || profile.username || activeThreadId;
           const ct = useChatStore.getState().contacts[activeAccountId]?.find((c: any) => c.contact_id === activeThreadId);
+          // The profile of a deleted account has no name, only the id: keep the name already known
+          const name = profileName === activeThreadId ? (ct?.display_name || activeThreadId) : profileName;
           updateContact(activeAccountId, {
             contact_id: activeThreadId, display_name: name,
             ...(profile.avatarUrl ? { avatar_url: profile.avatarUrl } : {}),
@@ -288,8 +301,9 @@ export default function ChatHeader() {
     setSearchHighlightQuery(q);
     setCurrentResultIdx(0);
     setSearchFailed(false);
-    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    dropSearch();
     if (!q.trim()) { setSearchResults([]); return; }
+    const seq = searchSeqRef.current;
     searchTimerRef.current = setTimeout(async () => {
       if (!activeAccountId) return;
       setSearching(true);
@@ -298,6 +312,7 @@ export default function ChatHeader() {
         const res = await DataAccessor.searchMessages({
           zaloId: activeAccountId, query: q.trim(), threadId: activeThreadId || undefined, limit: 50,
         });
+        if (seq !== searchSeqRef.current) return;
         // A failed read (employee mode: Boss connection lost) ≠ "Không tìm thấy" (Not found): show "Không tìm được · Thử lại" (Could not load · Retry)
         if (isReadFailure(res)) {
           console.warn('[ChatHeader] Không tìm được tin nhắn:', readFailureMessage(res));
@@ -315,8 +330,11 @@ export default function ChatHeader() {
           setCurrentResultIdx(0);
           scrollToResult(results[0]);
         }
-      } catch { setSearchResults([]); setSearchFailed(true); }
-      finally { setSearching(false); }
+      } catch {
+        if (seq === searchSeqRef.current) { setSearchResults([]); setSearchFailed(true); }
+      } finally {
+        if (seq === searchSeqRef.current) setSearching(false);
+      }
     }, 300);
   };
 
@@ -469,8 +487,8 @@ export default function ChatHeader() {
     setAliasSaving(true);
     try {
       const trimmed = aliasInputValue.trim();
-      // Zalo: sync to the API. Facebook / other channels: save locally only.
-      if (isZalo(acc.channel)) {
+      // Zalo 1-1: sync to the API. Groups without rename API / other channels: save locally only.
+      if (!isGroup && isZalo(acc.channel)) {
         const auth = buildZaloAuth(acc, activeAccountId);
         const res = await ipc.zalo?.changeFriendAlias({ auth, alias: trimmed, friendId: activeThreadId });
         if (res && !res.success && res.error) {
@@ -686,6 +704,8 @@ export default function ChatHeader() {
   const isFacebookDM = !isGroup && isFacebook(activeAccount?.channel);
   const groupInfo = isGroup ? (groupInfoCache[activeAccountId] || {})[activeThreadId] : undefined;
   const isTelegramGroup = isGroup && isTelegram(threadChannel);
+  /** Comments under a post of the Page, instead of a chat. */
+  const commentPostId = fbpCommentThread(activeThreadId)?.postId;
   // Zalo 1-1 voice call (the call window does the rest; an employee machine places the call through Boss's Zalo session)
   const canCallZalo = zaloCallAvailable && !isGroup && !isMyDocs && isZalo(activeAccount?.channel) && /^\d{5,25}$/.test(String(activeThreadId || ''));
   // The call window's name: never the id the header falls back to (main then looks the name up itself)
@@ -891,10 +911,10 @@ export default function ChatHeader() {
                   </svg>
                 </button>
             )}
-            {/* Edit alias button: change the alias (all channels; Telegram's My Documents keeps a fixed name) */}
-            {!isGroup && channelCap.supportsAlias && !(isMyDocs && isSavedMessagesAccount(activeAccount)) && (
+            {/* Edit alias button: all channels, including groups without a server rename API (Telegram Saved Messages keeps a fixed name) */}
+            {(!isGroup || !(channelCap.supportsGroupRename && isZalo(activeAccount?.channel))) && channelCap.supportsAlias && !(isMyDocs && isSavedMessagesAccount(activeAccount)) && (
               <button
-                title={isZalo(activeAccount?.channel) ? tr('Sửa tên gợi nhớ (đồng bộ Zalo)') : tr('Sửa tên gợi nhớ (lưu local trên app)')}
+                title={!isGroup && isZalo(activeAccount?.channel) ? tr('Sửa tên gợi nhớ (đồng bộ Zalo)') : tr('Sửa tên gợi nhớ (lưu local trên app)')}
                 onClick={handleOpenAliasEdit}
                 className="flex-shrink-0 text-muted-foreground hover:text-foreground transition-colors ml-1.5"
               >
@@ -908,6 +928,12 @@ export default function ChatHeader() {
           {/* Merged inbox: which account's My Documents */}
           {isMyDocs && mergedInboxMode && (
             <p className="mt-0.5 text-11 text-muted-foreground truncate">{activeAccount?.full_name || activeAccountId}</p>
+          )}
+          {commentPostId && (
+            <p className="mt-0.5 flex items-center gap-1 text-11 text-muted-foreground">
+              <CommentIcon className="size-3 flex-shrink-0" />
+              <span className="truncate">{tr('Bình luận bài viết')}</span>
+            </p>
           )}
           {/* Zalo 1:1: "Trực tuyến" (Online) / "Truy cập 14:05" (Last seen 14:05) from data already present, no extra Zalo request (ZL-01 phase 2) */}
           {!isGroup && !isMyDocs && isZalo(activeAccount?.channel) && (
@@ -1005,6 +1031,17 @@ export default function ChatHeader() {
               </button>
             </>
           )}
+          {isFacebookPage(threadChannel) && (
+            <button
+              type="button"
+              title={tr('Bài viết của Page')}
+              aria-label={tr('Bài viết của Page')}
+              onClick={() => openPostOfThread(activeAccountId, activeThreadId)}
+              className="w-8 h-8 rounded-lg flex items-center justify-center transition-colors hover:bg-muted text-muted-foreground hover:text-foreground press-sm"
+            >
+              <PostIcon className="size-5" />
+            </button>
+          )}
           <button
             title={tr('Tìm kiếm tin nhắn')}
             onClick={toggleSearch}
@@ -1100,7 +1137,7 @@ export default function ChatHeader() {
             )}
             {searchQuery && !searching && (
               <button
-                onClick={() => { setSearchQuery(''); setSearchResults([]); setCurrentResultIdx(0); searchInputRef.current?.focus(); }}
+                onClick={() => { dropSearch(); setSearchQuery(''); setSearchResults([]); setCurrentResultIdx(0); searchInputRef.current?.focus(); }}
                 className="w-4 h-4 rounded-full bg-accent hover:bg-gray-400 flex items-center justify-center flex-shrink-0 transition-colors press-sm"
               >
                 <svg width="0.5rem" height="0.5rem" viewBox="0 0 24 24" fill="none" stroke="#111" strokeWidth="3">

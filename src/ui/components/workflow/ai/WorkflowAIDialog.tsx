@@ -112,6 +112,12 @@ const EXAMPLES: Record<string, string[]> = {
     tr('Ngoài giờ làm việc (21h - 8h) tự động báo khách là shop sẽ phản hồi sớm'),
     tr('Khách gửi ảnh sản phẩm thì cảm ơn và hẹn nhân viên tư vấn ngay'),
   ],
+  facebook_page: [
+    tr('Khách nhắn tin vào Page thì AI trả lời dựa trên câu hỏi của khách'),
+    tr('Ngoài giờ làm việc (21h - 8h) tự động báo khách là shop sẽ phản hồi sớm'),
+    tr('Khách bấm nút trên tin của Page thì báo cho tôi qua Telegram'),
+    tr('Khách bình luận có số điện thoại thì ẩn bình luận rồi nhắn riêng cho khách'),
+  ],
   telegram_user: [
     tr('Có tin nhắn hỏi giá thì trả lời bảng giá'),
     tr('Chào thành viên mới khi họ vào nhóm Telegram'),
@@ -126,8 +132,9 @@ const EXAMPLES: Record<string, string[]> = {
 const CANVAS_EXAMPLES = [
   tr('Giải thích workflow hiện tại đang làm gì'),
   tr('Kiểm tra workflow này có lỗi hoặc chỗ nào nên cải thiện không'),
-  tr('Thêm hiệu ứng đang gõ vài giây trước khi gửi tin'),
 ];
+/** A Facebook Page cannot show that it is typing. */
+const TYPING_EXAMPLE = tr('Thêm hiệu ứng đang gõ vài giây trước khi gửi tin');
 
 // ─── Lightweight markdown (bold, code, lists, headings, {{ vars }}) ─────────
 
@@ -568,7 +575,10 @@ export default function WorkflowAIDialog({ workflowId, currentNodes, currentEdge
   const selected = useMemo(() => versions.find(item => item.id === selectedId) || versions[versions.length - 1] || null, [versions, selectedId]);
   const totalTokens = useMemo(() => items.reduce((sum, item) => sum + (item.tokens || 0), 0), [items]);
   const assistant = assistants.find(a => a.id === assistantId);
-  const examples = [...(currentNodes.length ? CANVAS_EXAMPLES : []), ...(EXAMPLES[channel] || EXAMPLES.zalo)].slice(0, 6);
+  const examples = [
+    ...(currentNodes.length ? [...CANVAS_EXAMPLES, ...(channel === 'facebook_page' ? [] : [TYPING_EXAMPLE])] : []),
+    ...(EXAMPLES[channel] || EXAMPLES.zalo),
+  ].slice(0, 6);
   const noAssistant = !loadingAssistants && assistants.length === 0;
 
   const onInputKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {

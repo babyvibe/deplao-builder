@@ -8,12 +8,18 @@ import {
 } from '@/lib/chat/composer/composerFocus';
 import {useChatStore, type MessageItem} from '@/store/chat/chatStore';
 import { useChatDisplayStore } from '@/store/chat/chatDisplayStore';
-import { forgetReplyDraft, getReplyDraft, replyDraftKey, saveReplyDraft } from '@/lib/chat/composer/replyDrafts';
+import { forgetReplyDraft, getReplyDraft, leaveReplyDraft, replyDraftKey } from '@/lib/chat/composer/replyDrafts';
+import {
+  appendComposerDraftImages, cleanDraftText, clearComposerDraft, composerDraftKey,
+  getComposerDraft, leaveComposerDraft, prependComposerDraftImages, resolveTextToSave,
+  type DraftFormatRange, type DraftMention,
+} from '@/lib/chat/composer/composerDrafts';
+import { isMovedThread } from '@/lib/chat/conversations/movedThreadIds';
 import { EXTERNAL_DRAFT_EVENT, externalDraftTextForBox, type ExternalDraftDetail } from '@/lib/chat/composer/externalDraft';
 import { isConversationTab } from '@/lib/chat/composer/conversationTab';
 import { openConversation } from '@/lib/chat/conversations/openConversation';
 import { fetchDroppedImages, isImageFile, readDropPayload, type DropPayload } from '@/lib/chat/media/dropFiles';
-import ClipboardImageStrip from './ClipboardImageStrip';
+import ClipboardImageStrip, { type ClipboardImage } from './ClipboardImageStrip';
 import ReplyingFromBar from './ReplyingFromBar';
 import { useConversationNoteCount } from '@/hooks/chat/useConversationNoteCount';
 import Logger from '../../../../utils/Logger';
@@ -61,7 +67,7 @@ import {
 import ReminderPanel from '../reminders/ReminderPanel';
 import { matchesShortcut } from '../../common/inputs/KeyboardShortcutInput';
 import { getCapability } from '../../../../configs/channels/channelConfig';
-import { isNonZalo, isTelegramBot, isTelegramUser, isTelegram, isFacebook, isZalo, isWhatsApp, isInstagram, CHANNEL, isTelegramForumGeneral, resolveChannel } from '@/lib/channels/channelHelper';
+import { isNonZalo, isTelegramBot, isTelegramUser, isTelegram, isFacebook, isZalo, isWhatsApp, isInstagram, isFacebookPage, CHANNEL, isTelegramForumGeneral, resolveChannel } from '@/lib/channels/channelHelper';
 import { isTelegramQuotePlaceholder, telegramQuoteMedia } from '@/lib/chat/messages/messageParser';
 import { getTelegramMembershipNotice } from '@/lib/telegram/telegramMembership';
 import * as channelIpc from '../../../lib/channels/channelIpc';
@@ -69,6 +75,13 @@ import { waIpc, isWaFailure } from '@/lib/whatsapp/waIpc';
 import { igIpc } from '@/lib/instagram/igIpc';
 import { igFailure } from '../instagram/igFailure';
 import { IG_TEXT_LIMIT, IG_MAX_EDITS, IG_EDIT_WINDOW_MS, igEditBlockedReason, igTextCounter, isIgTextTooLong } from '../instagram/igMessageView';
+import { fbpTextCounter } from '../facebookPage/fbpMessageView';
+import { commentCounter, isFbpCommentThread } from '@/lib/facebookPage/fbpComments';
+import { fbpThreadKey, useFbpPostStore } from '@/store/facebookPage/fbpPostStore';
+import { editComment } from '../facebookPage/comments/fbpCommentActions';
+import { commentRefusal, saveCommentPictures, sendComments, sendInPrivate } from '../facebookPage/comments/fbpComposer';
+import { FbpCommentComposerBar } from '../facebookPage/comments/FbpCommentComposerBar';
+import { FBP_MAX_TEXT } from '../../../../shared/facebookPage/ids';
 import { canEditWaMessage, waReadOnlyReason, WA_EDIT_WINDOW_MS, WA_TEXT_LIMIT } from '../whatsapp/waMessageView';
 import { buildWaTextPayload, isWaTextTooLong } from '../whatsapp/waComposerPayload';
 import { getAdapter } from '@/lib/channels/adapters/registry';
@@ -185,7 +198,16 @@ export default function MessageInput() {
   const [mentionSelectedIdx, setMentionSelectedIdx] = useState(0);
   const [mentions, setMentions] = useState<Array<{ uid: string; pos: number; len: number; text: string }>>([]);
   // Clipboard images state: {id, dataUrl, blob}[]
-  const [clipboardImages, setClipboardImages] = useState<Array<{ id: string; dataUrl: string; blob: Blob }>>([]);
+  const [clipboardImages, setClipboardImages] = useState<ClipboardImage[]>([]);
+  // Latest draft fields in refs so thread/account switches and unmount never read stale closures or detached DOM as empty
+  const latestTextRef = useRef('');
+  latestTextRef.current = text;
+  const latestImagesRef = useRef<ClipboardImage[]>([]);
+  latestImagesRef.current = clipboardImages;
+  const latestMentionsRef = useRef<DraftMention[]>([]);
+  latestMentionsRef.current = mentions;
+  const latestFmtRangesRef = useRef<DraftFormatRange[]>([]);
+  latestFmtRangesRef.current = fmtRanges;
   // Drag-and-drop state
   const [isDragging, setIsDragging] = useState(false);
   const dragCounterRef = useRef(0);
@@ -255,6 +277,9 @@ export default function MessageInput() {
   const activeThreadId = composerTarget ? composerTarget.threadId : storeThreadId;
   const activeThreadType = composerTarget ? composerTarget.threadType : storeThreadType;
   const activeTopicId = composerTarget ? composerTarget.topicId : storeTopicId;
+  // Comments of a customer under a post of a Facebook Page: what is sent here is public, or (privateTo = the comment) one message in private
+  const commentThread = !composerTarget && isFbpCommentThread(activeThreadId);
+  const privateTo = useFbpPostStore((s) => (commentThread && activeAccountId ? s.privateTo[fbpThreadKey(activeAccountId, activeThreadId!)] || '' : ''));
   // Notes saved for this conversation: their number shows on the composer's note button
   const conversationNotes = useConversationNoteCount(commentMode ? null : activeAccountId, commentMode ? null : activeThreadId);
   // Commands of the bot in this chat: the Menu button and the "/" suggestions
@@ -301,8 +326,9 @@ export default function MessageInput() {
     if (targetContact) return targetContact.channel === channel ? targetContact : { ...targetContact, channel };
     return activeThreadId ? ({ contact_id: activeThreadId, channel } as NonNullable<typeof storeContact>) : undefined;
   }, [targetContact, accountChannel, activeThreadId]);
-  // Draft: the comments section keeps its own draft (not mixed with the draft of the discussion group itself)
-  const draftThreadId = commentMode && activeThreadId ? `${activeThreadId}#comments:${activeTopicId}` : activeThreadId;
+  // Draft: the comments section keeps its own draft (not mixed with the draft of the discussion group itself), and so does a private message:
+  // what was written for one customer must never stand in the box that everybody can read
+  const draftThreadId = commentMode && activeThreadId ? `${activeThreadId}#comments:${activeTopicId}` : privateTo ? `${activeThreadId}#private` : activeThreadId;
   const draftTargetRef = useRef({ accountId: activeAccountId, threadId: draftThreadId });
   draftTargetRef.current = { accountId: activeAccountId, threadId: draftThreadId };
   const channelCap = getCapability((activeContact?.channel || CHANNEL.ZALO) as any);
@@ -413,6 +439,15 @@ export default function MessageInput() {
       if (text && textareaRef.current) {
         textareaRef.current.innerText = text;
         setText(text);
+        prevTextRef.current = text;
+        latestTextRef.current = text;
+        const { accountId: aid, threadId: tid } = draftTargetRef.current;
+        if (aid && tid && !useChatStore.getState().editingMsg) {
+          if (draftSaveTimerRef.current) { clearTimeout(draftSaveTimerRef.current); draftSaveTimerRef.current = null; }
+          const trimmed = cleanDraftText(text);
+          if (trimmed) useChatStore.getState().setDraft(aid, tid, trimmed);
+          else useChatStore.getState().clearDraft(aid, tid);
+        }
       }
     };
     window.addEventListener('ai:insertToChat', handler);
@@ -525,7 +560,7 @@ export default function MessageInput() {
     if (!replyKey) return undefined;
     const restored = getReplyDraft(replyKey);
     if (useChatStore.getState().replyTo !== restored) setReplyTo(restored);
-    return () => saveReplyDraft(replyKey, useChatStore.getState().replyTo);
+    return () => leaveReplyDraft(activeAccountId, activeThreadId, activeTopicId, useChatStore.getState().replyTo);
   }, [replyKey]);
 
   /**
@@ -580,18 +615,46 @@ export default function MessageInput() {
   useEffect(() => {
     // ── Save draft for the PREVIOUS thread ──────────────────────────
     const prev = prevThreadRef.current;
+    // The same conversation under a new id (WhatsApp phone → LID merge): the box keeps its text, pictures, mentions and
+    // edit state; only the saved draft moves. Nothing is saved under the old id.
+    if (prev && activeAccountId === prev.accountId && isMovedThread(prev.accountId, prev.threadId, draftThreadId)) {
+      prevThreadRef.current = { accountId: prev.accountId, threadId: draftThreadId! };
+      if (draftSaveTimerRef.current) { clearTimeout(draftSaveTimerRef.current); draftSaveTimerRef.current = null; }
+      const box = textareaRef.current;
+      if (useChatStore.getState().editingMsg) return;
+      const typed = resolveTextToSave(box ? box.innerText : null, latestTextRef.current);
+      if (typed) {
+        setDraft(prev.accountId, draftThreadId!, typed);
+        prevTextRef.current = typed;
+        latestTextRef.current = typed;
+      } else {
+        const kept = useChatStore.getState().drafts[`${prev.accountId}_${draftThreadId}`] || '';
+        if (kept) {
+          if (box) box.innerText = kept;
+          setText(kept);
+          prevTextRef.current = kept;
+          latestTextRef.current = kept;
+        }
+      }
+      return;
+    }
     // Editing a message in the conversation just left: cancel the edit. Previously the "Đang sửa" (Editing) box followed the user into another conversation, and pressing send would edit
     // the message of the old conversation. The text being edited is not saved as a draft (the draft that existed before the edit is kept).
     const editingPrev = useChatStore.getState().editingMsg;
     if (editingPrev) setEditingMsg(null);
     if (prev?.accountId && prev?.threadId && !editingPrev) {
       const el = textareaRef.current;
-      const currentText = el ? el.innerText.replace(/\u200B/g, '').trim() : '';
+      const currentText = resolveTextToSave(el ? el.innerText : null, latestTextRef.current);
       if (currentText) {
         setDraft(prev.accountId, prev.threadId, currentText);
       } else {
         clearDraft(prev.accountId, prev.threadId);
       }
+      leaveComposerDraft(prev.accountId, prev.threadId, {
+        images: latestImagesRef.current,
+        mentions: latestMentionsRef.current,
+        fmtRanges: latestFmtRangesRef.current,
+      });
     }
 
     // ── Update ref to current thread ────────────────────────────────
@@ -599,30 +662,36 @@ export default function MessageInput() {
       ? { accountId: activeAccountId, threadId: draftThreadId }
       : null;
 
-    // ── Reset states ────────────────────────────────────────────────
+    // ── Reset transient states ──────────────────────────────────────
+    setSending(false); // a slow edit of the conversation just left must not hold back this one
     setShowMentionDropdown(false);
     setMentionSearch('');
     setMentionTriggerPos(-1);
-    setMentions([]);
-    setFmtRanges([]);
     setActiveFmts(new Set());
-    setClipboardImages([]);
     setContactCardSuggestion(null);
     setContactCardLoading(false);
     lastDetectedPhoneRef.current = '';
-    prevTextRef.current = '';
     lastTypingSentRef.current = 0;
     if (typingStopTimerRef.current) { clearTimeout(typingStopTimerRef.current); typingStopTimerRef.current = null; }
     if (draftSaveTimerRef.current) { clearTimeout(draftSaveTimerRef.current); draftSaveTimerRef.current = null; }
 
     // ── Restore draft for the NEW thread (or clear) ─────────────────
-    const draftKey = activeAccountId && activeThreadId ? `${activeAccountId}_${draftThreadId}` : '';
+    const draftKey = composerDraftKey(activeAccountId, draftThreadId);
     const savedDraft = draftKey ? (useChatStore.getState().drafts[draftKey] || '') : '';
+    const savedRich = draftKey ? getComposerDraft(draftKey) : { images: [], mentions: [], fmtRanges: [] };
     const el = textareaRef.current;
     if (el) {
       el.innerText = savedDraft;
     }
     setText(savedDraft);
+    prevTextRef.current = savedDraft;
+    latestTextRef.current = savedDraft;
+    setClipboardImages(savedRich.images);
+    latestImagesRef.current = savedRich.images;
+    setMentions(savedRich.mentions);
+    latestMentionsRef.current = savedRich.mentions;
+    setFmtRanges(savedRich.fmtRanges);
+    latestFmtRangesRef.current = savedRich.fmtRanges;
 
     // Focus the editor after changing thread + move the cursor to the end
     setTimeout(() => {
@@ -640,6 +709,24 @@ export default function MessageInput() {
       }
     }, 50);
   }, [activeThreadId, activeAccountId, draftThreadId]);
+
+  // Flush the active draft when the composer unmounts (e.g. toggling post discussion overlay or leaving the chat screen)
+  useEffect(() => {
+    return () => {
+      if (draftSaveTimerRef.current) { clearTimeout(draftSaveTimerRef.current); draftSaveTimerRef.current = null; }
+      const prev = prevThreadRef.current;
+      if (!prev?.accountId || !prev?.threadId || useChatStore.getState().editingMsg) return;
+      const el = textareaRef.current;
+      const currentText = resolveTextToSave(el ? el.innerText : null, latestTextRef.current);
+      if (currentText) useChatStore.getState().setDraft(prev.accountId, prev.threadId, currentText);
+      else useChatStore.getState().clearDraft(prev.accountId, prev.threadId);
+      leaveComposerDraft(prev.accountId, prev.threadId, {
+        images: latestImagesRef.current,
+        mentions: latestMentionsRef.current,
+        fmtRanges: latestFmtRangesRef.current,
+      });
+    };
+  }, []);
 
   // Quick messages of the open account (by the account's zalo / local mode). A read error keeps the current list.
   const reloadQuickMessages = useCallback((): Promise<void> => {
@@ -678,6 +765,8 @@ export default function MessageInput() {
   useEffect(() => {
     const handlePaste = (e: ClipboardEvent) => {
       if (!activeThreadId) return;
+      // A dialog lies over the chat: what is pasted there is not for this composer
+      if (document.querySelector('[data-dialog-overlay][data-state="open"]')) return;
       const items = e.clipboardData?.items;
       if (!items) return;
       const imageItems = Array.from(items).filter(item => item.type.startsWith('image/'));
@@ -686,11 +775,15 @@ export default function MessageInput() {
       imageItems.forEach(item => {
         const blob = item.getAsFile();
         if (!blob) return;
+        const targetKey = composerDraftKey(draftTargetRef.current.accountId, draftTargetRef.current.threadId);
         const id = `clip_${Date.now()}_${Math.random().toString(36).slice(2)}`;
         const reader = new FileReader();
         reader.onload = (ev) => {
           const dataUrl = ev.target?.result as string;
-          setClipboardImages(prev => [...prev, { id, dataUrl, blob }]);
+          const img: ClipboardImage = { id, dataUrl, blob };
+          const curKey = composerDraftKey(draftTargetRef.current.accountId, draftTargetRef.current.threadId);
+          if (curKey === targetKey) setClipboardImages(prev => [...prev, img]);
+          else appendComposerDraftImages(targetKey, [img]);
         };
         reader.readAsDataURL(blob);
       });
@@ -920,6 +1013,11 @@ export default function MessageInput() {
       const auth = getAuth();
       if (!auth) return;
 
+      if (commentThread && !files.every(f => isImageFile(f))) {
+        showNotification(tr('Bình luận chỉ gửi kèm được ảnh'), 'error');
+        files = files.filter(f => isImageFile(f));
+      }
+
       // Classify files (images: by MIME, or by extension when Windows leaves the MIME empty: .jfif / .webp…)
       const imageFiles = files.filter(f => isImageFile(f));
       const videoFiles = files.filter(f => !isImageFile(f) && f.type.startsWith('video/'));
@@ -935,11 +1033,15 @@ export default function MessageInput() {
 
       // ── Images: add to clipboardImages ──
       for (const file of imageFiles) {
+        const targetKey = composerDraftKey(draftTargetRef.current.accountId, draftTargetRef.current.threadId);
         const id = `drop_${Date.now()}_${Math.random().toString(36).slice(2)}`;
         const reader = new FileReader();
         reader.onload = (ev) => {
           const dataUrl = ev.target?.result as string;
-          setClipboardImages(prev => [...prev, { id, dataUrl, blob: file }]);
+          const img: ClipboardImage = { id, dataUrl, blob: file };
+          const curKey = composerDraftKey(draftTargetRef.current.accountId, draftTargetRef.current.threadId);
+          if (curKey === targetKey) setClipboardImages(prev => [...prev, img]);
+          else appendComposerDraftImages(targetKey, [img]);
         };
         reader.readAsDataURL(file);
       }
@@ -956,6 +1058,7 @@ export default function MessageInput() {
           msg_type: 'video', timestamp: Date.now(), is_sent: 1, status: 'sending',
           send_status: 'pending', temp_id: vidTempId, media_type: 'video',
           ...(activeTopicId ? { topic_id: activeTopicId } : {}),
+          ...(isFacebookPage(activeContact?.channel) ? { channel: activeContact.channel, attachments: JSON.stringify([{ type: 'video', localPath: tempPath }]) } : {}),
         });
         messageQueue.enqueue({
           tempId: vidTempId, zaloId: activeAccountId!, threadId: activeThreadId,
@@ -978,7 +1081,7 @@ export default function MessageInput() {
               const ch = activeContact?.channel || CHANNEL.ZALO;
               if (isNonZalo(ch)) {
                 const r = await channelIpc.sendVideo(ch as any, { accountId: activeAccountId!, threadId: activeThreadId, threadType: activeThreadType, topicRootMessageId: activeTopicId || undefined, filePath: tempPath, body: '', quote: quotePayload || undefined });
-                if (!r.success) return { success: false, error: r.error || tr('Gửi video thất bại') };
+                if (!r.success) return { success: false, uncertain: !!r.uncertain, error: r.error || tr('Gửi video thất bại') };
                 return { success: true, msgId: (r as any)?.messageId };
               } else {
                 let thumbUrl = '';
@@ -1025,7 +1128,7 @@ export default function MessageInput() {
                   accountId: activeAccountId!, threadId: activeThreadId, topicRootMessageId: activeTopicId || undefined, filePath: tempPath, threadType: activeThreadType,
                   ...(quotePayload ? { quote: quotePayload } : {}),
                 });
-                if (!fileRes?.success) return { success: false, error: fileRes?.error || tr('Gửi file thất bại') };
+                if (!fileRes?.success) return { success: false, uncertain: !!fileRes?.uncertain, error: fileRes?.error || tr('Gửi file thất bại') };
                 return { success: true, msgId: (fileRes as any)?.messageId };
               } else {
                 const res = await ipc.zalo?.sendFile({ auth, threadId: activeThreadId, type: activeThreadType, filePath: tempPath, ...(quotePayload ? { quote: quotePayload } : {}) });
@@ -1328,8 +1431,11 @@ export default function MessageInput() {
       el.innerText = next;
       setText(next);
       prevTextRef.current = next;
+      latestTextRef.current = next;
       setMentions([]);
+      latestMentionsRef.current = [];
       setFmtRanges([]);
+      latestFmtRangesRef.current = [];
       setActiveFmts(new Set());
       // The caret follows the new text only when the box already has focus: never pull focus away from another field
       if (document.activeElement === el) {
@@ -1545,6 +1651,10 @@ export default function MessageInput() {
     return fmtRanges.length > 0 ? [...fmtRanges] : undefined;
   };
 
+  /** Pictures that are files already (library, quick messages) wait in the strip like pasted ones. */
+  const holdPictures = (pictures: Array<Omit<ClipboardImage, 'id'>>) =>
+    setClipboardImages(prev => [...prev, ...pictures.map((picture, i) => ({ ...picture, id: `file_${Date.now()}_${prev.length + i}` }))]);
+
   const handleSelectQuickMessage = (item: QuickMessage, triggerPos?: number) => {
     const el = textareaRef.current;
     const pos = triggerPos ?? quickTriggerPos;
@@ -1555,8 +1665,16 @@ export default function MessageInput() {
     setQuickTriggerPos(-1);
     setQuickSelectedIdx(0);
 
+    // Nothing goes under a post by itself: the pictures wait beside the text
+    const localFiles = item._localMedia || [];
+    if (commentThread && localFiles.length > 0) {
+      const pictures = localFiles.filter(f => f.type === 'image');
+      if (pictures.length < localFiles.length) showNotification(tr('Bình luận chỉ gửi kèm được ảnh'), 'info');
+      holdPictures(pictures.map(f => ({ path: f.path, dataUrl: toLocalMediaUrl(f.path) })));
+    }
+
     // ── If local media files are attached → preview all then send in background ──
-    if (item._localMedia && item._localMedia.length > 0 && activeThreadId && activeAccountId) {
+    if (!commentThread && item._localMedia && item._localMedia.length > 0 && activeThreadId && activeAccountId) {
       // Remove the /keyword from text
       const cursorPos = getCaretOffset(el).start;
       const curText = getPlainText(el);
@@ -1564,7 +1682,14 @@ export default function MessageInput() {
       const afterCursor = curText.slice(cursorPos);
       const remaining = (beforeSlash + afterCursor).trim();
       setText(remaining);
+      prevTextRef.current = remaining;
+      latestTextRef.current = remaining;
       if (el) { el.textContent = remaining; }
+      if (draftSaveTimerRef.current) { clearTimeout(draftSaveTimerRef.current); draftSaveTimerRef.current = null; }
+      if (activeAccountId && draftThreadId && !useChatStore.getState().editingMsg) {
+        if (remaining) setDraft(activeAccountId, draftThreadId, remaining);
+        else clearDraft(activeAccountId, draftThreadId);
+      }
 
       const auth = getAuth();
       if (!auth) return;
@@ -1775,7 +1900,15 @@ export default function MessageInput() {
     const newText = beforeSlash + item.message.title + afterCursor;
     const newCursorPos = pos + item.message.title.length;
     setText(newText);
+    prevTextRef.current = newText;
+    latestTextRef.current = newText;
     el.textContent = newText;
+    if (draftSaveTimerRef.current) { clearTimeout(draftSaveTimerRef.current); draftSaveTimerRef.current = null; }
+    if (activeAccountId && draftThreadId && !useChatStore.getState().editingMsg) {
+      const trimmed = cleanDraftText(newText);
+      if (trimmed) setDraft(activeAccountId, draftThreadId, trimmed);
+      else clearDraft(activeAccountId, draftThreadId);
+    }
     setTimeout(() => {
       el.focus();
       setCaretOffset(el, newCursorPos, newCursorPos);
@@ -1855,6 +1988,39 @@ export default function MessageInput() {
     // Instagram refuses a text over 1000 characters: keep the text in the box and say why
     if (isInstagram(activeContact?.channel) && isIgTextTooLong(msgText)) {
       showNotification(tr('Tin nhắn quá dài: Instagram nhận tối đa {{max}} ký tự', { max: IG_TEXT_LIMIT }), 'error');
+      return;
+    }
+
+    // The private message before this one is still on its way
+    if (privateTo && !editingMsg && useFbpPostStore.getState().privateSending[fbpThreadKey(activeAccountId, activeThreadId)]) return;
+    // Comments of a Page: a longer limit in public, no pictures in private
+    const refusal = commentThread ? commentRefusal(msgText, clipboardImages.length, !!privateTo && !editingMsg) : '';
+    if (refusal) {
+      showNotification(refusal, 'error');
+      return;
+    }
+
+    // Same for a Facebook Page
+    if (!commentThread && isFacebookPage(activeContact?.channel) && fbpTextCounter(msgText).over) {
+      showNotification(tr('Tin nhắn quá dài: Facebook Page nhận tối đa {{max}} ký tự', { max: FBP_MAX_TEXT }), 'error');
+      return;
+    }
+
+    // ── Edit mode of a comment: the text stays in the box until Facebook took it ──
+    if (editingMsg && commentThread) {
+      if (hasImages) {
+        showNotification(tr('Sửa bình luận chỉ đổi được chữ. Bạn bỏ ảnh ra rồi lưu lại.'), 'error');
+        return;
+      }
+      setSending(true);
+      const saved = await editComment({ accountId: activeAccountId, id: String(editingMsg.msg_id) }, msgText);
+      setSending(false);
+      // Another conversation may be open by now, with a text of its own in the box
+      if (saved && useChatStore.getState().editingMsg === editingMsg) {
+        setEditingMsg(null);
+        if (el) { el.innerHTML = ''; }
+        setText('');
+      }
       return;
     }
 
@@ -1942,8 +2108,11 @@ export default function MessageInput() {
     const doClear = () => {
       setText('');
       prevTextRef.current = '';
+      latestTextRef.current = '';
       setMentions([]);
+      latestMentionsRef.current = [];
       setFmtRanges([]);
+      latestFmtRangesRef.current = [];
       setActiveFmts(new Set());
       // Reset flag after a short delay so any trailing input events are ignored
       setTimeout(() => { justSentRef.current = false; }, 50);
@@ -1951,13 +2120,48 @@ export default function MessageInput() {
     setTimeout(doClear, 0);
     const imagesToSend = [...clipboardImages];
     setClipboardImages([]);
+    latestImagesRef.current = [];
     setSending(true);
     // ── Cancel pending debounced draft save to prevent re-saving stale draft ──
     if (draftSaveTimerRef.current) { clearTimeout(draftSaveTimerRef.current); draftSaveTimerRef.current = null; }
     // Clear the draft when the message is sent
-    if (activeAccountId && activeThreadId) clearDraft(activeAccountId, draftThreadId || activeThreadId);
+    if (activeAccountId && activeThreadId) {
+      clearDraft(activeAccountId, draftThreadId || activeThreadId);
+      clearComposerDraft(composerDraftKey(activeAccountId, draftThreadId || activeThreadId));
+    }
+
+    /** Not sent: the text goes back where it was typed, before what was typed there since. */
+    const giveBack = () => {
+      const now = draftTargetRef.current;
+      const box = now.accountId === activeAccountId && now.threadId === draftThreadId ? textareaRef.current : null;
+      const since = box ? getPlainText(box) : useChatStore.getState().drafts[`${activeAccountId}_${draftThreadId}`] || '';
+      const both = [msgText, since.replace(/\u200B/g, '').trim()].filter(Boolean).join('\n');
+      if (!box) {
+        setDraft(activeAccountId, draftThreadId!, both);
+        prependComposerDraftImages(composerDraftKey(activeAccountId, draftThreadId), imagesToSend);
+        return;
+      }
+      box.innerText = both;
+      setText(both);
+      prevTextRef.current = both;
+      latestTextRef.current = both;
+      setClipboardImages(prev => [...imagesToSend, ...prev]);
+    };
 
     try {
+      // ── Comments of a Facebook Page ──────────────────────────────────
+      if (commentThread && privateTo) {
+        // Not waited for: other conversations go on meanwhile
+        void sendInPrivate(activeAccountId, activeThreadId, privateTo, msgText).then(sent => { if (!sent) giveBack(); });
+        return;
+      }
+      if (commentThread) {
+        const pictures = await saveCommentPictures(imagesToSend).catch((err) => { giveBack(); throw err; });
+        sendComments({ accountId: activeAccountId, threadId: activeThreadId, text: msgText, pictures, quote: quotePayload });
+        finishReply(replyTo);
+        return;
+      }
+
       // ── Send clipboard images first ──────────────────────────────────
       if (imagesToSend.length > 0) {
         // Save each blob to a temp file, then send as a batch
@@ -1988,7 +2192,7 @@ export default function MessageInput() {
             threadType: activeThreadType, channel: ch as any,
             sendFn: async () => {
               try {
-                if (isTelegram(ch) || isWhatsApp(ch) || isInstagram(ch)) {
+                if (isTelegram(ch) || isWhatsApp(ch) || isInstagram(ch) || isFacebookPage(ch)) {
                   // ONE album for the whole batch (Telegram groups up to 10 media per album). Sending a photo per
                   // message looked like spam and pushed the chat up by N bubbles.
                   const batch = await channelIpc.sendAttachments(ch, {
@@ -1997,7 +2201,7 @@ export default function MessageInput() {
                     // With text, the text message carries the quote (as on Zalo); in a forum topic / comment thread both do
                     ...((activeTopicId || !hasText) && quotePayload ? { quote: quotePayload } : {}),
                   });
-                  if (!batch?.success) return { success: false, error: batch?.error || tr('Gửi ảnh Telegram thất bại') };
+                  if (!batch?.success) return { success: false, uncertain: !!batch?.uncertain, error: batch?.error || tr('Gửi ảnh Telegram thất bại') };
                   return { success: true, msgId: batch.messageId };
                 } else if (isFacebook(ch)) {
                   const batchRes = await ipc.fb?.sendAttachments({
@@ -2323,14 +2527,14 @@ export default function MessageInput() {
       channel: ch as any,
       sendFn: async () => {
         try {
-          if (isTelegram(ch) || isWhatsApp(ch) || isInstagram(ch)) {
+          if (isTelegram(ch) || isWhatsApp(ch) || isInstagram(ch) || isFacebookPage(ch)) {
             // Same as the clipboard/paste path: the picked photos go out as ONE album, not one message each
             const batch = await channelIpc.sendAttachments(ch, {
               accountId: activeAccountId!, threadId: activeThreadId, threadType: activeThreadType,
               topicRootMessageId: activeTopicId || undefined, filePaths, fileType: 'image',
               ...(quotePayload ? { quote: quotePayload } : {}),
             });
-            if (!batch?.success) return { success: false, error: batch?.error || tr('Gửi ảnh Telegram thất bại') };
+            if (!batch?.success) return { success: false, uncertain: !!batch?.uncertain, error: batch?.error || tr('Gửi ảnh Telegram thất bại') };
             return { success: true, msgId: batch.messageId };
           } else if (isFacebook(ch)) {
             const batchRes = await ipc.fb?.sendAttachments({
@@ -2395,7 +2599,7 @@ export default function MessageInput() {
               accountId: activeAccountId!, threadId: activeThreadId, topicRootMessageId: activeTopicId || undefined, filePath, threadType: activeThreadType,
               ...(quotePayload ? { quote: quotePayload } : {}),
             });
-            if (!fileRes?.success) return { success: false, error: fileRes?.error || tr('Gửi file Facebook thất bại') };
+            if (!fileRes?.success) return { success: false, uncertain: !!fileRes?.uncertain, error: fileRes?.error || tr('Gửi file Facebook thất bại') };
             return { success: true, msgId: (fileRes as any)?.messageId };
           } else {
             const res = await ipc.zalo?.sendFile({
@@ -2462,7 +2666,7 @@ export default function MessageInput() {
               topicRootMessageId: activeTopicId || undefined,
               filePath: videoPath, body: '', quote: quotePayload || undefined,
             });
-            if (!r.success) return { success: false, error: r.error || tr('Gửi video thất bại') };
+            if (!r.success) return { success: false, uncertain: !!r.uncertain, error: r.error || tr('Gửi video thất bại') };
             return { success: true, msgId: (r as any)?.messageId };
           } else {
             let thumbUrl = '';
@@ -2591,7 +2795,7 @@ export default function MessageInput() {
           // Telegram (personal, bot): a real voice message (OGG/Opus + duration). Previously Telegram recordings went through the Zalo path, so they always failed
           const telegramVoice = isTelegram(voiceChannel);
           // Facebook: same story; sent as an audio attachment (the upload turns .webm into audio/webm)
-          const facebookVoice = isFacebook(voiceChannel) || isWhatsApp(voiceChannel) || isInstagram(voiceChannel);
+          const facebookVoice = isFacebook(voiceChannel) || isWhatsApp(voiceChannel) || isInstagram(voiceChannel) || isFacebookPage(voiceChannel);
           addMessage(activeAccountId!, activeThreadId, {
             msg_id: voiceTempId, owner_zalo_id: activeAccountId!, thread_id: activeThreadId,
             thread_type: activeThreadType, sender_id: activeAccountId!, content: '🎤 Ghi âm',
@@ -2620,7 +2824,7 @@ export default function MessageInput() {
                     filePath: saveRes.filePath, fileType: 'voice',
                     ...(quotePayload ? { quote: quotePayload } : {}),
                   });
-                  if (!r?.success) return { success: false, error: r?.error || tr('Gửi ghi âm Facebook thất bại') };
+                  if (!r?.success) return { success: false, uncertain: !!r?.uncertain, error: r?.error || tr('Gửi ghi âm Facebook thất bại') };
                   return { success: true, msgId: (r as any)?.messageId };
                 }
                 const uploadRes = await ipc.zalo?.uploadVoiceFile?.({ auth, voicePath: saveRes.filePath, threadId: activeThreadId, type: activeThreadType });
@@ -2662,6 +2866,8 @@ export default function MessageInput() {
   // Clean up the recording on unmount or when the thread changes
   useEffect(() => {
     return () => {
+      // The conversation only got a new id (WhatsApp merge): the voice message being recorded goes on
+      if (isMovedThread(useAccountStore.getState().activeAccountId, activeThreadId, useChatStore.getState().activeThreadId)) return;
       recordingCancelledRef.current = true;
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
         try { mediaRecorderRef.current.stream.getTracks().forEach(t => t.stop()); } catch {}
@@ -2857,11 +3063,16 @@ export default function MessageInput() {
   const clearComposerText = () => {
     setText('');
     setFmtRanges([]);
+    latestFmtRangesRef.current = [];
     setActiveFmts(new Set());
     prevTextRef.current = '';
+    latestTextRef.current = '';
     if (textareaRef.current) textareaRef.current.innerHTML = '';
     if (draftSaveTimerRef.current) { clearTimeout(draftSaveTimerRef.current); draftSaveTimerRef.current = null; }
-    if (activeAccountId && activeThreadId) clearDraft(activeAccountId, draftThreadId || activeThreadId);
+    if (activeAccountId && activeThreadId) {
+      clearDraft(activeAccountId, draftThreadId || activeThreadId);
+      clearComposerDraft(composerDraftKey(activeAccountId, draftThreadId || activeThreadId));
+    }
   };
 
   /**
@@ -3043,6 +3254,7 @@ export default function MessageInput() {
     }
 
     // ── Debounced draft save (~1s) ────────────────────────────────────
+    latestTextRef.current = newText;
     if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
     draftSaveTimerRef.current = setTimeout(() => {
       // Editing a message: the text in the box is the edited content, not a draft
@@ -3396,10 +3608,10 @@ export default function MessageInput() {
   const toolAvailable = (id: string): boolean => {
     switch (id) {
       case 'sticker': return !!channelCap.supportsSticker && hasChatPermission && !isTelegramBot(activeContact?.channel) && hasStickerPicker;
-      case 'image': return !!channelCap.supportsImage && hasChatPermission;
-      case 'file': return !!channelCap.supportsFile && hasChatPermission;
-      case 'video': return !!channelCap.supportsVideo && hasChatPermission;
-      case 'voice': return !!channelCap.supportsAudio && hasChatPermission;
+      case 'image': return !!channelCap.supportsImage && hasChatPermission && !privateTo;
+      case 'file': return !!channelCap.supportsFile && hasChatPermission && !commentThread;
+      case 'video': return !!channelCap.supportsVideo && hasChatPermission && !commentThread;
+      case 'voice': return !!channelCap.supportsAudio && hasChatPermission && !commentThread;
       case 'format': return !!channelCap.supportsTextStyle && !commentMode;
       case 'contactCard': return !!channelCap.supportsBusinessCard && hasChatPermission;
       case 'bankCard': return !!channelCap.supportsBankCard && hasChatPermission;
@@ -3415,6 +3627,8 @@ export default function MessageInput() {
     }
   };
   const shownTools = visibleComposerTools(toolbarLayout, toolAvailable, isRecording);
+  const pageCounter = !isFacebookPage(activeContact?.channel) ? null
+    : commentThread && (!privateTo || editingMsg) ? commentCounter(text) : fbpTextCounter(text);
   const stickerOnBar = shownTools.bar.includes('sticker');
   const aiOnBar = shownTools.bar.includes('ai');
   const reminderOnBar = shownTools.bar.includes('reminder');
@@ -3805,6 +4019,10 @@ export default function MessageInput() {
         </div>
       )}
 
+      {commentThread && activeAccountId && !editingMsg && (
+        <FbpCommentComposerBar accountId={activeAccountId} threadId={activeThreadId!} privateTo={privateTo} />
+      )}
+
       {/* Reply preview */}
       {replyTo && (
         <div className="flex items-center gap-2 px-3 py-2 border-b border-border">
@@ -3844,7 +4062,7 @@ export default function MessageInput() {
       {editingMsg && (
         <div className="flex items-center gap-2 px-3 py-2 border-b border-border">
           <div className="flex-1 border-l-2 border-amber-500 pl-2 min-w-0">
-            <p className="text-xs text-amber-400 font-medium">{tr('Đang sửa tin nhắn')}</p>
+            <p className="text-xs text-amber-400 font-medium">{commentThread ? tr('Đang sửa bình luận') : tr('Đang sửa tin nhắn')}</p>
             <p className="pv-message text-xs text-muted-foreground truncate">{editingMsg.content || ''}</p>
           </div>
           <button onClick={() => { setEditingMsg(null); }} className="text-muted-foreground hover:text-foreground flex-shrink-0 text-lg leading-none">✕</button>
@@ -4393,7 +4611,10 @@ export default function MessageInput() {
               className="absolute inset-0 text-muted-foreground text-sm pointer-events-none select-none flex items-center px-0"
               style={{ top: 0 }}
             >
-              {composerTarget?.placeholder || (account ? tr('Nhập @tên để tag, Shift+Enter xuống dòng, Enter gửi...') : tr('Nhập tin nhắn...'))}
+              {composerTarget?.placeholder
+                || (privateTo ? tr('Nhắn riêng cho khách trong Messenger...')
+                  : commentThread ? tr('Trả lời công khai, Shift+Enter xuống dòng, Enter gửi...')
+                    : account ? tr('Nhập @tên để tag, Shift+Enter xuống dòng, Enter gửi...') : tr('Nhập tin nhắn...'))}
             </span>
           )}
           <div
@@ -4423,6 +4644,11 @@ export default function MessageInput() {
           {isInstagram(activeContact?.channel) && igTextCounter(text.length).show && (
             <span className={`pointer-events-none absolute bottom-0 right-0 rounded bg-card/90 px-1 text-11 tabular-nums ${igTextCounter(text.length).over ? 'text-red-400' : 'text-muted-foreground'}`}>
               {igTextCounter(text.length).remaining}
+            </span>
+          )}
+          {pageCounter?.show && (
+            <span className={`pointer-events-none absolute bottom-0 right-0 rounded bg-card/90 px-1 text-11 tabular-nums ${pageCounter.over ? 'text-red-400' : 'text-muted-foreground'}`}>
+              {pageCounter.remaining}
             </span>
           )}
         </div>
@@ -4462,10 +4688,11 @@ export default function MessageInput() {
         </div>
 
         {/* Send or Like */}
-        {(text.trim() || clipboardImages.length > 0) ? (
+        {/* Under a post a thumb would be a comment of its own: the send button waits for a text instead */}
+        {(text.trim() || clipboardImages.length > 0 || commentThread) ? (
           <button
             onClick={handleSend}
-            disabled={sending}
+            disabled={sending || !(text.trim() || clipboardImages.length > 0)}
             className={`flex-shrink-0 w-9 h-9 rounded-lg disabled:opacity-50 flex items-center justify-center text-white transition-colors ${isUrlOnly(text.trim()) && clipboardImages.length === 0 ? 'bg-green-600 hover:bg-green-700' : 'bg-blue-600 hover:bg-blue-700'} press-sm`}
             title={isUrlOnly(text.trim()) && clipboardImages.length === 0 ? tr('Gửi link (Enter)') : tr('Gửi (Enter)')}
           >
@@ -4511,6 +4738,8 @@ export default function MessageInput() {
           topicRootMessageId={activeTopicId || undefined}
           replyToMsgId={activeTopicId && replyTo?.msg_id ? String(replyTo.msg_id) : undefined}
           onSent={() => { if (activeTopicId && replyTo) finishReply(replyTo); }}
+          // A comment holds its picture and its text together
+          onPick={commentThread ? holdPictures : undefined}
         />
       )}
     </div>

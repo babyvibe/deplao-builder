@@ -48,7 +48,7 @@ async function saveFromBoss(localPath: string, destPath: string, fallbackName: s
     try {
         const cached = MediaCacheService.getInstance().getLocalCopyPath(url);
         if (cached) {
-            fs.copyFileSync(cached, destPath);
+            await fs.promises.copyFile(cached, destPath);
             return 'saved';
         }
     } catch { /* re-download from Boss */ }
@@ -58,7 +58,7 @@ async function saveFromBoss(localPath: string, destPath: string, fallbackName: s
             signal: AbortSignal.timeout(120000),
         });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        fs.writeFileSync(destPath, Buffer.from(await response.arrayBuffer()));
+        await fs.promises.writeFile(destPath, Buffer.from(await response.arrayBuffer()));
         return 'saved';
     } catch (e: any) {
         Logger.warn(`[fileIpc] saveAs from Boss failed: ${e.message}`);
@@ -115,7 +115,7 @@ function imageRepairDeps(threadIdHint: string | undefined, emitLocalPath: ImageR
             }
             return info;
         },
-        account: (zaloId) => db.getAccounts().find(item => item.zalo_id === zaloId),
+        account: (zaloId) => db.getActiveAccount(zaloId),
         download: (zaloId, url, cookies, userAgent) => FileStorageService.downloadImage(zaloId, url, undefined, cookies, userAgent),
         toJpgUrl: toZaloJpgUrl,
         resolveAbsolutePath: (relOrAbs) => FileStorageService.resolveAbsolutePath(relOrAbs),
@@ -289,7 +289,8 @@ export function registerFileIpc() {
             }
 
             if (localValid && resolvedLocalPath) {
-                fs.copyFileSync(resolvedLocalPath, destPath);
+                // Not on the main thread: a video of a few GB would freeze the window until it is written
+                await fs.promises.copyFile(resolvedLocalPath, destPath);
             } else {
                 // Employee machine: get Boss's saved copy first (the message's exact file), otherwise the original link
                 const fromBoss = params.localPath ? await saveFromBoss(params.localPath, destPath, params.defaultName) : 'unavailable';
@@ -531,7 +532,7 @@ export function registerFileIpc() {
                 } catch { return {}; }
             })();
             const legacyUrl = [attachment.hd, attachment.href, ...(Array.isArray(attachment.urls) ? attachment.urls : [])].find(isHttp) || '';
-            const account = db.getAccounts().find(item => item.zalo_id === zaloId);
+            const account = db.getActiveAccount(zaloId);
             const cookies = account?.cookies;
             const userAgent = account?.user_agent;
             const id = String(row.msg_id || msgId).replace(/[^\w-]/g, '_');
@@ -607,7 +608,7 @@ export function registerFileIpc() {
             if (wasExpired && !force) return { success: true, expired: true };
             const url = (params.urls || []).find(u => /^https?:\/\//i.test(String(u || '')));
             if (!url) return { success: true, expired: false, unknown: true };
-            const account = db.getAccounts().find(item => item.zalo_id === zaloId);
+            const account = db.getActiveAccount(zaloId);
             const result = await probeMediaUrl(url, account?.cookies, account?.user_agent);
             if (result === 'expired') {
                 if (!wasExpired) db.setMediaExpired(zaloId, msgId, true);
@@ -825,7 +826,7 @@ export function registerFileIpc() {
             }
             // Prefer the copy with the right name + extension in the media folder: a cache file's hash has no extension, so openPath cannot choose the right app
             // for it. (Boss files now need a token, so a Boss URL can no longer be opened in an external browser.)
-            const namedCopy = cache.getLocalCopyPath(bossUrl) || cache.ensureLocalCopy(bossUrl, localPath);
+            const namedCopy = cache.getLocalCopyPath(bossUrl) || await cache.ensureLocalCopy(bossUrl, localPath);
             if (namedCopy) localPath = namedCopy;
 
             return {

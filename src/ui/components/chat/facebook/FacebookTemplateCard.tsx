@@ -9,12 +9,16 @@
  *
  * Buttons: link → opens the browser; phone number → copies it; postback → sends the button label to the Page (as Messenger does in the
  * chat frame; LightSpeed has no postback command, so the Page does not receive the button's hidden payload → add "Mở trên Messenger" (Open on Messenger)).
+ * In the inbox of a Page (channel facebook_page) the shop is on the other side: only the customer can press a postback button.
  */
 import React, { useMemo, useState } from 'react';
 import ipc from '@/lib/ipc';
 import { useAppStore } from '@/store/app/appStore';
 import { sendFacebookText } from '@/lib/chat/facebook/sendFacebookText';
+import { isFacebookPage } from '@/lib/channels/channelHelper';
 import { BubbleTime } from '../messages/MessageTime';
+import { MessageButton, MessageButtonList } from '../messages/MessageButtons';
+import { cn } from '@/lib/cn';
 import { linkifyText } from '@/lib/chat/messages/messageParser';
 import { playOnlyThis, useFacebookSharedVideo } from '@/lib/media/facebookSharedVideo';
 import {
@@ -31,6 +35,7 @@ import {
   type FbTemplateKind,
 } from '../../../../shared/facebook/facebookTemplate';
 import { facebookPlayableVideoUrl } from '../../../../shared/facebook/facebookVideoStream';
+import { suiteChatUrl } from '../../../../shared/facebookPage/ids';
 import { tr } from '../../../../shared/i18n';
 import { rem } from '@/lib/app/uiScale';
 
@@ -243,33 +248,27 @@ function ButtonGlyph({ kind }: { kind: FbTemplateButton['kind'] }) {
 function buttonHint(button: FbTemplateButton, isSent: boolean): string {
   if (button.kind === 'url') return button.url || button.title;
   if (button.kind === 'phone') return tr('Sao chép số {{phone}}', { phone: button.phone });
-  return isSent ? tr('Nút trên tin của bạn') : tr('Gửi “{{title}}” cho Trang', { title: button.title });
+  return isSent ? tr('Chỉ người nhận bấm được nút này') : tr('Gửi “{{title}}” cho Trang', { title: button.title });
 }
 
-function ButtonList({ buttons, isSent, sending, onPress }: {
-  buttons: FbTemplateButton[]; isSent: boolean; sending: string | null; onPress: (b: FbTemplateButton) => void;
+function ButtonList({ buttons, isSent, sending, onPress, tone, className }: {
+  buttons: FbTemplateButton[]; isSent: boolean; sending: string | null; onPress: (b: FbTemplateButton) => void; tone: 'in' | 'out'; className?: string;
 }) {
   return (
-    <div className="flex flex-col divide-y divide-foreground/10 border-t border-foreground/10">
-      {buttons.map((button, index) => {
-        const inactive = button.kind === 'postback' && isSent;
-        return (
-          <button
-            key={`${index}_${button.title}`}
-            type="button"
-            title={buttonHint(button, isSent)}
-            disabled={inactive || sending === button.title}
-            onClick={(e) => { e.stopPropagation(); onPress(button); }}
-            className={`flex items-center justify-center gap-1.5 px-3 py-2 text-13 font-medium transition-colors ${
-              inactive ? 'text-muted-foreground cursor-default' : 'text-primary hover:bg-foreground/5 cursor-pointer'
-            } disabled:opacity-70`}
-          >
-            <ButtonGlyph kind={button.kind} />
-            <span className="truncate">{sending === button.title ? tr('Đang gửi…') : button.title}</span>
-          </button>
-        );
-      })}
-    </div>
+    <MessageButtonList className={className}>
+      {buttons.map((button, index) => (
+        <MessageButton
+          key={`${index}_${button.title}`}
+          tone={tone}
+          label={button.title}
+          icon={<ButtonGlyph kind={button.kind} />}
+          title={buttonHint(button, isSent)}
+          pressable={!(button.kind === 'postback' && isSent)}
+          busy={sending === button.title}
+          onPress={() => onPress(button)}
+        />
+      ))}
+    </MessageButtonList>
   );
 }
 
@@ -312,15 +311,15 @@ function SharedTexts({ template, kind }: { template: FbTemplate; kind: 'post' | 
   );
 }
 
-function ItemCard({ item, isSent, sending, onPress }: {
-  item: FbTemplateItem; isSent: boolean; sending: string | null; onPress: (b: FbTemplateButton) => void;
+function ItemCard({ item, isSent, sending, onPress, tone }: {
+  item: FbTemplateItem; isSent: boolean; sending: string | null; onPress: (b: FbTemplateButton) => void; tone: 'in' | 'out';
 }) {
   return (
-    <div className="w-[13.75rem] flex-shrink-0 snap-start flex flex-col overflow-hidden rounded-lg border border-foreground/10 bg-background/40">
+    <div className={`w-[13.75rem] flex-shrink-0 snap-start flex flex-col overflow-hidden rounded-xl border shadow-card ${tone === 'out' ? 'bg-bubble-out border-bubble-out-border' : 'bg-bubble-in border-bubble-in-border'}`}>
       {item.imageUrl && <CardMedia key={item.imageUrl} src={item.imageUrl} kind="card" link={item.url} />}
       <CardTexts template={{ title: item.title, subtitle: item.subtitle }} />
       <div className="flex-1" />
-      {item.buttons?.length ? <ButtonList buttons={item.buttons} isSent={isSent} sending={sending} onPress={onPress} /> : null}
+      {item.buttons?.length ? <ButtonList buttons={item.buttons} isSent={isSent} sending={sending} onPress={onPress} tone={tone} /> : null}
     </div>
   );
 }
@@ -338,6 +337,8 @@ export function typedTextOutsideCard(content: unknown, template: FbTemplate): st
 export default function FacebookTemplateCard({ msg, isSent }: { msg: any; isSent: boolean }) {
   const template = useMemo(() => fbTemplateFromAttachments(msg?.attachments), [msg?.attachments]);
   const [sending, setSending] = useState<string | null>(null);
+  const onPage = isFacebookPage(msg?.channel);
+  const inert = isSent || onPage;
 
   if (!template) {
     // Broken or incomplete card: still show the saved text instead of an empty bubble
@@ -357,7 +358,7 @@ export default function FacebookTemplateCard({ msg, isSent }: { msg: any; isSent
         data-fb-template="unavailable"
         className={`rounded-lg px-3 py-2 border ${isSent ? 'bg-bubble-out border-bubble-out-border' : 'bg-bubble-in border-bubble-in-border'}`}
       >
-        <FacebookEmptyMessage msg={msg} />
+        {onPage ? <span className="text-13 italic text-muted-foreground">{tr('Facebook không cho Page xem nội dung này')}</span> : <FacebookEmptyMessage msg={msg} />}
         <BubbleTime timestamp={msg?.timestamp} />
       </div>
     );
@@ -375,7 +376,7 @@ export default function FacebookTemplateCard({ msg, isSent }: { msg: any; isSent
         .catch(() => useAppStore.getState().showNotification(tr('Số điện thoại: {{phone}}', { phone }), 'info'));
       return;
     }
-    if (isSent) return;
+    if (inert) return;
     const sent = sendFacebookText({
       accountId: String(msg.owner_zalo_id || ''),
       threadId: String(msg.thread_id || ''),
@@ -410,8 +411,8 @@ export default function FacebookTemplateCard({ msg, isSent }: { msg: any; isSent
         className="block h-full w-full object-contain"
       />
     </span>
-  ) : kind === 'video' && template.url && template.imageUrl ? (
-    // Shared reel / video without its file: read from the video page on the first click, then played here
+  ) : kind === 'video' && template.url && template.imageUrl && !onPage ? (
+    // Shared reel / video without its file: read from the video page on the first click, then played here (a Page opens it on Facebook)
     <SharedVideoMedia key={template.url} accountId={String(msg?.owner_zalo_id || '')} template={template} kind={kind} />
   ) : template.imageUrl ? (
     <CardMedia
@@ -425,8 +426,13 @@ export default function FacebookTemplateCard({ msg, isSent }: { msg: any; isSent
     />
   ) : null;
 
+  const side = isSent ? 'out' as const : 'in' as const;
+  const words = !!(template.title || template.subtitle || template.body || template.header || template.footer || template.source);
+  // The send time closes the message: below the words and the buttons, at the bottom right (after the carousel when there is one)
+  const carouselShown = !!template.items?.length;
+  const time = <BubbleTime timestamp={msg?.timestamp} className={cn('self-end px-3 pb-2', words && !template.buttons?.length && '-mt-1')} />;
   const mainCard = hasMainCard ? (
-    <div data-fb-template-kind={kind} className={`flex flex-col overflow-hidden rounded-lg ${CARD_WIDTH[kind]} max-w-full border text-left text-foreground ${tone}`}>
+    <div data-fb-template-kind={kind} className={`flex flex-col overflow-hidden rounded-xl ${CARD_WIDTH[kind]} max-w-full border shadow-card text-left text-foreground ${tone}`}>
       {kind === 'post' && template.header && (
         // Page that wrote the post, above the picture like on Facebook
         <button
@@ -451,15 +457,15 @@ export default function FacebookTemplateCard({ msg, isSent }: { msg: any; isSent
       ) : (
         <SharedTexts template={template} kind={kind} />
       )}
-      {template.buttons?.length ? <ButtonList buttons={template.buttons} isSent={isSent} sending={sending} onPress={press} /> : null}
-      <BubbleTime timestamp={msg?.timestamp} className="px-3 pb-2" />
+      {template.buttons?.length ? <ButtonList buttons={template.buttons} isSent={inert} sending={sending} onPress={press} tone={side} className={words ? undefined : 'pt-2'} /> : null}
+      {!carouselShown && time}
     </div>
   ) : null;
 
   const carousel = template.items?.length ? (
     <div className="flex gap-2 overflow-x-auto snap-x snap-mandatory pb-1 max-w-[min(100%,42.5rem)]">
       {template.items.map((item, index) => (
-        <ItemCard key={`${index}_${item.title || ''}`} item={item} isSent={isSent} sending={sending} onPress={press} />
+        <ItemCard key={`${index}_${item.title || ''}`} item={item} isSent={inert} sending={sending} onPress={press} tone={side} />
       ))}
     </div>
   ) : null;
@@ -473,8 +479,8 @@ export default function FacebookTemplateCard({ msg, isSent }: { msg: any; isSent
       )}
       {/* A card that only holds buttons (product shares…) goes under its cards */}
       {mainContent ? <>{mainCard}{carousel}</> : <>{carousel}{mainCard}</>}
-      {!hasMainCard && <BubbleTime timestamp={msg?.timestamp} className="px-1" />}
-      {fbTemplateHasPostback(template) && !isSent && (
+      {(carouselShown || !hasMainCard) && <BubbleTime timestamp={msg?.timestamp} className="self-end px-1" />}
+      {fbTemplateHasPostback(template) && !inert && (
         <button
           type="button"
           onClick={() => openUrl(messengerThreadUrl(msg?.thread_id))}
@@ -488,19 +494,22 @@ export default function FacebookTemplateCard({ msg, isSent }: { msg: any; isSent
   );
 }
 
-/** Old saved Facebook message with an empty payload (earlier build could not read template / attachment messages): show the fallback text + open on Messenger. */
+/**
+ * Message without any content: an old Messenger one (an earlier build could not read template / attachment messages), or one Facebook sends a Page
+ * without telling what is in it. Says so, with the way to the chat on Facebook.
+ */
 export function FacebookEmptyMessage({ msg }: { msg: any }) {
+  const { text, url, title, label } = isFacebookPage(msg?.channel) ? {
+    text: tr('Facebook không gửi nội dung tin này.'), url: suiteChatUrl(msg.owner_zalo_id, msg.thread_id),
+    title: tr('Xem hội thoại này trên Meta Business Suite'), label: tr('Mở trên Business Suite'),
+  } : {
+    text: tr('Tin nhắn chưa hiển thị được. '), url: messengerThreadUrl(msg?.thread_id),
+    title: tr('Đồng bộ lại tin nhắn để tải nội dung, hoặc xem trên Messenger'), label: tr('Mở trên Messenger'),
+  };
   return (
     <span className="text-13 italic text-muted-foreground">
-      {tr('Tin nhắn chưa hiển thị được. ')}
-      <button
-        type="button"
-        className="not-italic text-primary hover:underline"
-        title={tr('Đồng bộ lại tin nhắn để tải nội dung, hoặc xem trên Messenger')}
-        onClick={(e) => { e.stopPropagation(); openUrl(messengerThreadUrl(msg?.thread_id)); }}
-      >
-        {tr('Mở trên Messenger')}
-      </button>
+      {text}{' '}
+      <button type="button" className="not-italic text-primary hover:underline" title={title} onClick={(e) => { e.stopPropagation(); openUrl(url); }}>{label}</button>
     </span>
   );
 }

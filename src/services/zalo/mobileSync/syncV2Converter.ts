@@ -15,6 +15,7 @@ import {
     PlainMessage,
     toZaloMessage,
 } from './mobileMessageConverter';
+import { ZprotoError } from './zprotoModule';
 import { tr } from '../../../shared/i18n';
 
 /** zca-js SyncDeviceStatus (the phone's state during a sync v2 request) */
@@ -23,10 +24,24 @@ export const V2_DEVICE = { Active: 1, Idle: 2, WaitingConfirm: 3, Confirmed: 4, 
 /** Name the phone shows for a sync v2 request (zca-js default: the browser of the Zalo Web session it imitates) */
 export const V2_DEVICE_NAME = 'Chrome - Windows';
 
-/** zca-js errors of syncMessages (English) → what the user should do. */
-export function v2Failure(err: any): { message: string; cancelled?: boolean } {
+/** What the window says while the older way does the job of the new one. */
+export const v2SwitchedNote = () => tr('Cách mới đang không chạy được nên Deplao đã tự chuyển sang Cách cũ.');
+
+/**
+ * The new way cannot read what Zalo or the phone sends now: the encryption module could not be used or failed on the data, or what
+ * it gave back is not the expected format. Trying again changes nothing; the older way depends on none of it.
+ */
+function cannotRead(err: any, text: string): boolean {
+    return err instanceof ZprotoError
+        || /^ZSTD_/.test(String(err?.code ?? ''))
+        || /libzproto|zstd|malformed sync data|did not send the keys/i.test(text);
+}
+
+/** zca-js errors of syncMessages (English) → what the user should do. `useBackup`: go on with the older way instead of failing. */
+export function v2Failure(err: any): { message: string; cancelled?: boolean; useBackup?: boolean } {
     const code = Number(err?.code);
     const text = String(err?.message || err || '');
+    if (cannotRead(err, text)) return { message: v2SwitchedNote(), useBackup: true };
     if (code === V2_DEVICE.UserReject || /rejected on the phone/i.test(text)) return { message: tr('Bạn đã từ chối đồng bộ trên điện thoại'), cancelled: true };
     if (code === V2_DEVICE.UserCancel || /cancelled on the phone/i.test(text)) return { message: tr('Đã huỷ đồng bộ trên điện thoại'), cancelled: true };
     if (code === V2_DEVICE.Busy || /busy syncing/i.test(text)) return { message: tr('Điện thoại đang đồng bộ với thiết bị khác, thử lại sau ít phút.') };
@@ -37,9 +52,6 @@ export function v2Failure(err: any): { message: string; cancelled?: boolean } {
         return { message: tr('Điện thoại không phản hồi. Mở Zalo trên điện thoại (có mạng) rồi thử lại.') };
     }
     if (/stopped sending/i.test(text)) return { message: tr('Điện thoại ngừng gửi dữ liệu giữa chừng. Giữ Zalo mở trên điện thoại rồi thử lại.') };
-    if (/libzproto|zstd|not compatible|sync worker/i.test(text)) {
-        return { message: tr('Cách đồng bộ mới chưa chạy được với bản Zalo Web hiện tại. Hãy chọn Cách cũ rồi thử lại.') };
-    }
     if (/Listener is not connected|not started/i.test(text)) return { message: tr('Tài khoản chưa kết nối xong, thử lại sau ít giây.') };
     if (/refused the sync request/i.test(text)) {
         const detail = text.replace(/^.*refused the sync request:\s*/i, '');

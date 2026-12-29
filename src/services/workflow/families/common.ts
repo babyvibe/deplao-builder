@@ -1,5 +1,5 @@
 /**
- * Shared pieces of the WhatsApp / Instagram node families: message trigger matching, trigger flattening ($trigger.*) and
+ * Shared pieces of the WhatsApp / Instagram / Facebook Page node families: message trigger matching, trigger flattening ($trigger.*) and
  * the target (account, chat, message) a node resolves from its config or from the trigger that started the run.
  */
 import { isExcludedId, isThreadAllowed, isWithinActiveHours } from '../triggerFilters';

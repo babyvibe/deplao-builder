@@ -49,6 +49,7 @@ module.exports = {
         // app frame
         sidebar: token('sidebar'),
         'sidebar-hover': token('sidebar-hover'),
+        'sidebar-selected': token('sidebar-selected'),
         'sidebar-active': token('sidebar-active'),
         'sidebar-foreground': token('sidebar-foreground'),
         'sidebar-active-foreground': token('sidebar-active-foreground'),

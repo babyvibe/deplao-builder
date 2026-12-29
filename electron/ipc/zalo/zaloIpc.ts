@@ -622,6 +622,13 @@ export function registerZaloIpc() {
         s.setMute(p.threadId, p.threadType ?? 0, p.duration, p.action)
     );
 
+    wrap('zalo:updateArchivedChatList', (s, p) =>
+        s.updateArchivedChatList(
+            p.isArchived ? 1 : 0,
+            JSON.stringify([{ id: String(p.threadId || ''), thread: p.threadType ?? 0 }]),
+        )
+    );
+
     // ─── Labels ───────────────────────────────────────────────────────────
     // getLabels uses plain HTTP and does not need an active WS connection
     // → does not use wrap() so it is not blocked by the !zaloId guard

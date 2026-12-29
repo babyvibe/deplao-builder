@@ -17,6 +17,7 @@ import {
   openWaDb, personId, phoneDigitsOf, phoneOfPerson, recordLidMapping, isSelfId,
 } from './waIdentity';
 import { safeEmit, safeEmitWa, waDeps, waLog, waWarn, type WaDb } from '../ingest/waIngestDeps';
+import { forgetPhoneSender, moveThreadMessages, scheduleSenderMove } from './waSenderMove';
 
 export const WA_CHANNEL = 'whatsapp';
 
@@ -167,8 +168,12 @@ function writePersonRows(db: WaDb, accountId: string, id: string): boolean {
 /** A person's name / phone changed: refresh their conversation row (if any) and their group member rows. */
 export function refreshPersonRows(accountId: string, id: string): void {
   const db = openWaDb();
-  if (!db || !id) return;
-  if (writePersonRows(db, accountId, id)) safeEmit('db:unreadChanged', { zaloId: accountId, source: 'whatsapp_contact' });
+  if (!db || !id || !writePersonRows(db, accountId, id)) return;
+  const displayName = personName(accountId, id);
+  const phone = phoneOfPerson(accountId, id);
+  safeEmit('db:contactProfileUpdated', {
+    ownerZaloId: accountId, contacts: [{ contactId: id, ...(displayName ? { displayName } : {}), ...(phone ? { phone } : {}) }],
+  });
 }
 
 /** refreshPersonRows for many people in one write batch, with one list reload at the end. Returns how many conversations changed. */
@@ -211,28 +216,34 @@ function conversationRefTables(db: WaDb): Array<{ table: string; column: string 
   return out;
 }
 
+/** Messages of a conversation moved at once when it is merged (what the chat shows first); the rest follows in the background. */
+const MERGE_NOW_MESSAGES = 50;
+
 /**
  * Moves the phone-JID conversation of a person into their LID conversation: messages (duplicates dropped), the contacts
  * row (unread added, newest preview kept), people / members / every table keyed by the conversation. true = something moved.
+ * The person's messages in groups, and the older ones of a long conversation, follow in the background (waSenderMove).
  */
 export function mergePhoneConversation(accountId: string, lid: string, phone: string): boolean {
   const db = openWaDb();
   const oldId = waPhoneJid(phone);
   if (!db || !oldId || !lid || oldId === lid) return false;
-  mergePersonRow(db, accountId, oldId, lid);
+  const person = mergePersonRow(db, accountId, oldId, lid);
   const oldRow = db.queryOne<any>(`SELECT * FROM contacts WHERE owner_zalo_id = ? AND contact_id = ?`, [accountId, oldId]);
   const hasMessages = !!db.queryOne(
-    `SELECT 1 AS x FROM messages WHERE owner_zalo_id = ? AND thread_id = ? AND channel = 'whatsapp' LIMIT 1`, [accountId, oldId]);
+    `SELECT 1 AS x FROM messages WHERE owner_zalo_id = ? AND thread_id = ? LIMIT 1`, [accountId, oldId]);
+  if (person || hasMessages) scheduleSenderMove(accountId);
+  // Most mappings name somebody who was never stored under the phone id
+  if (!person && !oldRow && !hasMessages
+    && !db.queryOne(`SELECT 1 AS x FROM page_group_member WHERE owner_zalo_id = ? AND member_id = ? LIMIT 1`, [accountId, oldId])) return false;
   const end = db.beginWriteBatch();
   try {
     db.run(`UPDATE page_group_member SET member_id = ? WHERE owner_zalo_id = ? AND member_id = ?
               AND NOT EXISTS (SELECT 1 FROM page_group_member p2 WHERE p2.owner_zalo_id = page_group_member.owner_zalo_id
                 AND p2.group_id = page_group_member.group_id AND p2.member_id = ?)`, [lid, accountId, oldId, lid]);
     db.run(`DELETE FROM page_group_member WHERE owner_zalo_id = ? AND member_id = ?`, [accountId, oldId]);
-    db.run(`UPDATE messages SET sender_id = ? WHERE owner_zalo_id = ? AND sender_id = ? AND channel = 'whatsapp'`, [lid, accountId, oldId]);
     if (!oldRow && !hasMessages) return false;
-    db.run(`UPDATE OR IGNORE messages SET thread_id = ? WHERE owner_zalo_id = ? AND thread_id = ? AND channel = 'whatsapp'`, [lid, accountId, oldId]);
-    db.run(`DELETE FROM messages WHERE owner_zalo_id = ? AND thread_id = ? AND channel = 'whatsapp'`, [accountId, oldId]);
+    moveThreadMessages(db, accountId, oldId, lid, MERGE_NOW_MESSAGES);
     const newRow = db.queryOne<any>(`SELECT * FROM contacts WHERE owner_zalo_id = ? AND contact_id = ?`, [accountId, lid]);
     if (oldRow && newRow) {
       const oldNewer = Number(oldRow.last_message_time || 0) > Number(newRow.last_message_time || 0);
@@ -263,20 +274,24 @@ export function mergePhoneConversation(accountId: string, lid: string, phone: st
     end();
   }
   waLog(`${accountId}: merged phone conversation into LID conversation`);
-  safeEmit('db:conversationDeleted', { ownerZaloId: accountId, contactId: oldId, threadId: oldId });
+  // `mergedInto`: the screens move the conversation to its new id instead of closing it
+  safeEmit('db:conversationDeleted', { ownerZaloId: accountId, contactId: oldId, threadId: oldId, mergedInto: lid });
   safeEmit('db:unreadChanged', { zaloId: accountId, source: 'whatsapp_lid_merge' });
   safeEmitWa('conversationMerged', accountId, { accountId, from: oldId, to: lid });
   return true;
 }
 
-function mergePersonRow(db: WaDb, accountId: string, oldId: string, lid: string): void {
+/** Adds what is known about the phone id to the LID row. false = the phone id was never seen. */
+function mergePersonRow(db: WaDb, accountId: string, oldId: string, lid: string): boolean {
   const old = db.queryOne<PersonRow>(`SELECT * FROM wa_people WHERE owner_zalo_id = ? AND person_id = ?`, [accountId, oldId]);
-  if (!old) return;
+  if (!old) return false;
   upsertPerson(accountId, lid, {
     phone: old.phone, pushName: old.push_name, fullName: old.full_name, firstName: old.first_name, businessName: old.business_name,
     ...(old.about ? { about: old.about } : {}), ...(old.picture_id ? { pictureId: old.picture_id } : {}), ...(old.avatar ? { avatar: old.avatar } : {}),
   });
   db.run(`DELETE FROM wa_people WHERE owner_zalo_id = ? AND person_id = ?`, [accountId, oldId]);
+  forgetPhoneSender(accountId, oldId);
+  return true;
 }
 
 // ─── Events ───────────────────────────────────────────────────────────────
@@ -364,7 +379,9 @@ function setAvatar(accountId: string, id: string, url: string, pictureId: string
     `UPDATE contacts SET avatar_url = ? WHERE owner_zalo_id = ? AND contact_id = ? AND COALESCE(avatar_url, '') <> ?`,
     [url, accountId, id, url]);
   db.run(`UPDATE page_group_member SET avatar = ? WHERE owner_zalo_id = ? AND member_id = ?`, [url, accountId, id]);
-  if (changed > 0) safeEmit('db:unreadChanged', { zaloId: accountId, source: 'whatsapp_avatar' });
+  // The row alone: an import fetches hundreds of pictures one after another. That event brings no picture for one that was removed
+  if (changed > 0 && url) safeEmit('db:contactProfileUpdated', { ownerZaloId: accountId, contacts: [{ contactId: id, avatarUrl: url }] });
+  else if (changed > 0) safeEmit('db:unreadChanged', { zaloId: accountId, source: 'whatsapp_avatar' });
   if (isWaGroupJid(id) || isWaNewsletterJid(id)) {
     safeEmit('event:groupInfoUpdate', { zaloId: accountId, groupId: id, avatar: url, channel: WA_CHANNEL });
   }

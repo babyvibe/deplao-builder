@@ -10,7 +10,7 @@ export function registerErpCalendarIpc(): void {
   ipcMain.handle('erp:calendar:listEvents', withErpAuth('calendar.view', async (input: any, ctx) => {
     erpValidate.int(input?.from, 'from');
     erpValidate.int(input?.to,   'to');
-    return { events: svc().listEventsForEmployee(ctx.employeeId, {
+    return { events: await svc().listEventsForEmployee(ctx.employeeId, {
       from: Number(input.from),
       to:   Number(input.to),
       limit: input?.limit,
@@ -53,7 +53,7 @@ export function registerErpCalendarIpc(): void {
     }
     erpValidate.int(input?.start_at, 'start_at');
     erpValidate.int(input?.end_at,   'end_at');
-    return { conflicts: svc().checkConflict(
+    return { conflicts: await svc().checkConflict(
       employeeIds.length ? employeeIds : [ctx.employeeId], Number(input.start_at), Number(input.end_at), input.excludeEventId,
     ) };
   }));

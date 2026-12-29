@@ -6,7 +6,7 @@
  * is unpacked from app.asar.
  */
 import { parentPort, workerData } from 'worker_threads';
-import { IDLE_CLOSE_MS, ReadConn, createReadOps, foldSqlText } from './readOps';
+import { IDLE_SWEEP_MS, ReadConn, createReadOps, foldSqlText } from './readOps';
 
 const port = parentPort;
 if (port) {
@@ -26,7 +26,7 @@ if (port) {
         };
     };
     const ops = createReadOps(open);
-    const sweep = setInterval(() => ops.sweep(), IDLE_CLOSE_MS);
+    const sweep = setInterval(() => ops.sweep(), IDLE_SWEEP_MS);
     (sweep as any).unref?.();
     port.on('message', (msg: any) => {
         if (!msg || typeof msg.id !== 'number') return;
@@ -48,4 +48,6 @@ if (port) {
         }
     });
     port.on('close', () => ops.closeAll());
+    // The code is loaded: a worker that dies later died of a statement (DbReadClient)
+    port.postMessage({ ready: true });
 }

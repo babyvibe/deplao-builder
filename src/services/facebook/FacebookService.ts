@@ -61,22 +61,26 @@ import * as threadActions from './actions/FacebookThreadActions';
 import { FacebookMediaRepair, type MediaRepairResult } from './FacebookMediaRepair';
 import { FacebookSharedVideoResolver, type SharedVideoResult } from './media/facebookSharedVideo';
 import { secureGet, secureSet } from '../secure/SecureSettingsService';
+import { fbCookieKey } from './facebookCookie';
 import path from 'path';
 import Logger from '../../utils/Logger';
 import { tr } from '../../shared/i18n';
 import { disappearingNoticeText, fbSettingTimeMs } from '../../shared/facebook/facebookDisappearing';
 
-// ─── Cookie key helper ─────────────────────────────────────────────────
-
-function fbCookieKey(accountId: string): string {
-  return `fb_cookie_${accountId}`;
-}
-
-
 /** GraphQL page when the conversation has no Messenger message yet in the machine to use as the mark for FetchMessagesTask (~1 Messenger web page). */
 const HISTORY_GRAPHQL_PAGE = 20;
 /** If the newest message on the machine is older than the conversation's latest activity by more than this, the machine is missing messages at the start of the conversation. */
 const HISTORY_TOP_GAP_MS = 60_000;
+/**
+ * Has a conversation messages, and ordinary ones ("mid.$…")? No condition on the channel (an account has one): the index of
+ * the conversation alone answers it, without reading every message.
+ */
+const STORED_KIND_SQL = `SELECT EXISTS(SELECT 1 FROM messages WHERE owner_zalo_id = ? AND thread_id = ?) AS any_msg,
+  EXISTS(SELECT 1 FROM messages WHERE owner_zalo_id = ? AND thread_id = ? AND msg_id GLOB 'mid.$*') AS regular`;
+/** The answer is kept this long (an ordinary message sent or received drops it at once). */
+const STORED_KIND_FRESH_MS = 10 * 60_000;
+/** Rows changed at a time by a repair in the background. */
+const REPAIR_ROWS = 200;
 const HISTORY_RISK_TEXT = tr('Facebook có dấu hiệu hạn chế / yêu cầu xác minh — đã tạm dừng tải lịch sử 30 phút để bảo vệ tài khoản');
 /** Where a history page comes from: the LightSpeed FetchMessagesTask (bridge) or GraphQL (when there is no message to use as the mark yet). */
 type FbHistorySource = 'lightspeed' | 'graphql' | 'secure_history';
@@ -187,6 +191,10 @@ export class FacebookService {
   private coverageSaved: FbCoverageMark | null = null;
   /** Track thread IDs known to be NON-E2EE (sent through the bridge sendMessage / MQTT successfully) */
   private _nonE2EEThreads: Set<string> = new Set();
+  /** What the stored messages say about a conversation (isE2EEThread), kept for a while. Created on first use. */
+  private storedKinds?: Map<string, { encrypted: boolean; at: number }>;
+  /** The latest setViewingChat call: an answer that comes after another chat was opened is dropped. */
+  private viewingTurn?: symbol;
   /** The way the last 1:1 send went through, and when (preferredSendWay). Created on first use. */
   private _lastSendWay?: Map<string, { way: 'e2ee' | 'normal'; at: number }>;
   /** Debounce avatar refresh - only once per user / session */
@@ -403,7 +411,7 @@ export class FacebookService {
     if (status === 'connected' && !wasConnected) {
       whenStartupSettled(() => {
         if (this.status === 'connected') {
-          this.sweepConversationProfiles();
+          void this.sweepConversationProfiles();
           this.scheduleGroupSweep(5_000);
           void this.refreshAccountAvatar().catch(() => null);
         }
@@ -487,7 +495,7 @@ export class FacebookService {
 
       // Load known E2EE threads from DB (persists across restarts)
       try {
-        const e2eeIds = DatabaseService.getInstance().getE2EEThreadIds(this.accountId);
+        const e2eeIds = await DatabaseService.getInstance().getE2EEThreadIdsAsync(this.accountId);
         if (e2eeIds.length > 0) {
           e2eeIds.forEach(id => this.e2eeThreads.add(id));
           Logger.log(`[FacebookService:${this.accountId}] Loaded ${e2eeIds.length} E2EE threads from DB`);
@@ -929,6 +937,7 @@ export class FacebookService {
           ...(msg.replyToText ? { reply_text: msg.replyToText } : {}),
           ...(msg.replyToSenderId ? { reply_sender_id: msg.replyToSenderId } : {}),
         }) || 'new';
+        if (isLightSpeedMessageId(msg.messageID)) this.storedKinds?.delete(threadId);
         if (msg.ttl && msg.ttl > 0) db.setMessageTtl(this.getFacebookId(), msg.messageID, msg.ttl);
 
         // Note: fb_threads preview is updated inside saveFBMessage
@@ -964,7 +973,7 @@ export class FacebookService {
         if (this.storedThreadKind(threadId) === 'group' && !this.groupInfoFetched.has(threadId)) {
           const owner = this.getFacebookId();
           const row = DatabaseService.getInstance().queryOne?.(
-            `SELECT c.avatar_url, (SELECT COUNT(*) FROM page_group_member m WHERE m.owner_zalo_id = c.owner_zalo_id AND m.group_id = c.contact_id) AS members
+            `SELECT c.avatar_url, EXISTS(SELECT 1 FROM page_group_member m WHERE m.owner_zalo_id = c.owner_zalo_id AND m.group_id = c.contact_id) AS members
              FROM contacts c WHERE c.owner_zalo_id = ? AND c.contact_id = ? AND c.channel = 'facebook'`,
             [owner, threadId],
           ) as { avatar_url?: string; members?: number } | undefined;
@@ -1954,6 +1963,7 @@ export class FacebookService {
     let fresh = 0;
     let received = 0;
     let freshIncoming = 0;
+    this.storedKinds?.delete(threadId);
     for (const msg of Array.isArray(messages) ? messages : []) {
       if (!msg?.id) continue;
       if (range && !messageInRange(msg.timestampMs, range)) continue;
@@ -2076,7 +2086,7 @@ export class FacebookService {
     if (threads.length || savedMessages) {
       Logger.log(`[FacebookService:${this.accountId}] Persisted bridge history: ${threads.length} threads, ${savedMessages} messages`);
       // Conversations found by the sync: look up their names / pictures, and let the list reload (it already loaded at "connected")
-      this.sweepConversationProfiles();
+      void this.sweepConversationProfiles();
       EventBroadcaster.emit('fb:onThreadsSynced', { fbAccountId: this.getFacebookId(), threads: threads.length, messages: savedMessages });
     }
     return { threads: threads.length, messages: savedMessages };
@@ -2988,8 +2998,8 @@ export class FacebookService {
   }
 
   /** Queue the 1-1 conversations that still miss a name / picture (after a sync, on connect). */
-  public sweepConversationProfiles(): number {
-    this.repairThreadTypes();
+  public sweepConversationProfiles(): Promise<number> {
+    void this.repairThreadTypes();
     return this.profiles.sweep();
   }
 
@@ -3021,19 +3031,23 @@ export class FacebookService {
 
   /**
    * Rows saved by older versions (once per run): messages of group threads had thread_type 0 and new groups were 'user'
-   * conversations; conversations from the GraphQL thread list had their time in seconds.
+   * conversations; conversations from the GraphQL thread list had their time in seconds. The messages are looked for in the
+   * read worker (every message of the groups is read) and changed by id.
    */
-  private repairThreadTypes(): void {
+  private async repairThreadTypes(): Promise<void> {
     if (this.threadTypesRepaired) return;
     this.threadTypesRepaired = true;
     try {
       const db = DatabaseService.getInstance();
       const owner = this.getFacebookId();
-      db.run?.(
-        `UPDATE messages SET thread_type = 1
-         WHERE channel = 'facebook' AND owner_zalo_id = ? AND COALESCE(thread_type, 0) = 0
-           AND thread_id IN (SELECT id FROM fb_threads WHERE account_id = ? AND type = 'group')`,
-        [owner, this.accountId]);
+      const inGroups = `owner_zalo_id = ? AND COALESCE(thread_type, 0) = 0
+           AND thread_id IN (SELECT id FROM fb_threads WHERE account_id = ? AND type = 'group')`;
+      const wrong = await db.queryAsync<{ id: number }>(`SELECT id FROM messages WHERE ${inGroups}`, [owner, this.accountId], 'heavy');
+      for (let i = 0; i < wrong.length; i += REPAIR_ROWS) {
+        const ids = wrong.slice(i, i + REPAIR_ROWS).map(row => Number(row.id));
+        db.run?.(`UPDATE messages SET thread_type = 1 WHERE id IN (${ids.join(',')}) AND ${inGroups}`, [owner, this.accountId]);
+        await new Promise(resolve => setTimeout(resolve, 15));
+      }
       db.run?.(
         `UPDATE contacts SET contact_type = 'group'
          WHERE channel = 'facebook' AND owner_zalo_id = ? AND COALESCE(contact_type, 'user') <> 'group'
@@ -3446,7 +3460,7 @@ export class FacebookService {
     if (!bridge?.isAlive()) return;
     const db = DatabaseService.getInstance();
     if (bridge.supportsCapability('hybridThreads')) {
-      const links = db.getFBHybridThreads(this.accountId);
+      const links = await db.getFBHybridThreadsAsync(this.accountId);
       if (links.length) await bridge.setHybridThreads(links).catch(err => Logger.warn(`[FacebookService:${this.accountId}] thread keys: ${err?.message || err}`));
     }
     if (bridge.supportsCapability('disappearing')) {
@@ -3572,6 +3586,7 @@ export class FacebookService {
   /** The 1:1 went through the normal way: remembered as a normal chat for this session, the encrypted flag of the DB cleared. */
   public rememberNormalThread(threadId: string): void {
     this.noteSendWay(threadId, 'normal');
+    this.storedKinds?.delete(threadId);
     const wasE2EE = this.e2eeThreads.delete(threadId);
     if (!this._nonE2EEThreads.has(threadId)) {
       this._nonE2EEThreads.add(threadId);
@@ -3760,7 +3775,8 @@ export class FacebookService {
         [threadId, this.accountId],
       ) as { timestamp?: number } | undefined;
       const watermarkTs = Number(newest?.timestamp) || Date.now();
-      const encrypted = route.kind === 'user' && this.isE2EEThread(threadId);
+      const encrypted = route.kind === 'user' && await this.isE2EEThreadAsync(threadId);
+      if (!this.e2eeBridge?.isAlive()) return { success: false, error: tr('Facebook bridge chưa sẵn sàng.') };
       await this.e2eeBridge.markRead({
         threadId,
         watermarkTs,
@@ -4368,7 +4384,7 @@ export class FacebookService {
       return { success: false, error: tr('Bản bridge Messenger hiện tại chưa hỗ trợ thao tác này. Hãy cập nhật ứng dụng.') };
     }
     // An encrypted group lives on the encrypted socket: its name, members and timer come from there
-    if (this.storedThreadKind(id) === 'group' && this.isE2EEThread(id) && bridge.supportsCapability('e2eeGroups')) {
+    if (this.storedThreadKind(id) === 'group' && bridge.supportsCapability('e2eeGroups') && await this.isE2EEThreadAsync(id)) {
       return this.refreshE2EEGroupInfo(bridge, id);
     }
     let info: Awaited<ReturnType<FacebookE2EEBridge['fetchThreadInfo']>>;
@@ -4491,13 +4507,14 @@ export class FacebookService {
     const owner = this.getFacebookId();
     let rows: Array<{ contact_id: string; avatar_url?: string; members?: number }> = [];
     try {
-      rows = db.query<{ contact_id: string; avatar_url?: string; members?: number }>(
+      rows = await db.queryAsync<{ contact_id: string; avatar_url?: string; members?: number }>(
         `SELECT c.contact_id, c.avatar_url,
-                (SELECT COUNT(*) FROM page_group_member m WHERE m.owner_zalo_id = c.owner_zalo_id AND m.group_id = c.contact_id) AS members
+                EXISTS(SELECT 1 FROM page_group_member m WHERE m.owner_zalo_id = c.owner_zalo_id AND m.group_id = c.contact_id) AS members
          FROM contacts c
          WHERE c.owner_zalo_id = ? AND c.channel = 'facebook' AND c.contact_type = 'group'
          ORDER BY c.last_message_time DESC LIMIT 200`,
         [owner],
+        'heavy',
       ) || [];
     } catch (err: any) {
       Logger.warn(`[FacebookService:${this.accountId}] group sweep query: ${err.message}`);
@@ -4729,8 +4746,12 @@ export class FacebookService {
    */
   public async setViewingChat(threadId: string | null): Promise<void> {
     const id = String(threadId || '');
-    const encrypted = !!id && /^\d+$/.test(id) && this.storedThreadKind(id) !== 'group' && this.isE2EEThread(id)
-      && !this.isKnownNonE2EEThread(id);
+    const turn = Symbol('viewing');
+    this.viewingTurn = turn;
+    const encrypted = !!id && /^\d+$/.test(id) && this.storedThreadKind(id) !== 'group' && !this.isKnownNonE2EEThread(id)
+      && await this.isE2EEThreadAsync(id);
+    // Another chat was opened while the stored messages were looked at
+    if (turn !== this.viewingTurn) return;
     this.viewingEncryptedChat = encrypted ? id : '';
     this.viewingOrdinaryChat = !encrypted && !!id && /^\d+$/.test(id) ? id : '';
     if (encrypted) await this.noteE2EEActivity();
@@ -5145,28 +5166,53 @@ export class FacebookService {
   /** End-to-end encrypted conversation (Facebook does not let a new device read old messages). */
   public isE2EEThread(threadId: string): boolean {
     const id = String(threadId || '').replace(/@.*$/, '');
-    if (this.e2eeThreads.has(id)) return true;
     try {
-      const db = DatabaseService.getInstance();
-      const row = db.queryOne?.(
-        `SELECT is_e2ee FROM fb_threads WHERE id = ? AND account_id = ?`, [id, this.accountId],
-      ) as { is_e2ee?: number } | undefined;
-      if (Number(row?.is_e2ee) === 1) return true;
-      // A 1:1 end-to-end encrypted chat usually has no fb_threads row (markFBThreadE2EE only UPDATEs) → the flag is lost after a restart
-      // again. It is recognised from the messages on the machine: E2EE messages carry the bridge's numeric id, while ordinary Messenger messages always have a "mid.$…" id. If there are messages but
-      // none of them has "mid.$" = all E2EE, with no ordinary history to load: before, it fell through to GraphQL, Facebook returned an error →
-      // the chat frame showed "Lỗi - Thử lại" (Error - Retry) on every open. A conversation that also has ordinary messages (already switched to E2EE) still loads the older part.
+      const known = this.knownEncryption(id);
+      if (known !== undefined) return known;
       const owner = String(this.getFacebookId() || '');
-      const kinds = db.queryOne?.(
-        `SELECT EXISTS(SELECT 1 FROM messages WHERE owner_zalo_id = ? AND thread_id = ? AND channel = 'facebook') AS any_msg,
-                EXISTS(SELECT 1 FROM messages WHERE owner_zalo_id = ? AND thread_id = ? AND channel = 'facebook'
-                         AND msg_id GLOB 'mid.$*') AS regular`,
-        [owner, id, owner, id],
-      ) as { any_msg?: number; regular?: number } | undefined;
-      return Number(kinds?.any_msg) === 1 && Number(kinds?.regular) === 0;
+      return this.noteStoredKind(id, DatabaseService.getInstance().queryOne?.(STORED_KIND_SQL, [owner, id, owner, id]));
     } catch {
       return false;
     }
+  }
+
+  /** isE2EEThread with the stored messages looked at in the read worker (a long conversation takes a while on a busy disk). */
+  public async isE2EEThreadAsync(threadId: string): Promise<boolean> {
+    const id = String(threadId || '').replace(/@.*$/, '');
+    try {
+      const known = this.knownEncryption(id);
+      if (known !== undefined) return known;
+      const owner = String(this.getFacebookId() || '');
+      return this.noteStoredKind(id, await DatabaseService.getInstance().queryOneAsync(STORED_KIND_SQL, [owner, id, owner, id]));
+    } catch {
+      return false;
+    }
+  }
+
+  /** What is known about a conversation's encryption without reading its messages; undefined = the messages decide. */
+  private knownEncryption(id: string): boolean | undefined {
+    if (this.e2eeThreads.has(id)) return true;
+    const row = DatabaseService.getInstance().queryOne?.(
+      `SELECT is_e2ee FROM fb_threads WHERE id = ? AND account_id = ?`, [id, this.accountId],
+    ) as { is_e2ee?: number } | undefined;
+    if (Number(row?.is_e2ee) === 1) return true;
+    const stored = this.storedKinds?.get(id);
+    return stored && Date.now() - stored.at < STORED_KIND_FRESH_MS ? stored.encrypted : undefined;
+  }
+
+  /**
+   * A 1:1 end-to-end encrypted chat usually has no fb_threads row (markFBThreadE2EE only UPDATEs), so the flag is lost after a
+   * restart. It is recognised from the messages on the machine: E2EE messages carry the bridge's numeric id, while ordinary
+   * Messenger messages always have a "mid.$…" id. Messages but none with "mid.$" = all E2EE, with no ordinary history to load:
+   * before, it fell through to GraphQL, Facebook returned an error and the chat showed "Lỗi - Thử lại" (Error - Retry) on every
+   * open. A conversation that also has ordinary messages (already switched to E2EE) still loads the older part.
+   */
+  private noteStoredKind(id: string, kinds: unknown): boolean {
+    const found = kinds as { any_msg?: number; regular?: number } | null | undefined;
+    if (Number(found?.any_msg) !== 1) return false;
+    const encrypted = Number(found?.regular) === 0;
+    (this.storedKinds ??= new Map()).set(id, { encrypted, at: Date.now() });
+    return encrypted;
   }
 
   /** One page of the conversation list (for syncing over a time range beyond the 50 newest conversations). */
@@ -5201,19 +5247,20 @@ export class FacebookService {
    * `latestKnownMs`: the newest activity of the conversation - if the newest message on the machine is clearly older, the machine is missing messages at the start;
    * going back from that mark would skip them → also returns null.
    */
-  private resolveHistoryAnchor(
+  private async resolveHistoryAnchor(
     threadId: string,
     anchor: { timestampMs: number; messageId: string },
     latestKnownMs?: number,
-  ): { timestampMs: number; messageId: string } | null {
+  ): Promise<{ timestampMs: number; messageId: string } | null> {
     if (isLightSpeedMessageId(anchor.messageId) && anchor.timestampMs > 0) {
       return { timestampMs: anchor.timestampMs, messageId: anchor.messageId };
     }
     let row: { msg_id?: string; timestamp?: number } | undefined;
     try {
-      row = DatabaseService.getInstance().queryOne?.(
+      // No condition on the channel (an account has one): the index of the conversation alone answers it
+      row = await DatabaseService.getInstance().queryOneAsync(
         `SELECT msg_id, timestamp FROM messages
-         WHERE owner_zalo_id = ? AND channel = 'facebook' AND thread_id = ? AND msg_id LIKE 'mid.$%' AND timestamp <= ?
+         WHERE owner_zalo_id = ? AND thread_id = ? AND msg_id LIKE 'mid.$%' AND timestamp <= ?
          ORDER BY timestamp DESC LIMIT 1`,
         [String(this.getFacebookId()), threadId, anchor.timestampMs > 0 ? anchor.timestampMs : Number.MAX_SAFE_INTEGER],
       ) as { msg_id?: string; timestamp?: number } | undefined;
@@ -5334,7 +5381,7 @@ export class FacebookService {
     }
     const id = String(threadId || '').replace(/@.*$/, '');
     if (!/^\d+$/.test(id)) return { success: false, code: 'FETCH', error: tr('Mã hội thoại không hợp lệ') };
-    if (this.isE2EEThread(id)) {
+    if (await this.isE2EEThreadAsync(id)) {
       // An encrypted group that continues an ordinary one (Messenger moved it to encryption): older pages come from the
       // ordinary thread once the encrypted history ends (mautrix-meta history cutover), saved in this conversation
       const openId = this.storedThreadKind(id) === 'group' ? DatabaseService.getInstance().getFBOpenThreadId(this.accountId, id) : '';
@@ -5357,7 +5404,7 @@ export class FacebookService {
       topFailed = top;
       Logger.warn(`[FacebookService:${this.accountId}] newest history page via GraphQL failed thread=${id}: ${top.error}`);
     }
-    const ref = this.resolveHistoryAnchor(opts.storeAs || id, anchor, opts.latestKnownMs);
+    const ref = await this.resolveHistoryAnchor(opts.storeAs || id, anchor, opts.latestKnownMs);
     // No anchor either: GraphQL was the only way and just failed
     if (!ref && topFailed) return topFailed;
     if (ref) {
@@ -5649,7 +5696,7 @@ export class FacebookService {
   public async changeThreadName(threadId: string, name: string): Promise<boolean> {
     const id = String(threadId || '').replace(/@.*$/, '');
     // Messenger's encrypted socket has no rename for encrypted groups
-    if (this.storedThreadKind(id) === 'group' && this.isE2EEThread(id)) return false;
+    if (this.storedThreadKind(id) === 'group' && await this.isE2EEThreadAsync(id)) return false;
     // LightSpeed like Messenger web (Facebook refuses more and more GraphQL mutations); GraphQL without a bridge
     const bridge = this.e2eeBridge;
     if (/^\d+$/.test(id) && bridge?.isAlive() && bridge.supportsCapability('renameGroup')) {

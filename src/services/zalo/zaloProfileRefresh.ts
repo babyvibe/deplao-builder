@@ -52,22 +52,25 @@ function staleSql(name: string, id: string, avatar: string): string {
         OR (instr(${avatar}, 'time=') > 0 AND CAST(substr(${avatar}, instr(${avatar}, 'time=') + 5) AS INTEGER) < ?))`;
 }
 
-export function pickStaleZaloProfiles(db: DatabaseService, zaloId: string, nowSec: number): { contacts: StaleContact[]; members: StaleMember[] } {
+/** Reads every contact and every group member of the account: in the read worker. */
+export async function pickStaleZaloProfiles(
+    db: DatabaseService, zaloId: string, nowSec: number,
+): Promise<{ contacts: StaleContact[]; members: StaleMember[] }> {
     const cutoff = nowSec + EXPIRY_MARGIN_S;
-    const contacts = db.query<StaleContact>(
+    const contacts = await db.queryAsync<StaleContact>(
         `SELECT contact_id AS id, display_name AS name, avatar_url AS avatar FROM contacts
          WHERE owner_zalo_id = ? AND (channel = 'zalo' OR channel IS NULL) AND contact_type <> 'group'
            AND contact_id GLOB '[0-9]*' AND ${staleSql('display_name', 'contact_id', 'avatar_url')}
          ORDER BY last_message_time DESC LIMIT ?`,
-        [zaloId, cutoff, MAX_PEOPLE_PER_RUN]);
+        [zaloId, cutoff, MAX_PEOPLE_PER_RUN], 'heavy');
     // Members of the most recently active groups first
-    const members = db.query<StaleMember>(
+    const members = await db.queryAsync<StaleMember>(
         `SELECT m.group_id AS groupId, m.member_id AS id, m.display_name AS name, m.avatar AS avatar
          FROM page_group_member m
          LEFT JOIN contacts g ON g.owner_zalo_id = m.owner_zalo_id AND g.contact_id = m.group_id
          WHERE m.owner_zalo_id = ? AND m.member_id GLOB '[0-9]*' AND ${staleSql('m.display_name', 'm.member_id', 'm.avatar')}
          ORDER BY COALESCE(g.last_message_time, 0) DESC LIMIT ?`,
-        [zaloId, cutoff, MAX_PEOPLE_PER_RUN * 4]);
+        [zaloId, cutoff, MAX_PEOPLE_PER_RUN * 4], 'heavy');
     return { contacts, members };
 }
 
@@ -81,7 +84,7 @@ export async function refreshZaloProfilesNow(
 ): Promise<{ people: number; contacts: number; members: number }> {
     const nowSec = Math.floor((opts.nowMs ?? Date.now()) / 1000);
     const gap = opts.gapMs ?? GAP_MS;
-    const { contacts, members } = EventBroadcaster.withBossDb(db => pickStaleZaloProfiles(db, zaloId, nowSec));
+    const { contacts, members } = await EventBroadcaster.withBossDb(db => pickStaleZaloProfiles(db, zaloId, nowSec));
 
     const contactById = new Map(contacts.map(c => [String(c.id), c]));
     const membersById = new Map<string, StaleMember[]>();

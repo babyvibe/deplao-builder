@@ -16,7 +16,7 @@ import { getMessageCacheKey, useChatStore, type MessageItem } from '@/store/chat
 import { useAgentMarkStore, type AgentMarkEvent } from '@/store/chat/agentMarkStore';
 import { stripMessengerFormatting } from '../../../shared/facebook/messengerFormatting';
 import { FB_TEMPLATE_MSG_TYPE, fbTemplateText } from '../../../shared/facebook/facebookTemplate';
-import { replyStateForIncoming } from '../../../shared/chat/replyState';
+import { countsForReplyState, replyStateForIncoming } from '../../../shared/chat/replyState';
 import { formatLastOutgoing } from '../../../shared/chat/lastOutgoing';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { useAppStore } from '@/store/app/appStore';
@@ -388,8 +388,9 @@ export function useChatEvents(): void {
           && useAccountStore.getState().activeAccountId === fbAccountId
           && isChatPaneVisible();
         let unreadAdded = false;
+        const waits = fbReplyState !== 1 && countsForReplyState(normalized.msg_type);
         if (currentActive !== threadId) {
-          store.incrementUnread(fbAccountId, threadId);
+          store.incrementUnread(fbAccountId, threadId, { waits });
           unreadAdded = true;
         } else if (onScreen && windowFocused && !isRestoredThread(fbAccountId, threadId)) {
           // The open conversation in the window in use: read at its newest message (the DB counted the message: clear it), unread when
@@ -397,7 +398,7 @@ export function useChatEvents(): void {
           if (isLatestOnScreen(fbAccountId, threadId)) {
             DataAccessor.markAsRead({ zaloId: fbAccountId, contactId: threadId }).catch(() => {});
           } else {
-            store.incrementUnread(fbAccountId, threadId);
+            store.incrementUnread(fbAccountId, threadId, { waits });
             unreadAdded = true;
           }
         }

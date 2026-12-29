@@ -3,12 +3,21 @@
  * square), a click opens it in the image viewer (zoom, arrow keys between them), ✕ takes one out and "Xóa tất cả" all of them.
  */
 import React, { useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { MaximizeIcon } from '@/components/common/icons';
-import MediaViewer, { type MediaViewerImage } from '../media/MediaViewer';
+import type { MediaViewerImage } from '../media/MediaViewer';
+import MediaViewerOnTop from '../media/MediaViewerOnTop';
 import { tr } from '../../../../shared/i18n';
 
-export type ClipboardImage = { id: string; dataUrl: string; blob: Blob };
+export type ClipboardImage = {
+  id: string;
+  /** What is shown: the picture itself, or a link to it. */
+  dataUrl: string;
+  /** Pasted or dropped: no file yet. */
+  blob?: Blob;
+  /** It is a file on this computer already, or in the library of the shop. */
+  path?: string;
+  libraryUuid?: string;
+};
 
 export default function ClipboardImageStrip({ images, accountId, onRemove, onClear }: {
   images: ClipboardImage[];
@@ -55,14 +64,13 @@ export default function ClipboardImageStrip({ images, accountId, onRemove, onCle
           title={tr('Xóa tất cả')}
         >{tr('Xóa tất cả')}</button>
       </div>
-      {viewerIndex !== null && viewerImages.length > 0 && createPortal(
-        <MediaViewer
+      {viewerIndex !== null && viewerImages.length > 0 && (
+        <MediaViewerOnTop
           images={viewerImages}
           initialIndex={Math.min(viewerIndex, viewerImages.length - 1)}
           zaloId={accountId || undefined}
           onClose={() => setViewerIndex(null)}
-        />,
-        document.body,
+        />
       )}
     </>
   );

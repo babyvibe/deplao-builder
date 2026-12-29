@@ -16,7 +16,8 @@
  *
  * Default method since zca-js 2.4: 'v2' = zca-js `syncMessages`, the sync Zalo Web uses now (WS cmd 590): the phone sends each
  * conversation's messages of the range in batches, without building a backup of its whole database (that step fails on some
- * phones: "Chuẩn bị dữ liệu thất bại"). The backup flow above stays as method 'backup' (Zalo can change the web module v2 needs).
+ * phones: "Chuẩn bị dữ liệu thất bại"). The backup flow above stays as method 'backup'. Zalo can change what v2 depends on at any
+ * time (zprotoModule): a v2 sync that cannot work goes on as 'backup' by itself, with a note in the window (switchToBackup).
  */
 import * as fs from 'fs';
 import * as path from 'path';
@@ -51,7 +52,8 @@ import {
     rowToPlainMessage,
     toZaloMessage,
 } from './mobileMessageConverter';
-import { convertSyncedConversation, V2_DEVICE, V2_DEVICE_NAME, v2Failure } from './syncV2Converter';
+import { convertSyncedConversation, V2_DEVICE, V2_DEVICE_NAME, v2Failure, v2SwitchedNote } from './syncV2Converter';
+import { forgetZproto, prepareZproto } from './zprotoLoader';
 import { zaloMobileSyncFinished } from '../zaloOfflineGaps';
 import { tr, appLocale } from '../../../shared/i18n';
 
@@ -156,21 +158,23 @@ class MobileSyncService {
         }
         const conn = ConnectionManager.getConnection(zaloId);
         if (!conn?.api || !conn.connected) return { success: false, error: tr('Tài khoản không online') };
-        const method: MobileSyncMethod = request.method === 'backup' ? 'backup' : 'v2';
-        if (method === 'v2') {
-            if (typeof conn.api.syncMessages !== 'function') {
-                return { success: false, error: tr('Bản kết nối Zalo hiện tại chưa có cách đồng bộ mới, hãy chọn Cách cũ.') };
-            }
-            return this.startV2(zaloId, conn.api, fromTs, toTs);
-        }
-        if (this.attachedApis.get(zaloId) !== conn.api) this.attachToApi(zaloId, conn.api);
-        const api = installMobileSyncApis(conn.api);
+        if (request.method === 'backup') return this.startBackup(zaloId, conn.api, fromTs, toTs);
+        if (typeof conn.api.syncMessages !== 'function') return this.startBackup(zaloId, conn.api, fromTs, toTs, { note: v2SwitchedNote() });
+        return this.startV2(zaloId, conn.api, fromTs, toTs);
+    }
+
+    /** The older way (pull_mobile_msg). `switched`: it takes over from the new one; `askedBefore` = the user already pressed "Đồng ý". */
+    private async startBackup(
+        zaloId: string, zcaApi: any, fromTs: number | null, toTs: number | null, switched?: { note: string; askedBefore?: boolean },
+    ): Promise<{ success: boolean; status?: MobileSyncStatus; error?: string }> {
+        if (this.attachedApis.get(zaloId) !== zcaApi) this.attachToApi(zaloId, zcaApi);
+        const api = installMobileSyncApis(zcaApi);
 
         const { publicKey, privateKey } = generateSyncKeyPair();
         const now = Date.now();
         const session: SyncSession = {
             zaloId,
-            method,
+            method: 'backup',
             publicKey,
             privateKey,
             pcName: DEFAULT_SYNC_PC_NAME,
@@ -180,10 +184,11 @@ class MobileSyncService {
             lastEmitAt: 0,
             status: {
                 zaloId,
-                method,
+                method: 'backup',
                 stage: 'requesting',
                 progress: 0,
                 message: tr('Đang gửi yêu cầu tới điện thoại...'),
+                note: switched?.note,
                 pcName: DEFAULT_SYNC_PC_NAME,
                 range: { fromTs, toTs },
                 startedAt: now,
@@ -204,7 +209,9 @@ class MobileSyncService {
         if (session.cancelled) return { success: false, status: session.status, error: tr('Đã huỷ') };
 
         Logger.log(`[MobileSync] ${zaloId}: đã gửi pull_mobile_msg (from_seq_id=${fromTs ?? 0}, khoảng ${fmtTs(fromTs)} → ${fmtTs(toTs)}), chờ xác nhận trên điện thoại`);
-        this.setStage(session, 'waiting_confirm', tr('Mở Zalo trên điện thoại và bấm "Đồng ý" để đồng bộ tin nhắn sang máy tính'));
+        this.setStage(session, 'waiting_confirm', switched?.askedBefore
+            ? tr('Điện thoại sẽ hỏi lại một lần: mở Zalo và bấm "Đồng ý" lần nữa để tiếp tục đồng bộ')
+            : tr('Mở Zalo trên điện thoại và bấm "Đồng ý" để đồng bộ tin nhắn sang máy tính'));
         this.armTimeout(session, CONFIRM_TIMEOUT_MS, tr('Hết thời gian chờ xác nhận trên điện thoại'));
         return { success: true, status: session.status };
     }
@@ -263,6 +270,9 @@ class MobileSyncService {
         const toTs = session.status.range?.toTs ?? 0;
         let result: SyncMessagesResponse;
         try {
+            // First what the sync cannot do without: when it is not usable, the older way starts before the phone is asked for anything
+            await prepareZproto(api);
+            if (session.cancelled) return;
             this.setStage(session, 'waiting_confirm', tr('Mở Zalo trên điện thoại và bấm "Đồng ý" để đồng bộ tin nhắn sang máy tính'));
             result = await api.syncMessages({
                 from: fromTs || 0,
@@ -275,7 +285,8 @@ class MobileSyncService {
             stats.durationMs = Date.now() - startedAt;
             const known = v2Failure(err);
             Logger.warn(`[MobileSync] ${session.zaloId}: syncMessages lỗi (mã ${err?.code ?? '-'}): ${err?.message || err}`);
-            if (known.cancelled) this.finish(session, 'cancelled', known.message, stats);
+            if (known.useBackup) await this.switchToBackup(session, known.message);
+            else if (known.cancelled) this.finish(session, 'cancelled', known.message, stats);
             else this.fail(session, known.message, stats);
             return;
         }
@@ -303,6 +314,24 @@ class MobileSyncService {
             }
         } finally {
             session.importing = false;
+        }
+    }
+
+    /** The new way cannot work with what Zalo sends now: the same range through the older way, instead of an error that asks the user to. */
+    private async switchToBackup(session: SyncSession, note: string): Promise<void> {
+        const zaloId = session.zaloId;
+        const askedBefore = session.status.stage !== 'requesting' && session.status.stage !== 'waiting_confirm';
+        forgetZproto();
+        const conn = ConnectionManager.getConnection(zaloId);
+        if (!conn?.api || !conn.connected) {
+            this.fail(session, tr('Tài khoản không online'));
+            return;
+        }
+        Logger.warn(`[MobileSync] ${zaloId}: cách mới không chạy được, chuyển sang cách cũ`);
+        try {
+            await this.startBackup(zaloId, conn.api, session.status.range?.fromTs ?? null, session.status.range?.toTs ?? null, { note, askedBefore });
+        } catch (err: any) {
+            this.fail(this.sessions.get(zaloId) ?? session, tr('Không gửi được yêu cầu đồng bộ: {{v1}}', { v1: err?.message || err }));
         }
     }
 
@@ -551,8 +580,8 @@ class MobileSyncService {
         stats.conversations = threads.length;
 
         this.setStage(session, 'resolving_ids', tr('Đang ghép hội thoại với tài khoản trên máy tính...'));
-        const userMap = EventBroadcaster.withBossDb(db => db.getPlainIdMappings(zaloId, 'user'));
-        const groupMap = EventBroadcaster.withBossDb(db => db.getPlainIdMappings(zaloId, 'group'));
+        const userMap = await EventBroadcaster.withBossDb(db => db.getPlainIdMappingsAsync(zaloId, 'user'));
+        const groupMap = await EventBroadcaster.withBossDb(db => db.getPlainIdMappingsAsync(zaloId, 'group'));
         await this.resolveNoiseIds(api, session, 'user', threads.filter(t => !t.ref.isGroup).map(t => t.ref.plainId), userMap, ownPlainId);
         await this.resolveNoiseIds(api, session, 'group', threads.filter(t => t.ref.isGroup).map(t => t.ref.plainId), groupMap, ownPlainId);
 

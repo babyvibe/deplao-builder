@@ -77,7 +77,8 @@ export default class ErpTaskService {
 
   // ─── Tasks ─────────────────────────────────────────────────────────────────
 
-  listTasks(filter: {
+  /** Read in the read worker: a board reads every task of the project, with its counters. */
+  async listTasks(filter: {
     projectId?: string;
     assigneeId?: string;
     priority?: ErpTaskPriority;
@@ -88,7 +89,7 @@ export default class ErpTaskService {
     parentTaskId?: string | null;
     limit?: number;
     offset?: number;
-  } = {}): ErpTask[] {
+  } = {}): Promise<ErpTask[]> {
     let sql = `
       SELECT t.*,
         (SELECT GROUP_CONCAT(employee_id) FROM erp_task_assignees WHERE task_id = t.id) as assignees_raw,
@@ -135,7 +136,7 @@ export default class ErpTaskService {
       }
     }
 
-    const rows = this.db().query<any>(sql, params);
+    const rows = await this.db().queryAsync<any>(sql, params);
     return rows.map(row => this._inflateTaskRow(row));
   }
 
@@ -504,7 +505,7 @@ export default class ErpTaskService {
 
   // ─── My Inbox ──────────────────────────────────────────────────────────────
 
-  getMyInbox(employeeId: string, filter: TaskInboxFilter, viewAll = false): ErpTask[] {
+  async getMyInbox(employeeId: string, filter: TaskInboxFilter, viewAll = false): Promise<ErpTask[]> {
     const now = Date.now();
     const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
     const todayEnd   = new Date(); todayEnd.setHours(23, 59, 59, 999);
@@ -531,18 +532,18 @@ export default class ErpTaskService {
 
     // Boss/admin: see all tasks, no filter by employee
     if (viewAll) {
-      return this.db().query<any>(`
+      return (await this.db().queryAsync<any>(`
         SELECT t.*,
           (SELECT GROUP_CONCAT(employee_id) FROM erp_task_assignees WHERE task_id = t.id) as assignees_raw,
           (SELECT GROUP_CONCAT(employee_id) FROM erp_task_watchers WHERE task_id = t.id) as watchers_raw
         FROM erp_tasks t
         WHERE t.archived = 0 ${condition}
         ORDER BY t.due_date ASC, t.priority DESC
-      `, params).map(row => this._inflateTaskRow(row));
+      `, params)).map(row => this._inflateTaskRow(row));
     }
 
     // Employee: only see tasks they are involved in (assignee / watcher / reporter)
-    return this.db().query<any>(`
+    return (await this.db().queryAsync<any>(`
       SELECT t.*,
         (SELECT GROUP_CONCAT(employee_id) FROM erp_task_assignees WHERE task_id = t.id) as assignees_raw,
         (SELECT GROUP_CONCAT(employee_id) FROM erp_task_watchers WHERE task_id = t.id) as watchers_raw
@@ -554,7 +555,7 @@ export default class ErpTaskService {
           OR t.reporter_id = ?
         )
       ORDER BY t.due_date ASC, t.priority DESC
-    `, [...params, employeeId, employeeId, employeeId]).map(row => this._inflateTaskRow(row));
+    `, [...params, employeeId, employeeId, employeeId])).map(row => this._inflateTaskRow(row));
   }
 
   // ─── Private helpers ───────────────────────────────────────────────────────

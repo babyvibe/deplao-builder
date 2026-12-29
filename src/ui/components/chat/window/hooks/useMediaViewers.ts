@@ -5,12 +5,56 @@
 import React, { useEffect, useState } from 'react';
 import type { MediaViewerImage } from '../../media/MediaViewer';
 import type { MediaGalleryViewerHandle } from '../../media/MediaGalleryViewer';
-import { isFacebook } from '@/lib/channels/channelHelper';
+import { isFacebook, isFacebookPage } from '@/lib/channels/channelHelper';
+import { fbpFiles, fbpPhotos } from '@/lib/facebookPage/fbpFiles';
 import { isMediaType, isVideoType } from '@/lib/chat/messages/messageTypeUtils';
 import { getLocalMediaPath } from '@/lib/media/mediaResolver';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import { setInlineAutoplaySuspended } from '@/lib/media/inlineAutoplay';
 import { toZaloJpgUrl } from '../../../../../utils/zalo/zaloImageUrl';
+
+/** What the photo viewer shows of a message; null = no photo. */
+export function imageEntryOf(msg: any): MediaViewerImage | MediaViewerImage[] | null {
+  const mt = msg?.msg_type || '';
+  const mc = msg?.content || '';
+  if (!isMediaType(mt, mc, msg?.attachments) || isVideoType(mt)) return null;
+  // Its content is the caption, and one message can hold several photos
+  if (isFacebookPage(msg?.channel)) return fbpPhotos(msg);
+
+  let localUrl = '';
+  let remoteUrl = '';
+  let localPath = '';
+  try {
+    const lp: Record<string, string> = typeof msg.local_paths === 'string'
+      ? JSON.parse(msg.local_paths || '{}')
+      : (msg.local_paths || {});
+    const lf = lp.main || lp.hd || lp.thumb || (Object.values(lp)[0] as string) || '';
+    // JPEG XL files (downloaded before switching to the JPG copy) cannot be displayed → skip them
+    if (lf && !/\.jxl$/i.test(lf)) {
+      localPath = lf;
+      localUrl = toLocalMediaUrl(lf);
+    }
+  } catch {}
+  try {
+    const p = JSON.parse(msg.content || '{}');
+    const params = typeof p.params === 'string' ? JSON.parse(p.params || '{}') : (p.params || {});
+    remoteUrl = toZaloJpgUrl(params.hd || params.rawUrl || p.href || p.thumb || '');
+  } catch {}
+  if (!remoteUrl && !localUrl) return null;
+  const defaultName = localPath
+    ? localPath.replace(/.*[/\\]/, '')
+    : `image_${msg?.msg_id || Date.now()}.jpg`;
+  return {
+    src: remoteUrl || localUrl,
+    displaySrc: localUrl || remoteUrl,
+    fallbackSrc: remoteUrl || undefined,  // Zalo CDN as the fallback
+    localPath,
+    defaultName,
+    msgId: msg?.msg_id ? String(msg.msg_id) : undefined,
+    threadId: msg?.thread_id ? String(msg.thread_id) : undefined,
+    timestamp: Number(msg?.timestamp) || undefined,
+  };
+}
 
 export function useMediaViewers(msgsRef: React.MutableRefObject<any[]>, activeThreadId: string | null) {
   // Video player modal
@@ -29,46 +73,6 @@ export function useMediaViewers(msgsRef: React.MutableRefObject<any[]>, activeTh
     setInlineAutoplaySuspended(!!videoPlayerState);
     return () => setInlineAutoplaySuspended(false);
   }, [videoPlayerState]);
-
-  const buildImageEntry = React.useCallback((msg: any): MediaViewerImage | null => {
-    const mt = msg?.msg_type || '';
-    const mc = msg?.content || '';
-    if (!isMediaType(mt, mc, msg?.attachments) || isVideoType(mt)) return null;
-
-    let localUrl = '';
-    let remoteUrl = '';
-    let localPath = '';
-    try {
-      const lp: Record<string, string> = typeof msg.local_paths === 'string'
-        ? JSON.parse(msg.local_paths || '{}')
-        : (msg.local_paths || {});
-      const lf = lp.main || lp.hd || lp.thumb || (Object.values(lp)[0] as string) || '';
-      // JPEG XL files (downloaded before switching to the JPG copy) cannot be displayed → skip them
-      if (lf && !/\.jxl$/i.test(lf)) {
-        localPath = lf;
-        localUrl = toLocalMediaUrl(lf);
-      }
-    } catch {}
-    try {
-      const p = JSON.parse(msg.content || '{}');
-      const params = typeof p.params === 'string' ? JSON.parse(p.params || '{}') : (p.params || {});
-      remoteUrl = toZaloJpgUrl(params.hd || params.rawUrl || p.href || p.thumb || '');
-    } catch {}
-    if (!remoteUrl && !localUrl) return null;
-    const defaultName = localPath
-      ? localPath.replace(/.*[/\\]/, '')
-      : `image_${msg?.msg_id || Date.now()}.jpg`;
-    return {
-      src: remoteUrl || localUrl,
-      displaySrc: localUrl || remoteUrl,
-      fallbackSrc: remoteUrl || undefined,  // Zalo CDN as the fallback
-      localPath,
-      defaultName,
-      msgId: msg?.msg_id ? String(msg.msg_id) : undefined,
-      threadId: msg?.thread_id ? String(msg.thread_id) : undefined,
-      timestamp: Number(msg?.timestamp) || undefined,
-    };
-  }, []);
 
   /**
    * Photo viewer gallery, paged like messages (Telegram / Zalo style): opens at once with the photos already in the
@@ -121,6 +125,15 @@ export function useMediaViewers(msgsRef: React.MutableRefObject<any[]>, activeTh
       duration = params.duration ? Math.round(params.duration / 1000) : 0;
     } catch {}
 
+    const pageVideo = isFacebookPage(msg.channel) ? fbpFiles(msg).find((f) => f.moving) : undefined;
+    if (pageVideo) {
+      remoteUrl = pageVideo.url;
+      thumbUrl = pageVideo.previewUrl;
+      width = pageVideo.width;
+      height = pageVideo.height;
+      duration = pageVideo.durationSec;
+    }
+
     // Facebook keeps the CDN link in attachments (it can expire; the player then shows its own error)
     if (!localPath && !remoteUrl && isFacebook(msg.channel)) {
       try {
@@ -149,7 +162,7 @@ export function useMediaViewers(msgsRef: React.MutableRefObject<any[]>, activeTh
     });
   }, [activeThreadId]);
 
-  return { videoPlayerState, setVideoPlayerState, buildImageEntry, mediaGalleryRef, openViewer, openImageList, openVideoPlayer };
+  return { videoPlayerState, setVideoPlayerState, buildImageEntry: imageEntryOf, mediaGalleryRef, openViewer, openImageList, openVideoPlayer };
 }
 
 export type MediaViewers = ReturnType<typeof useMediaViewers>;

@@ -24,6 +24,9 @@ interface ZaloTarget {
 /** Result of sending one Zalo message: `error` = the text for the user when it could not be sent. */
 export interface ErpZaloDelivery { ok: boolean; error?: string }
 
+/** Notifications deleted per step. */
+const DELETE_ROWS = 300;
+
 export default class ErpNotificationService {
   private static instance: ErpNotificationService;
   private dueSoonTimer: ReturnType<typeof setInterval> | null = null;
@@ -63,13 +66,13 @@ export default class ErpNotificationService {
     return row;
   }
 
-  listInbox(recipientId: string, unreadOnly = false, opts: { limit?: number; offset?: number } = {}): ErpNotification[] {
+  listInbox(recipientId: string, unreadOnly = false, opts: { limit?: number; offset?: number } = {}): Promise<ErpNotification[]> {
     const limit = Math.min(Math.max(opts.limit ?? 100, 1), 500);
     const offset = Math.max(opts.offset ?? 0, 0);
     const sql = unreadOnly
       ? `SELECT * FROM erp_notifications WHERE recipient_id = ? AND read = 0 ORDER BY created_at DESC LIMIT ? OFFSET ?`
       : `SELECT * FROM erp_notifications WHERE recipient_id = ? ORDER BY created_at DESC LIMIT ? OFFSET ?`;
-    return this.db().query<ErpNotification>(sql, [recipientId, limit, offset]);
+    return this.db().queryAsync<ErpNotification>(sql, [recipientId, limit, offset]);
   }
 
   /**
@@ -87,7 +90,7 @@ export default class ErpNotificationService {
   }
 
   markAllRead(recipientId: string): void {
-    this.db().run(`UPDATE erp_notifications SET read = 1 WHERE recipient_id = ?`, [recipientId]);
+    this.db().run(`UPDATE erp_notifications SET read = 1 WHERE recipient_id = ? AND read = 0`, [recipientId]);
   }
 
   /** Delete a notification: `recipientId` works like markRead, only that person's notifications. */
@@ -101,8 +104,14 @@ export default class ErpNotificationService {
     this.db().run(`DELETE FROM erp_notifications WHERE id IN (${placeholders}) AND recipient_id = ?`, [...ids, recipientId]);
   }
 
-  deleteAll(recipientId: string): void {
-    this.db().run(`DELETE FROM erp_notifications WHERE recipient_id = ?`, [recipientId]);
+  /** A few hundred at a time: somebody who never cleared the bell has thousands. */
+  async deleteAll(recipientId: string): Promise<void> {
+    const db = this.db();
+    while (db.runChanges(
+      `DELETE FROM erp_notifications WHERE id IN (SELECT id FROM erp_notifications WHERE recipient_id = ? LIMIT ?)`,
+      [recipientId, DELETE_ROWS]) === DELETE_ROWS) {
+      await new Promise(resolve => setTimeout(resolve, 15));
+    }
   }
 
   getUnreadCount(recipientId: string): number {
@@ -121,10 +130,10 @@ export default class ErpNotificationService {
   startSchedulers(): void {
     if (this.dueSoonTimer) clearInterval(this.dueSoonTimer);
     if (this.overdueTimer) clearInterval(this.overdueTimer);
-    this.dueSoonTimer = setInterval(() => this._runDueSoonScan(), 60_000);
-    this.overdueTimer = setInterval(() => this._runOverdueScan(), 60 * 60_000);
+    this.dueSoonTimer = setInterval(() => { void this._runDueSoonScan(); }, 60_000);
+    this.overdueTimer = setInterval(() => { void this._runOverdueScan(); }, 60 * 60_000);
     // Run once shortly after start to pick up immediate tasks.
-    setTimeout(() => { this._runDueSoonScan(); this._runOverdueScan(); }, 5_000);
+    setTimeout(() => { void this._runDueSoonScan(); void this._runOverdueScan(); }, 5_000);
     Logger.log('[ErpNotificationService] schedulers started (due-soon/60s, overdue/1h)');
   }
 
@@ -138,11 +147,11 @@ export default class ErpNotificationService {
     return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
   }
 
-  private _runDueSoonScan(): void {
+  private async _runDueSoonScan(): Promise<void> {
     try {
       const now = Date.now();
       const soon = now + 60 * 60_000; // next 60m
-      const rows = this.db().query<any>(
+      const rows = await this.db().queryAsync<any>(
         `SELECT t.id, t.title, t.due_date,
                 (SELECT GROUP_CONCAT(employee_id) FROM erp_task_assignees WHERE task_id = t.id) AS assignees
          FROM erp_tasks t
@@ -175,14 +184,14 @@ export default class ErpNotificationService {
     }
   }
 
-  private _runOverdueScan(): void {
+  private async _runOverdueScan(): Promise<void> {
     try {
       // Only fire once per day per assignee at 09:00–10:00 local
       const now = new Date();
       const hour = now.getHours();
       if (hour !== 9) return;
       const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
-      const rows = this.db().query<any>(
+      const rows = await this.db().queryAsync<any>(
         `SELECT GROUP_CONCAT(t.title, '||') AS titles, a.employee_id, COUNT(*) AS cnt
          FROM erp_tasks t
          JOIN erp_task_assignees a ON a.task_id = t.id

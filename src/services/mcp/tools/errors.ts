@@ -126,7 +126,7 @@ const GUIDANCE: Record<string, string> = {
     TIMEOUT: 'The operation took too long. It may still finish inside Deplao, so check the current state before you try again.',
     RATE_LIMITED: 'Rate limit of this connection reached. Wait a little, then try again with fewer calls.',
     AUTH_BLOCKED: 'Too many failed attempts from this address. Wait several minutes before trying again.',
-    UPSTREAM_ERROR: 'The chat channel (Zalo, Telegram, Facebook, WhatsApp, Instagram) returned an error. Try again later or tell the user.',
+    UPSTREAM_ERROR: 'The chat channel (Zalo, Telegram, Facebook, Facebook Page, WhatsApp, Instagram) returned an error. Try again later or tell the user.',
     MCP_DISABLED: 'The AI connection (MCP) is switched off in Deplao. Ask the user to switch it on in Deplao, then try again.',
     API_DISABLED: 'The AI connection (MCP) is switched off in Deplao. Ask the user to switch it on in Deplao, then try again.',
     FORBIDDEN_SCOPE: 'This connection is not allowed to do that. Ask the user to change the permissions of this connection in Deplao.',

@@ -60,6 +60,7 @@ if (port) {
 
     port.on('message', (msg: any) => {
         if (!msg || typeof msg.id !== 'number') return;
+        let ok = true;
         try {
             switch (msg.op) {
                 case 'watch':
@@ -71,6 +72,9 @@ if (port) {
                 case 'unwatchAll':
                     ops.unwatchAll();
                     break;
+                case 'checkpoint':
+                    ok = ops.checkpointNow(String(msg.dbPath || ''));
+                    break;
                 case 'pause':
                     ops.setPaused(true);
                     break;
@@ -81,7 +85,7 @@ if (port) {
                     break;
             }
             signal(msg.flag);
-            port.postMessage({ id: msg.id, ok: true });
+            port.postMessage({ id: msg.id, ok });
         } catch (err: any) {
             signal(msg.flag);
             port.postMessage({ id: msg.id, ok: false, error: String(err?.message || err) });

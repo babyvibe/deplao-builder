@@ -12,6 +12,7 @@ import { igIpc } from '@/lib/instagram/igIpc';
 import { igShareTypeLabel } from '../../../../shared/instagram/xma';
 import { linkifyText } from '@/lib/chat/messages/messageParser';
 import { igFailure } from './igFailure';
+import { MessageButton, MessageButtonList } from '../messages/MessageButtons';
 import {
   getIgShare, getIgViewOnce, igBubbleKind, isIgAi, isIgForwarded, type IgShareView, type IgViewOnceView,
 } from './igMessageView';
@@ -30,7 +31,7 @@ function ForwardedLabel() {
 }
 
 /** The share card: header (who posted), preview, caption, buttons. Reels play in the app when the media can be fetched. */
-function ShareCard({ msg, share }: { msg: any; share: IgShareView }) {
+function ShareCard({ msg, share, isSelf }: { msg: any; share: IgShareView; isSelf: boolean }) {
   const [videoSrc, setVideoSrc] = React.useState('');
   const [busy, setBusy] = React.useState(false);
   const [imgFailed, setImgFailed] = React.useState(false);
@@ -114,12 +115,11 @@ function ShareCard({ msg, share }: { msg: any; share: IgShareView }) {
         </div>
       )}
       {share.buttons.length > 0 && (
-        <div className="flex flex-col gap-1 border-t border-border-strong p-1.5">
+        <MessageButtonList className="pt-1.5">
           {share.buttons.map((b) => (
-            <button key={b.url} type="button" onClick={(e) => { e.stopPropagation(); ipc.shell?.openExternal(b.url); }}
-              className="rounded-md bg-foreground/10 py-1 text-xs font-medium hover:bg-foreground/20">{b.title || tr('Mở')}</button>
+            <MessageButton key={b.url} tone={isSelf ? 'out' : 'in'} label={b.title || tr('Mở')} onPress={() => ipc.shell?.openExternal(b.url)} />
           ))}
-        </div>
+        </MessageButtonList>
       )}
     </div>
   );
@@ -182,7 +182,7 @@ function ViewOnceMedia({ msg, view }: { msg: any; view: IgViewOnceView }) {
   );
 }
 
-export default function IgMessageBubble({ msg }: {
+export default function IgMessageBubble({ msg, isSelf = msg?.is_sent === 1 }: {
   msg: any;
   isSelf?: boolean;
 }) {
@@ -193,7 +193,7 @@ export default function IgMessageBubble({ msg }: {
 
   let body: React.ReactNode;
   switch (kind) {
-    case 'share': body = share ? <ShareCard msg={msg} share={share} /> : <p className="text-sm italic opacity-80">{tr('Tin chưa hỗ trợ')}</p>; break;
+    case 'share': body = share ? <ShareCard msg={msg} share={share} isSelf={isSelf} /> : <p className="text-sm italic opacity-80">{tr('Tin chưa hỗ trợ')}</p>; break;
     case 'viewOnce': body = view ? <ViewOnceMedia msg={msg} view={view} /> : null; break;
     case 'unsupported': body = <p className="text-sm italic opacity-80">{String(msg.content || tr('Tin chưa hỗ trợ'))}</p>; break;
     default:

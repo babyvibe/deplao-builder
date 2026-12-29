@@ -17,7 +17,7 @@ const listAccountsOutput = z.object({
     accounts: z.array(z.object({
         account_id: z.string(),
         name: z.string(),
-        channel: z.string().describe('zalo, facebook, telegram_user, telegram_bot, whatsapp or instagram'),
+        channel: z.string().describe('zalo, facebook (Messenger), telegram_user, telegram_bot, whatsapp, instagram or facebook_page'),
         online: z.boolean(),
         unread_count: z.number().int().optional().describe('Unread messages of the account (absent when it could not be read)'),
         phone: z.string().optional(),
@@ -28,7 +28,7 @@ export const listAccountsTool = defineTool({
     name: 'list_accounts',
     title: () => tr('Xem tài khoản'),
     description:
-        'List the messaging accounts this connection may use (Zalo, Facebook Messenger, Telegram, WhatsApp, Instagram) with channel, '
+        'List the messaging accounts this connection may use (Zalo, Facebook Messenger, Facebook Pages, Telegram, WhatsApp, Instagram) with channel, '
         + 'online status and unread count. Call this first to get account_id values.',
     toolset: 'general',
     access: 'read',

@@ -20,6 +20,7 @@
 import DataAccessor, { isReadFailure } from '@/lib/data/DataAccessor';
 import ipc from '@/lib/ipc';
 import { DEFAULT_NON_ZALO_LABELS, createDefaultLabels } from '../labels/defaultLabels';
+import { createDefaultQuickMessages } from '../accounts/accountDefaults';
 import { useAppStore } from '@/store/app/appStore';
 import { useChatStore } from '@/store/chat/chatStore';
 import { useWorkspaceStore } from '@/store/app/workspaceStore';
@@ -459,7 +460,14 @@ async function _syncQuickMessages(
           detail: tr('Đã sao chép {{cnt}} tin nhắn nhanh', { cnt }),
         });
       } else {
-        onProgress({ task: 'quickMessages', status: 'done', detail: tr('Không có tin nhắn nhanh') });
+        const created = await createDefaultQuickMessages(activeAccountId);
+        onProgress({
+          task: 'quickMessages', status: 'done',
+          total: created, current: created,
+          detail: created > 0
+            ? tr('Đã tạo {{count}} mẫu tin nhắn nhanh', { count: created })
+            : tr('Không có tin nhắn nhanh'),
+        });
       }
     }
   } catch (err: any) {

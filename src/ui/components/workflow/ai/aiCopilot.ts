@@ -157,6 +157,7 @@ const CORE_BY_CHANNEL: Record<string, string[]> = {
   telegram_user: ['tg.trigger.message', 'tg.trigger.groupEvent', 'tg.sendMessage', 'tg.sendPhoto', 'tg.sendTyping'],
   whatsapp: ['wa.trigger.message', 'wa.action.sendMessage', 'wa.action.reply', 'wa.action.sendImage', 'wa.action.sendTyping'],
   instagram: ['ig.trigger.message', 'ig.action.sendMessage', 'ig.action.reply', 'ig.action.sendImage', 'ig.action.sendTyping'],
+  facebook_page: ['fbp.trigger.message', 'fbp.trigger.comment', 'fbp.action.sendMessage', 'fbp.action.reply', 'fbp.action.sendImage', 'fbp.action.markAsRead', 'fbp.action.replyComment', 'fbp.action.privateReply', 'fbp.action.hideComment'],
   telegram_bot: ['tgbot.trigger.message', 'tgbot.trigger.command', 'tgbot.trigger.callback', 'tgbot.trigger.memberUpdate', 'tgbot.trigger.joinRequest', 'tgbot.action.sendMessage', 'tgbot.action.sendPhoto', 'tgbot.action.sendChatAction', 'tgbot.action.approveJoinRequest'],
 };
 const CORE_GENERIC = [
@@ -188,6 +189,10 @@ const NODE_NOTES: Record<string, string> = {
   'tg.trigger.message': KEYWORD_NOTE + DEBOUNCE_NOTE,
   'wa.trigger.message': KEYWORD_NOTE + DEBOUNCE_NOTE,
   'ig.trigger.message': KEYWORD_NOTE + DEBOUNCE_NOTE,
+  'fbp.trigger.message': KEYWORD_NOTE + DEBOUNCE_NOTE + ' Chỉ có hội thoại 1-1 với khách. pressed: "typed" = chỉ tin khách tự gõ, "button" = chỉ khi khách bấm nút trên tin của shop hoặc câu trả lời nhanh, "all" = cả hai; {{ $trigger.isButton }} = true khi khách bấm nút, {{ $trigger.buttonPayload }} = dữ liệu của nút.',
+  'fbp.trigger.comment': KEYWORD_NOTE + ' Chỉ chạy với bình luận của khách, không chạy với bình luận của Page. Trả lời bằng fbp.action.replyComment (công khai, ai cũng đọc được) hoặc fbp.action.privateReply (tin nhắn riêng); các node gửi tin khác KHÔNG dùng được với trigger này. Muốn mỗi khách chạy một lần dưới mỗi bài viết → firstOnly true. phone "has" = bình luận có số điện thoại, {{ $trigger.phone }} = số đó. AI trả lời bình luận → prompt có thêm {{ $trigger.postText }} (nội dung bài viết) và dặn AI không nhắc lại số điện thoại, địa chỉ của khách.',
+  'fbp.action.privateReply': 'Ghi chú: Facebook chỉ cho nhắn riêng MỘT lần với mỗi bình luận → gộp hết nội dung vào một node. Muốn báo công khai "shop đã nhắn riêng" thì đặt fbp.action.replyComment SAU node này.',
+  'fbp.action.deleteComment': 'Ghi chú: xoá là mất hẳn. Che bình luận lộ số điện thoại thì dùng fbp.action.hideComment (mode "hide").',
   'tgbot.trigger.message': KEYWORD_NOTE + ' Tin bắt đầu bằng "/" (lệnh) KHÔNG kích hoạt trigger này (ignoreCommands mặc định true) → lệnh dùng tgbot.trigger.command; keyword bắt đầu bằng "/" thì vẫn nhận lệnh đó.',
   'tgbot.trigger.command': 'Ghi chú: command = tên lệnh không cần "/" (VD "start", "donhang"). {{ $trigger.command }} = tên lệnh, {{ $trigger.args }} = phần khách gõ sau lệnh (VD "/donhang 0901234567" → args = "0901234567").',
   'tgbot.trigger.joinRequest': 'Ghi chú: Bot phải là admin có quyền mời. Nối tgbot.action.approveJoinRequest (decision "approve" | "decline", userId "{{ $trigger.fromId }}") để duyệt; trước khi duyệt Bot nhắn riêng được cho người xin vào: tgbot.action.sendMessage chatId "{{ $trigger.fromId }}".',
@@ -236,6 +241,7 @@ function fieldTypeDoc(field: SchemaField): string {
     case 'thread-scope':
       // AI prompt text (not UI): includeThreadIds = allow-list, excludeThreadIds = deny-list, same format
       return 'chuỗi mảng JSON ID chat / nhóm, VD "[\\"123\\"]"; rỗng = mọi chat, có ID = chỉ các chat đó kích hoạt; khoá excludeThreadIds cùng định dạng = trừ các chat đó (ID có ở cả hai bị loại trừ); tra ID bằng search_contacts';
+    case 'post-picker': return 'ID bài viết cách nhau dấu phẩy; để trống = mọi bài viết, người dùng tự chọn bài sau';
     case 'account-picker': return 'ID tài khoản; để trống = tài khoản đang chạy workflow';
     case 'label-picker': return 'mảng ID nhãn "local:<id>" (tra bằng list_labels)';
     case 'file-picker': return 'đường dẫn file trên máy - để trống, người dùng tự chọn';
@@ -407,6 +413,10 @@ const EXAMPLE_NODES: Record<string, { trigger: ProposalNode; send: ProposalNode 
   facebook: {
     trigger: { id: 'n1', type: 'fb.trigger.message', label: 'Khách hỏi giá', config: { threadType: '0', keyword: 'giá, gia, bao nhiêu, bao nhieu', keywordMode: 'contains_any', ignoreOwn: true, debounceSeconds: 10 } },
     send: { id: 'n3', type: 'fb.action.sendMessage', label: 'Gửi trả lời', config: { message: '{{ $node.n2.result }}' } },
+  },
+  facebook_page: {
+    trigger: { id: 'n1', type: 'fbp.trigger.message', label: 'Khách hỏi giá', config: { pressed: 'typed', keyword: 'giá, gia, bao nhiêu, bao nhieu', keywordMode: 'contains_any', ignoreOwn: true, debounceSeconds: 10 } },
+    send: { id: 'n3', type: 'fbp.action.sendMessage', label: 'Gửi trả lời', config: { message: '{{ $node.n2.result }}' } },
   },
   telegram_user: {
     trigger: { id: 'n1', type: 'tg.trigger.message', label: 'Khách hỏi giá', config: { chatType: 'user', keyword: 'giá, gia, bao nhiêu, bao nhieu', keywordMode: 'contains_any', ignoreOwn: true, debounceSeconds: 10 } },

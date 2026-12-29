@@ -1,13 +1,14 @@
 /**
  * Accounts group: list, status, connect/disconnect, proxy.
  * IPC channels: login:getAccounts, login:checkHealth, login:connect, login:disconnect,
- * fb:connect, fb:disconnect, fb:checkHealth, telegramUser:startListener, telegramUser:isConnected,
+ * fb:connect, fb:disconnect, fb:checkHealth, fbp:connect, fbp:getStatus, telegramUser:startListener, telegramUser:isConnected,
  * proxy:getForAccount, proxy:setAccount, proxy:list.
  */
 import { s } from '../schema';
 import { API_CHANNELS, ApiError, route, RouteDef } from '../types';
 import { accountAllowed } from '../auth/ApiAuth';
 import { CHANNELS } from '../channels/ChannelActions';
+import { FBP_CHANNEL } from '../../../shared/facebookPage/ids';
 import { accountParams, scrub } from './common';
 import { tr } from '../../../shared/i18n';
 
@@ -68,6 +69,8 @@ export function accountRoutes(): RouteDef[] {
                         health = await ctx.call('fb:checkHealth', { accountId: acc.id });
                     } else if (acc.channel === CHANNELS.TELEGRAM_USER) {
                         health = await ctx.ipc('telegramUser:isConnected', acc.id);
+                    } else if (acc.channel === FBP_CHANNEL) {
+                        health = (await ctx.call('fbp:getStatus', { accountId: acc.id }))?.status ?? null;
                     }
                 } catch (err: any) {
                     health = { error: err?.message || String(err) };
@@ -83,13 +86,17 @@ export function accountRoutes(): RouteDef[] {
         route({
             method: 'POST', path: '/accounts/:accountId/connect', scope: 'accounts:manage', tags: ['Tài khoản'], operationId: 'connectAccount',
             summary: tr('Kết nối lại tài khoản bằng phiên đã lưu'),
-            description: tr('Dùng phiên đăng nhập đã lưu trên máy (không nhận cookie từ client). Zalo: login:connect; Facebook: fb:connect; Telegram: telegramUser:startListener. WhatsApp, Instagram, Telegram Bot chưa kết nối lại qua API được: làm trong app.'),
+            description: tr('Dùng phiên đăng nhập đã lưu trên máy (không nhận cookie từ client). Zalo: login:connect; Facebook: fb:connect; Facebook Page: fbp:connect, bằng phiên của tài khoản Messenger quản trị Page; Telegram: telegramUser:startListener. WhatsApp, Instagram, Telegram Bot chưa kết nối lại qua API được: làm trong app.'),
             params: accountParams,
             handler: async ctx => {
                 const acc = await ctx.account(ctx.params.accountId);
                 if (acc.channel === CHANNELS.FACEBOOK) {
                     const r = await ctx.call('fb:connect', { accountId: acc.id }, { timeoutMs: 120_000 });
                     return { connected: true, listener_connected: !!r?.listenerConnected };
+                }
+                if (acc.channel === FBP_CHANNEL) {
+                    await ctx.call('fbp:connect', { accountId: acc.id }, { timeoutMs: 120_000 });
+                    return { connected: true };
                 }
                 const raw = await rawAccount(ctx, acc.id);
                 if (!raw) throw new ApiError(404, 'NOT_FOUND', tr('Không tìm thấy phiên đăng nhập đã lưu'));

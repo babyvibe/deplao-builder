@@ -17,7 +17,7 @@ import {
     addEngagement, campaignSendsMessage, emptyEngagement, engagementRates, engagementState, engagementSupport,
     type CampaignEngagementReport, type EngagementCounts, type EngagementSupport, type OutreachStats,
 } from '../../shared/analytics/messageEngagement';
-import { campaignEngagementRows, outreachRows } from './engagementQueries';
+import { campaignEngagementPlan, outreachQuery } from './engagementQueries';
 import { FILE_MESSAGE_FILTER, MEDIA_MESSAGE_COLUMNS, MEDIA_MESSAGE_FILTER, buildMediaCursorQuery, type MediaCursor } from './mediaMessagesQuery';
 import { escapeLikePattern, foldSearchText } from '../../shared/chat/searchFold';
 import { compareMessageOrder } from '../../shared/chat/messageOrder';
@@ -29,43 +29,49 @@ import {
 } from '../../shared/telegram/telegramHistoryGaps';
 import { PINNED_READ_LIMIT, TELEGRAM_PINNED_LIMIT } from '../../shared/telegram/telegramPins';
 import {
-    buildMessageFtsQuery, isCurrentMessageFtsSql, messageSearchBodySql, MESSAGE_SEARCH_FTS_CANDIDATES, MESSAGE_SEARCH_FULL_SORT_MAX,
-    MESSAGE_SEARCH_LIMIT, MESSAGE_SEARCH_MAX_PAGE, MESSAGE_SEARCH_RECENT_SCAN,
+    isCurrentMessageFtsSql, MESSAGE_SEARCH_FTS_CANDIDATES, MESSAGE_SEARCH_LIMIT, MESSAGE_SEARCH_MAX_PAGE,
 } from '../../shared/chat/messageSearch';
 import {
-    backfillPercent, dropRetiredIndexTable, ensureMessageSearchIndex, listRetiredIndexTables, MESSAGE_FTS_STATE_KEY,
+    backfillPercent, dropRetiredIndexTable, ensureMessageSearchIndex, isSearchIndexDamage, listRetiredIndexTables, retiredIndexSlices, MESSAGE_FTS_STATE_KEY,
     parseBackfillState, runMessageSearchBackfill,
 } from './search/messageSearchIndex';
-import { messageSearchIndexFilter, messageSearchListsFew, messageSearchRowFilter, type MessageSearchFilters } from './search/messageSearchFilters';
+import type { MessageSearchFilters } from './search/messageSearchFilters';
+import { SearchDropped } from './search/latestSearch';
+import { messageSearchPage } from './search/messageSearchPlan';
+import { mergeIfNeeded, runMessageSearchMerge, setOwnMerging } from './search/messageSearchMerge';
+import {
+    accountSlices, addAccountPurgeJob, addMessagePurgeJob, BACKGROUND_PACE, CAMPAIGN_RECIPIENTS, deleteConversationNow, LABEL_THREADS, readAccountPurgeJobs,
+    readMessagePurgeJobs, removeAccountPurgeJob, runMessagePurge, runSlices, WAITING_PACE,
+    type ChildRows, type MessagePurgeJob, type PurgePace, type PurgeRunDeps,
+} from './purge/messagePurge';
+import { closeUntouched, dbTroubleOf, openPatiently, openTroubleOf, setDbAside, type DbTrouble } from './open/dbOpenGuard';
+import { WriteWatch, type SaveTrouble } from './open/writeTrouble';
+import { copyDbFile, type CopyConn, type DbFileCopy } from './move/dbFileCopy';
 import { whenStartupSettled } from '../../utils/startup/startupSettle';
 import { idleWaitReason, lastWakeOrStartAt, onSystemPower, systemIdleInfo } from '../../utils/startup/systemIdle';
 import { createCRMContactFilter, hasCRMContactFilters, type CRMContactFilters } from '../../shared/crm/crmContactFilters';
 import { campaignFlag, normalizeStopAfterFailures } from '../../shared/crm/campaignAutoStop';
 import { campaignInviteGroupIds, recipientForOtherAccount, withoutInviteGroups, type CopiedRecipient } from '../../shared/crm/campaignCopy';
 import { normalizeCampaignPhone } from '../../shared/crm/campaignPhones';
+import { manualFields, type ManualDetails } from '../../shared/crm/personDetails';
 import { mergeZaloReactionAliases, normalizeZaloReactionEmoji } from '../../shared/zalo/zaloReactions';
 import { zinstantPreviewText } from '../../shared/zalo/zaloZinstant';
 import { parseZaloReminderCard, withReminderFullTitle } from '../../shared/zalo/zaloReminderCard';
 import { contactReplyStateSql, personChatSql } from '../../shared/chat/replyState';
+import { COMMENT_CHAT_TYPE, notCommentChatSql } from '../../shared/chat/commentChat';
+import { fbpPageId, isFbpCommentThread } from '../../shared/facebookPage/ids';
+import { sharePersonDetails } from '../facebookPage/contacts/fbpPerson';
 import { contactLastOutgoingSql } from '../../shared/chat/lastOutgoing';
 import { isLinkableUrl, trimUrlEnd } from '../../shared/chat/urlText';
 import { ZALO_TTL_EXPIRY_GRACE_MS, isZaloTtlExpired } from '../../shared/zalo/zaloAutoDelete';
 import { TELEGRAM_TOP_MESSAGE_ID_SQL, telegramTopMessageIdParams } from './telegramTopMessage';
 import { currentDbScope, getUiRemoteWorkspace, runWithDbPath, setUiRemoteWorkspace, type UiRemoteWorkspace } from './dbScope';
-import { dbReads } from './read/DbReadClient';
-import { walCheckpoints } from './checkpoint/WalCheckpointClient';
+import { DbReadFailedError, dbReads, type ReadLane, type ReadTrouble } from './read/DbReadClient';
+import { readAll, readOne, type ReadPlan, type ReadStep } from './read/readPlan';
+import { SQLITE_DEFAULT_AUTOCHECKPOINT, walCheckpoints } from './checkpoint/WalCheckpointClient';
+import { createLateIndex, createSmallLateIndexes, type LateIndex } from './schema/lateIndexes';
 import { ioPressureRemainingMs } from '../../utils/startup/ioPressure';
 import { tr } from '../../shared/i18n';
-
-/** One SELECT statement of the read plan: 'all' = query(), 'get' = queryOne(). */
-type ReadStep = { op: 'all' | 'get'; sql: string; params: any[] };
-/**
- * Read plan: the SELECT statements (yield) interleaved with the JS parts as before. runReadPlan runs each statement right on the main thread (as before);
- * runReadPlanAsync runs them in the read worker (read/DbReadClient.ts). One logic for both → the same result.
- */
-type ReadPlan<T> = Generator<ReadStep, T, any>;
-const readAll = (sql: string, params: any[] = []): ReadStep => ({ op: 'all', sql, params });
-const readOne = (sql: string, params: any[] = []): ReadStep => ({ op: 'get', sql, params });
 
 /** Message search (searchMessagesPage): one page of matches. */
 export interface MessageSearchOptions extends MessageSearchFilters {
@@ -86,6 +92,18 @@ export interface MessageSearchPage {
 
 /** The search index fills only a few minutes after the app opens / the machine wakes up, when the app has settled. */
 const MESSAGE_SEARCH_INDEX_QUIET_MS = 3 * 60_000;
+/** How often the segments that new messages left in the search index are merged. */
+const MESSAGE_SEARCH_MERGE_EVERY_MS = 15_000;
+/** Large segments of the search index are merged when nobody touched the machine for this long. */
+const MESSAGE_SEARCH_LARGE_MERGE_IDLE_MS = 3 * 60_000;
+/** A large table still without its new index: how often to look whether the machine is idle (schema/lateIndexes.ts). */
+const LATE_INDEX_CHECK_MS = 2 * 60_000;
+/** Repairs that look at every message: ids read at once (about 1,000 pages of the table, a moment even on a busy disk). */
+const SWEEP_RANGE_IDS = 10_000;
+/** The data folder is on a drive that is not ready yet: this long before asking the person. */
+const DATA_FOLDER_WAIT_MS = 20_000;
+/** A damaged search index is replaced at most this often: replacing it again would not help. */
+const MESSAGE_SEARCH_REPLACE_EVERY_MS = 60 * 60_000;
 /** An old index is dropped when the machine is idle; past this wait it is dropped anyway. */
 const RETIRED_INDEX_MAX_WAIT_MS = 24 * 60 * 60_000;
 
@@ -105,8 +123,35 @@ let _cachedSecondaryDb: BetterSqlite3.Database | null = null;
 let _cachedSecondaryPath: string | null = null;
 let _cachedSecondaryTimer: ReturnType<typeof setTimeout> | null = null;
 const SECONDARY_DB_TTL_MS = 30_000; // auto-close after 30s idle
-/** markAsRead: the newest message of the conversation marked 'read' (keeps opening a conversation to a few ms). */
+/** deleteConversation: this long is spent deleting right away (enough for most conversations), the rest goes on in the background. */
+const DELETE_NOW_BUDGET_MS = 40;
+/** Deletes left over from the last run start this long after the DB opened (the window loads its lists first). */
+const DELETE_RESUME_DELAY_MS = 2_000;
+/** A background delete that failed (disk full, the file locked by another program) is tried again after this long. */
+const DELETE_RETRY_MS = 5 * 60_000;
+/** The disk stays busy for minutes: one slice of a background delete still runs this often. */
+const DELETE_MAX_HOLD_MS = 60_000;
+/** A long delete waits for a checkpoint whenever the WAL is larger than this (each deleted message writes about 40 KB). */
+const DELETE_MAX_WAL_BYTES = 64 * 1024 * 1024;
+/** A slice of a delete does not wait longer than this for the read thread to fetch its pages. */
+const DELETE_READ_AHEAD_MAX_MS = 20_000;
+/** Rows of the first slice of a long write (writeInSlices): a list up to this size is saved in one go. */
+const WRITE_SLICE_ROWS = 200;
+/** forgetTelegramBotChecks: the slice, and the read of its pages before it (both end with the row limit). */
+const TELEGRAM_BOT_CHECKS_SQL = `UPDATE contacts SET is_cov_bot = NULLIF(is_cov_bot, 0), has_main_app = NULLIF(has_main_app, 0)
+    WHERE rowid IN (SELECT rowid FROM contacts WHERE channel = 'telegram_user' AND (is_cov_bot = 0 OR has_main_app = 0) LIMIT ?)`;
+const TELEGRAM_BOT_CHECKS_READ_AHEAD_SQL = `SELECT count(is_cov_bot) AS n
+    FROM (SELECT is_cov_bot FROM contacts WHERE channel = 'telegram_user' AND (is_cov_bot = 0 OR has_main_app = 0) LIMIT ?)`;
+/** Recipients of a campaign / conversations of a label removed at once, before the rest follows in slices. */
+const CHILD_ROWS_NOW = 50;
+/** A list of group members up to this size is simply saved (saveGroupMembersAsync). */
+const FEW_GROUP_MEMBERS = 50;
+/** A vote on a poll: the poll message is looked for among this many newest messages of the group. */
+const POLL_SEARCH_MESSAGES = 3_000;
+/** markAsRead: at most this many newest messages of the conversation are marked 'read' (keeps opening a conversation to a few ms). */
 const MARK_READ_SCOPE = 200;
+/** markAsRead: messages looked at besides the unread ones (my own messages in between; the window has just read these rows). */
+const MARK_READ_MARGIN = 20;
 /** markAsRead, Telegram: the newest rows whose highest id becomes the read mark (rows of one second are not in id order). */
 const READ_MARK_NEWEST_SCOPE = 20;
 /** getLinks: conversations (per DB) whose links were already backfilled from old messages in this session. */
@@ -147,9 +192,7 @@ const GROUP_MEMBER_UPSERT_SQL = `
 
 function getCachedSecondaryDb(targetDbPath: string): BetterSqlite3.Database {
     if (_cachedSecondaryPath === targetDbPath && _cachedSecondaryDb) {
-        // Reset idle timer
-        if (_cachedSecondaryTimer) clearTimeout(_cachedSecondaryTimer);
-        _cachedSecondaryTimer = setTimeout(closeCachedSecondaryDb, SECONDARY_DB_TTL_MS);
+        keepCachedSecondaryDb();
         return _cachedSecondaryDb;
     }
     // Close previous if different path
@@ -157,8 +200,14 @@ function getCachedSecondaryDb(targetDbPath: string): BetterSqlite3.Database {
     _cachedSecondaryDb = new BetterSqlite3(targetDbPath);
     _cachedSecondaryDb.pragma('journal_mode = WAL');
     _cachedSecondaryPath = targetDbPath;
-    _cachedSecondaryTimer = setTimeout(closeCachedSecondaryDb, SECONDARY_DB_TTL_MS);
+    keepCachedSecondaryDb();
     return _cachedSecondaryDb;
+}
+
+/** It is in use: starts its idle time again. */
+function keepCachedSecondaryDb(): void {
+    if (_cachedSecondaryTimer) clearTimeout(_cachedSecondaryTimer);
+    _cachedSecondaryTimer = setTimeout(closeCachedSecondaryDb, SECONDARY_DB_TTL_MS);
 }
 
 /** The same database file (Windows is case-insensitive). */
@@ -196,6 +245,17 @@ function closeCachedSecondaryDb(): void {
     }
 }
 
+/** Runs `fn` with SQLite's protection of the tables behind a virtual table (the search index) switched off. */
+function withoutProtection<T>(target: BetterSqlite3.Database, fn: () => T): T {
+    const switchable = target as unknown as { unsafeMode?: (on: boolean) => unknown };
+    switchable.unsafeMode?.(true);
+    try {
+        return fn();
+    } finally {
+        switchable.unsafeMode?.(false);
+    }
+}
+
 /**
  * Accounts of an analytics query: one zaloId (every existing caller) or several (Reports with a
  * multi-account selection). Trimmed, empty ids dropped, de-duplicated, order kept.
@@ -221,12 +281,37 @@ function employeeLogAccountFilter(zaloIds?: string[] | null): { sql: string; par
     return { sql: ` AND ${sqlAccountFilter('zalo_id', ids)}`, params: ids };
 }
 
+/** Step results of a workflow run; a row that was cut off (JSON not valid) shows no steps instead of hiding the whole list. */
+function parseRunLogNodes(json: unknown): any[] {
+    try {
+        const nodes = JSON.parse(String(json || '[]'));
+        return Array.isArray(nodes) ? nodes : [];
+    } catch {
+        return [];
+    }
+}
+
 /**
  * Result of saveFBMessage: `new` = new row; `repaired` = the row already exists (an earlier copy from another source) but is still empty / is the
  * "File đính kèm không hiển thị" (Attachment not shown) card, and this time it was fixed; `duplicate` = the row already exists, nothing changed (MQTT and the bridge both receive
  * the same message, or a replay).
  */
 export type FbSaveOutcome = 'new' | 'repaired' | 'duplicate';
+
+/** A new recipient of a campaign, waiting (cloneCRMCampaignIntoAccounts, addCampaignContacts). */
+const CAMPAIGN_RECIPIENT_INSERT_SQL = `
+    INSERT OR IGNORE INTO crm_campaign_contacts
+        (campaign_id, owner_zalo_id, contact_id, display_name, avatar, phone, custom_message, status, sent_at, retry_count, error)
+    VALUES (?,?,?,?,?,?,?,'pending',0,0,'')`;
+
+/** A recipient given to DatabaseService.addCampaignContacts. */
+export interface CampaignRecipientInput {
+    contactId: string;
+    displayName?: string;
+    avatar?: string;
+    phone?: string;
+    message?: string;
+}
 
 /** Options of DatabaseService.getSendLog / getSendLogCounts. */
 export interface SendLogOpts {
@@ -269,15 +354,64 @@ class DatabaseService {
     /** Open a better-sqlite3 database at the given path with WAL mode */
     private openDb(dbPath: string): BetterSqlite3.Database {
         const newDb = new BetterSqlite3(dbPath);
-        newDb.pragma('journal_mode = WAL');
-        newDb.pragma('synchronous = NORMAL');
-        // 32 MB page cache instead of SQLite's 2 MB: the index pages every message write and conversation read touches stay in memory
-        // instead of being read again from a disk that may be busy
-        newDb.pragma('cache_size = -32768');
-        // Copying the WAL back into the DB file runs in a worker, not on the main thread (checkpoint/WalCheckpointClient.ts)
-        walCheckpoints.attach(dbPath, newDb);
+        try {
+            newDb.pragma('journal_mode = WAL');
+            newDb.pragma('synchronous = NORMAL');
+            // 32 MB page cache instead of SQLite's 2 MB: the index pages every message write and conversation read touches stay in memory
+            // instead of being read again from a disk that may be busy
+            newDb.pragma('cache_size = -32768');
+            // Nothing is copied from the WAL into the file until the DB has proved to be sound (acceptDb): closeUntouched() can still leave both as they were
+            newDb.pragma('wal_autocheckpoint = 0');
+        } catch (err) {
+            // Left open, the file could neither be tried again nor moved aside (Windows)
+            this.closeFailed(newDb, dbPath);
+            throw err;
+        }
         return newDb;
     }
+
+    /** The DB works. From here on the WAL is copied back into the file, by a worker and not on the main thread (checkpoint/WalCheckpointClient.ts). */
+    private acceptDb(dbPath: string, opened: BetterSqlite3.Database): void {
+        opened.pragma(`wal_autocheckpoint = ${SQLITE_DEFAULT_AUTOCHECKPOINT}`);
+        walCheckpoints.attach(dbPath, opened);
+    }
+
+    private closeFailed(failed: BetterSqlite3.Database, dbPath: string): void {
+        closeUntouched(failed, () => new BetterSqlite3(dbPath, { readonly: true }));
+    }
+
+    /** Tables, columns and indexes of the DB that conn() points to. Safe to run again. */
+    private prepareSchema(): void {
+        this.createTables();
+        this.migrate();
+        this.migrateFTS5();
+        this.migrateMediaLibrary();
+        this.initErpSchema();
+    }
+
+    /**
+     * Opens a file as the main DB and brings its schema up to date. When that fails, the DB in use before is the main DB again and nothing of the new one
+     * stays open, so the caller can try again, move the file aside or go on as before. The caller closes the previous connection.
+     */
+    private openAsMain(dbPath: string): void {
+        const previous = { conn: db, path: this.dbPath, initialized: this.initialized };
+        const opened = this.openDb(dbPath);
+        db = opened;
+        this.dbPath = dbPath;
+        try {
+            this.prepareSchema();
+            this.acceptDb(dbPath, opened);
+            this.initialized = true;
+        } catch (err) {
+            this.closeFailed(opened, dbPath);
+            db = previous.conn;
+            this.dbPath = previous.path;
+            this.initialized = previous.initialized;
+            throw err;
+        }
+    }
+
+    private readonly openGuard = { log: (msg: string) => Logger.warn(`[DatabaseService] ${msg}`) };
 
     public static getInstance(): DatabaseService {
         if (!DatabaseService.instance) {
@@ -287,161 +421,242 @@ class DatabaseService {
     }
 
     public async initialize(): Promise<void> {
-        try {
-            const userDataPath = app.getPath('userData');
-            Logger.log(`[DatabaseService] userData path: ${userDataPath}`);
-
-            // ─── Workspace-aware DB path resolution ─────────────────────
-            // The main DB = the local workspace that is running, even when the app is opened while the UI is on an employee (remote) workspace:
-            // Telegram / Facebook / workflow… of the local workspace keep running. The cache DB of the remote workspace is opened separately (end of the function).
-            let resolvedViaWorkspace = false;
-            let uiRemote: { workspaceId: string; dbPath: string; mediaDir: string } | null = null;
+        for (;;) {
             try {
-                const WorkspaceManager = require('../../utils/app/WorkspaceManager').default;
-                const wm = WorkspaceManager.getInstance();
-                const runtimeWs = wm.getRuntimeWorkspace();
-                const runtimeDbPath = runtimeWs ? wm.resolveDbPath(runtimeWs.dbPath || 'deplao-tool.db') : '';
-                if (runtimeDbPath) {
-                    this.dbPath = runtimeDbPath;
-                    resolvedViaWorkspace = true;
-                    Logger.log(`[DatabaseService] DB path from WorkspaceManager: ${this.dbPath}`);
-                }
-                const uiWs = wm.getUiActiveWorkspace();
-                if (uiWs?.type === 'remote') {
-                    uiRemote = {
-                        workspaceId: uiWs.id,
-                        dbPath: wm.resolveDbPath(uiWs.dbPath || `workspace-${uiWs.id}/deplao-tool.db`),
-                        mediaDir: wm.resolveMediaPath(uiWs),
-                    };
-                }
-            } catch { /* WorkspaceManager not yet initialized - fall back to legacy */ }
-
-            if (!resolvedViaWorkspace) {
-                let dbFolder = userDataPath;
-                const configPath = path.join(userDataPath, 'deplao-config.json');
-                if (fs.existsSync(configPath)) {
-                    try {
-                        const cfg = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
-                        if (cfg.dbFolder) {
-                            if (fs.existsSync(cfg.dbFolder)) {
-                                dbFolder = cfg.dbFolder;
-                                Logger.log(`[DatabaseService] Using custom dbFolder from config: ${dbFolder}`);
-                            } else {
-                                Logger.warn(`[DatabaseService] Configured dbFolder not found: ${cfg.dbFolder} - attempting to create it`);
-                                try {
-                                    fs.mkdirSync(cfg.dbFolder, { recursive: true });
-                                    dbFolder = cfg.dbFolder;
-                                    Logger.log(`[DatabaseService] Created missing dbFolder: ${dbFolder}`);
-                                } catch (mkErr: any) {
-                                    Logger.error(`[DatabaseService] Cannot create dbFolder ${cfg.dbFolder}: ${mkErr.message} - falling back to userData`);
-                                }
-                            }
-                        }
-                    } catch {}
-                }
-                this.dbPath = path.join(dbFolder, 'deplao-tool.db');
-            }
-
-            const dir = path.dirname(this.dbPath);
-            if (!fs.existsSync(dir)) {
-                fs.mkdirSync(dir, { recursive: true });
-            }
-
-            // Open DB with better-sqlite3 (native SQLite, memory-mapped I/O)
-            try {
-                db = this.openDb(this.dbPath);
-            } catch (openErr: any) {
-                // First open failed - try recovery: clean stale WAL/SHM from crash/update
-                Logger.warn(`[DatabaseService] First open failed: ${openErr.message}. Attempting WAL/SHM cleanup...`);
-                const walPath = this.dbPath + '-wal';
-                const shmPath = this.dbPath + '-shm';
-                try { if (fs.existsSync(walPath)) fs.unlinkSync(walPath); } catch {}
-                try { if (fs.existsSync(shmPath)) fs.unlinkSync(shmPath); } catch {}
-                // Retry open after cleanup
-                db = this.openDb(this.dbPath);
-                Logger.log(`[DatabaseService] Recovery successful after WAL/SHM cleanup`);
-            }
-
-            this.createTables();
-            this.migrate();
-            this.migrateFTS5();
-            this.migrateMediaLibrary();
-            this.initErpSchema();
-            this.initialized = true;
-            this.encryptStoredCredentials();
-            this.repairZaloZinstantPreviewsOnce();
-            this.clearDefaultLabelEmojiOnce();
-            this.repairNonZaloContactChannelsOnce();
-            this.scheduleJxlImageRepair();
-            this.scheduleRemotePinTrim();
-            this.scheduleMessageSearchIndex();
-            Logger.log(`[DatabaseService] Initialized at ${this.dbPath} (better-sqlite3, WAL mode)`);
-            if (uiRemote) {
+                await this.openConfiguredDb();
+                return;
+            } catch (error: any) {
+                Logger.error(`[DatabaseService] Failed to initialize: ${error.message}`);
+                // Never go on with an empty DB on our own: the shop would think everything is lost. The person decides.
+                let choice: 'retry' | 'new' | 'quit';
                 try {
-                    this.openUiWorkspaceDb(uiRemote);
-                } catch (uiErr: any) {
-                    Logger.error(`[DatabaseService] Remote workspace DB open failed: ${uiErr?.message || uiErr}`);
+                    choice = this.askAboutOpenFailure(error);
+                } catch (dialogErr: any) {
+                    this.openInMemory(dialogErr);
+                    return;
                 }
-            }
-        } catch (error: any) {
-            Logger.error(`[DatabaseService] Failed to initialize: ${error.message}`);
-            // ⚠️ DO NOT silently fall back to in-memory DB - this causes "lost data" after updates.
-            // Instead, try to show a dialog and let the user decide.
-            try {
-                const { dialog } = require('electron');
-                const choice = dialog.showMessageBoxSync({
-                    type: 'error',
-                    title: tr('Lỗi khởi tạo database'),
-                    message: tr('Không thể mở file database. Dữ liệu có thể bị lỗi sau khi cập nhật.'),
-                    detail: tr('Path: {{dbPath}}\nError: {{message}}\n\nBạn muốn thử khôi phục không?', { dbPath: this.dbPath, message: error.message }),
-                    buttons: [tr('Thử khôi phục'), tr('Thoát')],
-                    defaultId: 0,
-                    cancelId: 1,
-                });
-                if (choice === 0) {
-                    // Attempt recovery: backup corrupt DB and create fresh one
-                    try {
-                        walCheckpoints.detachSync(this.dbPath);
-                        const backupPath = `${this.dbPath}.corrupt-${Date.now()}.bak`;
-                        if (fs.existsSync(this.dbPath)) {
-                            fs.copyFileSync(this.dbPath, backupPath);
-                            Logger.warn(`[DatabaseService] Backed up corrupt DB to: ${backupPath}`);
-                        }
-                        // Delete corrupt files
-                        try { fs.unlinkSync(this.dbPath); } catch {}
-                        try { fs.unlinkSync(this.dbPath + '-wal'); } catch {}
-                        try { fs.unlinkSync(this.dbPath + '-shm'); } catch {}
-                        // Create fresh DB
-                        db = this.openDb(this.dbPath);
-                        this.createTables();
-                        this.migrate();
-                        this.migrateFTS5();
-                        this.migrateMediaLibrary();
-                        this.initErpSchema();
-                        this.initialized = true;
-                        Logger.warn(`[DatabaseService] Created fresh DB after recovery. Backup at: ${backupPath}`);
-                    } catch (recoveryErr: any) {
-                        Logger.error(`[DatabaseService] Recovery also failed: ${recoveryErr.message}`);
-                        app.quit();
-                    }
-                } else {
+                if (choice === 'quit') {
                     app.quit();
+                    return;
                 }
-            } catch (dialogErr: any) {
-                // dialog not available (very early init), fall back to in-memory as last resort
-                Logger.error(`[DatabaseService] Dialog failed, using in-memory fallback: ${dialogErr.message}`);
-                try {
-                    db = new BetterSqlite3(':memory:');
-                    this.createTables();
-                    this.migrate();
-                    this.initErpSchema();
-                    this.initialized = true;
-                    Logger.warn(`[DatabaseService] Using in-memory database as last-resort fallback`);
-                } catch (e2: any) {
-                    Logger.error(`[DatabaseService] In-memory fallback also failed: ${e2.message}`);
+                if (choice === 'new') {
+                    try {
+                        Logger.warn(`[DatabaseService] Starting with a new DB, the damaged one is kept as ${setDbAside(this.dbPath)}`);
+                    } catch (asideErr: any) {
+                        Logger.error(`[DatabaseService] The damaged DB could not be moved aside: ${asideErr.message}`);
+                    }
                 }
             }
         }
+    }
+
+    /** The DB did not open: says what is wrong and what helps. Whatever is chosen, no file is deleted. */
+    private askAboutOpenFailure(error: any): 'retry' | 'new' | 'quit' {
+        // eslint-disable-next-line @typescript-eslint/no-var-requires
+        const { dialog } = require('electron') as typeof import('electron');
+        const trouble = openTroubleOf(error, this.dbPath);
+        const unknown = [
+            tr('Deplao chưa mở được file dữ liệu.'),
+            tr('Dữ liệu vẫn còn nguyên. Bấm Thử lại, nếu vẫn lỗi thì khởi động lại máy rồi mở Deplao.'),
+        ];
+        const texts: Record<DbTrouble, string[]> = {
+            full: [
+                tr('Ổ đĩa đã đầy nên Deplao chưa mở được dữ liệu.'),
+                tr('Dữ liệu vẫn còn nguyên. Dọn bớt ổ đĩa rồi bấm Thử lại.'),
+            ],
+            locked: [
+                tr('Một chương trình khác đang giữ file dữ liệu của Deplao.'),
+                tr('Thường là phần mềm diệt virus, phần mềm đồng bộ (OneDrive, Google Drive) hoặc một bản Deplao khác. Tắt chương trình đó rồi bấm Thử lại. Dữ liệu vẫn còn nguyên.'),
+            ],
+            damaged: [
+                tr('File dữ liệu bị hỏng nên Deplao không đọc được.'),
+                tr('Nếu có bản sao lưu, bấm Thoát rồi chép bản đó vào chỗ file này. Tạo dữ liệu mới thì Deplao mở như lần đầu, file hỏng được đổi tên và giữ lại cùng thư mục.'),
+            ],
+            io: unknown,
+            other: unknown,
+        };
+        const buttons = trouble === 'damaged' ? [tr('Thử lại'), tr('Tạo dữ liệu mới'), tr('Thoát')] : [tr('Thử lại'), tr('Thoát')];
+        const answer = dialog.showMessageBoxSync({
+            type: 'error',
+            title: tr('Chưa mở được dữ liệu'),
+            message: texts[trouble][0],
+            detail: `${texts[trouble][1]}\n\n${this.dbPath}\n${error.message}`,
+            buttons,
+            defaultId: 0,
+            cancelId: buttons.length - 1,
+            noLink: true,
+        });
+        if (answer === 0) return 'retry';
+        return trouble === 'damaged' && answer === 1 ? 'new' : 'quit';
+    }
+
+    /** No window can be shown yet (very early in the start): the app at least comes up. */
+    private openInMemory(reason: any): void {
+        Logger.error(`[DatabaseService] Dialog failed, using in-memory fallback: ${reason?.message || reason}`);
+        try {
+            db = new BetterSqlite3(':memory:');
+            this.createTables();
+            this.migrate();
+            this.initErpSchema();
+            this.initialized = true;
+            Logger.warn(`[DatabaseService] Using in-memory database as last-resort fallback`);
+        } catch (err: any) {
+            Logger.error(`[DatabaseService] In-memory fallback also failed: ${err.message}`);
+        }
+    }
+
+    /** The data folder is missing and the person chose to go on with the default one: until the app is closed. */
+    private useDefaultFolder = false;
+
+    /**
+     * The data folder chosen in Settings is not there: Deplao opens together with Windows, before a USB or network drive is ready. Going on would open an
+     * empty DB in the default folder, so wait a little, then ask. false = the person closes the app.
+     */
+    private async waitForDataFolder(folder: string): Promise<boolean> {
+        Logger.warn(`[DatabaseService] Data folder not found, waiting for it: ${folder}`);
+        let until = Date.now() + DATA_FOLDER_WAIT_MS;
+        for (;;) {
+            while (Date.now() < until) {
+                await new Promise((resolve) => setTimeout(resolve, 1_000));
+                if (fs.existsSync(folder)) return true;
+            }
+            // eslint-disable-next-line @typescript-eslint/no-var-requires
+            const { dialog } = require('electron') as typeof import('electron');
+            const answer = dialog.showMessageBoxSync({
+                type: 'warning',
+                title: tr('Chưa mở được dữ liệu'),
+                message: tr('Không thấy thư mục dữ liệu của Deplao.'),
+                detail: `${tr('Ổ đĩa chứa thư mục này chưa sẵn sàng, hoặc thư mục đã bị đổi tên. Cắm lại ổ đĩa rồi bấm Thử lại. Nếu dùng thư mục mặc định, dữ liệu ở thư mục này chưa hiện cho tới khi mở lại được ổ đĩa.')}\n\n${folder}`,
+                buttons: [tr('Thử lại'), tr('Dùng thư mục mặc định'), tr('Thoát')],
+                defaultId: 0,
+                cancelId: 2,
+                noLink: true,
+            });
+            if (answer === 1) {
+                this.useDefaultFolder = true;
+                return true;
+            }
+            if (answer !== 0) return false;
+            if (fs.existsSync(folder)) return true;
+            until = Date.now() + 5_000;
+        }
+    }
+
+    /** The custom data folder of the config when it does not exist right now, else ''. */
+    private missingDataFolder(userDataPath: string): string {
+        if (this.useDefaultFolder) return '';
+        try {
+            const folder = JSON.parse(fs.readFileSync(path.join(userDataPath, 'deplao-config.json'), 'utf-8'))?.dbFolder;
+            return folder && !fs.existsSync(folder) ? String(folder) : '';
+        } catch {
+            return ''; // no config: the default folder
+        }
+    }
+
+    /**
+     * Finds the DB file of this machine and opens it. The file is opened before this function gives the turn back for the first time (unless something is
+     * wrong): restoring a copy closes the DB, replaces the file and opens it again with nothing in between.
+     */
+    private async openConfiguredDb(): Promise<void> {
+        const userDataPath = app.getPath('userData');
+        Logger.log(`[DatabaseService] userData path: ${userDataPath}`);
+        const missing = this.missingDataFolder(userDataPath);
+        if (missing && !(await this.waitForDataFolder(missing))) {
+            app.quit();
+            return;
+        }
+
+        // ─── Workspace-aware DB path resolution ─────────────────────
+        // The main DB = the local workspace that is running, even when the app is opened while the UI is on an employee (remote) workspace:
+        // Telegram / Facebook / workflow… of the local workspace keep running. The cache DB of the remote workspace is opened separately (end of the function).
+        let resolvedViaWorkspace = false;
+        let uiRemote: { workspaceId: string; dbPath: string; mediaDir: string } | null = null;
+        try {
+            const WorkspaceManager = require('../../utils/app/WorkspaceManager').default;
+            const wm = WorkspaceManager.getInstance();
+            const runtimeWs = wm.getRuntimeWorkspace();
+            const runtimeDbPath = runtimeWs ? wm.resolveDbPath(runtimeWs.dbPath || 'deplao-tool.db') : '';
+            if (runtimeDbPath) {
+                this.dbPath = runtimeDbPath;
+                resolvedViaWorkspace = true;
+                Logger.log(`[DatabaseService] DB path from WorkspaceManager: ${this.dbPath}`);
+            }
+            const uiWs = wm.getUiActiveWorkspace();
+            if (uiWs?.type === 'remote') {
+                uiRemote = {
+                    workspaceId: uiWs.id,
+                    dbPath: wm.resolveDbPath(uiWs.dbPath || `workspace-${uiWs.id}/deplao-tool.db`),
+                    mediaDir: wm.resolveMediaPath(uiWs),
+                };
+            }
+        } catch { /* WorkspaceManager not yet initialized - fall back to legacy */ }
+
+        if (!resolvedViaWorkspace) {
+            let dbFolder = userDataPath;
+            const configPath = path.join(userDataPath, 'deplao-config.json');
+            if (fs.existsSync(configPath)) {
+                try {
+                    const cfg = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
+                    if (cfg.dbFolder) {
+                        if (fs.existsSync(cfg.dbFolder)) {
+                            dbFolder = cfg.dbFolder;
+                            Logger.log(`[DatabaseService] Using custom dbFolder from config: ${dbFolder}`);
+                        } else {
+                            Logger.warn(`[DatabaseService] Configured dbFolder not found: ${cfg.dbFolder} - attempting to create it`);
+                            try {
+                                fs.mkdirSync(cfg.dbFolder, { recursive: true });
+                                dbFolder = cfg.dbFolder;
+                                Logger.log(`[DatabaseService] Created missing dbFolder: ${dbFolder}`);
+                            } catch (mkErr: any) {
+                                Logger.error(`[DatabaseService] Cannot create dbFolder ${cfg.dbFolder}: ${mkErr.message} - falling back to userData`);
+                            }
+                        }
+                    }
+                } catch {}
+            }
+            this.dbPath = path.join(dbFolder, 'deplao-tool.db');
+        }
+
+        const dir = path.dirname(this.dbPath);
+        if (!fs.existsSync(dir)) {
+            fs.mkdirSync(dir, { recursive: true });
+        }
+
+        const dbPath = this.dbPath;
+        await openPatiently(dbPath, () => this.openAsMain(dbPath), this.openGuard);
+        this.afterMainOpened();
+        Logger.log(`[DatabaseService] Initialized at ${this.dbPath} (better-sqlite3, WAL mode)`);
+        if (uiRemote) {
+            try {
+                this.openUiWorkspaceDb(uiRemote);
+            } catch (uiErr: any) {
+                Logger.error(`[DatabaseService] Remote workspace DB open failed: ${uiErr?.message || uiErr}`);
+            }
+        }
+    }
+
+    /** One-time repairs (each looks after its own errors) and the work that waits until the app has settled. */
+    private afterMainOpened(): void {
+        this.encryptStoredCredentials();
+        this.repairZaloZinstantPreviewsOnce();
+        this.clearDefaultLabelEmojiOnce();
+        this.repairNonZaloContactChannelsOnce();
+        this.scheduleJxlImageRepair();
+        this.scheduleRemotePinTrim();
+        this.scheduleMessageSearchIndex();
+        this.resumePendingDeletes(db);
+    }
+
+    /**
+     * A damaged DB: kept under another name, and a new one takes its place. Any other error goes on to the caller: the file may be fine. Returns where the
+     * damaged file is now.
+     */
+    private startOverIfDamaged(dbPath: string, err: any, open: () => void): string {
+        if (dbTroubleOf(err) !== 'damaged') throw err;
+        const kept = setDbAside(dbPath);
+        Logger.error(`[DatabaseService] ${dbPath} is damaged (${err.message}): kept as ${kept}, starting with a new one`);
+        open();
+        return kept;
     }
 
     /** No-op: better-sqlite3 with WAL mode writes directly to disk. Kept for API compat. */
@@ -488,28 +703,34 @@ class DatabaseService {
             if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
             // A secondary connection (withDbPath) to the same file → close it, use one connection
             if (_cachedSecondaryPath && samePath(_cachedSecondaryPath, target)) closeCachedSecondaryDb();
-            let opened: BetterSqlite3.Database;
+            const open = () => {
+                const opened = this.openDb(target);
+                uiDb = opened;
+                uiDbPath = target;
+                try {
+                    runWithDbPath(target, () => {
+                        this.prepareSchema();
+                        this.acceptDb(target, opened);
+                        this.encryptStoredCredentials();
+                        this.repairZaloZinstantPreviewsOnce();
+                        this.clearDefaultLabelEmojiOnce();
+                        this.repairNonZaloContactChannelsOnce();
+                    });
+                } catch (err) {
+                    walCheckpoints.detachSync(target);
+                    this.closeFailed(opened, target);
+                    uiDb = null;
+                    uiDbPath = '';
+                    throw err;
+                }
+            };
             try {
-                opened = this.openDb(target);
-            } catch (loadErr: any) {
-                Logger.warn(`[DatabaseService] Failed to open remote workspace DB (corrupt?): ${loadErr?.message || loadErr}. Backing up and creating fresh DB.`);
-                try { fs.copyFileSync(target, `${target}.corrupt-${Date.now()}.bak`); } catch { /* no file */ }
-                try { fs.unlinkSync(target); } catch { /* no file */ }
-                opened = this.openDb(target);
+                open();
+            } catch (err) {
+                // Only a copy of what the Boss machine has: a new one fills up again by itself
+                this.startOverIfDamaged(target, err, open);
             }
-            uiDb = opened;
-            uiDbPath = target;
-            runWithDbPath(target, () => {
-                this.createTables();
-                this.migrate();
-                this.migrateFTS5();
-                this.migrateMediaLibrary();
-                this.initErpSchema();
-                this.encryptStoredCredentials();
-                this.repairZaloZinstantPreviewsOnce();
-                this.clearDefaultLabelEmojiOnce();
-                this.repairNonZaloContactChannelsOnce();
-            });
+            this.resumePendingDeletes(uiDb);
         }
         setUiRemoteWorkspace({ workspaceId: ws.workspaceId, dbPath: target, mediaDir: ws.mediaDir });
         Logger.log(`[DatabaseService] Remote workspace DB ready at ${target} (main DB stays ${this.dbPath})`);
@@ -521,6 +742,7 @@ class DatabaseService {
         if (!uiDb) return;
         dbReads.closeAllSync();
         walCheckpoints.detachSync(uiDbPath);
+        this.releaseSearchMerging(uiDb);
         try { uiDb.pragma('wal_checkpoint(TRUNCATE)'); } catch { /* ignore */ }
         try { uiDb.close(); } catch { /* ignore */ }
         Logger.log(`[DatabaseService] Remote workspace DB closed: ${uiDbPath}`);
@@ -535,11 +757,13 @@ class DatabaseService {
      */
     public close(): void {
         this.closeUiWorkspaceDb();
+        closeCachedSecondaryDb();
         // The read worker releases the file first (Windows does not allow replacing / deleting an open file, e.g. restoring right after close())
         dbReads.closeAllSync();
         walCheckpoints.detachAllSync();
         try {
             if (db) {
+                this.releaseSearchMerging(db);
                 // Flush WAL first
                 try { db.pragma('wal_checkpoint(TRUNCATE)'); } catch {}
                 db.close();
@@ -552,129 +776,113 @@ class DatabaseService {
         }
     }
 
+    /** Before a connection closes: FTS5 merges the search index by itself again (an older Deplao may open this DB next). */
+    private releaseSearchMerging(target: BetterSqlite3.Database | null): void {
+        try { if (target) setOwnMerging(target, false); } catch { /* read-only or full disk: the next open sets it anyway */ }
+    }
+
     /**
      * Reinitialize DatabaseService from the new path (re-reads deplao-config.json).
      * Call after changing dbFolder in the config so it applies at once, without a restart.
+     * `ask: false`: a DB that does not open is an error for the caller (it still has the old folder) instead of a question to the person.
      */
-    public async reinitialize(): Promise<void> {
+    public async reinitialize(opts: { ask?: boolean } = {}): Promise<void> {
         Logger.log('[DatabaseService] Reinitializing from new config...');
         this.closeUiWorkspaceDb();
+        closeCachedSecondaryDb();
         dbReads.closeAllSync();
         walCheckpoints.detachSync(this.dbPath);
+        this.releaseSearchMerging(db);
         try { db?.close(); } catch {}
         db = null;
         this.initialized = false;
         this.dbPath = '';
-        await this.initialize();
+        await (opts.ask === false ? this.openConfiguredDb() : this.initialize());
         Logger.log(`[DatabaseService] Reinitialized at ${this.dbPath}`);
     }
 
-    /**
-     * Switch DB to a different workspace's database file.
-     * Closes current DB, opens the new one, runs migrations.
-     * Used when user switches workspace in multi-workspace mode.
-     */
-    /** Lock to prevent concurrent DB access during workspace switch */
+    /** Before the file of a workspace that is not open is deleted: Windows refuses while a connection of ours still holds it. */
+    public releaseDbFile(dbPath: string): void {
+        if (_cachedSecondaryPath && samePath(_cachedSecondaryPath, dbPath)) closeCachedSecondaryDb();
+        dbReads.closeAllSync();
+    }
+
+    /** Copies a DB file of this machine while it stays in use (move/dbFileCopy.ts). */
+    public async copyDbFile(from: string, to: string): Promise<DbFileCopy> {
+        const open = samePath(from, this.dbPath) ? db : uiDb && samePath(from, uiDbPath) ? uiDb : null;
+        // Most of the WAL goes back in the worker, so that the last bit is short work for the main thread
+        await walCheckpoints.checkpointNow(from);
+        return copyDbFile(from, to, {
+            conn: open as CopyConn | null,
+            open: (file, options) => new BetterSqlite3(file, options) as unknown as CopyConn,
+        });
+    }
+
     private switching = false;
-    private switchQueue: Array<{ resolve: (v: any) => void; fn: () => any }> = [];
 
+    /**
+     * Makes another workspace's DB the main DB. The new file is opened first, while the old one stays in use: a file that does not open (another program
+     * holds it, the disk is full) changes nothing, the app goes on with the workspace it had. Throws in that case.
+     */
     public async switchToWorkspaceDb(newDbPath: string): Promise<void> {
-        Logger.log(`[DatabaseService] Switching DB to: ${newDbPath}`);
-
         const targetDbPath = path.resolve(newDbPath);
-        const currentDbPath = this.dbPath ? path.resolve(this.dbPath) : '';
-        if (currentDbPath && currentDbPath === targetDbPath) {
+        // A switch still waiting for its file: this one goes after it
+        while (this.switching) await new Promise((resolve) => setTimeout(resolve, 100));
+        const prevDbPath = this.dbPath;
+        if (prevDbPath && path.resolve(prevDbPath) === targetDbPath) {
             Logger.log(`[DatabaseService] Switch skipped - already using ${targetDbPath}`);
             return;
         }
-
-        // Set switching lock - queues any concurrent run()/query() calls
-        this.switching = true;
-
-        const prevDbPath = this.dbPath;
+        Logger.log(`[DatabaseService] Switching DB to: ${newDbPath}`);
         const prevDb = db;
-
+        this.switching = true;
         try {
             const dir = path.dirname(targetDbPath);
             if (!fs.existsSync(dir)) {
                 fs.mkdirSync(dir, { recursive: true });
                 Logger.log(`[DatabaseService] Created directory: ${dir}`);
             }
+            const open = () => this.openAsMain(targetDbPath);
+            try {
+                await openPatiently(targetDbPath, open, this.openGuard);
+            } catch (err) {
+                this.tellDamagedWorkspace(this.startOverIfDamaged(targetDbPath, err, open));
+            }
 
-            // Close cached secondary DB (if any) before switching
+            // The new DB is in use from here on: everything lets go of the old file
             closeCachedSecondaryDb();
-            // The read worker and the checkpoint worker release the old DB file
             dbReads.closeAllSync();
-            walCheckpoints.detachSync(prevDbPath);
-
-            // Close old DB
+            if (prevDbPath) walCheckpoints.detachSync(prevDbPath);
+            this.releaseSearchMerging(prevDb);
             try {
                 prevDb?.close();
             } catch (closeErr: any) {
-                Logger.warn(`[DatabaseService] Failed to close previous DB before switch: ${closeErr.message}`);
+                Logger.warn(`[DatabaseService] Failed to close previous DB after the switch: ${closeErr.message}`);
             }
-            db = null;
-
-            // Open the new DB (better-sqlite3 handles create-if-not-exists automatically)
-            try {
-                db = this.openDb(targetDbPath);
-                Logger.log(`[DatabaseService] Opened DB: ${targetDbPath}`);
-            } catch (loadErr: any) {
-                const msg = loadErr?.message || String(loadErr);
-                Logger.warn(`[DatabaseService] Failed to open DB (corrupt?): ${msg}. Backing up and creating fresh DB.`);
-                try {
-                    const backupPath = `${targetDbPath}.corrupt-${Date.now()}.bak`;
-                    fs.copyFileSync(targetDbPath, backupPath);
-                    Logger.warn(`[DatabaseService] Backed up corrupt DB to: ${backupPath}`);
-                } catch (backupErr: any) {
-                    Logger.warn(`[DatabaseService] Failed to back up corrupt DB: ${backupErr.message}`);
-                }
-                // Delete corrupt file and retry
-                try { fs.unlinkSync(targetDbPath); } catch {}
-                db = this.openDb(targetDbPath);
-                Logger.log(`[DatabaseService] Created fresh DB after failed load: ${targetDbPath}`);
-            }
-
-            this.dbPath = targetDbPath;
-            this.createTables();
-            this.migrate();
-            this.migrateFTS5();
-            this.migrateMediaLibrary();
-            this.initErpSchema();
-            this.initialized = true;
-            this.encryptStoredCredentials();
-            this.repairZaloZinstantPreviewsOnce();
-            this.clearDefaultLabelEmojiOnce();
-            this.repairNonZaloContactChannelsOnce();
-            this.scheduleJxlImageRepair();
-            this.scheduleRemotePinTrim();
-            this.scheduleMessageSearchIndex();
-
+            this.afterMainOpened();
             Logger.log(`[DatabaseService] Workspace DB ready at ${this.dbPath}`);
         } catch (err: any) {
             const errMsg = err?.message || String(err);
-            Logger.error(`[DatabaseService] switchToWorkspaceDb failed: ${errMsg}. Rolling back to ${prevDbPath}.`);
-            walCheckpoints.detachSync(targetDbPath);
-            this.dbPath = prevDbPath;
-            try {
-                if (prevDbPath && fs.existsSync(prevDbPath)) {
-                    db = this.openDb(prevDbPath);
-                } else {
-                    db = new BetterSqlite3(':memory:');
-                }
-                this.initialized = true;
-                Logger.warn(`[DatabaseService] Restored previous DB: ${prevDbPath}`);
-            } catch (restoreErr: any) {
-                Logger.error(`[DatabaseService] Failed to restore previous DB: ${restoreErr.message}`);
-            }
+            Logger.error(`[DatabaseService] switchToWorkspaceDb failed: ${errMsg}. Still using ${this.dbPath}.`);
             throw new Error(`switchToWorkspaceDb failed: ${errMsg}`);
         } finally {
             this.switching = false;
-            const queued = this.switchQueue.splice(0);
-            for (const item of queued) {
-                try { item.resolve(item.fn()); } catch (e) { item.resolve(undefined); }
-            }
         }
+    }
+
+    private tellDamagedWorkspace(kept: string): void {
+        try {
+            // eslint-disable-next-line @typescript-eslint/no-var-requires
+            const { dialog } = require('electron') as typeof import('electron');
+            void dialog.showMessageBox({
+                type: 'warning',
+                title: tr('File dữ liệu bị hỏng'),
+                message: tr('File dữ liệu của workspace này bị hỏng nên Deplao đã tạo dữ liệu mới.'),
+                detail: `${tr('File cũ vẫn được giữ lại, bạn có thể gửi cho người hỗ trợ:')}\n\n${kept}`,
+                buttons: [tr('Đóng')],
+                noLink: true,
+            });
+        } catch { /* no window */ }
     }
 
     /**
@@ -711,13 +919,117 @@ class DatabaseService {
         }
     }
 
+    private saveTroubleListener: ((kind: SaveTrouble | null) => void) | null = null;
+    private readonly writeWatch = new WriteWatch({
+        onTrouble: (kind) => {
+            Logger.error(`[DatabaseService] Saving fails: ${kind} (${this.dbPath})`);
+            this.saveTroubleListener?.(kind);
+        },
+        onOver: () => {
+            Logger.log('[DatabaseService] Saving works again');
+            this.saveTroubleListener?.(null);
+        },
+    });
+
+    /** The disk is full, a program keeps the file, the file is damaged…: told once per kind, null = saving works again (open/writeTrouble.ts). */
+    public onSaveTrouble(listener: ((kind: SaveTrouble | null) => void) | null): void {
+        this.saveTroubleListener = listener;
+    }
+
+    /**
+     * Writes go through here, so that one that fails is noticed. `sql`: the single statement `job` runs, which can then be run again after a repair of the
+     * search index; '' = it cannot.
+     */
+    private write<T>(sql: string, job: (c: BetterSqlite3.Database) => T): T {
+        const target = conn();
+        try {
+            const out = job(target);
+            this.writeWatch.worked(target);
+            return out;
+        } catch (err: any) {
+            if (dbTroubleOf(err) === 'damaged') {
+                if (sql && /\bmessages\b/.test(sql)) {
+                    const saved = this.writeWithNewSearchIndex(target, () => job(target));
+                    if (saved) return saved.value;
+                } else if (isSearchIndexDamage(err)) {
+                    this.replaceSearchIndex(target);
+                }
+            }
+            this.writeWatch.failed(target, err);
+            throw err;
+        }
+    }
+
+    private searchIndexReplacedAt = new WeakMap<BetterSqlite3.Database, number>();
+
+    /** The search index of this DB may be replaced now (not again shortly after the last time). */
+    private mayReplaceSearchIndex(target: BetterSqlite3.Database): boolean {
+        const last = this.searchIndexReplacedAt.get(target) ?? 0;
+        const since = Date.now() - last;
+        if (since >= 0 && since < MESSAGE_SEARCH_REPLACE_EVERY_MS) return false;
+        this.searchIndexReplacedAt.set(target, Date.now());
+        return true;
+    }
+
+    /**
+     * A message could not be saved because a page of the DB is damaged. Every message also goes into the search index, by far the largest part of the file: does
+     * it work with a new index in place of the old one? If not the damage is somewhere else, and everything stays as it was. null = not saved.
+     */
+    private writeWithNewSearchIndex<T>(target: BetterSqlite3.Database, job: () => T): { value: T } | null {
+        if (!this.mayReplaceSearchIndex(target)) return null;
+        try {
+            target.exec('SAVEPOINT new_search_index');
+        } catch {
+            return null;
+        }
+        try {
+            ensureMessageSearchIndex(target, Date.now(), { damaged: true });
+            const value = job();
+            target.exec('RELEASE new_search_index');
+            this.searchIndexReplaced(target);
+            return { value };
+        } catch {
+            try {
+                target.exec('ROLLBACK TO new_search_index');
+                target.exec('RELEASE new_search_index');
+            } catch { /* SQLite has rolled back by itself */ }
+            return null;
+        }
+    }
+
+    /** The search index is damaged for certain (FTS5 says so): a new one takes its place. false = not done. */
+    private replaceSearchIndex(target: BetterSqlite3.Database): boolean {
+        if (!this.mayReplaceSearchIndex(target)) return false;
+        try {
+            ensureMessageSearchIndex(target, Date.now(), { damaged: true });
+        } catch (err: any) {
+            Logger.warn(`[Tìm kiếm] Chưa thay được chỉ mục bị hỏng: ${err?.message || err}`);
+            return false;
+        }
+        this.searchIndexReplaced(target);
+        return true;
+    }
+
+    private searchIndexReplaced(target: BetterSqlite3.Database): void {
+        Logger.warn('[Tìm kiếm] Chỉ mục tìm kiếm bị hỏng: đã thay chỉ mục mới, tin cũ được lập chỉ mục lại ở nền');
+        this.messagesFtsReady.delete(target);
+        try { setOwnMerging(target, true); } catch { /* FTS5 merges by itself */ }
+        if (target === db) this.scheduleMessageSearchIndex();
+    }
+
+    /** A read found the file damaged or the disk failing: the person has to know. */
+    private noteReadTrouble(trouble: ReadTrouble | DbTrouble, err: any): void {
+        if (isSearchIndexDamage(err) || /SQLITE_CORRUPT_VTAB|fts5: corruption/i.test(String(err?.cause || ''))) return;
+        if (trouble === 'damaged' || trouble === 'io' || trouble === 'full') this.writeWatch.tell(trouble);
+    }
+
     public exec(sql: string): void {
-        conn().exec(sql);
+        this.write('', (c) => c.exec(sql));
     }
 
     public run(sql: string, params: any[] = []): void {
         try {
-            conn().prepare(sql).run(...params);
+            this.write(sql, (c) => c.prepare(sql).run(...params));
         } catch (err: any) {
             // Do not log parameter values: they can contain message text,
             // tokens, or contact data. Counts still identify missing binds.
@@ -732,18 +1044,17 @@ class DatabaseService {
 
     /** Execute SQL without flushing to disk - same as run() now (WAL auto-writes) */
     private runNoSave(sql: string, params: any[] = []): void {
-        conn().prepare(sql).run(...params);
+        this.write(sql, (c) => c.prepare(sql).run(...params));
     }
 
     /** Run an INSERT and return the new rowid. */
     public runInsert(sql: string, params: any[] = []): number {
-        const result = conn().prepare(sql).run(...params);
-        return Number(result.lastInsertRowid) || 0;
+        return Number(this.write(sql, (c) => c.prepare(sql).run(...params)).lastInsertRowid) || 0;
     }
 
     /** Run a statement and return how many rows it changed. */
     public runChanges(sql: string, params: any[] = []): number {
-        return Number(conn().prepare(sql).run(...params).changes) || 0;
+        return Number(this.write(sql, (c) => c.prepare(sql).run(...params)).changes) || 0;
     }
 
     /**
@@ -751,7 +1062,7 @@ class DatabaseService {
      * Uses better-sqlite3 native transaction → automatic ROLLBACK on throw.
      */
     public transaction<T>(fn: () => T): T {
-        return conn().transaction(fn)();
+        return this.write('', (c) => c.transaction(fn)());
     }
 
     /**
@@ -765,7 +1076,9 @@ class DatabaseService {
         if (!this.initialized || !c || c.inTransaction) return () => undefined;
         try {
             c.exec('BEGIN IMMEDIATE');
+            this.writeWatch.worked(c);
         } catch (err: any) {
+            this.writeWatch.failed(c, err);
             Logger.warn(`[DatabaseService] Write batch not started: ${err?.message || err}`);
             return () => undefined;
         }
@@ -779,6 +1092,7 @@ class DatabaseService {
             try {
                 c.exec('COMMIT');
             } catch (err: any) {
+                this.writeWatch.failed(c, err);
                 Logger.warn(`[DatabaseService] Write batch commit failed: ${err?.message || err}`);
                 try { if (stillOpen()) c.exec('ROLLBACK'); } catch { /* gone */ }
             }
@@ -789,6 +1103,7 @@ class DatabaseService {
         try {
             return conn().prepare(sql).all(...params) as T[];
         } catch (err: any) {
+            this.noteReadTrouble(dbTroubleOf(err), err);
             Logger.error(`[DatabaseService] Query error: ${err.message} | SQL: ${sql}`);
             return [];
         }
@@ -801,40 +1116,53 @@ class DatabaseService {
     }
 
     /**
-     * The DB that conn() points to, so the read worker opens that same file (read-only). null = a secondary DB of withDbPath / the workspace is
-     * being switched → read on the main thread as before.
+     * The DB that conn() points to, so the read worker opens that same file (read-only). Also a workspace that is not open (withDbPath): the Boss machine
+     * serves its employees from it while the owner is in another workspace. null = no file.
      */
     private readDbPath(): string | null {
-        if (!db || this.switching) return null;
+        if (!db) return null;
         const scope = currentDbScope();
         if (!scope) return mainDbPath;
         if (scope.kind === 'ui') return uiDb && getUiRemoteWorkspace() ? uiDbPath : mainDbPath;
         if (samePath(scope.dbPath, mainDbPath)) return mainDbPath;
         if (uiDb && samePath(scope.dbPath, uiDbPath)) return uiDbPath;
-        return null;
+        return scope.dbPath && scope.dbPath !== ':memory:' ? scope.dbPath : null;
+    }
+
+    private async readInWorker(op: ReadStep['op'], sql: string, params: any[], lane: ReadLane): Promise<{ value: unknown } | null> {
+        const dbPath = this.readDbPath();
+        if (!dbPath) return null;
+        try {
+            return await dbReads.run({ op, dbPath, sql, params }, lane);
+        } catch (err: any) {
+            // A search that finds a damaged page finds out whether the index can be repaired first (searchMessagesPageAsync)
+            const mayBeIndex = err?.trouble === 'damaged' && /\bmessages_fts\b/.test(sql);
+            if (err instanceof DbReadFailedError && !mayBeIndex) this.noteReadTrouble(err.trouble, err);
+            throw err;
+        }
     }
 
     /**
      * Like query(), but the SELECT runs in the read worker (read/DbReadClient.ts): the main thread does not freeze when the disk is slow.
-     * If it cannot run in the worker (not enabled, secondary DB, worker error, statement error in the worker) → query() as before.
+     * If it cannot run in the worker (not enabled, statement error in the worker) → query() as before.
+     * Rejects with a DbReadError (the text is for the person) when the disk does not answer for minutes, the file is damaged, the result does not fit into
+     * the memory. `lane`: 'heavy' for reads that can take long (ReadLane).
      */
-    public async queryAsync<T>(sql: string, params: any[] = []): Promise<T[]> {
-        const dbPath = this.readDbPath();
-        if (dbPath) {
-            const res = await dbReads.run({ op: 'all', dbPath, sql, params });
-            if (res) return res.value as T[];
-        }
-        return this.query<T>(sql, params);
+    public async queryAsync<T>(sql: string, params: any[] = [], lane: ReadLane = 'open'): Promise<T[]> {
+        const res = await this.readInWorker('all', sql, params, lane);
+        return res ? res.value as T[] : this.query<T>(sql, params);
+    }
+
+    /** queryStrict() in the read worker: a failed read rejects, it never looks like "no data". */
+    public async queryStrictAsync<T>(sql: string, params: any[] = [], lane: ReadLane = 'heavy'): Promise<T[]> {
+        const res = await this.readInWorker('all', sql, params, lane);
+        return res ? res.value as T[] : this.queryStrict<T>(sql, params);
     }
 
     /** Like queryOne() in the read worker (see queryAsync). */
-    public async queryOneAsync<T>(sql: string, params: any[] = []): Promise<T | undefined> {
-        const dbPath = this.readDbPath();
-        if (dbPath) {
-            const res = await dbReads.run({ op: 'get', dbPath, sql, params });
-            if (res) return res.value as T | undefined;
-        }
-        return this.queryOne<T>(sql, params);
+    public async queryOneAsync<T>(sql: string, params: any[] = [], lane: ReadLane = 'open'): Promise<T | undefined> {
+        const res = await this.readInWorker('get', sql, params, lane);
+        return res ? res.value as T | undefined : this.queryOne<T>(sql, params);
     }
 
     /** Runs the read plan on the main thread (exactly as before). */
@@ -847,12 +1175,13 @@ class DatabaseService {
         return step.value as T;
     }
 
-    /** Runs the read plan with the SELECT statements in the read worker (queryAsync / queryOneAsync). */
-    private async runReadPlanAsync<T>(plan: ReadPlan<T>): Promise<T> {
+    /** Runs the read plan with the SELECT statements in the read worker (queryAsync / queryOneAsync). `stillWanted`: searchMessagesPageAsync. */
+    private async runReadPlanAsync<T>(plan: ReadPlan<T>, lane: ReadLane = 'open', stillWanted?: () => boolean): Promise<T> {
         let step = plan.next();
         while (!step.done) {
+            if (stillWanted && !stillWanted()) throw new SearchDropped();
             const s = step.value as ReadStep;
-            step = plan.next(s.op === 'get' ? await this.queryOneAsync(s.sql, s.params) : await this.queryAsync(s.sql, s.params));
+            step = plan.next(s.op === 'get' ? await this.queryOneAsync(s.sql, s.params, lane) : await this.queryAsync(s.sql, s.params, lane));
         }
         return step.value as T;
     }
@@ -861,6 +1190,7 @@ class DatabaseService {
         try {
             return conn().prepare(sql).get(...params) as T | undefined;
         } catch (err: any) {
+            this.noteReadTrouble(dbTroubleOf(err), err);
             Logger.error(`[DatabaseService] QueryOne error: ${err.message} | SQL: ${sql}`);
             return undefined;
         }
@@ -890,6 +1220,13 @@ class DatabaseService {
         if (channel !== 'whatsapp' && channel !== 'instagram') return this.normalizeVietnamPhone(phone);
         const digits = String(phone || '').replace(/\D/g, '');
         return digits ? `+${digits}` : '';
+    }
+
+    /** Phone of a contact. WhatsApp keeps the digits with the country code: the Vietnamese local form is a number nobody has there. */
+    private normalizeContactPhone(phone: string | undefined, ownerZaloId: string): string {
+        if (!phone) return '';
+        if (this.getAccountChannel(ownerZaloId) !== CHANNEL.WHATSAPP) return this.normalizeVietnamPhone(phone);
+        return normalizeCampaignPhone(phone, CHANNEL.WHATSAPP) || String(phone).trim();
     }
 
     /** Any known channel is kept; unknown / empty values are legacy Zalo rows. */
@@ -2006,6 +2343,9 @@ class DatabaseService {
         } catch (err: any) {
             Logger.error(`[DatabaseService] initErpSchema error: ${err.message}`);
         }
+
+        // The last step of the schema: every table is there
+        this.ensureLateIndexes();
     }
 
     /** Clean up old corrupted data left by earlier versions */
@@ -2210,6 +2550,8 @@ class DatabaseService {
             conn().exec(`CREATE INDEX IF NOT EXISTS idx_messages_owner_type_timestamp ON messages(owner_zalo_id, thread_type, timestamp)`);
             conn().exec(`CREATE INDEX IF NOT EXISTS idx_messages_thread_cursor ON messages(owner_zalo_id, thread_id, timestamp DESC, msg_id DESC)`);
             conn().exec(`CREATE INDEX IF NOT EXISTS idx_contacts_others ON contacts(owner_zalo_id, is_in_others)`);
+            // Covers ORDER BY last_message_time DESC LIMIT N when switching accounts so SQLite skips temp B-tree sorts on large Pages
+            conn().exec(`CREATE INDEX IF NOT EXISTS idx_contacts_owner_last_msg ON contacts(owner_zalo_id, last_message_time DESC)`);
         } catch (err: any) {
             Logger.warn(`[DatabaseService] Migration channel indexes: ${err.message}`);
         }
@@ -2221,7 +2563,10 @@ class DatabaseService {
                 conn().exec(`ALTER TABLE workflows ADD COLUMN channel TEXT NOT NULL DEFAULT 'zalo'`);
                 Logger.log('[DatabaseService] Migration: added channel column to workflows');
             }
-            conn().exec(`UPDATE workflows SET channel = 'zalo' WHERE channel IS NULL OR TRIM(channel) = ''`);
+            // Rows of old versions only: saveWorkflow always writes a channel, and the scan reads every workflow
+            this.oncePerDb('migration_workflow_channel_v1', () => {
+                conn().exec(`UPDATE workflows SET channel = 'zalo' WHERE channel IS NULL OR TRIM(channel) = ''`);
+            });
             this.save();
         } catch (err: any) {
             Logger.warn(`[DatabaseService] workflow channel migration warning: ${err.message}`);
@@ -2700,6 +3045,8 @@ class DatabaseService {
                 ['is_cov_bot', 'INTEGER DEFAULT NULL'],
                 ['menu_button', "TEXT DEFAULT NULL"],
                 ['has_main_app', 'INTEGER DEFAULT 0'],
+                // Not only Telegram: the ads a conversation came from (shared/chat/adChat)
+                ['ad_ids', "TEXT DEFAULT ''"],
             ];
             for (const [column, definition] of telegramColumns) {
                 if (!names.includes(column)) {
@@ -2709,10 +3056,12 @@ class DatabaseService {
                 }
             }
             if (needSave) this.save();
+            // Partial index for getContactsWithFlags: avoids scanning tens of thousands of unflagged contacts on account switch
+            conn().exec(
+                `CREATE INDEX IF NOT EXISTS idx_contacts_flags ON contacts(owner_zalo_id) WHERE is_muted=1 OR mute_until>0 OR is_in_others=1 OR telegram_archived=1 OR zalo_hidden=1`
+            );
             this.ensureMarkedUnreadSchema();
-            // Reset is_cov_bot=0 and has_main_app=0 to NULL so existing contacts get re-checked
-            try { conn().exec(`UPDATE contacts SET is_cov_bot = NULL WHERE is_cov_bot = 0 AND channel = 'telegram_user'`); } catch {}
-            try { conn().exec(`UPDATE contacts SET has_main_app = NULL WHERE has_main_app = 0 AND channel = 'telegram_user'`); } catch {}
+            this.forgetTelegramBotChecks(conn());
         } catch (err: any) {
             Logger.warn(`[DatabaseService] contacts flags migration warning: ${err.message}`);
         }
@@ -3355,6 +3704,36 @@ class DatabaseService {
         }
     }
 
+    /** Indexes of newer versions (schema/lateIndexes.ts): a small table gets its index now, a large one when the machine is idle. */
+    private ensureLateIndexes(): void {
+        try {
+            const target = conn();
+            const left = createSmallLateIndexes(target, (index, err) => Logger.warn(`[DatabaseService] Index ${index.name}: ${err?.message || err}`));
+            if (left.length > 0) this.scheduleLateIndexes(target, left);
+        } catch (err: any) {
+            Logger.warn(`[DatabaseService] Late indexes: ${err?.message || err}`);
+        }
+    }
+
+    /** One index at a time while nobody uses the machine: reading a table of a few hundred thousand rows holds the main thread for a second or so. */
+    private scheduleLateIndexes(target: BetterSqlite3.Database, left: LateIndex[]): void {
+        const timer = setTimeout(() => {
+            if (!this.isOpenDb(target)) return; // another DB is open now, it has its own list
+            const reason = idleWaitReason({ now: Date.now(), wakeAt: lastWakeOrStartAt(), dueSince: 0, maxWaitMs: 0, info: systemIdleInfo() });
+            if (reason) { this.scheduleLateIndexes(target, left); return; }
+            const [index, ...rest] = left;
+            const started = Date.now();
+            try {
+                createLateIndex(target, index);
+                Logger.log(`[DatabaseService] Index ${index.name} created (${Date.now() - started} ms)`);
+            } catch (err: any) {
+                Logger.warn(`[DatabaseService] Index ${index.name}: ${err?.message || err}`); // tried again after the next start
+            }
+            if (rest.length > 0) this.scheduleLateIndexes(target, rest);
+        }, LATE_INDEX_CHECK_MS);
+        (timer as any).unref?.();
+    }
+
     /**
      * Sync from phone: caches the mapping of mobile IDs (plain, 9-10 digits) → web IDs (noise) per
      * account (the noise IDs differ between the accounts that see them), taken from the znoise API.
@@ -3851,16 +4230,33 @@ class DatabaseService {
         return stats;
     }
 
-    /** Remove completed/unavailable entries older than threshold to prevent unbounded growth. */
+    /**
+     * Remove completed/unavailable entries older than threshold to prevent unbounded growth. After a week also the parked channels that have no
+     * conversation here (left behind by older builds): the membership check walked through all of them every few minutes, 15,000 on a real DB. A
+     * channel that turns up again gets a new row.
+     */
     public cleanupChannelRecoveryQueue(ownerZaloId: string, olderThanMs = 24 * 60 * 60 * 1000): void {
         if (!this.initialized || !ownerZaloId) return;
-        const cutoff = Date.now() - olderThanMs;
-        this.run(
+        const now = Date.now();
+        this.deleteInBackground(
             `DELETE FROM telegram_channel_recovery_queue
-             WHERE owner_zalo_id = ?
-               AND status IN ('complete', 'unavailable')
-               AND updated_at < ?`,
-            [ownerZaloId, cutoff],
+             WHERE rowid IN (
+               SELECT rowid FROM telegram_channel_recovery_queue
+               WHERE owner_zalo_id = ?
+                 AND status IN ('complete', 'unavailable')
+                 AND updated_at < ?
+               LIMIT ?)`,
+            [ownerZaloId, now - olderThanMs], 40,
+        );
+        this.deleteInBackground(
+            `DELETE FROM telegram_channel_recovery_queue
+             WHERE rowid IN (
+               SELECT queue.rowid FROM telegram_channel_recovery_queue AS queue
+               WHERE queue.owner_zalo_id = ? AND queue.status = 'not_member' AND queue.updated_at < ?
+                 AND NOT EXISTS (SELECT 1 FROM contacts AS contact
+                                 WHERE contact.owner_zalo_id = queue.owner_zalo_id AND contact.contact_id = queue.channel_id)
+               LIMIT ?)`,
+            [ownerZaloId, now - 7 * 24 * 60 * 60 * 1000], 40,
         );
     }
 
@@ -3868,10 +4264,19 @@ class DatabaseService {
      * history must never repopulate the recovery queue: it creates a flood of
      * ChannelDifference requests and starves channels the account still uses. */
     public getTelegramChannelIdsWithMessages(ownerZaloId: string): string[] {
+        return this.runReadPlan(this.getTelegramChannelIdsWithMessagesPlan(ownerZaloId));
+    }
+
+    /** getTelegramChannelIdsWithMessages in the read worker. */
+    public getTelegramChannelIdsWithMessagesAsync(...args: Parameters<DatabaseService['getTelegramChannelIdsWithMessages']>): Promise<ReturnType<DatabaseService['getTelegramChannelIdsWithMessages']>> {
+        return this.runReadPlanAsync(this.getTelegramChannelIdsWithMessagesPlan(...args), 'heavy');
+    }
+
+    private *getTelegramChannelIdsWithMessagesPlan(ownerZaloId: string): ReadPlan<ReturnType<DatabaseService['getTelegramChannelIdsWithMessages']>> {
         if (!this.initialized || !ownerZaloId) return [];
         // Start from the contacts table (small) and probe EXISTS in messages through idx_messages_channel,
         // instead of scanning all messages and then DISTINCT thread_id (slow when there are many messages).
-        return this.query<{ thread_id: string }>(
+        return (yield readAll(
             `SELECT contact.contact_id AS thread_id
              FROM contacts AS contact
              WHERE contact.owner_zalo_id = ? AND contact.channel = 'telegram_user'
@@ -3894,7 +4299,7 @@ class DatabaseService {
                AND contact.telegram_membership_state = 'member'
                AND COALESCE(contact.telegram_state_updated_at, 0) > 0`,
             [ownerZaloId, ownerZaloId, ownerZaloId],
-        ).map(r => r.thread_id);
+        )).map(r => r.thread_id);
     }
 
 
@@ -3928,6 +4333,7 @@ class DatabaseService {
 
     public saveAccount(account: Omit<Account, 'id'>): void {
         if (!this.initialized) return;
+        this.assertAccountNotBeingDeleted(account.zalo_id);
         const normalizedPhone = this.normalizeAccountPhone(account.phone || '', (account as any).channel || CHANNEL.ZALO);
         // All channels: Zalo cookies, GramJS sessions, Telegram bot tokens (before, only the JSON-string values were encrypted)
         const cookiesToStore = this.encryptCookiesForStorage(account.cookies);
@@ -3975,6 +4381,13 @@ class DatabaseService {
         if (!this.initialized) return [];
         const accounts = this.query<Account>('SELECT * FROM accounts WHERE is_active = 1 ORDER BY created_at');
         return accounts.map((acc) => ({ ...acc, cookies: this.decryptCookies(acc.cookies) }));
+    }
+
+    /** One active account. For work done per message or per file: getAccounts() reads and decrypts the login session of every account. */
+    public getActiveAccount(zaloId: string): Account | undefined {
+        if (!this.initialized || !zaloId) return undefined;
+        const account = this.queryOne<Account>('SELECT * FROM accounts WHERE zalo_id = ? AND is_active = 1', [zaloId]);
+        return account ? { ...account, cookies: this.decryptCookies(account.cookies) } : undefined;
     }
 
     /** Write the latest Zalo session of a connection (synced when the workspace changes), encrypted like saveAccount. */
@@ -4125,95 +4538,311 @@ class DatabaseService {
     }
 
     /**
-     * Deletes the account COMPLETELY along with all its related data (hard delete).
+     * Deletes the account COMPLETELY along with all its related data (hard delete), every channel.
      * Call disconnect first, so the listeners / connections get cleaned up.
-     * Supports both Zalo and Facebook accounts.
+     * The rows go in short slices with the event loop free in between (purge/messagePurge.ts): a single DELETE per table froze the app for minutes on an
+     * account with a lot of messages. The account leaves the list at once; closing the app half way → the rest is deleted after the next start.
+     * `onProgress`: 0-100 of the rows. Rejects when the DB refuses (disk full…): what is left is tried again later by itself.
      */
-    public deleteAccountData(zaloId: string): void {
-        if (!this.initialized) return;
+    public deleteAccountData(zaloId: string, onProgress?: (percent: number) => void): Promise<void> {
+        if (!this.initialized || !zaloId) return Promise.resolve();
+        const target = conn();
         Logger.log(`[DatabaseService] Permanently deleting all data for account: ${zaloId}`);
+        target.prepare('UPDATE accounts SET is_active = 0 WHERE zalo_id = ?').run(zaloId);
+        addAccountPurgeJob(target, zaloId);
+        return this.finishAccountDelete(target, zaloId, WAITING_PACE, onProgress);
+    }
 
-        // Check whether it is a FB account → its own FB-specific tables need handling
-        const account = this.queryOne<{ channel?: string }>('SELECT channel FROM accounts WHERE zalo_id = ?', [zaloId]);
-        const isFB = account?.channel === 'facebook';
+    /** Accounts being deleted right now: a second request waits for the first. */
+    private readonly accountDeletes = new Map<string, Promise<void>>();
 
-        if (isFB) {
-            // FB account: delete the FB-specific data by UUID from fb_accounts
-            const fbAcc = this.queryOne<{ id: string }>('SELECT id FROM fb_accounts WHERE facebook_id = ?', [zaloId]);
-            if (fbAcc?.id) {
-                this.run('DELETE FROM fb_messages WHERE account_id = ?', [fbAcc.id]);
-                this.run('DELETE FROM fb_threads WHERE account_id = ?', [fbAcc.id]);
-                this.run('DELETE FROM fb_crm_contacts WHERE fb_account_id = ?', [fbAcc.id]);
-                this.run('DELETE FROM fb_accounts WHERE id = ?', [fbAcc.id]);
-            }
+    private finishAccountDelete(target: BetterSqlite3.Database, zaloId: string, pace: PurgePace, onProgress?: (percent: number) => void): Promise<void> {
+        const running = this.accountDeletes.get(zaloId);
+        if (running) return running;
+        const work = this.deleteAccountRows(target, zaloId, pace, onProgress).finally(() => {
+            this.accountDeletes.delete(zaloId);
+        });
+        this.accountDeletes.set(zaloId, work);
+        return work;
+    }
+
+    private async deleteAccountRows(target: BetterSqlite3.Database, zaloId: string, pace: PurgePace, onProgress?: (percent: number) => void): Promise<void> {
+        const deps = this.purgeDeps(target, pace === WAITING_PACE);
+        const slices = accountSlices(target, zaloId);
+        // Workflows - page_ids is a comma-separated list of account IDs. Attached only to this account → the whole workflow goes
+        let onlyHere: string[] = [];
+        try {
+            onlyHere = (target.prepare('SELECT id, page_ids FROM workflows WHERE page_ids LIKE ?').all(`%${zaloId}%`) as Array<{ id: string; page_ids: string }>)
+                .filter((wf) => (wf.page_ids || '').split(',').filter(Boolean).length <= 1).map((wf) => wf.id);
+        } catch { /* workflows table may not have page_ids column on very old DBs */ }
+        for (const id of onlyHere) {
+            const del = target.prepare('DELETE FROM workflow_run_logs WHERE rowid IN (SELECT rowid FROM workflow_run_logs WHERE workflow_id = ? LIMIT ?)');
+            slices.push({ table: 'workflow_run_logs', run: (limit) => Number(del.run(id, limit).changes) || 0 });
         }
 
-        // Zalo tables (with the owner_zalo_id column) - runs safely, no effect if there are no rows
-        this.run('DELETE FROM messages WHERE owner_zalo_id = ?', [zaloId]);
-        this.run('DELETE FROM contacts WHERE owner_zalo_id = ?', [zaloId]);
-        this.run('DELETE FROM friends WHERE owner_zalo_id = ?', [zaloId]);
-        this.run('DELETE FROM page_group_member WHERE owner_zalo_id = ?', [zaloId]);
-        this.run('DELETE FROM telegram_peers WHERE owner_zalo_id = ?', [zaloId]);
-        this.run('DELETE FROM telegram_update_state WHERE owner_zalo_id = ?', [zaloId]);
-        this.run('DELETE FROM telegram_channel_pts WHERE owner_zalo_id = ?', [zaloId]);
-        this.run('DELETE FROM telegram_channel_recovery_queue WHERE owner_zalo_id = ?', [zaloId]);
-        this.run('DELETE FROM links WHERE owner_zalo_id = ?', [zaloId]);
-        this.run('DELETE FROM friend_requests WHERE owner_zalo_id = ?', [zaloId]);
-        this.run('DELETE FROM pinned_messages WHERE owner_zalo_id = ?', [zaloId]);
-        this.run('DELETE FROM local_quick_messages WHERE owner_zalo_id = ?', [zaloId]);
-        this.run('DELETE FROM local_label_threads WHERE owner_zalo_id = ?', [zaloId]);
-        this.run('DELETE FROM local_pinned_conversations WHERE owner_zalo_id = ?', [zaloId]);
-        this.run('DELETE FROM message_drafts WHERE owner_zalo_id = ?', [zaloId]);
-        this.run('DELETE FROM bank_cards WHERE owner_zalo_id = ?', [zaloId]);
+        // The messages are nearly all of the work: the rest moves the progress a little at the end
+        const messages = onProgress ? await this.countMessagesOf(target, zaloId) : 0;
+        let deleted = 0;
+        let shown = -1;
+        const report = (percent: number) => {
+            if (percent === shown) return;
+            shown = percent;
+            try { onProgress?.(percent); } catch { /* the window is gone */ }
+        };
+        const started = Date.now();
+        for (const { table, run, readAhead } of slices) {
+            const res = await runSlices(deps, run, pace, (rows) => {
+                deleted += rows;
+                if (messages) report(Math.min(99, Math.floor((deleted / (messages * 1.05)) * 100)));
+            }, readAhead);
+            if (res === 'stopped') {
+                Logger.warn(`[DatabaseService] Deleting account ${zaloId} stopped at ${table} (the DB was closed): goes on when it opens again`);
+                return;
+            }
+        }
+        target.transaction(() => this.deleteAccountLastRows(target, zaloId, onlyHere))();
+        report(100);
+        Logger.log(`[DatabaseService] Deleted all data for account: ${zaloId} (${deleted} rows, ${Math.round((Date.now() - started) / 1000)} s)`);
+    }
 
-        // CRM tables
-        this.run('DELETE FROM crm_tags WHERE owner_zalo_id = ?', [zaloId]);
-        this.run('DELETE FROM crm_contact_tags WHERE owner_zalo_id = ?', [zaloId]);
-        this.run('DELETE FROM crm_notes WHERE owner_zalo_id = ?', [zaloId]);
-        this.run('DELETE FROM crm_send_log WHERE owner_zalo_id = ?', [zaloId]);
-
-        // CRM campaigns (delete campaign_contacts first)
-        this.run(`DELETE FROM crm_campaign_contacts WHERE campaign_id IN (SELECT id FROM crm_campaigns WHERE owner_zalo_id = ?)`, [zaloId]);
-        this.run('DELETE FROM crm_campaigns WHERE owner_zalo_id = ?', [zaloId]);
-
-        // Workflows - page_ids is a comma-separated list of account IDs
-        // If the workflow is attached only to this account → delete the whole workflow
-        // If the workflow is attached to several accounts → only remove this account from page_ids
+    /** The last, small part of deleteAccountData, all or nothing: workflows, settings, the account itself. */
+    private deleteAccountLastRows(target: BetterSqlite3.Database, zaloId: string, workflowsOnlyHere: string[]): void {
+        const run = (sql: string, ...params: any[]) => target.prepare(sql).run(...params);
+        for (const id of workflowsOnlyHere) run('DELETE FROM workflows WHERE id = ?', id);
         try {
-            const wfRows = this.query<{ id: string; page_ids: string }>('SELECT id, page_ids FROM workflows WHERE page_ids LIKE ?', [`%${zaloId}%`]);
-            for (const wf of wfRows) {
-                const ids = (wf.page_ids || '').split(',').filter(Boolean);
-                if (ids.length <= 1) {
-                    // Only this account → delete the whole workflow
-                    this.run('DELETE FROM workflow_run_logs WHERE workflow_id = ?', [wf.id]);
-                    this.run('DELETE FROM workflows WHERE id = ?', [wf.id]);
-                } else {
-                    // Several accounts → only remove this account from page_ids
-                    const newIds = ids.filter(id => id !== zaloId).join(',');
-                    this.run('UPDATE workflows SET page_ids = ? WHERE id = ?', [newIds, wf.id]);
-                }
+            // Attached to several accounts → only this account leaves page_ids
+            const shared = target.prepare('SELECT id, page_ids FROM workflows WHERE page_ids LIKE ?').all(`%${zaloId}%`) as Array<{ id: string; page_ids: string }>;
+            for (const wf of shared) {
+                run('UPDATE workflows SET page_ids = ? WHERE id = ?', (wf.page_ids || '').split(',').filter(id => id && id !== zaloId).join(','), wf.id);
             }
         } catch { /* workflows table may not have page_ids column on very old DBs */ }
 
-        // Integrations - no owner_zalo_id, skipped (an integration is not tied to one specific account)
-        // AI assistant data - no owner_zalo_id, skipped
-
-        // Employee access (uses the zalo_id column)
-        this.run('DELETE FROM employee_account_access WHERE zalo_id = ?', [zaloId]);
-        this.run('DELETE FROM employee_message_log WHERE zalo_id = ?', [zaloId]);
+        // Integrations, AI assistant data: no owner_zalo_id, skipped (not tied to one specific account)
 
         // Notification settings + media auto-delete config
-        this.run("DELETE FROM app_settings WHERE key LIKE ?", [`notif_${zaloId}%`]);
-        this.run("DELETE FROM app_settings WHERE key = ?", [`media_auto_delete_${zaloId}`]);
+        run('DELETE FROM app_settings WHERE key LIKE ?', `notif_${zaloId}%`);
+        run('DELETE FROM app_settings WHERE key = ?', `media_auto_delete_${zaloId}`);
         // Until when the account received messages (services/zalo/zaloOfflineGaps)
-        this.run("DELETE FROM app_settings WHERE key = ?", [`zalo_live_mark:${zaloId}`]);
+        run('DELETE FROM app_settings WHERE key = ?', `zalo_live_mark:${zaloId}`);
         // Last read of a Telegram bot's command menu (services/telegram/bot/telegramBotMenu)
-        this.run("DELETE FROM app_settings WHERE key = ?", [`tgbot_menu_${zaloId}`]);
+        run('DELETE FROM app_settings WHERE key = ?', `tgbot_menu_${zaloId}`);
 
         // Last: hard-delete the account
-        this.run('DELETE FROM accounts WHERE zalo_id = ?', [zaloId]);
+        run('DELETE FROM fb_accounts WHERE facebook_id = ?', zaloId);
+        run('DELETE FROM accounts WHERE zalo_id = ?', zaloId);
+        removeAccountPurgeJob(target, zaloId);
+    }
 
-        Logger.log(`[DatabaseService] Deleted all data for account: ${zaloId} (isFB=${isFB})`);
+    /** Number of messages of an account, counted in the read worker (0 = not known). */
+    private async countMessagesOf(target: BetterSqlite3.Database, zaloId: string): Promise<number> {
+        if (target !== currentDb()) return 0;
+        const row = await this.queryOneAsync<{ n: number }>('SELECT COUNT(*) AS n FROM messages WHERE owner_zalo_id = ?', [zaloId], 'heavy').catch(() => undefined);
+        return Number(row?.n) || 0;
+    }
+
+    /** true = the data of this account is still being deleted (deleteAccountData). */
+    public isAccountBeingDeleted(zaloId: string): boolean {
+        if (!this.initialized || !zaloId) return false;
+        return readAccountPurgeJobs(conn()).includes(String(zaloId));
+    }
+
+    /** Signing in again while the old data is being deleted would lose part of the new data: refused until the delete is through. */
+    public assertAccountNotBeingDeleted(zaloId: string): void {
+        if (this.isAccountBeingDeleted(zaloId)) {
+            throw new Error(tr('Dữ liệu cũ của tài khoản này đang được xoá. Đợi xoá xong rồi đăng nhập lại.'));
+        }
+    }
+
+    // ─── Deletes that go on in the background (purge/messagePurge.ts) ─────
+
+    /** Per DB: `owner|thread` → highest id of the messages being deleted: a conversation that comes back meanwhile does not show them. */
+    private readonly deletedUpTo = new WeakMap<BetterSqlite3.Database, Map<string, number>>();
+    private readonly pendingDeletesRunning = new WeakSet<BetterSqlite3.Database>();
+
+    private hideDeletedMessages(target: BetterSqlite3.Database, jobs: MessagePurgeJob[]): void {
+        this.deletedUpTo.set(target, new Map(jobs.map((job) => [`${job.owner}|${job.thread}`, job.upTo])));
+    }
+
+    /** ' AND id > n' while old messages of this conversation are still being deleted, '' otherwise. */
+    private notBeingDeletedSql(ownerZaloId: string, threadId: string): string {
+        const target = currentDb();
+        const upTo = target ? this.deletedUpTo.get(target)?.get(`${ownerZaloId}|${threadId}`) : undefined;
+        return upTo ? ` AND id > ${Math.floor(upTo)}` : '';
+    }
+
+    private purgeDeps(target: BetterSqlite3.Database, waiting: boolean): PurgeRunDeps {
+        let heldSince = 0;
+        let slices = 0;
+        const dbPath = target === uiDb ? uiDbPath : target === _cachedSecondaryDb && _cachedSecondaryPath ? _cachedSecondaryPath : mainDbPath;
+        const alive = () => (this.isOpenDb(target) ? target : null);
+        const sleep = (ms: number) => new Promise<void>((resolve) => { const t = setTimeout(resolve, ms); (t as any).unref?.(); });
+        return {
+            conn: alive,
+            sleep,
+            now: () => Date.now(),
+            readAhead: (sql, params) => new Promise<void>((resolve) => {
+                const giveUp = setTimeout(resolve, DELETE_READ_AHEAD_MAX_MS);
+                (giveUp as any).unref?.();
+                const done = () => { clearTimeout(giveUp); resolve(); };
+                dbReads.run({ op: 'get', dbPath, sql, params }, 'heavy').then(done, done);
+            }),
+            settle: async () => {
+                // Every slice leaves a segment in the search index
+                if (++slices % 4 === 0) mergeIfNeeded(target);
+                for (let tries = 1; tries <= 20 && alive(); tries++) {
+                    const walBytes = await fs.promises.stat(`${dbPath}-wal`).then((st) => st.size, () => 0);
+                    if (walBytes <= DELETE_MAX_WAL_BYTES || !walCheckpoints.isHandedOff(dbPath)) return;
+                    if (await walCheckpoints.checkpointNow(dbPath)) return;
+                    // A long read still needs the old pages, or the disk is very busy
+                    await sleep(Math.min(5_000, tries * 500));
+                }
+            },
+            holdMs: () => {
+                if (this.systemAsleep) return 30_000;
+                const left = waiting ? 0 : ioPressureRemainingMs();
+                if (left <= 0) { heldSince = 0; return 0; }
+                const at = Date.now();
+                if (!heldSince) heldSince = at;
+                if (at - heldSince >= DELETE_MAX_HOLD_MS) { heldSince = at; return 0; }
+                return Math.min(left, 5_000);
+            },
+        };
+    }
+
+    /** A DB opens: deletes the last run did not finish. Their messages stay hidden, the rest goes once the app has settled. */
+    private resumePendingDeletes(target: BetterSqlite3.Database | null): void {
+        if (!target) return;
+        try {
+            const jobs = readMessagePurgeJobs(target);
+            this.hideDeletedMessages(target, jobs);
+            // Read now: a copy made later belongs to no account either until it is complete
+            const campaigns = (target.prepare("SELECT id FROM crm_campaigns WHERE owner_zalo_id = ''").all() as Array<{ id: number }>).map((row) => Number(row.id));
+            if (!jobs.length && !campaigns.length && !readAccountPurgeJobs(target).length) return;
+            whenStartupSettled(() => {
+                const start = setTimeout(async () => {
+                    for (const id of campaigns) await this.removeOwnerlessCampaign(target, id);
+                    await this.runPendingDeletes(target);
+                }, DELETE_RESUME_DELAY_MS);
+                (start as any).unref?.();
+            });
+        } catch (err: any) {
+            Logger.warn(`[DatabaseService] Pending deletes not read: ${err?.message || err}`);
+        }
+    }
+
+    /** Repairs old rows once per DB file, marked in app_settings. For migrate(): getSetting does not answer that early. */
+    private oncePerDb(key: string, repair: () => void): void {
+        if (this.queryOne('SELECT 1 AS x FROM app_settings WHERE key = ?', [key])) return;
+        repair();
+        this.run(`INSERT INTO app_settings (key, value, updated_at) VALUES (?, 'done', datetime('now')) ON CONFLICT(key) DO NOTHING`, [key]);
+    }
+
+    /**
+     * "Not a bot" and "no main app" (0) of a Telegram conversation hold for one run of the app: NULL makes the next start ask Telegram again. Done once the
+     * app has settled, not while the DB opens: it reads every Telegram conversation.
+     */
+    private forgetTelegramBotChecks(target: BetterSqlite3.Database): void {
+        whenStartupSettled(() => {
+            const start = setTimeout(() => {
+                const slice = (limit: number) => Number(target.prepare(TELEGRAM_BOT_CHECKS_SQL).run(limit).changes) || 0;
+                runSlices(this.purgeDeps(target, false), slice, BACKGROUND_PACE, undefined, [TELEGRAM_BOT_CHECKS_READ_AHEAD_SQL])
+                    .catch((err: any) => Logger.warn(`[DatabaseService] Telegram bot checks not reset: ${err?.message || err}`));
+            }, DELETE_RESUME_DELAY_MS);
+            (start as any).unref?.();
+        });
+    }
+
+    /**
+     * Deletes rows nobody looks at any more (the run logs of a deleted workflow, finished entries of a queue). `sql` ends with `LIMIT ?`: the first
+     * slice runs at once (nearly always that is all of it), the rest follows in short slices. Closing the app in between leaves the rest behind.
+     */
+    private deleteInBackground(sql: string, params: unknown[], span: number): void {
+        void this.deleteInSlices({ sql }, params, { span })
+            .catch((err: any) => Logger.warn(`[DatabaseService] Background delete stopped: ${err?.message || err}`));
+    }
+
+    /**
+     * Deletes the rows of `rows` in short slices, the first one at once (nearly always that is all of it). false = the DB was closed before the last one:
+     * the rest stays behind. `waiting`: somebody waits for the end.
+     */
+    private async deleteInSlices(
+        rows: ChildRows, params: unknown[], opts: { span: number; waiting?: boolean; target?: BetterSqlite3.Database },
+    ): Promise<boolean> {
+        const target = opts.target ?? conn();
+        const slice = (limit: number) => Number(target.prepare(rows.sql).run(...params, limit).changes) || 0;
+        if (slice(opts.span) < opts.span) return true;
+        const pace = { ...(opts.waiting ? WAITING_PACE : BACKGROUND_PACE), span: opts.span };
+        const readAhead: [string, ...unknown[]] | undefined = rows.readAhead ? [rows.readAhead, ...params] : undefined;
+        return (await runSlices(this.purgeDeps(target, !!opts.waiting), slice, pace, undefined, readAhead)) === 'done';
+    }
+
+    /**
+     * Writes `count` rows in short transactions with the event loop free in between, the first one at once (nearly always that is all of it).
+     * `write(from, to)` writes the rows from `from` up to `to`. Rejects when a slice fails (the ones before it stay) or the workspace was switched.
+     */
+    private async writeInSlices(count: number, write: (from: number, to: number) => void): Promise<void> {
+        const target = conn();
+        const deps = this.purgeDeps(target, true);
+        let from = 0;
+        const slice = (limit: number) => {
+            const start = from;
+            const end = Math.min(count, start + limit);
+            if (end > start) this.transaction(() => write(start, end));
+            from = end;
+            return end - start;
+        };
+        if (slice(WRITE_SLICE_ROWS) < WRITE_SLICE_ROWS || from >= count) return;
+        // The old DB can stay open after a switch (a remote workspace is shown next to it): `write` would go to the new one
+        const sameDb = () => (currentDb() === target ? deps.conn() : null);
+        if (await runSlices({ ...deps, conn: sameDb }, slice, { ...WAITING_PACE, span: WRITE_SLICE_ROWS }) === 'stopped') throw this.switchedMidway();
+    }
+
+    private switchedMidway(): Error {
+        return new Error(tr('Vừa đổi workspace nên chưa lưu hết. Mở lại workspace cũ rồi thử lại.'));
+    }
+
+    /** After an await: what was read belongs to the DB file `dbPath`, it must not be written into another one. */
+    private mustStillBeOn(dbPath: string): void {
+        if (!samePath(this.getDbPath(), dbPath)) throw this.switchedMidway();
+    }
+
+    private readonly turns = new Map<string, Promise<unknown>>();
+
+    /** Jobs with the same key run one after the other: they read first and write in slices later, the next one has to see all of it. */
+    private inTurn<T>(key: string, job: () => Promise<T>): Promise<T> {
+        const before = this.turns.get(key);
+        const mine = before ? before.then(job) : job();
+        const over = mine.then(() => undefined, () => undefined);
+        this.turns.set(key, over);
+        void over.then(() => { if (this.turns.get(key) === over) this.turns.delete(key); });
+        return mine;
+    }
+
+    private async runPendingDeletes(target: BetterSqlite3.Database): Promise<void> {
+        if (this.pendingDeletesRunning.has(target)) return;
+        this.pendingDeletesRunning.add(target);
+        const started = Date.now();
+        try {
+            for (;;) {
+                const { result, deleted } = await runMessagePurge(this.purgeDeps(target, false));
+                if (result === 'stopped') return;
+                this.hideDeletedMessages(target, readMessagePurgeJobs(target));
+                if (deleted) Logger.log(`[DatabaseService] Finished deleting conversations in the background: ${deleted} messages, ${Math.round((Date.now() - started) / 1000)} s`);
+                const owner = readAccountPurgeJobs(target).find((id) => !this.accountDeletes.has(id));
+                if (!owner) {
+                    if (result === 'idle') return;
+                    continue;
+                }
+                await this.finishAccountDelete(target, owner, BACKGROUND_PACE);
+                if (!this.purgeDeps(target, false).conn()) return;
+            }
+        } catch (err: any) {
+            Logger.warn(`[DatabaseService] Background delete failed, trying again later: ${err?.message || err}`);
+            const retry = setTimeout(() => { if (this.purgeDeps(target, false).conn()) void this.runPendingDeletes(target); }, DELETE_RETRY_MS);
+            (retry as any).unref?.();
+        } finally {
+            this.pendingDeletesRunning.delete(target);
+        }
     }
 
     /**
@@ -4685,13 +5314,22 @@ class DatabaseService {
     // ─── Mobile ID (plain) ↔ web ID (noise) mapping: used for sync from phone ──
 
     public getPlainIdMappings(ownerZaloId: string, kind: 'user' | 'group'): Map<string, string> {
+        return this.runReadPlan(this.getPlainIdMappingsPlan(ownerZaloId, kind));
+    }
+
+    /** getPlainIdMappings in the read worker. */
+    public getPlainIdMappingsAsync(...args: Parameters<DatabaseService['getPlainIdMappings']>): Promise<ReturnType<DatabaseService['getPlainIdMappings']>> {
+        return this.runReadPlanAsync(this.getPlainIdMappingsPlan(...args), 'heavy');
+    }
+
+    private *getPlainIdMappingsPlan(ownerZaloId: string, kind: 'user' | 'group'): ReadPlan<Map<string, string>> {
         if (!this.initialized) return new Map();
         this.ensurePlainIdMapTable();
-        const rows = this.query<{ plain_id: string; noise_id: string }>(
+        const rows: Array<{ plain_id: string; noise_id: string }> = yield readAll(
             `SELECT plain_id, noise_id FROM zalo_plain_id_map WHERE owner_zalo_id = ? AND kind = ?`,
             [ownerZaloId, kind]
         );
-        return new Map(rows.map(r => [r.plain_id, r.noise_id]));
+        return new Map(rows.map((r): [string, string] => [r.plain_id, r.noise_id]));
     }
 
     public savePlainIdMappings(ownerZaloId: string, kind: 'user' | 'group', pairs: Array<[string, string]>): void {
@@ -4824,7 +5462,7 @@ class DatabaseService {
         if (!this.initialized) return false;
         try {
             const changes = threadId
-                ? this.runChanges('DELETE FROM messages WHERE owner_zalo_id = ? AND msg_id = ? AND thread_id = ?', [ownerZaloId, msgId, threadId])
+                ? this.runChanges(`DELETE FROM messages WHERE owner_zalo_id = ? AND msg_id = ? AND ${SAME_THREAD_SQL}`, [ownerZaloId, msgId, threadId])
                 : this.runChanges('DELETE FROM messages WHERE owner_zalo_id = ? AND msg_id = ?', [ownerZaloId, msgId]);
             this.run('DELETE FROM message_transcripts WHERE owner_zalo_id = ? AND msg_id = ?', [ownerZaloId, msgId]);
             return changes > 0;
@@ -4910,11 +5548,12 @@ class DatabaseService {
         // Writing `msg_id DESC` makes it pick idx_messages_thread_cursor (no sort) and filter topic_id over the whole group history, measured on a real DB:
         // 250-600 ms per open / scroll of a forum topic in a 75k-message group, now ~0,3 ms.
         const orderBy = topicParams.length ? 'timestamp DESC, +msg_id DESC' : 'timestamp DESC, msg_id DESC';
+        const alive = this.notBeingDeletedSql(ownerZaloId, threadId);
         if (before && before > 0) {
             // Use <= instead of < to handle messages with same timestamp.
             // prependMessages() deduplicates by msg_id, so duplicates are safe.
             const msgs: Message[] = yield readAll(
-                `SELECT * FROM messages WHERE owner_zalo_id = ? AND thread_id = ?${topicFilter} AND timestamp <= ? ORDER BY ${orderBy} LIMIT ?`,
+                `SELECT * FROM messages WHERE owner_zalo_id = ? AND thread_id = ?${topicFilter} AND timestamp <= ?${alive} ORDER BY ${orderBy} LIMIT ?`,
                 [ownerZaloId, threadId, ...topicParams, before, limit]
             );
             if (msgs.length < limit && !topicId) return yield* this.withUpgradedGroupHistory(ownerZaloId, threadId, msgs, limit, before);
@@ -4922,7 +5561,7 @@ class DatabaseService {
         }
         const msgs: Message[] = yield readAll(
             // Same timestamp (Telegram only has seconds) → the later id = the later message, like the cursor query above (same index)
-            `SELECT * FROM messages WHERE owner_zalo_id = ? AND thread_id = ?${topicFilter} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
+            `SELECT * FROM messages WHERE owner_zalo_id = ? AND thread_id = ?${topicFilter}${alive} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
             [ownerZaloId, threadId, ...topicParams, limit, offset]
         );
         if (msgs.length < limit && !topicId && offset === 0) return yield* this.withUpgradedGroupHistory(ownerZaloId, threadId, msgs, limit);
@@ -5189,7 +5828,7 @@ class DatabaseService {
 
     /** getFileMessages in the read worker (File tab). */
     public getFileMessagesAsync(ownerZaloId: string, threadId: string, limit = 50, offset = 0): Promise<Message[]> {
-        return this.runReadPlanAsync(this.getFileMessagesPlan(ownerZaloId, threadId, limit, offset));
+        return this.runReadPlanAsync(this.getFileMessagesPlan(ownerZaloId, threadId, limit, offset), 'heavy');
     }
 
     private *getFileMessagesPlan(ownerZaloId: string, threadId: string, limit: number, offset: number): ReadPlan<Message[]> {
@@ -5245,7 +5884,7 @@ class DatabaseService {
 
     /** getAllLocalMediaMessages in the read worker. */
     public getAllLocalMediaMessagesAsync(ownerZaloId: string): Promise<Message[]> {
-        return this.runReadPlanAsync(this.getAllLocalMediaMessagesPlan(ownerZaloId));
+        return this.runReadPlanAsync(this.getAllLocalMediaMessagesPlan(ownerZaloId), 'heavy');
     }
 
     private *getAllLocalMediaMessagesPlan(ownerZaloId: string): ReadPlan<Message[]> {
@@ -5275,100 +5914,59 @@ class DatabaseService {
         return this.runReadPlan(this.searchMessagesPagePlan(opts));
     }
 
-    /** searchMessagesPage in the read worker (the search box of the conversation list and of the chat window). */
-    public searchMessagesPageAsync(opts: MessageSearchOptions): Promise<MessageSearchPage> {
-        return this.runReadPlanAsync(this.searchMessagesPagePlan(opts));
+    /**
+     * searchMessagesPage in the read worker (the search box of the conversation list and of the chat window). `stillWanted` turns false: a newer search
+     * has replaced this one, it rejects with SearchDropped before its next statement.
+     * The word index is damaged: the newest messages are searched without it, and a new index takes its place and fills in the background.
+     */
+    public async searchMessagesPageAsync(opts: MessageSearchOptions, stillWanted?: () => boolean): Promise<MessageSearchPage> {
+        const target = currentDb();
+        try {
+            return await this.runReadPlanAsync(this.searchMessagesPagePlan(opts), 'search', stillWanted);
+        } catch (err: any) {
+            if (!target || !(err instanceof DbReadFailedError) || err.trouble !== 'damaged') throw err;
+            if (!(await this.searchIndexUnreadable())) {
+                this.noteReadTrouble('damaged', err);
+                throw err;
+            }
+            const page = await this.runReadPlanAsync(this.searchMessagesPagePlan(opts, false), 'search', stillWanted);
+            if (currentDb() === target) this.replaceSearchIndex(target);
+            return { ...page, indexingPercent: page.indexingPercent ?? 0 };
+        }
+    }
+
+    /** A statement that touches nothing but the word index finds it damaged. */
+    private async searchIndexUnreadable(): Promise<boolean> {
+        try {
+            await this.queryOneAsync("SELECT count(*) AS n FROM messages_fts WHERE messages_fts MATCH 'a*'", [], 'search');
+            return false;
+        } catch (err: any) {
+            return err instanceof DbReadFailedError && err.trouble === 'damaged';
+        }
     }
 
     /**
-     * Message search: FTS5 prefix match on the searchable text (shared/chat/messageSearch), accent-insensitive, newest first.
-     *  - Up to MESSAGE_SEARCH_FULL_SORT_MAX matches (all accounts): every match is sorted by time, so paging shows all of them.
-     *  - A very common word: only its MESSAGE_SEARCH_FTS_CANDIDATES newest rows by rowid are sorted (sorting 300k rows blocked
-     *    the read worker for ~0.6 s).
-     *  - Filters (search/messageSearchFilters.ts): when they name a small part of the messages, those messages are listed from an
-     *    index first, so the newest matches are taken among them. Otherwise they are checked on the matches found.
-     *  - FTS finds nothing in these accounts (a piece inside a word, "freeship" for "ship", an emoji): LIKE on the
-     *    MESSAGE_SEARCH_RECENT_SCAN newest messages of each account, never the whole table (≈ 30 s on a real DB).
+     * Message search: FTS5 prefix match on the searchable text (shared/chat/messageSearch), accent-insensitive, newest first, with the filters
+     * of search/messageSearchFilters.ts; LIKE on the newest messages when the index finds nothing. How the newest matches are found:
+     * search/messageSearchPlan.ts. `useIndex` false: without the word index (it is damaged).
      */
-    private *searchMessagesPagePlan(opts: MessageSearchOptions): ReadPlan<MessageSearchPage> {
+    private *searchMessagesPagePlan(opts: MessageSearchOptions, useIndex = true): ReadPlan<MessageSearchPage> {
         const empty: MessageSearchPage = { rows: [], hasMore: false, indexingPercent: null };
         if (!this.initialized) return empty;
         const text = String(opts.query ?? '').trim();
         const owners = analyticsAccountIds(opts.ownerIds);
         if (!text || owners.length === 0) return empty;
-        const limit = Math.min(MESSAGE_SEARCH_MAX_PAGE, Math.max(1, Math.floor(Number(opts.limit) || MESSAGE_SEARCH_LIMIT)));
-        const offset = Math.min(MESSAGE_SEARCH_FTS_CANDIDATES, Math.max(0, Math.floor(Number(opts.offset) || 0)));
-        const indexFilter = messageSearchIndexFilter(opts);
-        const rowFilter = messageSearchRowFilter(opts, this.hasColumn('contacts', 'zalo_hidden'));
-        const rowScope = `${sqlAccountFilter('m.owner_zalo_id', owners)}${rowFilter.sql}`;
-        const rowScopeParams = [...owners, ...rowFilter.params];
         const indexingPercent: number | null = yield* this.messageSearchIndexingPlan();
-        const page = (rows: any[]): MessageSearchPage => ({ rows: rows.slice(0, limit), hasMore: rows.length > limit, indexingPercent });
-
-        const ftsQuery = buildMessageFtsQuery(text);
-        if (ftsQuery && (yield* this.hasMessagesFtsPlan())) {
-            const counted: any = yield readOne('SELECT count(*) AS n FROM messages_fts WHERE messages_fts MATCH ?', [ftsQuery]);
-            const matches = Number(counted?.n) || 0;
-            if (matches > 0) {
-                const few = matches <= MESSAGE_SEARCH_FULL_SORT_MAX;
-                const listFirst = matches > MESSAGE_SEARCH_FTS_CANDIDATES
-                    && (messageSearchListsFew(opts) || (!few && !!opts.toTs));
-                // `+rowid`: without the plus SQLite asks the word index once per listed message (> 6 s on a real DB) instead of
-                // checking each match against the list
-                const candidateScope = listFirst
-                    ? `+rowid IN (SELECT rowid FROM messages WHERE ${sqlAccountFilter('owner_zalo_id', owners)}${indexFilter.sql})`
-                    : sqlAccountFilter('owner_zalo_id', owners);
-                const candidateParams = listFirst ? [...owners, ...indexFilter.params] : owners;
-                const readMatches = (candidates: number, size: number, skip: number): ReadStep => (few && !listFirst
-                    ? readAll(
-                        `SELECT m.*, f.body AS search_text FROM messages_fts AS f JOIN messages AS m ON m.rowid = f.rowid
-                         WHERE messages_fts MATCH ? AND ${rowScope}
-                         ORDER BY m.timestamp DESC, m.rowid DESC LIMIT ? OFFSET ?`,
-                        [ftsQuery, ...rowScopeParams, size, skip])
-                    : readAll(
-                        `SELECT m.*, f.body AS search_text FROM messages_fts AS f JOIN messages AS m ON m.rowid = f.rowid
-                         WHERE f.rowid IN (
-                             SELECT rowid FROM messages_fts WHERE messages_fts MATCH ? AND ${candidateScope}
-                             ORDER BY rowid DESC LIMIT ${candidates})
-                           AND ${rowScope}
-                         ORDER BY m.timestamp DESC, m.rowid DESC LIMIT ? OFFSET ?`,
-                        [ftsQuery, ...candidateParams, ...rowScopeParams, size, skip]));
-                // A filter checked on the rows can leave too few of the newest matches: then look at more of them
-                const rowsFiltered = !!opts.sender || (!!opts.threadType && !listFirst);
-                const steps = few ? [MESSAGE_SEARCH_FULL_SORT_MAX]
-                    : rowsFiltered ? [MESSAGE_SEARCH_FTS_CANDIDATES, MESSAGE_SEARCH_FULL_SORT_MAX]
-                    : [MESSAGE_SEARCH_FTS_CANDIDATES];
-                let rows: any[] = [];
-                for (const candidates of steps) {
-                    rows = yield readMatches(candidates, limit + 1, offset);
-                    if (rows.length > limit) break;
-                }
-                if (rows.length > 0) return page(rows);
-                if (offset > 0) {
-                    // Past the last FTS page; LIKE pages only when the first page came from LIKE as well
-                    const first: any[] = yield readMatches(steps[steps.length - 1], 1, 0);
-                    if (first.length > 0) return page([]);
-                }
-            }
-        }
-
-        // FTS finds nothing here: LIKE on the searchable text of each account's newest messages
-        const like = `%${escapeLikePattern(text)}%`;
-        const body = messageSearchBodySql('m');
-        const found: any[] = [];
-        for (const owner of owners) {
-            const rows: any[] = yield readAll(
-                `SELECT m.*, ${body} AS search_text FROM (
-                     SELECT * FROM messages WHERE owner_zalo_id = ?${indexFilter.sql}
-                     ORDER BY timestamp DESC LIMIT ${MESSAGE_SEARCH_RECENT_SCAN}
-                 ) AS m WHERE ${body} LIKE ? ESCAPE '\\'${rowFilter.sql}
-                 ORDER BY m.timestamp DESC LIMIT ?`,
-                [owner, ...indexFilter.params, like, ...rowFilter.params, offset + limit + 1]
-            );
-            found.push(...rows);
-        }
-        found.sort((a, b) => (Number(b.timestamp) - Number(a.timestamp)) || (Number(b.id) - Number(a.id)));
-        return page(found.slice(offset));
+        const page: { rows: MessageSearchPage['rows']; hasMore: boolean } = yield* messageSearchPage({
+            owners,
+            text,
+            filters: opts,
+            limit: Math.min(MESSAGE_SEARCH_MAX_PAGE, Math.max(1, Math.floor(Number(opts.limit) || MESSAGE_SEARCH_LIMIT))),
+            offset: Math.min(MESSAGE_SEARCH_FTS_CANDIDATES, Math.max(0, Math.floor(Number(opts.offset) || 0))),
+            hiddenColumn: this.hasColumn('contacts', 'zalo_hidden'),
+            useIndex: useIndex && (yield* this.hasMessagesFtsPlan()),
+        });
+        return { ...page, indexingPercent };
     }
 
     /** % of the background indexing done, null when it is complete (search results may still miss older messages). */
@@ -5377,13 +5975,15 @@ class DatabaseService {
         return backfillPercent(parseBackfillState(row?.value));
     }
 
-    /** messages_fts has the v2 layout (ensureMessageSearchIndex when the DB opens). Remembered once seen. */
-    private messagesFtsReady = false;
+    /** Databases whose messages_fts has the v2 layout (ensureMessageSearchIndex when the DB opens). Remembered once seen. */
+    private readonly messagesFtsReady = new WeakSet<BetterSqlite3.Database>();
     private *hasMessagesFtsPlan(): ReadPlan<boolean> {
-        if (this.messagesFtsReady) return true;
+        const target = currentDb();
+        if (target && this.messagesFtsReady.has(target)) return true;
         const row: any = yield readOne(`SELECT sql FROM sqlite_master WHERE type='table' AND name='messages_fts'`);
-        this.messagesFtsReady = isCurrentMessageFtsSql(row?.sql);
-        return this.messagesFtsReady;
+        const ready = isCurrentMessageFtsSql(row?.sql);
+        if (ready && target) this.messagesFtsReady.add(target);
+        return ready;
     }
 
     // ─── Contact Operations ───────────────────────────────────────────────
@@ -5405,9 +6005,18 @@ class DatabaseService {
     }
 
     public getContacts(ownerZaloId: string): Contact[] {
+        return this.runReadPlan(this.getContactsPlan(ownerZaloId));
+    }
+
+    /** getContacts in the read worker: the whole list of a busy account is about 1000 page reads, seconds on a busy disk. */
+    public getContactsAsync(...args: Parameters<DatabaseService['getContacts']>): Promise<ReturnType<DatabaseService['getContacts']>> {
+        return this.runReadPlanAsync(this.getContactsPlan(...args), 'heavy');
+    }
+
+    private *getContactsPlan(ownerZaloId: string): ReadPlan<ReturnType<DatabaseService['getContacts']>> {
         if (!this.initialized) return [];
         // is_replied as in getContactsFiltered: places that reload the whole contact list (sync, startup) do not lose the state
-        return this.query<Contact>(
+        return yield readAll(
             `SELECT contacts.*, ${this.replyStateColumnSql()} AS is_replied, ${this.lastOutgoingColumnSql()} AS last_outgoing FROM contacts WHERE owner_zalo_id = ?${this.notUpgradedGroupSql()} ORDER BY last_message_time DESC`,
             [ownerZaloId]
         );
@@ -5532,10 +6141,19 @@ class DatabaseService {
      * returns only 1 page over IPC instead of the whole contact list (several thousand rows / account).
      */
     public searchContactsForPicker(ownerZaloId: string, opts: PickerSearchOptions = {}): PickerSearchResult {
+        return this.runReadPlan(this.searchContactsForPickerPlan(ownerZaloId, opts));
+    }
+
+    /** searchContactsForPicker in the read worker: it reads every contact of the account. */
+    public searchContactsForPickerAsync(...args: Parameters<DatabaseService['searchContactsForPicker']>): Promise<ReturnType<DatabaseService['searchContactsForPicker']>> {
+        return this.runReadPlanAsync(this.searchContactsForPickerPlan(...args), 'heavy');
+    }
+
+    private *searchContactsForPickerPlan(ownerZaloId: string, opts: PickerSearchOptions = {}): ReadPlan<ReturnType<DatabaseService['searchContactsForPicker']>> {
         if (!this.initialized || !ownerZaloId) return { items: [], total: 0, counts: { all: 0, user: 0, group: 0 } };
-        const rows = this.query<PickerContactRow>(
+        const rows: PickerContactRow[] = yield readAll(
             `SELECT contact_id, display_name, alias, avatar_url, phone, contact_type, is_friend, last_message_time
-             FROM contacts WHERE owner_zalo_id = ?${this.notUpgradedGroupSql()}`,
+             FROM contacts WHERE owner_zalo_id = ? AND ${notCommentChatSql()}${this.notUpgradedGroupSql()}`,
             [ownerZaloId]
         );
         return searchPickerContacts(rows, opts);
@@ -5549,7 +6167,7 @@ class DatabaseService {
         excludeOthers?: boolean;
         unreadOnly?: boolean;
         /** Filter by conversation type (used by Public API v1 to list groups). */
-        contactType?: 'user' | 'group';
+        contactType?: 'user' | 'group' | 'comment';
         /** Only these conversations (e.g. pinned conversations on a later page, not loaded yet), max 200. */
         contactIds?: string[];
         /** Leaves out the conversations hidden with a PIN on Zalo (AI agents never see them). */
@@ -5565,6 +6183,8 @@ class DatabaseService {
         notesToTs?: number;
         /** Unread conversations with an @mention (IFNULL(has_mention, 0) = 1 AND unread_count > 0). */
         mentionsOnly?: boolean;
+        /** Customers of a Page who came from an ad (contacts.ad_ids not empty, shared/chat/adChat). */
+        adsOnly?: boolean;
         /** "Có lịch hẹn" (Has appointments): conversations linked to an erp_calendar_events row, optionally overlapping the window (ms). */
         appointmentsOnly?: boolean;
         appointmentsFromTs?: number;
@@ -5608,7 +6228,9 @@ class DatabaseService {
         if (opts?.contactType === 'group') {
             conditions.push("contact_type = 'group'");
         } else if (opts?.contactType === 'user') {
-            conditions.push("(contact_type IS NULL OR contact_type != 'group')");
+            conditions.push("(contact_type IS NULL OR contact_type != 'group')", notCommentChatSql());
+        } else if (opts?.contactType === COMMENT_CHAT_TYPE) {
+            conditions.push(`contact_type = '${COMMENT_CHAT_TYPE}'`);
         }
         if (Array.isArray(opts?.contactIds)) {
             const ids = [...new Set(opts!.contactIds.map(String).filter(Boolean))].slice(0, 200);
@@ -5651,6 +6273,9 @@ class DatabaseService {
         }
         if (opts?.mentionsOnly) {
             conditions.push('IFNULL(has_mention, 0) = 1 AND unread_count > 0');
+        }
+        if (opts?.adsOnly) {
+            conditions.push("COALESCE(ad_ids, '') <> ''");
         }
         if (opts?.appointmentsOnly) {
             const apptConditions = [
@@ -5841,6 +6466,81 @@ class DatabaseService {
         return changed;
     }
 
+    /** Replaces Zalo mute flags (getMute) for an account; returns only contacts whose mute state changed. */
+    public replaceZaloMutedContacts(
+        ownerZaloId: string,
+        mutedMap: ReadonlyMap<string, { is_muted: number; mute_until: number }>,
+    ): Array<{ contactId: string; is_muted: number; mute_until: number }> {
+        if (!this.initialized || !ownerZaloId) return [];
+        const changed: Array<{ contactId: string; is_muted: number; mute_until: number }> = [];
+        const currentRows = this.query<{ contact_id: string; is_muted: number; mute_until: number }>(
+            `SELECT contact_id, is_muted, mute_until FROM contacts
+             WHERE owner_zalo_id = ? AND (is_muted = 1 OR mute_until > 0)`,
+            [ownerZaloId],
+        );
+        const currentById = new Map<string, { is_muted: number; mute_until: number }>();
+        for (const row of currentRows) {
+            currentById.set(String(row.contact_id), {
+                is_muted: Number(row.is_muted) || 0,
+                mute_until: Number(row.mute_until) || 0,
+            });
+        }
+        const updateStmt = conn().prepare(
+            `UPDATE contacts SET is_muted = ?, mute_until = ? WHERE owner_zalo_id = ? AND contact_id = ?`,
+        );
+        conn().transaction(() => {
+            for (const [contactId] of currentById) {
+                if (mutedMap.has(contactId)) continue;
+                const info = updateStmt.run(0, 0, ownerZaloId, contactId);
+                if (info.changes > 0) changed.push({ contactId, is_muted: 0, mute_until: 0 });
+            }
+            for (const [contactId, next] of mutedMap) {
+                const cur = currentById.get(contactId);
+                // Skip if unchanged (for timed mutes, allow <= 5s clock jitter so periodic syncs don't churn)
+                if (
+                    cur
+                    && cur.is_muted === next.is_muted
+                    && (next.mute_until === 0 ? cur.mute_until === 0 : Math.abs(cur.mute_until - next.mute_until) <= 5000)
+                ) {
+                    continue;
+                }
+                const info = updateStmt.run(next.is_muted, next.mute_until, ownerZaloId, contactId);
+                if (info.changes > 0) changed.push({ contactId, is_muted: next.is_muted, mute_until: next.mute_until });
+            }
+        })();
+        return changed;
+    }
+
+    /** Replaces Zalo "Khác" / archived flags (getArchivedChatList) for an account; returns only contacts whose flag changed. */
+    public replaceZaloArchivedContacts(
+        ownerZaloId: string,
+        archivedIds: ReadonlySet<string>,
+    ): Array<{ contactId: string; is_in_others: number }> {
+        if (!this.initialized || !ownerZaloId) return [];
+        const changed: Array<{ contactId: string; is_in_others: number }> = [];
+        const currentRows = this.query<{ contact_id: string }>(
+            `SELECT contact_id FROM contacts WHERE owner_zalo_id = ? AND is_in_others = 1`,
+            [ownerZaloId],
+        );
+        const currentSet = new Set(currentRows.map((row) => String(row.contact_id)));
+        const updateStmt = conn().prepare(
+            `UPDATE contacts SET is_in_others = ? WHERE owner_zalo_id = ? AND contact_id = ?`,
+        );
+        conn().transaction(() => {
+            for (const contactId of currentSet) {
+                if (archivedIds.has(contactId)) continue;
+                const info = updateStmt.run(0, ownerZaloId, contactId);
+                if (info.changes > 0) changed.push({ contactId, is_in_others: 0 });
+            }
+            for (const contactId of archivedIds) {
+                if (currentSet.has(contactId)) continue;
+                const info = updateStmt.run(1, ownerZaloId, contactId);
+                if (info.changes > 0) changed.push({ contactId, is_in_others: 1 });
+            }
+        })();
+        return changed;
+    }
+
     /** Get flag columns for a specific contact */
     public getContactFlags(ownerZaloId: string, contactId: string): { is_muted: number; mute_until: number; is_in_others: number } | null {
         if (!this.initialized) return null;
@@ -5852,10 +6552,19 @@ class DatabaseService {
 
     /** Get all contacts that have flags set (for bulk load on startup) */
     public getContactsWithFlags(ownerZaloId: string): { contact_id: string; is_muted: number; mute_until: number; is_in_others: number; telegram_archived: number; zalo_hidden?: number }[] {
+        return this.runReadPlan(this.getContactsWithFlagsPlan(ownerZaloId));
+    }
+
+    /** getContactsWithFlags in the read worker. */
+    public getContactsWithFlagsAsync(...args: Parameters<DatabaseService['getContactsWithFlags']>): Promise<ReturnType<DatabaseService['getContactsWithFlags']>> {
+        return this.runReadPlanAsync(this.getContactsWithFlagsPlan(...args));
+    }
+
+    private *getContactsWithFlagsPlan(ownerZaloId: string): ReadPlan<ReturnType<DatabaseService['getContactsWithFlags']>> {
         if (!this.initialized) return [];
         // zalo_hidden: conversation hidden by PIN (ZL-03): if the DB has no such column yet (test build), skip it
         const hidden = this.hasColumn('contacts', 'zalo_hidden');
-        return this.query<any>(
+        return yield readAll(
             `SELECT contact_id, is_muted, mute_until, is_in_others, telegram_archived${hidden ? ', zalo_hidden' : ''} FROM contacts
              WHERE owner_zalo_id=? AND (is_muted=1 OR mute_until>0 OR is_in_others=1 OR telegram_archived=1${hidden ? ' OR zalo_hidden=1' : ''})`,
             [ownerZaloId]
@@ -5878,11 +6587,17 @@ class DatabaseService {
     /**
      * Updates the display_name and avatar_url of a contact in the DB.
      * Called when name / avatar info arrives (from senderInfo in a message event or the getUserInfo API).
+     * `manualDetails`: what a person has edited by hand (shared/crm/personDetails). A save by hand that fails throws, so that it can be told.
      */
-    public updateContactProfile(ownerZaloId: string, contactId: string, displayName: string, avatarUrl: string, phone: string = '', contactType: string = '', gender?: number | null, birthday?: string | null, isBot?: number | null, manualDetails: boolean = false): void {
+    public updateContactProfile(ownerZaloId: string, contactId: string, displayName: string, avatarUrl: string, phone: string = '', contactType: string = '', gender?: number | null, birthday?: string | null, isBot?: number | null, manualDetails: ManualDetails = false): void {
         if (!this.initialized || !contactId || contactId === 'undefined') return;
+        // Comments under a post stay comments whoever writes the profile: as a 'user' they would enter customer lists and campaigns
+        if (isFbpCommentThread(contactId)) contactType = COMMENT_CHAT_TYPE;
+        const byHand = manualFields(manualDetails);
         try {
-            const normalizedPhone = this.normalizeVietnamPhone(phone || '');
+            const normalizedPhone = this.normalizeContactPhone(phone, ownerZaloId);
+            // A save by hand of another field leaves the phone number of the row alone
+            const addedPhone = byHand.length ? '' : normalizedPhone;
             this.run(
                 `INSERT INTO contacts (owner_zalo_id, contact_id, display_name, avatar_url, phone, is_friend, contact_type, unread_count, channel)
                  VALUES (?,?,?,?,?,0,?,0, COALESCE((SELECT channel FROM accounts WHERE zalo_id = ?), 'zalo'))
@@ -5905,18 +6620,18 @@ class DatabaseService {
                     // avatar_url
                     avatarUrl, avatarUrl,
                     // phone
-                    normalizedPhone, normalizedPhone,
+                    addedPhone, addedPhone,
                     // contact_type
                     contactType, contactType,
                 ]
             );
 
-            // Syncs only add data that already exists; a manual action must
-            // write even empty values, so the user can clear a field.
-            if (manualDetails) {
+            // Syncs only add data; what a person edits is written as given, so that a field can also be emptied
+            if (byHand.length) {
+                const given = { phone: normalizedPhone, gender: gender ?? null, birthday: birthday?.trim() || null };
                 this.run(
-                    `UPDATE contacts SET phone=?, gender=?, birthday=? WHERE owner_zalo_id=? AND contact_id=?`,
-                    [normalizedPhone, gender ?? null, birthday?.trim() || null, ownerZaloId, contactId]
+                    `UPDATE contacts SET ${byHand.map((field) => `${field}=?`).join(', ')} WHERE owner_zalo_id=? AND contact_id=?`,
+                    [...byHand.map((field) => given[field]), ownerZaloId, contactId]
                 );
             } else if (gender !== undefined && gender !== null) {
                 this.run(
@@ -5924,7 +6639,7 @@ class DatabaseService {
                     [gender, ownerZaloId, contactId]
                 );
             }
-            if (!manualDetails && birthday !== undefined && birthday !== null && birthday !== '') {
+            if (!byHand.length && birthday !== undefined && birthday !== null && birthday !== '') {
                 this.run(
                     `UPDATE contacts SET birthday=? WHERE owner_zalo_id=? AND contact_id=?`,
                     [birthday, ownerZaloId, contactId]
@@ -5936,8 +6651,11 @@ class DatabaseService {
                     [isBot, ownerZaloId, contactId]
                 );
             }
+            // Facebook Page: comments under each post are rows of their own; phone, gender and birthday are those of the person in all of them
+            if (fbpPageId(ownerZaloId)) sharePersonDetails(this, ownerZaloId, contactId, byHand);
         } catch (err: any) {
             Logger.error(`[DatabaseService] updateContactProfile error: ${err.message}`);
+            if (byHand.length) throw err;
         }
     }
 
@@ -6147,8 +6865,10 @@ class DatabaseService {
      * Old Telegram records used a media caption as the conversation preview.
      * Rebuild only rows whose latest message is media, while keeping any group
      * sender prefix already present in the row.
+     * Runs after every reconnection and reads the newest message of every Telegram conversation, so it reads in the worker: a few thousand
+     * conversations held the window for minutes while a busy disk looked them up. Never rejects.
      */
-    public repairTelegramLastMessagePreviews(ownerZaloId: string, channel?: 'telegram_user' | 'telegram_bot'): number {
+    public async repairTelegramLastMessagePreviews(ownerZaloId: string, channel?: 'telegram_user' | 'telegram_bot'): Promise<number> {
         if (!this.initialized || !ownerZaloId) return 0;
         const channels = channel ? [channel] : ['telegram_user', 'telegram_bot'];
         const mediaTypes = [
@@ -6158,9 +6878,10 @@ class DatabaseService {
             'telegram.giveaway', 'telegram.webpage',
         ];
         let repaired = 0;
+        const target = conn();
         try {
             for (const currentChannel of channels) {
-                const rows = this.query<any>(`
+                const rows = await this.queryAsync<any>(`
                     SELECT c.contact_id, c.last_message, m.content, m.msg_type
                     FROM contacts c
                     JOIN messages m ON m.rowid = (
@@ -6174,25 +6895,29 @@ class DatabaseService {
                     )
                     WHERE c.owner_zalo_id = ? AND c.channel = ?
                       AND m.msg_type IN (${mediaTypes.map(() => '?').join(', ')})
-                `, [ownerZaloId, currentChannel, ...mediaTypes]);
+                `, [ownerZaloId, currentChannel, ...mediaTypes], 'heavy');
 
-                for (const row of rows) {
-                    const caption = String(row.content || '');
-                    const marker = getTelegramMessagePreview(row.msg_type, caption);
-                    const previous = String(row.last_message || '');
-                    // Group previews can start with "Sender: "; preserve it.
-                    const prefix = caption && previous.endsWith(caption)
-                        ? previous.slice(0, previous.length - caption.length)
-                        : '';
-                    const preview = `${prefix}${marker}`;
-                    if (preview !== previous) {
-                        this.run(
-                            `UPDATE contacts SET last_message = ? WHERE owner_zalo_id = ? AND contact_id = ? AND channel = ?`,
-                            [preview, ownerZaloId, row.contact_id, currentChannel]
+                if (currentDb() !== target) return repaired; // another workspace was opened while reading
+
+                const commit = this.beginWriteBatch();
+                try {
+                    for (const row of rows) {
+                        const caption = String(row.content || '');
+                        const marker = getTelegramMessagePreview(row.msg_type, caption);
+                        const previous = String(row.last_message || '');
+                        if (previous.endsWith(marker)) continue; // right already, with or without the sender in front
+                        // Group previews can start with "Sender: "; preserve it.
+                        const prefix = caption && previous.endsWith(caption)
+                            ? previous.slice(0, previous.length - caption.length)
+                            : '';
+                        const preview = `${prefix}${marker}`;
+                        // Only the preview that was read: a message may have arrived while the worker was reading
+                        repaired += this.runChanges(
+                            `UPDATE contacts SET last_message = ? WHERE owner_zalo_id = ? AND contact_id = ? AND channel = ? AND COALESCE(last_message, '') = ?`,
+                            [preview, ownerZaloId, row.contact_id, currentChannel, previous]
                         );
-                        repaired++;
                     }
-                }
+                } finally { commit(); }
             }
         } catch (err: any) {
             Logger.warn(`[DatabaseService] repairTelegramLastMessagePreviews error: ${err.message}`);
@@ -6207,7 +6932,7 @@ class DatabaseService {
      * - Does NOT create a new message
      * Returns true if the original message was found and updated.
      */
-    public updatePollVoteMessage(
+    public async updatePollVoteMessage(
         ownerZaloId: string,
         threadId: string,
         pollId: string,
@@ -6216,33 +6941,10 @@ class DatabaseService {
         question: string,
         timestamp: number,
         isSent: boolean,
-    ): boolean {
+    ): Promise<boolean> {
         if (!this.initialized) return false;
         try {
-            // Find the original group.poll message with this pollId
-            const rows = this.query<any>(
-                `SELECT msg_id FROM messages
-                 WHERE owner_zalo_id=? AND thread_id=? AND msg_type='group.poll'
-                 ORDER BY timestamp ASC`,
-                [ownerZaloId, threadId]
-            );
-
-            let foundMsgId: string | null = null;
-            for (const row of rows) {
-                try {
-                    const contentRow = this.queryOne<any>(
-                        `SELECT content FROM messages WHERE owner_zalo_id=? AND msg_id=?`,
-                        [ownerZaloId, row.msg_id]
-                    );
-                    const c = JSON.parse(contentRow?.content || '{}');
-                    const params = typeof c.params === 'string' ? JSON.parse(c.params) : (c.params || {});
-                    if (String(params.pollId || '') === String(pollId)) {
-                        foundMsgId = row.msg_id;
-                        break;
-                    }
-                } catch {}
-            }
-
+            const foundMsgId = await this.findPollMessageId(ownerZaloId, threadId, pollId);
             if (!foundMsgId) return false;
 
             // Update the content and timestamp of the original message
@@ -6529,47 +7231,63 @@ class DatabaseService {
         const target = currentDb();
         if (!target || !this.initialized) return;
         if (this.getSetting(DatabaseService.JXL_REPAIR_SETTING) === '1') return;
-        const maxRow = target.prepare('SELECT MAX(id) AS maxId FROM messages').get() as { maxId: number | null } | undefined;
-        const maxId = Number(maxRow?.maxId) || 0;
-        // Scan for "jxl" (not "/jxl/"): URLs inside nested JSON strings are escaped as "\/jxl\/".
-        const select = target.prepare(
-            `SELECT id, content, local_paths, quote_data, attachments FROM messages
-             WHERE id > ? AND id <= ?
-               AND (content LIKE '%jxl%' OR quote_data LIKE '%jxl%' OR attachments LIKE '%jxl%' OR local_paths LIKE '%.jxl%')`
-        );
-        const update = target.prepare('UPDATE messages SET content = ?, local_paths = ?, quote_data = ?, attachments = ? WHERE id = ?');
-        // Each run scans 10.000 rows (measured on a DB of 2,7 million messages: ≤ ~140 ms per run, the whole DB ~10 s), yielding the event loop
-        // between runs so the main process is not blocked.
-        const CHUNK = 10000;
+        const update = target.prepare(
+            'UPDATE messages SET content = ?, local_paths = ?, quote_data = ?, attachments = ? WHERE id = ? AND content IS ? AND attachments IS ?');
         const staleFiles: string[] = [];
-        let fixed = 0;
-        for (let from = 0; from < maxId; from += CHUNK) {
-            if (currentDb() !== target) return; // the workspace changed midway → the next DB open runs it again
-            const rows = select.all(from, from + CHUNK) as Array<{
-                id: number; content: string; local_paths: string | null; quote_data: string | null; attachments: string | null;
-            }>;
-            if (rows.length) {
-                target.transaction(() => {
-                    for (const row of rows) {
-                        const content = normalizeZaloPhotoContent(row.content);
-                        const quoteData = this.normalizeQuoteDataJxl(row.quote_data);
-                        const attachments = this.normalizeAttachmentsJxl(row.attachments);
-                        const localPaths = this.dropJxlLocalPaths(row.local_paths, staleFiles);
-                        if (content === row.content && quoteData === row.quote_data
-                            && attachments === row.attachments && localPaths === row.local_paths) continue;
-                        update.run(content, localPaths, quoteData, attachments, row.id);
-                        fixed++;
-                    }
-                })();
-            }
-            await new Promise(resolve => setImmediate(resolve));
-        }
-        if (currentDb() !== target) return;
+        const fixed = await this.sweepMessages<{
+            id: number; content: string; local_paths: string | null; quote_data: string | null; attachments: string | null;
+        }>({
+            columns: 'content, local_paths, quote_data, attachments',
+            // "jxl" (not "/jxl/"): URLs inside nested JSON strings are escaped as "\/jxl\/".
+            where: `content LIKE '%jxl%' OR quote_data LIKE '%jxl%' OR attachments LIKE '%jxl%' OR local_paths LIKE '%.jxl%'`,
+            fix: (row) => {
+                const content = normalizeZaloPhotoContent(row.content);
+                const quoteData = this.normalizeQuoteDataJxl(row.quote_data);
+                const attachments = this.normalizeAttachmentsJxl(row.attachments);
+                const localPaths = this.dropJxlLocalPaths(row.local_paths, staleFiles);
+                if (content === row.content && quoteData === row.quote_data
+                    && attachments === row.attachments && localPaths === row.local_paths) return false;
+                return Number(update.run(content, localPaths, quoteData, attachments, row.id, row.content, row.attachments).changes) > 0;
+            },
+        });
+        if (fixed === null) return; // the workspace changed midway: the next DB open runs it again
         this.setSetting(DatabaseService.JXL_REPAIR_SETTING, '1');
         for (const file of staleFiles) {
-            try { fs.unlinkSync(FileStorageService.resolveAbsolutePath(file)); } catch { /* deleted */ }
+            await fs.promises.unlink(FileStorageService.resolveAbsolutePath(file)).catch(() => undefined); // deleted
         }
         Logger.log(`[DatabaseService] Ảnh JPEG XL → JPG: sửa ${fixed} tin, xoá ${staleFiles.length} file .jxl`);
+    }
+
+    /**
+     * Repairs of stored messages have to look at every one of them. The read worker does the looking, a range of ids at a time (other searches and reports
+     * get their turn in between); the main thread only writes the rows that need it, in short slices. `where` must not match a row that was repaired, so
+     * starting over costs only the reading. Returns how many rows changed, null = another DB was opened meanwhile.
+     */
+    private async sweepMessages<Row extends { id: number }>(sweep: {
+        columns: string;
+        where: string;
+        params?: unknown[];
+        /** Writes the row; false = it stays as it is. Runs inside a transaction. The row may have changed since it was read: name what it had. */
+        fix: (row: Row) => boolean;
+    }): Promise<number | null> {
+        const target = currentDb();
+        if (!target || !this.initialized) return null;
+        const deps = this.purgeDeps(target, false);
+        const last = Number((target.prepare('SELECT MAX(id) AS id FROM messages').get() as { id: number | null } | undefined)?.id) || 0;
+        const sql = `SELECT id, ${sweep.columns} FROM messages WHERE id > ? AND id <= ? AND (${sweep.where})`;
+        let changed = 0;
+        for (let from = 0; from < last; from += SWEEP_RANGE_IDS) {
+            const rows = await this.queryAsync<Row>(sql, [from, from + SWEEP_RANGE_IDS, ...(sweep.params ?? [])], 'heavy');
+            if (deps.conn() !== target) return null;
+            if (!rows.length) continue;
+            const slice = (limit: number) => {
+                const part = rows.splice(0, limit);
+                target.transaction(() => { for (const row of part) if (sweep.fix(row)) changed++; })();
+                return part.length;
+            };
+            if (await runSlices(deps, slice, BACKGROUND_PACE) === 'stopped') return null;
+        }
+        return changed;
     }
 
     private normalizeQuoteDataJxl(quoteData: string | null): string | null {
@@ -6624,165 +7342,78 @@ class DatabaseService {
         }
     }
 
-    /**
-     * Bulk-replace media path prefix in ALL messages after moving the storage folder.
-     * Handles both Windows backslash paths (JSON-escaped as \\) and forward-slash paths.
-     * Returns the number of messages updated.
-     */
-    public rewriteLocalPaths(oldPrefix: string, newPrefix: string): number {
-        if (!this.initialized || !oldPrefix || !newPrefix || oldPrefix === newPrefix) return 0;
-        try {
-            const variants: Array<[string, string]> = [
-                [oldPrefix, newPrefix],
-                [oldPrefix.replace(/\\/g, '\\\\'), newPrefix.replace(/\\/g, '\\\\')],
-                [oldPrefix.replace(/\\/g, '/'),    newPrefix.replace(/\\/g, '/')],
-            ];
-            let updated = 0;
-            // UDF: no parameter binding - all logic runs in pure JS callback
-            conn().function('_rewrite_local_path', (jsonStr: string): string => {
-                if (!jsonStr) return jsonStr;
-                let text = jsonStr;
-                let changed = false;
-                for (const [from, to] of variants) {
-                    if (text.includes(from)) { text = text.split(from).join(to); changed = true; }
-                }
-                if (changed) updated++;
-                return text;
-            });
-            conn().exec(
-                `UPDATE messages SET local_paths = _rewrite_local_path(local_paths)
-                 WHERE local_paths IS NOT NULL AND local_paths != '' AND local_paths != '{}' AND local_paths != 'null'`
-            );
-            if (updated > 0) this.save();
-            Logger.log(`[DatabaseService] rewriteLocalPaths: updated ${updated} messages`);
-            return updated;
-        } catch (err: any) {
-            Logger.error(`[DatabaseService] rewriteLocalPaths error: ${err?.message ?? String(err)}`);
-            return 0;
-        }
+    /** Changes local_paths of the messages `where` finds. null = another DB was opened meanwhile. */
+    private rewriteStoredPaths(where: string, params: string[], rewrite: (json: string) => string): Promise<number | null> {
+        const update = conn().prepare('UPDATE messages SET local_paths = ? WHERE id = ? AND local_paths = ?');
+        return this.sweepMessages<{ id: number; local_paths: string }>({
+            columns: 'local_paths',
+            where: `local_paths IS NOT NULL AND local_paths NOT IN ('', '{}', 'null') AND (${where})`,
+            params,
+            fix: (row) => {
+                const next = rewrite(row.local_paths);
+                return next !== row.local_paths && Number(update.run(next, row.id, row.local_paths).changes) > 0;
+            },
+        });
     }
 
     /**
-     * Convert ALL absolute local_paths → "media/zaloId/date/img.jpg" (relative to configFolder).
-     * Uses sql.js create_function (UDF) - single SQL UPDATE, zero parameter binding.
-     * This bypasses the sql.js Wasm "unknown type undefined" error that occurs when trying
-     * to bind rowid values (sql.js does not expose rowid via getAsObject).
+     * After the data folder moved: paths below the old media folder point into the new one. Runs in the background, nobody has to wait for it: a file is
+     * found by its old path as long as the old folder is there, and through the part after /media/ once it is gone (FileStorageService.resolveAbsolutePath).
+     * Returns the number of messages updated.
      */
-    public migrateAllAbsolutePathsToRelative(): number {
+    public async rewriteLocalPaths(oldPrefix: string, newPrefix: string): Promise<number> {
+        if (!this.initialized || !oldPrefix || !newPrefix || oldPrefix === newPrefix) return 0;
+        // The folders as they stand in the JSON: with escaped backslashes (Windows) or forward slashes. With the slash at the end, so that
+        // "D:\data\media" does not match "D:\data\media-old"
+        const bare = (folder: string) => folder.replace(/[\\/]+$/, '');
+        const variants = new Map<string, string>([
+            [`${bare(oldPrefix)}\\`.replace(/[\\/]/g, '\\\\'), `${bare(newPrefix)}\\`.replace(/[\\/]/g, '\\\\')],
+            [`${bare(oldPrefix)}/`.replace(/\\/g, '/'), `${bare(newPrefix)}/`.replace(/\\/g, '/')],
+        ]);
+        const updated = await this.rewriteStoredPaths(
+            [...variants].map(() => 'instr(local_paths, ?) > 0').join(' OR '),
+            [...variants.keys()],
+            (json) => [...variants].reduce((text, [from, to]) => text.split(from).join(to), json),
+        );
+        Logger.log(`[DatabaseService] rewriteLocalPaths: updated ${updated ?? 0} messages${updated === null ? ' (stopped: another DB was opened)' : ''}`);
+        return updated ?? 0;
+    }
+
+    /**
+     * Converts the absolute local_paths of old versions to "media/zaloId/date/img.jpg" (relative to the data folder), once per DB: app_settings keeps the
+     * mark. Returns the number of messages converted.
+     */
+    public async migrateAllAbsolutePathsToRelative(): Promise<number> {
         if (!this.initialized) return 0;
-        // This migration used to execute an UPDATE/UDF over every message with
-        // local_paths at every launch. On a multi-million-message database it
-        // blocks Electron's main process even after every path is already
-        // relative. Persist completion so the compatibility scan runs at most
-        // once for this database.
         const migrationKey = 'migration_local_paths_relative_v2';
         if (this.getSetting(migrationKey) === 'done') return 0;
-
-        let migrationCount = 0;
-        try {
-            // JS UDF: receives local_paths JSON string, returns transformed string.
-            // No Wasm param binding - all transformation runs in JavaScript.
-            conn().function('_migrate_local_path', (jsonStr: string): string => {
-                if (!jsonStr) return jsonStr;
-                try {
-                    const lp: Record<string, string> = JSON.parse(jsonStr);
-                    let changed = false;
-                    for (const key of Object.keys(lp)) {
-                        const val: string = lp[key] || '';
-                        if (!val || typeof val !== 'string') continue;
-                        const normalized = val.replace(/\\/g, '/');
-                        // Skip already-relative paths (no drive letter, no leading '/')
-                        if (!/^[A-Za-z]:\//.test(normalized) && !normalized.startsWith('/')) continue;
-                        const idx = normalized.lastIndexOf('/media/');
-                        if (idx >= 0) {
-                            lp[key] = normalized.slice(idx + 1); // → "media/zaloId/date/img.jpg"
-                            changed = true;
-                            migrationCount++;
-                        }
-                    }
-                    return changed ? JSON.stringify(lp) : jsonStr;
-                } catch { return jsonStr; }
-            });
-
-            // Only feed the UDF rows that can still contain an absolute path.
-            // JSON stores Windows separators escaped as `\\`, while an absolute
-            // Unix path includes `/media/`. Already-relative `media/...` values
-            // match neither condition.
-            conn().exec(
-                `UPDATE messages SET local_paths = _migrate_local_path(local_paths)
-                 WHERE local_paths IS NOT NULL
-                   AND local_paths != ''
-                   AND local_paths != '{}'
-                   AND local_paths != 'null'
-                   AND (instr(local_paths, ':\\\\') > 0 OR instr(local_paths, '/media/') > 0)`
-            );
-
-            // better-sqlite3 persists through WAL immediately. Do not force a
-            // TRUNCATE checkpoint here: that can stall startup for minutes on
-            // a large database.
-            this.setSetting(migrationKey, 'done');
-            Logger.log(`[DatabaseService] migrateAllAbsolutePathsToRelative: ${migrationCount} paths converted`);
-            return migrationCount;
-        } catch (err: any) {
-            Logger.error(`[DatabaseService] migrateAllAbsolutePathsToRelative error: ${err?.message ?? String(err)}`);
-            return 0;
-        }
+        // JSON stores Windows separators escaped as `\\`, an absolute Unix path includes `/media/`; an already relative `media/...` matches neither
+        const converted = await this.rewriteStoredPaths(
+            `instr(local_paths, ':\\\\') > 0 OR instr(local_paths, '/media/') > 0`, [], DatabaseService.toRelativeMediaPaths);
+        if (converted === null) return 0; // the workspace changed midway: the next start runs it again
+        this.setSetting(migrationKey, 'done');
+        Logger.log(`[DatabaseService] migrateAllAbsolutePathsToRelative: ${converted} messages converted`);
+        return converted;
     }
 
-    /**
-     * Convert all absolute paths in local_paths that start with baseDir to
-     * folder-agnostic relative paths (forward-slash, no leading slash).
-     * This is safer than rewriteLocalPaths because it parses the JSON instead
-     * of doing raw string replacement.
-     *
-     * Example:
-     *   baseDir = "C:\Users\Admin\AppData\Roaming\Deplao\media"
-     *   stored  = {"main":"C:\\Users\\Admin\\...\\media\\zaloId\\date\\img.jpg"}
-     *   →         {"main":"zaloId/date/img.jpg"}
-     *
-     * Returns the number of messages updated.
-     */
-    public migratePathsToRelative(baseDir: string): number {
-        if (!this.initialized || !baseDir) return 0;
-        // Normalise baseDir to forward-slash, with trailing slash
-        const normalizedBase = baseDir.replace(/\\/g, '/').replace(/\/?$/, '') + '/';
+    /** Absolute paths below a media folder → "media/…". Anything else stays: relative paths, files elsewhere on the machine, broken JSON. */
+    private static toRelativeMediaPaths(json: string): string {
         try {
-            const rows = this.query<{ rowid: number; local_paths: string }>(
-                `SELECT rowid, local_paths FROM messages
-                 WHERE local_paths IS NOT NULL
-                   AND local_paths != ''
-                   AND local_paths != '{}'
-                   AND local_paths != 'null'`
-            );
-            let updated = 0;
-            for (const row of rows) {
-                try {
-                    const lp: Record<string, string> = JSON.parse(row.local_paths);
-                    let changed = false;
-                    for (const key of Object.keys(lp)) {
-                        const val: string = lp[key] || '';
-                        if (!val || typeof val !== 'string') continue;
-                        // Normalise value to forward-slash for comparison
-                        const normalizedVal = val.replace(/\\/g, '/');
-                        if (normalizedVal.startsWith(normalizedBase)) {
-                            lp[key] = normalizedVal.slice(normalizedBase.length);
-                            changed = true;
-                        }
-                    }
-                    if (changed) {
-                        this.run(
-                            'UPDATE messages SET local_paths = ? WHERE rowid = ?',
-                            [JSON.stringify(lp), row.rowid]
-                        );
-                        updated++;
-                    }
-                } catch { /* skip malformed JSON */ }
+            const paths: Record<string, unknown> = JSON.parse(json);
+            let changed = false;
+            for (const key of Object.keys(paths)) {
+                const value = paths[key];
+                if (!value || typeof value !== 'string') continue;
+                const normalized = value.replace(/\\/g, '/');
+                if (!/^[A-Za-z]:\//.test(normalized) && !normalized.startsWith('/')) continue;
+                const idx = normalized.lastIndexOf('/media/');
+                if (idx < 0) continue;
+                paths[key] = normalized.slice(idx + 1);
+                changed = true;
             }
-            Logger.log(`[DatabaseService] migratePathsToRelative: ${updated} messages converted to relative paths (base="${baseDir}")`);
-            return updated;
-        } catch (err: any) {
-            Logger.error(`[DatabaseService] migratePathsToRelative error: ${err.message}`);
-            return 0;
+            return changed ? JSON.stringify(paths) : json;
+        } catch {
+            return json;
         }
     }
 
@@ -6797,12 +7428,14 @@ class DatabaseService {
             const unscoped = conn().prepare(
                 `DELETE FROM messages WHERE owner_zalo_id = ? AND msg_id = ? AND ${ACCOUNT_UNIQUE_MSG_ID_SQL}`,
             );
-            for (const msgId of msgIds) {
-                const scope = this.messageIdScope(ownerZaloId, String(msgId), threadId);
-                if (scope.params.length) scoped.run(ownerZaloId, String(msgId), scope.params[0]);
-                else unscoped.run(ownerZaloId, String(msgId));
-            }
-            this.save();
+            const commit = this.beginWriteBatch();
+            try {
+                for (const msgId of msgIds) {
+                    const scope = this.messageIdScope(ownerZaloId, String(msgId), threadId);
+                    if (scope.params.length) scoped.run(ownerZaloId, String(msgId), scope.params[0]);
+                    else unscoped.run(ownerZaloId, String(msgId));
+                }
+            } finally { commit(); }
             Logger.log(`[DatabaseService] Deleted ${msgIds.length} messages for ${ownerZaloId}`);
         } catch (err: any) {
             Logger.error(`[DatabaseService] deleteMessages error: ${err.message}`);
@@ -6818,10 +7451,10 @@ class DatabaseService {
             const stmt = conn().prepare(
                 `UPDATE messages SET deleted_by = ? WHERE owner_zalo_id = ? AND msg_id = ?`
             );
-            for (const msgId of msgIds) {
-                stmt.run(deletedByUid, ownerZaloId, String(msgId));
-            }
-            this.save();
+            const commit = this.beginWriteBatch();
+            try {
+                for (const msgId of msgIds) stmt.run(deletedByUid, ownerZaloId, String(msgId));
+            } finally { commit(); }
             Logger.log(`[DatabaseService] Marked ${msgIds.length} messages deleted_by=${deletedByUid} for ${ownerZaloId}`);
         } catch (err: any) {
             Logger.error(`[DatabaseService] markMessageDeletedByAdmin error: ${err.message}`);
@@ -6829,7 +7462,16 @@ class DatabaseService {
     }
 
     public getTotalUnread(ownerZaloId: string): number {
-        const row = this.queryOne<{ total: number }>(
+        return this.runReadPlan(this.getTotalUnreadPlan(ownerZaloId));
+    }
+
+    /** getTotalUnread in the read worker. */
+    public getTotalUnreadAsync(...args: Parameters<DatabaseService['getTotalUnread']>): Promise<ReturnType<DatabaseService['getTotalUnread']>> {
+        return this.runReadPlanAsync(this.getTotalUnreadPlan(...args));
+    }
+
+    private *getTotalUnreadPlan(ownerZaloId: string): ReadPlan<ReturnType<DatabaseService['getTotalUnread']>> {
+        const row = yield readOne(
             `SELECT SUM(unread_count) as total FROM contacts WHERE owner_zalo_id = ?${this.notUpgradedGroupSql()}`,
             [ownerZaloId]
         );
@@ -6870,11 +7512,14 @@ class DatabaseService {
                    phone=excluded.phone,
                    updated_at=excluded.updated_at`
             );
-            for (const f of friends) {
-                if (!f.userId) continue;
-                stmt.run(ownerZaloId, f.userId, f.displayName || f.zaloName || f.userId, f.avatar || '', this.normalizeVietnamPhone(f.phoneNumber || ''), now);
-            }
-            this.save();
+            // One transaction: a commit per friend wrote and synced the disk thousands of times for a long list
+            const commit = this.beginWriteBatch();
+            try {
+                for (const f of friends) {
+                    if (!f.userId) continue;
+                    stmt.run(ownerZaloId, f.userId, f.displayName || f.zaloName || f.userId, f.avatar || '', this.normalizeVietnamPhone(f.phoneNumber || ''), now);
+                }
+            } finally { commit(); }
             Logger.log(`[DatabaseService] Saved ${friends.length} friends for ${ownerZaloId}`);
         } catch (err: any) {
             Logger.error(`[DatabaseService] saveFriends error: ${err.message}`);
@@ -6898,15 +7543,17 @@ class DatabaseService {
                    is_friend=excluded.is_friend,
                    contact_type=excluded.contact_type`
             );
-            for (const c of contacts) {
-                const normalizedPhone = this.normalizeVietnamPhone(c.phone || '');
-                stmt.run(
-                    c.owner_zalo_id, c.contact_id, c.display_name, c.avatar_url,
-                    normalizedPhone, c.is_friend, c.contact_type,
-                    c.unread_count || 0, c.last_message || '', c.last_message_time || 0,
-                );
-            }
-            this.save();
+            const commit = this.beginWriteBatch();
+            try {
+                for (const c of contacts) {
+                    const normalizedPhone = this.normalizeVietnamPhone(c.phone || '');
+                    stmt.run(
+                        c.owner_zalo_id, c.contact_id, c.display_name, c.avatar_url,
+                        normalizedPhone, c.is_friend, c.contact_type,
+                        c.unread_count || 0, c.last_message || '', c.last_message_time || 0,
+                    );
+                }
+            } finally { commit(); }
             Logger.log(`[DatabaseService] Batch saved ${contacts.length} contacts`);
         } catch (err: any) {
             Logger.error(`[DatabaseService] saveContactsBatch error: ${err.message}`);
@@ -6927,37 +7574,43 @@ class DatabaseService {
 
     /** Gets the cached friend list from the DB */
     public getFriends(ownerZaloId: string): Array<{ userId: string; displayName: string; avatar: string; phoneNumber: string; updatedAt: number }> {
+        return this.runReadPlan(this.getFriendsPlan(ownerZaloId));
+    }
+
+    /** getFriends in the read worker. */
+    public getFriendsAsync(...args: Parameters<DatabaseService['getFriends']>): Promise<ReturnType<DatabaseService['getFriends']>> {
+        return this.runReadPlanAsync(this.getFriendsPlan(...args), 'heavy');
+    }
+
+    private *getFriendsPlan(ownerZaloId: string): ReadPlan<ReturnType<DatabaseService['getFriends']>> {
         if (!this.initialized) return [];
-        try {
-            const rows = this.query<any>(
-                'SELECT user_id, display_name, avatar, phone, updated_at FROM friends WHERE owner_zalo_id = ? ORDER BY display_name',
-                [ownerZaloId]
-            );
-            return rows.map(r => ({
-                userId: r.user_id,
-                displayName: r.display_name || r.user_id,
-                avatar: r.avatar || '',
-                phoneNumber: r.phone || '',
-                updatedAt: r.updated_at || 0,
-            }));
-        } catch (err: any) {
-            Logger.error(`[DatabaseService] getFriends error: ${err.message}`);
-            return [];
-        }
+        const rows: any[] = yield readAll(
+            'SELECT user_id, display_name, avatar, phone, updated_at FROM friends WHERE owner_zalo_id = ? ORDER BY display_name',
+            [ownerZaloId]
+        );
+        return rows.map(r => ({
+            userId: r.user_id,
+            displayName: r.display_name || r.user_id,
+            avatar: r.avatar || '',
+            phoneNumber: r.phone || '',
+            updatedAt: r.updated_at || 0,
+        }));
     }
 
     /** Returns the timestamp of the last friend-list cache, 0 if none */
     public getFriendsLastFetched(ownerZaloId: string): number {
+        return this.runReadPlan(this.getFriendsLastFetchedPlan(ownerZaloId));
+    }
+
+    /** getFriendsLastFetched in the read worker. */
+    public getFriendsLastFetchedAsync(...args: Parameters<DatabaseService['getFriendsLastFetched']>): Promise<ReturnType<DatabaseService['getFriendsLastFetched']>> {
+        return this.runReadPlanAsync(this.getFriendsLastFetchedPlan(...args), 'heavy');
+    }
+
+    private *getFriendsLastFetchedPlan(ownerZaloId: string): ReadPlan<number> {
         if (!this.initialized) return 0;
-        try {
-            const row = this.queryOne<{ max_ts: number }>(
-                'SELECT MAX(updated_at) as max_ts FROM friends WHERE owner_zalo_id = ?',
-                [ownerZaloId]
-            );
-            return row?.max_ts || 0;
-        } catch {
-            return 0;
-        }
+        const row: { max_ts: number } | undefined = yield readOne('SELECT MAX(updated_at) as max_ts FROM friends WHERE owner_zalo_id = ?', [ownerZaloId]);
+        return row?.max_ts || 0;
     }
 
     // ─── Friend Request Cache Operations ─────────────────────────────────
@@ -7007,21 +7660,23 @@ class DatabaseService {
     ): void {
         if (!this.initialized) return;
         try {
-            // Delete all old records for this direction, then insert the new ones
-            this.runNoSave(
-                `DELETE FROM friend_requests WHERE owner_zalo_id = ? AND direction = ?`,
-                [ownerZaloId, direction]
-            );
-            const now = Date.now();
-            const stmt = conn().prepare(
-                `INSERT OR IGNORE INTO friend_requests (owner_zalo_id, user_id, display_name, avatar, phone, direction, msg, created_at, updated_at)
-                 VALUES (?,?,?,?,?,?,?,?,?)`
-            );
-            for (const req of requests) {
-                if (!req.userId) continue;
-                stmt.run(ownerZaloId, req.userId, req.displayName || '', req.avatar || '', this.normalizeVietnamPhone(req.phone || ''), direction, req.msg || '', req.createdAt || now, now);
-            }
-            this.save();
+            const commit = this.beginWriteBatch();
+            try {
+                // Delete all old records for this direction, then insert the new ones
+                this.runNoSave(
+                    `DELETE FROM friend_requests WHERE owner_zalo_id = ? AND direction = ?`,
+                    [ownerZaloId, direction]
+                );
+                const now = Date.now();
+                const stmt = conn().prepare(
+                    `INSERT OR IGNORE INTO friend_requests (owner_zalo_id, user_id, display_name, avatar, phone, direction, msg, created_at, updated_at)
+                     VALUES (?,?,?,?,?,?,?,?,?)`
+                );
+                for (const req of requests) {
+                    if (!req.userId) continue;
+                    stmt.run(ownerZaloId, req.userId, req.displayName || '', req.avatar || '', this.normalizeVietnamPhone(req.phone || ''), direction, req.msg || '', req.createdAt || now, now);
+                }
+            } finally { commit(); }
             Logger.log(`[DatabaseService] Saved ${requests.length} ${direction} friend requests for ${ownerZaloId}`);
         } catch (err: any) {
             Logger.error(`[DatabaseService] saveFriendRequests error: ${err.message}`);
@@ -7169,6 +7824,8 @@ class DatabaseService {
     public markAsRead(ownerZaloId: string, contactId: string, opts?: { keepMark?: boolean }): boolean {
         if (!this.initialized) return false;
         const marks = this.hasColumn('contacts', 'marked_unread');
+        const unread = Number(this.queryOne<{ unread_count: number }>(
+            'SELECT unread_count FROM contacts WHERE owner_zalo_id = ? AND contact_id = ?', [ownerZaloId, contactId])?.unread_count) || 0;
         if (marks && !opts?.keepMark) {
             this.runNoSave(
                 'UPDATE contacts SET unread_count = 0, marked_unread = 0 WHERE owner_zalo_id = ? AND contact_id = ? AND (unread_count != 0 OR marked_unread != 0)',
@@ -7176,14 +7833,15 @@ class DatabaseService {
         } else {
             this.runNoSave('UPDATE contacts SET unread_count = 0 WHERE owner_zalo_id = ? AND contact_id = ? AND unread_count != 0', [ownerZaloId, contactId]);
         }
-        // Only look at the newest MARK_READ_SCOPE messages (the thread index, looked up by rowid): an unread message is always the newest, and
+        // Only look at the unread messages and a few around them (the thread index, looked up by rowid): an unread message is always the newest, and
         // the 'read' state of a RECEIVED message is not used for display. Before, is_sent/status was filtered over the whole conversation → scans
-        // every message on each open (113k messages ≈ 0,9–2 s on a cold disk), blocking main so db:getMessages has to queue.
+        // every message on each open (113k messages ≈ 0,9–2 s on a cold disk), blocking main so db:getMessages has to queue. A fixed 200 messages
+        // still read about 430 pages every time a conversation was opened, even with nothing unread.
         this.runNoSave(
             `UPDATE messages SET status = 'read'
              WHERE id IN (SELECT id FROM messages WHERE owner_zalo_id = ? AND thread_id = ? ORDER BY timestamp DESC LIMIT ?)
                AND is_sent = 0 AND status != 'read'`,
-            [ownerZaloId, contactId, MARK_READ_SCOPE],
+            [ownerZaloId, contactId, Math.min(MARK_READ_SCOPE, unread + MARK_READ_MARGIN)],
         );
         // Telegram: read up to the newest stored message, so the next window opened at the first unread message starts after it
         if (this.hasColumn('contacts', 'read_inbox_max_id')) {
@@ -7336,6 +7994,30 @@ class DatabaseService {
         return true;
     }
 
+    /**
+     * The Zalo poll message (group.poll) of this poll. Every vote moves it to the end of the conversation, so it is among the newest messages: read
+     * from there, in the read worker. A poll older than POLL_SEARCH_MESSAGES counts as unknown (reading a whole conversation took 26 s for 136,000 messages).
+     */
+    private async findPollMessageId(ownerZaloId: string, threadId: string, pollId: string): Promise<string | null> {
+        for (const [skip, take] of [[0, 300], [300, POLL_SEARCH_MESSAGES - 300]]) {
+            const rows = await this.queryAsync<{ msg_id: string; content: string }>(
+                `SELECT m.msg_id, m.content FROM (
+                    SELECT id, timestamp FROM messages WHERE owner_zalo_id = ? AND thread_id = ? ORDER BY timestamp DESC LIMIT ? OFFSET ?
+                 ) AS newest CROSS JOIN messages AS m ON m.id = newest.id
+                 WHERE m.msg_type = 'group.poll' ORDER BY newest.timestamp ASC`,
+                [ownerZaloId, threadId, take, skip], 'heavy'
+            );
+            for (const row of rows) {
+                try {
+                    const c = JSON.parse(row.content || '{}');
+                    const params = typeof c.params === 'string' ? JSON.parse(c.params) : (c.params || {});
+                    if (String(params.pollId || '') === String(pollId)) return String(row.msg_id);
+                } catch { /* another kind of poll line */ }
+            }
+        }
+        return null;
+    }
+
     /** Batch lookup: fetch many messages by IDs in 1 query */
     public getMessagesByIds(ownerZaloId: string, msgIds: string[]): Message[] {
         if (!this.initialized || !msgIds.length) return [];
@@ -7346,14 +8028,24 @@ class DatabaseService {
         );
     }
 
-    /** Deletes a conversation from the DB (deletes the contact + all its messages) */
+    /**
+     * Deletes a conversation from the DB (deletes the contact + all its messages). The contact and the newest messages go right now; when there are many
+     * messages the rest follows in the background in short slices (purge/messagePurge.ts): 100,000 messages in one DELETE froze the app for over a minute.
+     */
     public deleteConversation(ownerZaloId: string, contactId: string): void {
         if (!this.initialized) return;
         try {
-            this.runNoSave('DELETE FROM messages WHERE owner_zalo_id = ? AND thread_id = ?', [ownerZaloId, contactId]);
+            const target = conn();
+            const upTo = Number((target.prepare('SELECT max(id) AS n FROM messages').get() as { n?: number } | undefined)?.n) || 0;
+            const job: MessagePurgeJob = { owner: String(ownerZaloId), thread: String(contactId), upTo };
             this.runNoSave('DELETE FROM contacts WHERE owner_zalo_id = ? AND contact_id = ?', [ownerZaloId, contactId]);
-            this.save();
-            Logger.log(`[DatabaseService] Deleted conversation ${contactId} for ${ownerZaloId}`);
+            const finished = !upTo || deleteConversationNow(target, job, DELETE_NOW_BUDGET_MS);
+            if (!finished) {
+                addMessagePurgeJob(target, job);
+                this.hideDeletedMessages(target, readMessagePurgeJobs(target));
+                void this.runPendingDeletes(target);
+            }
+            Logger.log(`[DatabaseService] Deleted conversation ${contactId} for ${ownerZaloId}${finished ? '' : ' (its older messages follow in the background)'}`);
         } catch (err: any) {
             Logger.error(`[DatabaseService] deleteConversation error: ${err.message}`);
         }
@@ -7476,6 +8168,15 @@ class DatabaseService {
     }
 
     public getLinks(ownerZaloId: string, threadId: string, limit = 50, offset = 0): any[] {
+        return this.runReadPlan(this.getLinksPlan(ownerZaloId, threadId, limit, offset));
+    }
+
+    /** getLinks in the read worker: the first open of a conversation looks through all of its messages. */
+    public getLinksAsync(ownerZaloId: string, threadId: string, limit = 50, offset = 0): Promise<any[]> {
+        return this.runReadPlanAsync(this.getLinksPlan(ownerZaloId, threadId, limit, offset), 'heavy');
+    }
+
+    private *getLinksPlan(ownerZaloId: string, threadId: string, limit: number, offset: number): ReadPlan<any[]> {
         if (!this.initialized) return [];
         // Migrate links table if missing (for existing DBs)
         try {
@@ -7492,26 +8193,26 @@ class DatabaseService {
         // the Facebook message query scanned all messages of the Zalo / Telegram conversation (never matched), 113k messages ≈ 0,7 s.
         const backfillKey = `${this.getDbPath()}|${ownerZaloId}|${threadId}`;
         if (!linksBackfilledThreads.has(backfillKey)) {
+            yield* this.backfillThreadLinksPlan(ownerZaloId, threadId);
             linksBackfilledThreads.add(backfillKey);
-            this.backfillThreadLinks(ownerZaloId, threadId);
         }
 
-        return this.query(
+        return yield readAll(
             'SELECT * FROM links WHERE owner_zalo_id = ? AND thread_id = ? ORDER BY timestamp DESC LIMIT ? OFFSET ?',
             [ownerZaloId, threadId, limit, offset]
         );
     }
 
     /** getLinks: backfills the links table from messages saved before the table existed (Zalo links not yet in the table; URLs in Facebook messages). */
-    private backfillThreadLinks(ownerZaloId: string, threadId: string): void {
+    private *backfillThreadLinksPlan(ownerZaloId: string, threadId: string): ReadPlan<void> {
         // Backfill from messages table - only if no links exist yet for this thread
         try {
-            const existing = this.queryOne<any>(
+            const existing = yield readOne(
                 'SELECT 1 FROM links WHERE owner_zalo_id = ? AND thread_id = ? LIMIT 1',
                 [ownerZaloId, threadId]
             );
             if (!existing) {
-                const msgs = this.query<any>(
+                const msgs = yield readAll(
                     `SELECT msg_id, content, timestamp FROM messages WHERE owner_zalo_id = ? AND thread_id = ? AND msg_type IN ('chat.recommended','chat.recommend') ORDER BY timestamp DESC LIMIT 300`,
                     [ownerZaloId, threadId]
                 );
@@ -7520,6 +8221,7 @@ class DatabaseService {
                         'INSERT OR IGNORE INTO links (owner_zalo_id, thread_id, msg_id, url, title, domain, thumb_url, timestamp) VALUES (?,?,?,?,?,?,?,?)'
                     );
                     let backfilled = 0;
+                    const commit = this.beginWriteBatch();
                     for (const m of msgs) {
                         try {
                             const parsed = JSON.parse(m.content || '{}');
@@ -7535,6 +8237,7 @@ class DatabaseService {
                             }
                         } catch {}
                     }
+                    commit();
                     if (backfilled > 0) this.save();
                 }
             }
@@ -7542,12 +8245,12 @@ class DatabaseService {
 
         // Backfill from Facebook messages that have URLs, only Facebook conversations (the newest message is a Facebook message)
         try {
-            const newest = this.queryOne<{ channel: string | null }>(
+            const newest: { channel: string | null } | undefined = yield readOne(
                 'SELECT channel FROM messages WHERE owner_zalo_id = ? AND thread_id = ? ORDER BY timestamp DESC LIMIT 1',
                 [ownerZaloId, threadId]
             );
             if (newest?.channel !== 'facebook') return;
-            const fbMsgs = this.query<any>(
+            const fbMsgs: any[] = yield readAll(
                 `SELECT msg_id, content, timestamp FROM messages
                  WHERE owner_zalo_id = ? AND thread_id = ? AND channel = 'facebook'
                    AND msg_type = 'text' AND content IS NOT NULL
@@ -7560,6 +8263,7 @@ class DatabaseService {
                     'INSERT OR IGNORE INTO links (owner_zalo_id, thread_id, msg_id, url, title, domain, thumb_url, timestamp) VALUES (?,?,?,?,?,?,?,?)'
                 );
                 let backfilled = 0;
+                const commit = this.beginWriteBatch();
                 for (const m of fbMsgs) {
                     const text = m.content || '';
                     const matches = text.match(urlRegex);
@@ -7573,6 +8277,7 @@ class DatabaseService {
                         } catch {}
                     }
                 }
+                commit();
                 if (backfilled > 0) this.save();
             }
         } catch {}
@@ -7596,6 +8301,46 @@ class DatabaseService {
         })();
         this.save();
         Logger.log(`[DB] Saved ${members.length} group members for group ${groupId}`);
+    }
+
+    /**
+     * saveGroupMembers for a whole member list: every time the list is loaded everybody comes again, nearly all of them unchanged. What is stored is read in
+     * the read worker and only the people who changed are written, in short slices. The first person of the list is always written: `updated_at` tells the
+     * screens when the list was loaded last.
+     */
+    public async saveGroupMembersAsync(...[ownerZaloId, groupId, members]: Parameters<DatabaseService['saveGroupMembers']>): Promise<void> {
+        if (!this.initialized) return;
+        if (members.length <= FEW_GROUP_MEMBERS) return this.saveGroupMembers(ownerZaloId, groupId, members);
+        const dbPath = this.getDbPath();
+        const people = [...new Map(members.map((m) => [String(m.memberId), m])).values()];
+        const stored = new Map<string, { display_name: string; avatar: string; role: number; username: string }>();
+        for (let i = 0; i < people.length; i += 400) {
+            const ids = people.slice(i, i + 400).map((m) => String(m.memberId));
+            for (const row of await this.queryAsync<any>(
+                `SELECT member_id, display_name, avatar, role, username FROM page_group_member
+                 WHERE owner_zalo_id = ? AND group_id = ? AND member_id IN (${ids.map(() => '?').join(',')})`,
+                [ownerZaloId, groupId, ...ids],
+            )) stored.set(String(row.member_id), row);
+        }
+        // The order of getGroupMembers / getAllGroupMembers
+        const first = people.reduce((a, b) => {
+            const higher = (Number(b.role) || 0) - (Number(a.role) || 0);
+            return higher > 0 || (higher === 0 && String(b.memberId) < String(a.memberId)) ? b : a;
+        });
+        const changed = people.filter((m) => {
+            const row = stored.get(String(m.memberId));
+            return m === first || !row || row.display_name !== (m.displayName || '') || row.avatar !== (m.avatar || '')
+                || Number(row.role) !== (Number(m.role) || 0) || (!!m.username && row.username !== m.username);
+        });
+        this.mustStillBeOn(dbPath);
+        const now = Date.now();
+        await this.writeInSlices(changed.length, (from, to) => {
+            const stmt = conn().prepare(GROUP_MEMBER_UPSERT_SQL);
+            for (const m of changed.slice(from, to)) {
+                stmt.run(ownerZaloId, groupId, m.memberId, m.displayName || '', m.avatar || '', m.role || 0, m.username || '', now);
+            }
+        });
+        Logger.log(`[DB] Saved ${changed.length} of ${members.length} group members for group ${groupId}`);
     }
 
     /** Insert or update a SINGLE group member without touching others */
@@ -7706,8 +8451,27 @@ class DatabaseService {
         username: string;
         updated_at: number;
     }> {
+        return this.runReadPlan(this.getGroupMembersPlan(ownerZaloId, groupId));
+    }
+
+    /** This person is stored as a member of the group (no `memberId`: anybody is). One row is read, not the whole list. */
+    public hasGroupMember(ownerZaloId: string, groupId: string, memberId?: string): boolean {
+        if (!this.initialized) return false;
+        const one = memberId === undefined ? [] : [memberId];
+        return !!this.queryOne(
+            `SELECT 1 AS x FROM page_group_member WHERE owner_zalo_id = ? AND group_id = ?${one.length ? ' AND member_id = ?' : ''} LIMIT 1`,
+            [ownerZaloId, groupId, ...one],
+        );
+    }
+
+    /** getGroupMembers in the read worker. */
+    public getGroupMembersAsync(...args: Parameters<DatabaseService['getGroupMembers']>): Promise<ReturnType<DatabaseService['getGroupMembers']>> {
+        return this.runReadPlanAsync(this.getGroupMembersPlan(...args));
+    }
+
+    private *getGroupMembersPlan(ownerZaloId: string, groupId: string): ReadPlan<ReturnType<DatabaseService['getGroupMembers']>> {
         if (!this.initialized) return [];
-        return this.query<any>(
+        return yield readAll(
             `SELECT member_id, display_name, avatar, role, username, updated_at
              FROM page_group_member
              WHERE owner_zalo_id = ? AND group_id = ?
@@ -7803,6 +8567,19 @@ class DatabaseService {
         total: number;
         leftTotal: number;
     } {
+        return this.runReadPlan(this.getGroupMembersPagePlan(ownerZaloId, groupId, options));
+    }
+
+    /** getGroupMembersPage in the read worker. */
+    public getGroupMembersPageAsync(...args: Parameters<DatabaseService['getGroupMembersPage']>): Promise<ReturnType<DatabaseService['getGroupMembersPage']>> {
+        return this.runReadPlanAsync(this.getGroupMembersPagePlan(...args));
+    }
+
+    private *getGroupMembersPagePlan(
+        ownerZaloId: string,
+        groupId: string,
+        options: { query?: string; limit?: number; offset?: number; ownerRole?: number; namedOnly?: boolean } = {},
+    ): ReadPlan<ReturnType<DatabaseService['getGroupMembersPage']>> {
         if (!this.initialized || !ownerZaloId || !groupId) return { members: [], total: 0, leftTotal: 0 };
         this.ensureFoldFunction();
         const limit = Math.min(Math.max(Math.floor(Number(options.limit) || 50), 1), 500);
@@ -7828,11 +8605,11 @@ class DatabaseService {
                       deplao_fold(gm.display_name), gm.member_id`;
         if (query) {
             // Search by @username: a required condition from telegram_peers for every row
-            const total = Number(this.queryOne<{ n: number }>(`SELECT COUNT(*) AS n FROM page_group_member gm ${join} WHERE ${where}`, params)?.n || 0);
-            const leftTotal = Number(this.queryOne<{ n: number }>(
+            const total = Number((yield readOne(`SELECT COUNT(*) AS n FROM page_group_member gm ${join} WHERE ${where}`, params))?.n || 0);
+            const leftTotal = Number((yield readOne(
                 `SELECT COUNT(*) AS n FROM page_group_member gm ${join} WHERE ${where} AND gm.left_at IS NOT NULL`, params,
-            )?.n || 0);
-            const members = this.query<any>(
+            ))?.n || 0);
+            const members = yield readAll(
                 `SELECT ${columns} FROM page_group_member gm ${join} WHERE ${where} ${order} LIMIT ? OFFSET ?`,
                 [...params, ownerRole, limit, offset],
             );
@@ -7841,11 +8618,11 @@ class DatabaseService {
         // Not searching: count, sort and cut the page only on page_group_member; @username is only fetched for the rows of the page. The JOIN uses the
         // primary key, so it does not change the row count, and re-sorting on the same key (member_id is unique within the group) keeps the old order. A group of 5k people:
         // count 8 → 0,7 ms, page 28 → 12 ms (the rest is deplao_fold for each name).
-        const total = Number(this.queryOne<{ n: number }>(`SELECT COUNT(*) AS n FROM page_group_member gm WHERE ${where}`, params)?.n || 0);
-        const leftTotal = Number(this.queryOne<{ n: number }>(
+        const total = Number((yield readOne(`SELECT COUNT(*) AS n FROM page_group_member gm WHERE ${where}`, params))?.n || 0);
+        const leftTotal = Number((yield readOne(
             `SELECT COUNT(*) AS n FROM page_group_member gm WHERE ${where} AND gm.left_at IS NOT NULL`, params,
-        )?.n || 0);
-        const members = this.query<any>(
+        ))?.n || 0);
+        const members = yield readAll(
             `SELECT ${columns}
              FROM (SELECT * FROM page_group_member gm WHERE ${where} ${order} LIMIT ? OFFSET ?) gm ${join}
              ${order}`,
@@ -7895,8 +8672,17 @@ class DatabaseService {
         role: number;
         updated_at: number;
     }> {
+        return this.runReadPlan(this.getAllGroupMembersPlan(ownerZaloId));
+    }
+
+    /** getAllGroupMembers in the read worker (tens of thousands of rows for an account with many groups). */
+    public getAllGroupMembersAsync(...args: Parameters<DatabaseService['getAllGroupMembers']>): Promise<ReturnType<DatabaseService['getAllGroupMembers']>> {
+        return this.runReadPlanAsync(this.getAllGroupMembersPlan(...args), 'heavy');
+    }
+
+    private *getAllGroupMembersPlan(ownerZaloId: string): ReadPlan<ReturnType<DatabaseService['getAllGroupMembers']>> {
         if (!this.initialized) return [];
-        return this.query<any>(
+        return yield readAll(
             `SELECT group_id, member_id, display_name, avatar, role, updated_at
              FROM page_group_member
              WHERE owner_zalo_id = ?
@@ -7917,6 +8703,7 @@ class DatabaseService {
                  VALUES (?,?,?,?,?,?,?,?,?,?)`
             );
             const now = Date.now();
+            const commit = this.beginWriteBatch();
             for (const s of stickers) {
                 try {
                     stmt.run(
@@ -7935,7 +8722,7 @@ class DatabaseService {
                     Logger.warn(`[DB] saveStickers skip id=${s?.id}: ${err.message}`);
                 }
             }
-            this.save();
+            commit();
         } catch (err: any) {
             Logger.warn(`[DB] saveStickers error: ${err.message}`);
         }
@@ -7986,6 +8773,7 @@ class DatabaseService {
                  VALUES (?,?,?,?,?,?)`
             );
             const now = Date.now();
+            const commit = this.beginWriteBatch();
             for (const p of packs) {
                 try {
                     stmt.run(
@@ -8000,7 +8788,7 @@ class DatabaseService {
                     Logger.warn(`[DB] saveStickerPacks skip catId=${p?.catId}: ${err.message}`);
                 }
             }
-            this.save();
+            commit();
         } catch (err: any) {
             Logger.warn(`[DB] saveStickerPacks error: ${err.message}`);
         }
@@ -8023,8 +8811,17 @@ class DatabaseService {
 
     /** Get all stickers in a pack (catId) */
     public getStickersByPackId(catId: number): any[] {
+        return this.runReadPlan(this.getStickersByPackIdPlan(catId));
+    }
+
+    /** getStickersByPackId in the read worker. */
+    public getStickersByPackIdAsync(...args: Parameters<DatabaseService['getStickersByPackId']>): Promise<ReturnType<DatabaseService['getStickersByPackId']>> {
+        return this.runReadPlanAsync(this.getStickersByPackIdPlan(...args), 'open');
+    }
+
+    private *getStickersByPackIdPlan(catId: number): ReadPlan<any[]> {
         if (!this.initialized) return [];
-        const rows = this.query<any>(
+        const rows: any[] = yield readAll(
             `SELECT data_json, unsupported FROM stickers WHERE cat_id = ? AND unsupported = 0 ORDER BY sticker_id`,
             [catId]
         );
@@ -8035,11 +8832,21 @@ class DatabaseService {
 
     /** Get the list of recently used stickers (with full details) */
     public getRecentStickers(limit: number = 30): any[] {
+        return this.runReadPlan(this.getRecentStickersPlan(limit));
+    }
+
+    /** getRecentStickers in the read worker. */
+    public getRecentStickersAsync(...args: Parameters<DatabaseService['getRecentStickers']>): Promise<ReturnType<DatabaseService['getRecentStickers']>> {
+        return this.runReadPlanAsync(this.getRecentStickersPlan(...args), 'open');
+    }
+
+    private *getRecentStickersPlan(limit: number = 30): ReadPlan<any[]> {
         if (!this.initialized) return [];
-        const rows = this.query<any>(
+        // CROSS JOIN: start from the few recent stickers (SQLite would start from every sticker of the cache)
+        const rows: any[] = yield readAll(
             `SELECT s.data_json
-             FROM stickers s
-             INNER JOIN recent_stickers rs ON rs.sticker_id = s.sticker_id
+             FROM recent_stickers rs
+             CROSS JOIN stickers s ON s.sticker_id = rs.sticker_id
              ORDER BY rs.used_at DESC
              LIMIT ?`,
             [limit]
@@ -8107,8 +8914,17 @@ class DatabaseService {
 
     /** Get all cat_ids that have stickers in the cache (to build the store from the DB) */
     public getAllCachedPackSummaries(): { catId: number; count: number; thumbUrl: string }[] {
+        return this.runReadPlan(this.getAllCachedPackSummariesPlan());
+    }
+
+    /** getAllCachedPackSummaries in the read worker. */
+    public getAllCachedPackSummariesAsync(...args: Parameters<DatabaseService['getAllCachedPackSummaries']>): Promise<ReturnType<DatabaseService['getAllCachedPackSummaries']>> {
+        return this.runReadPlanAsync(this.getAllCachedPackSummariesPlan(...args), 'open');
+    }
+
+    private *getAllCachedPackSummariesPlan(): ReadPlan<ReturnType<DatabaseService['getAllCachedPackSummaries']>> {
         if (!this.initialized) return [];
-        const rows = this.query<any>(
+        const rows: any[] = yield readAll(
             `SELECT cat_id, COUNT(*) as cnt,
                     (SELECT sticker_url FROM stickers s2 WHERE s2.cat_id = s.cat_id AND s2.sticker_url != '' LIMIT 1) as thumb
              FROM stickers s
@@ -8259,8 +9075,18 @@ class DatabaseService {
 
     /** Get messages by msg_type in a thread (newest first) */
     public getMessagesByType(ownerZaloId: string, threadId: string, msgType: string, limit: number = 100): any[] {
+        return this.runReadPlan(this.getMessagesByTypePlan(ownerZaloId, threadId, msgType, limit));
+    }
+
+    /** getMessagesByType in the read worker. */
+    public getMessagesByTypeAsync(...args: Parameters<DatabaseService['getMessagesByType']>): Promise<ReturnType<DatabaseService['getMessagesByType']>> {
+        return this.runReadPlanAsync(this.getMessagesByTypePlan(...args), 'heavy');
+    }
+
+    /** A type the conversation hardly has is looked for in every message of it. */
+    private *getMessagesByTypePlan(ownerZaloId: string, threadId: string, msgType: string, limit: number = 100): ReadPlan<any[]> {
         if (!this.initialized) return [];
-        return this.query<any>(
+        return yield readAll(
             `SELECT * FROM messages WHERE owner_zalo_id=? AND thread_id=? AND msg_type=? AND is_recalled=0
              ORDER BY timestamp DESC LIMIT ?`,
             [ownerZaloId, threadId, msgType, limit]
@@ -8323,15 +9149,17 @@ class DatabaseService {
     /** Delete everything and upsert all again (used when syncing from Zalo) */
     public bulkReplaceLocalQuickMessages(ownerZaloId: string, items: Array<{ keyword: string; title: string; media?: any }>): void {
         if (!this.initialized) return;
-        this.runNoSave(`DELETE FROM local_quick_messages WHERE owner_zalo_id=?`, [ownerZaloId]);
-        const now = Date.now();
-        const stmt = conn().prepare(
-            `INSERT OR REPLACE INTO local_quick_messages (owner_zalo_id, keyword, title, media_json, created_at, updated_at) VALUES (?,?,?,?,?,?)`
-        );
-        for (const item of items) {
-            stmt.run(ownerZaloId, item.keyword, item.title, item.media ? JSON.stringify(item.media) : null, now, now);
-        }
-        this.save();
+        const commit = this.beginWriteBatch();
+        try {
+            this.runNoSave(`DELETE FROM local_quick_messages WHERE owner_zalo_id=?`, [ownerZaloId]);
+            const now = Date.now();
+            const stmt = conn().prepare(
+                `INSERT OR REPLACE INTO local_quick_messages (owner_zalo_id, keyword, title, media_json, created_at, updated_at) VALUES (?,?,?,?,?,?)`
+            );
+            for (const item of items) {
+                stmt.run(ownerZaloId, item.keyword, item.title, item.media ? JSON.stringify(item.media) : null, now, now);
+            }
+        } finally { commit(); }
     }
 
     /** Clone all local quick messages from one account to another account */
@@ -8349,13 +9177,15 @@ class DatabaseService {
                  VALUES (?,?,?,?,?,?)`
             );
             let count = 0;
-            for (const row of rows) {
-                try {
-                    stmt.run(targetZaloId, row.keyword, row.title, row.media_json, now, now);
-                    count++;
-                } catch {}
-            }
-            this.save();
+            const commit = this.beginWriteBatch();
+            try {
+                for (const row of rows) {
+                    try {
+                        stmt.run(targetZaloId, row.keyword, row.title, row.media_json, now, now);
+                        count++;
+                    } catch {}
+                }
+            } finally { commit(); }
             return count;
         } catch (err: any) {
             Logger.error(`[DB] cloneLocalQuickMessages: ${err.message}`);
@@ -8576,13 +9406,14 @@ class DatabaseService {
         this.run(`UPDATE local_labels SET sort_order=?, updated_at=? WHERE id=?`, [sortOrder, Date.now(), id]);
     }
 
-    /** Delete a local label (cascades to delete its assignments) */
-    public deleteLocalLabel(id: number): void {
+    /** Delete a local label: its conversations first, in short slices (thousands of them for a label of a whole shop), the label itself last. */
+    public async deleteLocalLabel(id: number): Promise<void> {
         if (!this.initialized) return;
         try {
-            this.runNoSave(`DELETE FROM local_label_threads WHERE label_id=?`, [id]);
-            this.runNoSave(`DELETE FROM local_labels WHERE id=?`, [id]);
-            this.save();
+            const target = conn();
+            if (await this.deleteInSlices(LABEL_THREADS, [id], { span: CHILD_ROWS_NOW, waiting: true, target })) {
+                target.prepare(`DELETE FROM local_labels WHERE id=?`).run(id);
+            }
         } catch (err: any) {
             Logger.error(`[DB] deleteLocalLabel: ${err.message}`);
         }
@@ -8590,16 +9421,17 @@ class DatabaseService {
 
     /** Get all thread assignments of an account */
     public getLocalLabelThreads(ownerZaloId: string): { label_id: number; thread_id: string }[] {
+        return this.runReadPlan(this.getLocalLabelThreadsPlan(ownerZaloId));
+    }
+
+    /** getLocalLabelThreads in the read worker. */
+    public getLocalLabelThreadsAsync(...args: Parameters<DatabaseService['getLocalLabelThreads']>): Promise<ReturnType<DatabaseService['getLocalLabelThreads']>> {
+        return this.runReadPlanAsync(this.getLocalLabelThreadsPlan(...args), 'open');
+    }
+
+    private *getLocalLabelThreadsPlan(ownerZaloId: string): ReadPlan<ReturnType<DatabaseService['getLocalLabelThreads']>> {
         if (!this.initialized) return [];
-        try {
-            return this.query<any>(
-                `SELECT label_id, thread_id FROM local_label_threads WHERE owner_zalo_id=?`,
-                [ownerZaloId]
-            );
-        } catch (err: any) {
-            Logger.error(`[DB] getLocalLabelThreads: ${err.message}`);
-            return [];
-        }
+        return yield readAll(`SELECT label_id, thread_id FROM local_label_threads WHERE owner_zalo_id=?`, [ownerZaloId]);
     }
 
     /** Assign a label to a thread */
@@ -8615,27 +9447,17 @@ class DatabaseService {
         }
     }
 
-    /** Assign several labels to several threads in 1 transaction, optimised for bulk */
-    public bulkAssignLocalLabelToThread(ownerZaloId: string, labelIds: number[], threadIds: string[]): number {
-        if (!this.initialized || !currentDb() || labelIds.length === 0 || threadIds.length === 0) return 0;
-        let count = 0;
+    /** Assign several labels to several threads (all the chosen customers: thousands), in short slices. */
+    public async bulkAssignLocalLabelToThread(ownerZaloId: string, labelIds: number[], threadIds: string[]): Promise<number> {
+        const count = labelIds.length * threadIds.length;
+        if (!this.initialized || !currentDb() || count === 0) return 0;
         const now = Date.now();
-        try {
-            conn().exec('BEGIN');
+        await this.writeInSlices(count, (from, to) => {
             const stmt = conn().prepare(
                 `INSERT OR IGNORE INTO local_label_threads (owner_zalo_id, label_id, thread_id, created_at) VALUES (?,?,?,?)`
             );
-            for (const labelId of labelIds) {
-                for (const threadId of threadIds) {
-                    stmt.run(ownerZaloId, labelId, threadId, now);
-                    count++;
-                }
-            }
-            conn().exec('COMMIT');
-        } catch (err: any) {
-            try { conn().exec('ROLLBACK'); } catch {}
-            Logger.error(`[DB] bulkAssignLocalLabelToThread: ${err.message}`);
-        }
+            for (let i = from; i < to; i++) stmt.run(ownerZaloId, labelIds[Math.floor(i / threadIds.length)], threadIds[i % threadIds.length], now);
+        });
         return count;
     }
 
@@ -8654,29 +9476,42 @@ class DatabaseService {
 
     /** Get all local labels currently assigned to a thread */
     public getThreadLocalLabels(ownerZaloId: string, threadId: string): any[] {
+        return this.runReadPlan(this.getThreadLocalLabelsPlan(ownerZaloId, threadId));
+    }
+
+    /** getThreadLocalLabels in the read worker. */
+    public getThreadLocalLabelsAsync(...args: Parameters<DatabaseService['getThreadLocalLabels']>): Promise<ReturnType<DatabaseService['getThreadLocalLabels']>> {
+        return this.runReadPlanAsync(this.getThreadLocalLabelsPlan(...args), 'open');
+    }
+
+    private *getThreadLocalLabelsPlan(ownerZaloId: string, threadId: string): ReadPlan<any[]> {
         if (!this.initialized) return [];
-        try {
-            return this.query<any>(
-                `SELECT ll.* FROM local_labels ll
-                 INNER JOIN local_label_threads llt ON ll.id = llt.label_id
-                 WHERE llt.owner_zalo_id=? AND llt.thread_id=?
-                 ORDER BY ll.name ASC`,
-                [ownerZaloId, threadId]
-            );
-        } catch (err: any) {
-            Logger.error(`[DB] getThreadLocalLabels: ${err.message}`);
-            return [];
-        }
+        // CROSS JOIN: the few labels of this conversation first (SQLite would go through every label by name). INDEXED BY: SQLite prefers the index that
+        // has all three columns, although it can only use the account there and reads every labelled conversation of the account
+        return yield readAll(
+            `SELECT ll.* FROM local_label_threads llt INDEXED BY idx_llt_thread
+             CROSS JOIN local_labels ll ON ll.id = llt.label_id
+             WHERE llt.owner_zalo_id=? AND llt.thread_id=?
+             ORDER BY ll.name ASC`,
+            [ownerZaloId, threadId]
+        );
     }
 
     // ─── CRM Methods ─────────────────────────────────────────────────────────
 
     /** Notes */
     public getCRMNotes(ownerZaloId: string, contactId: string): CRMNote[] {
+        return this.runReadPlan(this.getCRMNotesPlan(ownerZaloId, contactId));
+    }
+
+    /** getCRMNotes in the read worker. */
+    public getCRMNotesAsync(...args: Parameters<DatabaseService['getCRMNotes']>): Promise<ReturnType<DatabaseService['getCRMNotes']>> {
+        return this.runReadPlanAsync(this.getCRMNotesPlan(...args), 'open');
+    }
+
+    private *getCRMNotesPlan(ownerZaloId: string, contactId: string): ReadPlan<CRMNote[]> {
         if (!this.initialized) return [];
-        try {
-            return this.query<any>(`SELECT * FROM crm_notes WHERE owner_zalo_id=? AND contact_id=? ORDER BY updated_at DESC`, [ownerZaloId, contactId]);
-        } catch (err: any) { Logger.error(`[DB] getCRMNotes: ${err.message}`); return []; }
+        return yield readAll(`SELECT * FROM crm_notes WHERE owner_zalo_id=? AND contact_id=? ORDER BY updated_at DESC`, [ownerZaloId, contactId]);
     }
 
     public getCRMNote(noteId: number, ownerZaloId: string): CRMNote | null {
@@ -8735,29 +9570,69 @@ class DatabaseService {
 
     /** Campaigns */
     public getCRMCampaigns(ownerZaloId: string): CRMCampaign[] {
-        if (!this.initialized) return [];
-        try {
-            // sent_at is in milliseconds → compare with the start of today (ms)
-            const todayStart = new Date();
-            todayStart.setHours(0, 0, 0, 0);
-            const todayStartMs = todayStart.getTime();
-            return this.query<any>(
-                `SELECT c.*,
-                    (SELECT COUNT(*) FROM crm_campaign_contacts cc WHERE cc.campaign_id=c.id) as total_contacts,
-                    (SELECT COUNT(*) FROM crm_campaign_contacts cc WHERE cc.campaign_id=c.id AND cc.status='sent') as sent_count,
-                    (SELECT COUNT(*) FROM crm_campaign_contacts cc WHERE cc.campaign_id=c.id AND cc.status='pending') as pending_count,
-                    (SELECT COUNT(*) FROM crm_campaign_contacts cc WHERE cc.campaign_id=c.id AND cc.status='failed') as failed_count,
-                    (SELECT COUNT(*) FROM crm_campaign_contacts cc WHERE cc.campaign_id=c.id AND cc.status='sent' AND cc.sent_at >= ?) as sent_today_count
-                 FROM crm_campaigns c WHERE c.owner_zalo_id=? ORDER BY c.created_at DESC`,
-                [todayStartMs, ownerZaloId]
-            );
-        } catch (err: any) { Logger.error(`[DB] getCRMCampaigns: ${err.message}`); return []; }
+        return this.runReadPlan(this.getCRMCampaignsPlan(ownerZaloId));
     }
 
+    /** getCRMCampaigns in the read worker. */
+    public getCRMCampaignsAsync(...args: Parameters<DatabaseService['getCRMCampaigns']>): Promise<ReturnType<DatabaseService['getCRMCampaigns']>> {
+        return this.runReadPlanAsync(this.getCRMCampaignsPlan(...args), 'heavy');
+    }
+
+    private *getCRMCampaignsPlan(ownerZaloId: string): ReadPlan<CRMCampaign[]> {
+        if (!this.initialized) return [];
+        // sent_at is in milliseconds → compare with the start of today (ms)
+        const todayStart = new Date();
+        todayStart.setHours(0, 0, 0, 0);
+        const rows: any[] = yield readAll('SELECT * FROM crm_campaigns WHERE owner_zalo_id=? ORDER BY created_at DESC', [ownerZaloId]);
+        const counts = yield* this.campaignContactCountsPlan(ownerZaloId);
+        const today = new Map<number, number>();
+        if (rows.length > 0) {
+            const sentToday: any[] = yield readAll(
+                `SELECT campaign_id, COUNT(*) AS n FROM crm_campaign_contacts
+                 WHERE campaign_id IN (SELECT id FROM crm_campaigns WHERE owner_zalo_id=?) AND status='sent' AND sent_at >= ? GROUP BY campaign_id`,
+                [ownerZaloId, todayStart.getTime()],
+            );
+            for (const row of sentToday) today.set(Number(row.campaign_id), Number(row.n) || 0);
+        }
+        return rows.map((row) => {
+            const n = counts.get(Number(row.id));
+            return {
+                ...row,
+                total_contacts: n?.total ?? 0, sent_count: n?.sent ?? 0, pending_count: n?.pending ?? 0, failed_count: n?.failed ?? 0,
+                sent_today_count: today.get(Number(row.id)) ?? 0,
+            };
+        });
+    }
+
+    /**
+     * Recipients per state of the campaigns of one account (or of the given campaigns), in one pass over the index (campaign_id, status):
+     * counting each state with its own statement read the same rows five times.
+     */
+    private *campaignContactCountsPlan(ownerZaloId: string, campaignIds?: readonly number[]): ReadPlan<Map<number, { total: number; sent: number; failed: number; pending: number }>> {
+        const counts = new Map<number, { total: number; sent: number; failed: number; pending: number }>();
+        if (campaignIds && campaignIds.length === 0) return counts;
+        const rows: any[] = yield readAll(
+            `SELECT campaign_id, status, COUNT(*) AS n FROM crm_campaign_contacts
+             WHERE campaign_id IN (${campaignIds ? campaignIds.map(() => '?').join(',') : 'SELECT id FROM crm_campaigns WHERE owner_zalo_id=?'})
+             GROUP BY campaign_id, status`,
+            campaignIds ? [...campaignIds] : [ownerZaloId],
+        );
+        for (const row of rows) {
+            const id = Number(row.campaign_id);
+            const entry = counts.get(id) || { total: 0, sent: 0, failed: 0, pending: 0 };
+            const n = Number(row.n) || 0;
+            entry.total += n;
+            if (row.status === 'sent' || row.status === 'failed' || row.status === 'pending') entry[row.status as 'sent' | 'failed' | 'pending'] += n;
+            counts.set(id, entry);
+        }
+        return counts;
+    }
+
+    /** null also for a campaign without an account: it is being deleted, or a copy that is not complete yet. */
     public getCRMCampaign(campaignId: number): CRMCampaign | null {
         if (!this.initialized) return null;
         try {
-            const rows = this.query<any>(`SELECT * FROM crm_campaigns WHERE id=?`, [campaignId]);
+            const rows = this.query<any>(`SELECT * FROM crm_campaigns WHERE id=? AND owner_zalo_id<>''`, [campaignId]);
             return rows[0] || null;
         } catch (err: any) { Logger.error(`[DB] getCRMCampaign: ${err.message}`); return null; }
     }
@@ -8807,7 +9682,8 @@ class DatabaseService {
         if (!this.initialized) return;
         try {
             this.run(
-                `UPDATE crm_campaigns SET status=?, consecutive_failures=0, auto_stop_reason='', auto_stopped_at=0, auto_resume_at=0, updated_at=? WHERE id=?`,
+                `UPDATE crm_campaigns SET status=?, consecutive_failures=0, auto_stop_reason='', auto_stopped_at=0, auto_resume_at=0, updated_at=?
+                 WHERE id=? AND owner_zalo_id<>''`,
                 [status, Date.now(), campaignId],
             );
         }
@@ -8888,86 +9764,104 @@ class DatabaseService {
         } catch (err: any) { Logger.error(`[DB] resumeAutoStoppedCampaign: ${err.message}`); return false; }
     }
 
+    /**
+     * Deletes a campaign: gone from every list at once (it belongs to no account any more), its recipients follow in short slices and the campaign itself
+     * goes last (ON DELETE CASCADE would take all of them in one go). What is left when the app closes goes at the next start (resumePendingDeletes).
+     */
     public deleteCRMCampaign(campaignId: number, ownerZaloId: string): void {
         if (!this.initialized) return;
         try {
-            this.runNoSave(`DELETE FROM crm_campaign_contacts WHERE campaign_id=?`, [campaignId]);
-            this.runNoSave(`DELETE FROM crm_campaigns WHERE id=? AND owner_zalo_id=?`, [campaignId, ownerZaloId]);
-            this.save();
+            const gone = this.runChanges(
+                `UPDATE crm_campaigns SET owner_zalo_id='', status='done', auto_resume_at=0 WHERE id=? AND owner_zalo_id=?`, [campaignId, ownerZaloId]);
+            if (gone) void this.removeOwnerlessCampaign(conn(), campaignId);
         } catch (err: any) { Logger.error(`[DB] deleteCRMCampaign: ${err.message}`); }
     }
 
+    /** Removes a campaign without an account: a deleted one, or a copy that failed. */
+    private async removeOwnerlessCampaign(target: BetterSqlite3.Database, campaignId: number): Promise<void> {
+        try {
+            if (await this.deleteInSlices(CAMPAIGN_RECIPIENTS, [campaignId], { span: CHILD_ROWS_NOW, target })) {
+                target.prepare(`DELETE FROM crm_campaigns WHERE id=? AND owner_zalo_id=''`).run(campaignId);
+            }
+        } catch (err: any) { Logger.warn(`[DB] Campaign ${campaignId} not removed yet: ${err?.message || err}`); }
+    }
+
     /** `contactIds`: only copy these contacts (filtered by effectiveness, for resending); empty = all. */
-    public cloneCRMCampaign(campaignId: number, ownerZaloId: string, includeContacts: boolean, newName?: string, contactIds?: readonly string[]): number {
-        return this.cloneCRMCampaignIntoAccounts(campaignId, [ownerZaloId], { includeContacts, newName, contactIds })[0]?.id ?? 0;
+    public async cloneCRMCampaign(campaignId: number, ownerZaloId: string, includeContacts: boolean, newName?: string, contactIds?: readonly string[]): Promise<number> {
+        return (await this.cloneCRMCampaignIntoAccounts(campaignId, [ownerZaloId], { includeContacts, newName, contactIds }))[0]?.id ?? 0;
     }
 
     /**
      * Copies a campaign as a draft into each account of `ownerZaloIds`, in order. The campaign's own account keeps every recipient
      * (or only `contactIds`). Another account of the same channel gets the content and send settings, only the recipients it can
      * reach by itself (a phone number, when `canLookUpPhone`) and no invite groups: IDs belong to the account that collected them
-     * (shared/crm/campaignCopy). The source recipients are read once for every account; one transaction per copy. Returns one
-     * entry per account, null = that copy failed.
+     * (shared/crm/campaignCopy). The source recipients are read once for every account. Returns one entry per account, null = that copy failed.
      */
-    public cloneCRMCampaignIntoAccounts(campaignId: number, ownerZaloIds: readonly string[], opts: {
+    public async cloneCRMCampaignIntoAccounts(campaignId: number, ownerZaloIds: readonly string[], opts: {
         includeContacts: boolean;
         newName?: string;
         contactIds?: readonly string[];
         /** The channel looks phone numbers up when sending (Zalo): phone recipients can go to another account. */
         canLookUpPhone?: boolean;
-    }): Array<{ id: number; contacts: number; inviteGroupsCleared: boolean } | null> {
-        const none = () => ownerZaloIds.map(() => null);
-        if (!this.initialized) return none();
-        let orig: CRMCampaign | null = null;
-        let ownRecipients: CopiedRecipient[] = [];
-        let otherRecipients: CopiedRecipient[] = [];
-        try {
-            orig = this.getCRMCampaign(campaignId);
-            if (!orig) { Logger.warn(`[DB] cloneCRMCampaign: campaign ${campaignId} not found`); return none(); }
-            if (opts.includeContacts) {
-                const wanted = opts.contactIds && opts.contactIds.length > 0 ? new Set(opts.contactIds.map(String)) : null;
-                const rows = this.getCampaignContacts(campaignId).filter((c) => !wanted || wanted.has(String(c.contact_id)));
-                ownRecipients = rows.map((c) => ({
-                    contactId: c.contact_id ?? '', displayName: c.display_name ?? '', avatar: c.avatar ?? '', phone: c.phone ?? '', message: c.custom_message ?? '',
-                }));
-                otherRecipients = rows.flatMap((c) => recipientForOtherAccount(c, !!opts.canLookUpPhone) ?? []);
-            }
-        } catch (err: any) { Logger.error(`[DB] cloneCRMCampaign: ${err.message}`); return none(); }
-        const source = orig;
+    }): Promise<Array<{ id: number; contacts: number; inviteGroupsCleared: boolean } | null>> {
+        const source = this.initialized ? this.getCRMCampaign(campaignId) : null;
+        if (!source) {
+            Logger.warn(`[DB] cloneCRMCampaign: campaign ${campaignId} not found`);
+            return ownerZaloIds.map(() => null);
+        }
+        const dbPath = this.getDbPath();
+        const wanted = opts.contactIds && opts.contactIds.length > 0 ? new Set(opts.contactIds.map(String)) : null;
+        const rows = (opts.includeContacts ? await this.getCampaignContactsAsync(campaignId) : []).filter((c) => !wanted || wanted.has(String(c.contact_id)));
+        const ownRecipients: CopiedRecipient[] = rows.map((c) => ({
+            contactId: c.contact_id ?? '', displayName: c.display_name ?? '', avatar: c.avatar ?? '', phone: c.phone ?? '', message: c.custom_message ?? '',
+        }));
+        const otherRecipients = rows.flatMap((c) => recipientForOtherAccount(c, !!opts.canLookUpPhone) ?? []);
         const hadInviteGroups = campaignInviteGroupIds(source).length > 0;
+        const name = opts.newName?.trim() || tr('{{v1}} (bản sao)', { v1: source.name || '' });
 
-        return ownerZaloIds.map((ownerZaloId) => {
-            if (!ownerZaloId) return null;
+        const copies: Array<{ id: number; contacts: number; inviteGroupsCleared: boolean } | null> = [];
+        for (const ownerZaloId of ownerZaloIds) {
             const otherAccount = source.owner_zalo_id !== ownerZaloId;
-            const recipients = otherAccount ? otherRecipients : ownRecipients;
-            try {
-                return this.transaction(() => {
-                    const newId = this.saveCRMCampaign({
-                        ...source,
-                        id: 0,
-                        name: (opts.newName?.trim()) || (tr('{{v1}} (bản sao)', { v1: ((source.name || '')) })),
-                        status: 'draft',
-                        owner_zalo_id: ownerZaloId,
-                        mixed_config: otherAccount ? withoutInviteGroups(source.mixed_config) : source.mixed_config,
-                    });
-                    if (!newId) throw new Error('saveCRMCampaign returned 0');
-                    let contacts = 0;
-                    if (recipients.length > 0) {
-                        // Every copied recipient starts again as pending; the phone and the own message travel too (send log, re-copy to another account)
-                        const stmt = conn().prepare(
-                            `INSERT OR IGNORE INTO crm_campaign_contacts
-                             (campaign_id, owner_zalo_id, contact_id, display_name, avatar, phone, custom_message, status, sent_at, retry_count, error)
-                             VALUES (?,?,?,?,?,?,?,'pending',0,0,'')`
-                        );
-                        for (const r of recipients) {
-                            contacts += Number(stmt.run(newId, ownerZaloId, r.contactId, r.displayName, r.avatar, r.phone, r.message || '').changes) || 0;
-                        }
-                        Logger.log(`[DB] cloneCRMCampaign: copied ${contacts} contacts to campaign ${newId}${otherAccount ? ' (other account)' : ''}`);
-                    }
-                    return { id: newId, contacts, inviteGroupsCleared: otherAccount && hadInviteGroups };
-                });
-            } catch (err: any) { Logger.error(`[DB] cloneCRMCampaign → ${ownerZaloId}: ${err.message}`); return null; }
-        });
+            const copy = ownerZaloId ? await this.copyCampaign({
+                ...source, id: 0, name, status: 'draft', owner_zalo_id: ownerZaloId,
+                mixed_config: otherAccount ? withoutInviteGroups(source.mixed_config) : source.mixed_config,
+            }, otherAccount ? otherRecipients : ownRecipients, dbPath) : null;
+            copies.push(copy && { ...copy, inviteGroupsCleared: otherAccount && hadInviteGroups });
+        }
+        return copies;
+    }
+
+    /**
+     * One copy of cloneCRMCampaignIntoAccounts, in the DB file `dbPath` the campaign was read from. It belongs to no account until its last recipient is in, so
+     * nobody sees half of it; one that was cut off goes at the next start. null = failed, nothing stays behind.
+     */
+    private async copyCampaign(
+        campaign: CRMCampaign, recipients: readonly CopiedRecipient[], dbPath: string,
+    ): Promise<{ id: number; contacts: number } | null> {
+        const owner = campaign.owner_zalo_id;
+        const target = conn();
+        let id = 0;
+        try {
+            this.mustStillBeOn(dbPath);
+            const channel = (campaign.channel || this.getAccountChannel(owner) || 'zalo') as CRMCampaign['channel'];
+            id = this.saveCRMCampaign({ ...campaign, channel, owner_zalo_id: '' });
+            if (!id) throw new Error('saveCRMCampaign returned 0');
+            let contacts = 0;
+            // Every copied recipient starts again as pending; the phone and the own message travel too (send log, re-copy to another account)
+            await this.writeInSlices(recipients.length, (from, to) => {
+                const stmt = conn().prepare(CAMPAIGN_RECIPIENT_INSERT_SQL);
+                for (const r of recipients.slice(from, to)) {
+                    contacts += Number(stmt.run(id, owner, r.contactId, r.displayName, r.avatar, r.phone, r.message || '').changes) || 0;
+                }
+            });
+            if (!this.runChanges(`UPDATE crm_campaigns SET owner_zalo_id=? WHERE id=? AND owner_zalo_id=''`, [owner, id])) throw new Error('the copy is gone');
+            Logger.log(`[DB] cloneCRMCampaign: campaign ${id} for ${owner}, ${contacts} contacts`);
+            return { id, contacts };
+        } catch (err: any) {
+            Logger.error(`[DB] cloneCRMCampaign → ${owner}: ${err.message}`);
+            if (id) void this.removeOwnerlessCampaign(target, id);
+            return null;
+        }
     }
 
     /**
@@ -8976,37 +9870,38 @@ class DatabaseService {
      * form) is added as that chat, so the number is not looked up again when sending. A recipient already in the campaign (same id,
      * or same number) is not added twice; when it is still waiting and comes with a message, its message is replaced (an agent fixing
      * one line). Returns how many were added, how many waiting recipients got a new message, and how many numbers matched a chat.
+     * A long list is written in short slices; when one fails, the ones before it are taken back and the error goes to the caller.
      */
     public addCampaignContacts(
         campaignId: number,
         ownerZaloId: string,
-        contacts: Array<{ contactId: string; displayName?: string; avatar?: string; phone?: string; message?: string }>,
-    ): { added: number; updated: number; matched: number } {
+        contacts: CampaignRecipientInput[],
+    ): Promise<{ added: number; updated: number; matched: number }> {
+        return this.inTurn(`campaign:${campaignId}`, () => this.addCampaignContactsNow(campaignId, ownerZaloId, contacts));
+    }
+
+    private async addCampaignContactsNow(
+        campaignId: number, ownerZaloId: string, contacts: CampaignRecipientInput[],
+    ): Promise<{ added: number; updated: number; matched: number }> {
         const result = { added: 0, updated: 0, matched: 0 };
         if (!this.initialized || !contacts.length) return result;
+        const dbPath = this.getDbPath();
+        const addedIds: number[] = [];
+        let target: BetterSqlite3.Database | null = null;
         try {
             const channel = this.getAccountChannel(ownerZaloId) || this.getCRMCampaign(campaignId)?.channel || 'zalo';
             const hasPhones = contacts.some((c) => String(c?.contactId ?? '').startsWith('phone:'));
-            const chats = hasPhones ? this.chatsByPhone(ownerZaloId, channel) : null;
-            // Numbers already in this campaign → their row (a "phone:" row, or one resolved to a chat that kept its number)
-            const inCampaign = new Map<string, string>();
-            if (hasPhones) {
-                for (const row of this.query<{ contact_id: string; phone: string }>(
-                    `SELECT contact_id, phone FROM crm_campaign_contacts WHERE campaign_id=?`, [campaignId],
-                )) {
-                    const id = String(row.contact_id || '');
-                    const key = normalizeCampaignPhone(String(row.phone || '') || (id.startsWith('phone:') ? id.slice(6) : ''), channel);
-                    if (key && !inCampaign.has(key)) inCampaign.set(key, id);
-                }
-            }
-            const insert = conn().prepare(
-                `INSERT OR IGNORE INTO crm_campaign_contacts (campaign_id, owner_zalo_id, contact_id, display_name, avatar, phone, custom_message, status, sent_at, retry_count, error) VALUES (?,?,?,?,?,?,?,'pending',0,0,'')`
-            );
-            const setMessage = conn().prepare(
-                `UPDATE crm_campaign_contacts SET custom_message=? WHERE campaign_id=? AND contact_id=? AND status='pending'`
-            );
-            this.transaction(() => {
-                for (const c of contacts) {
+            const { chats, inCampaign } = hasPhones
+                ? await this.runReadPlanAsync(this.campaignNumbersPlan(campaignId, ownerZaloId, channel), 'heavy')
+                : { chats: null, inCampaign: new Map<string, string>() };
+            this.mustStillBeOn(dbPath);
+            target = conn();
+            await this.writeInSlices(contacts.length, (from, to) => {
+                const insert = conn().prepare(CAMPAIGN_RECIPIENT_INSERT_SQL);
+                const setMessage = conn().prepare(
+                    `UPDATE crm_campaign_contacts SET custom_message=? WHERE campaign_id=? AND contact_id=? AND status='pending'`
+                );
+                for (const c of contacts.slice(from, to)) {
                     let contactId = String(c?.contactId ?? '').trim();
                     if (!contactId) continue;
                     let displayName = c.displayName || '';
@@ -9030,7 +9925,9 @@ class DatabaseService {
                             } else contactId = `phone:${number}`;
                         }
                     }
-                    if (Number(insert.run(campaignId, ownerZaloId, contactId, displayName, avatar, phone, message).changes) > 0) {
+                    const row = insert.run(campaignId, ownerZaloId, contactId, displayName, avatar, phone, message);
+                    if (Number(row.changes) > 0) {
+                        addedIds.push(Number(row.lastInsertRowid));
                         result.added++;
                         if (matchedChat) result.matched++;
                         // A chat added with its number counts as that number too: a "phone:" row for it later in the list is the same person
@@ -9041,17 +9938,28 @@ class DatabaseService {
                     }
                 }
             });
-            this.save();
         } catch (err: any) {
-            // The transaction rolled back, so nothing was added: tell the caller instead of reporting counts that did not happen
+            // Tell the caller instead of reporting counts that did not happen
             Logger.error(`[DB] addCampaignContacts: ${err.message}`);
+            try {
+                // Row ids of that DB, whichever one is shown by now
+                for (let i = 0; target && i < addedIds.length; i += 500) {
+                    target.prepare(`DELETE FROM crm_campaign_contacts WHERE status='pending' AND id IN (${addedIds.slice(i, i + 500).join(',')})`).run();
+                }
+            } catch { /* the disk is full, the file is closed: they stay */ }
             throw err;
         }
         return result;
     }
 
-    /** 1-1 chats of an account by phone number in the channel's form (campaign "phone:" recipients): contacts first, then friends. */
-    private chatsByPhone(ownerZaloId: string, channel: string): Map<string, { contactId: string; name: string; avatar: string }> {
+    /**
+     * What a "phone:" recipient is compared with, numbers in the channel's form. `chats`: the 1-1 chats of the account, contacts first, then friends.
+     * `inCampaign`: the numbers already in the campaign → their row (a "phone:" row, or one resolved to a chat that kept its number).
+     */
+    private *campaignNumbersPlan(campaignId: number, ownerZaloId: string, channel: string): ReadPlan<{
+        chats: Map<string, { contactId: string; name: string; avatar: string }>;
+        inCampaign: Map<string, string>;
+    }> {
         const chats = new Map<string, { contactId: string; name: string; avatar: string }>();
         const add = (rows: Array<{ id?: string; name?: string; avatar?: string; phone?: string }>) => {
             for (const row of rows) {
@@ -9060,40 +9968,70 @@ class DatabaseService {
                 chats.set(key, { contactId: String(row.id), name: String(row.name || ''), avatar: String(row.avatar || '') });
             }
         };
-        add(this.query(
+        add(yield readAll(
             `SELECT contact_id AS id, COALESCE(NULLIF(alias, ''), display_name) AS name, avatar_url AS avatar, phone
-             FROM contacts WHERE owner_zalo_id=? AND COALESCE(contact_type, 'user') <> 'group' AND phone IS NOT NULL AND phone <> ''`,
+             FROM contacts WHERE owner_zalo_id=? AND COALESCE(contact_type, 'user') <> 'group' AND ${notCommentChatSql()} AND phone IS NOT NULL AND phone <> ''`,
             [ownerZaloId],
         ));
-        add(this.query(
+        add(yield readAll(
             `SELECT user_id AS id, display_name AS name, avatar, phone FROM friends WHERE owner_zalo_id=? AND phone IS NOT NULL AND phone <> ''`,
             [ownerZaloId],
         ));
-        return chats;
+        const inCampaign = new Map<string, string>();
+        const recipients: Array<{ contact_id: string; phone: string }> = yield readAll(
+            `SELECT contact_id, phone FROM crm_campaign_contacts WHERE campaign_id=?`, [campaignId]);
+        for (const row of recipients) {
+            const id = String(row.contact_id || '');
+            const key = normalizeCampaignPhone(String(row.phone || '') || (id.startsWith('phone:') ? id.slice(6) : ''), channel);
+            if (key && !inCampaign.has(key)) inCampaign.set(key, id);
+        }
+        return { chats, inCampaign };
     }
 
     public getCampaignContacts(campaignId: number): CRMCampaignContact[] {
+        return this.runReadPlan(this.getCampaignContactsPlan(campaignId));
+    }
+
+    /** getCampaignContacts in the read worker. */
+    public getCampaignContactsAsync(...args: Parameters<DatabaseService['getCampaignContacts']>): Promise<ReturnType<DatabaseService['getCampaignContacts']>> {
+        return this.runReadPlanAsync(this.getCampaignContactsPlan(...args), 'heavy');
+    }
+
+    private *getCampaignContactsPlan(campaignId: number): ReadPlan<CRMCampaignContact[]> {
         if (!this.initialized) return [];
-        try {
-            return this.query<any>(`SELECT * FROM crm_campaign_contacts WHERE campaign_id=? ORDER BY id`, [campaignId]);
-        } catch (err: any) { Logger.error(`[DB] getCampaignContacts: ${err.message}`); return []; }
+        return yield readAll(`SELECT * FROM crm_campaign_contacts WHERE campaign_id=? ORDER BY id`, [campaignId]);
     }
 
-    public deleteCampaignContacts(campaignId: number, contactIds: string[]): void {
-        if (!this.initialized || !contactIds.length) return;
-        try {
-            const placeholders = contactIds.map(() => '?').join(',');
-            this.run(`DELETE FROM crm_campaign_contacts WHERE campaign_id=? AND contact_id IN (${placeholders})`, [campaignId, ...contactIds]);
-            this.save();
-        } catch (err: any) { Logger.error(`[DB] deleteCampaignContacts: ${err.message}`); }
+    /** The campaign still has somebody to send to. Throws when it cannot be read: "nobody left" would end the campaign. */
+    public hasUnsentCampaignContacts(campaignId: number): boolean {
+        return this.queryStrict(`SELECT 1 FROM crm_campaign_contacts WHERE campaign_id=? AND status IN ('pending','sending') LIMIT 1`, [campaignId]).length > 0;
     }
 
-    public deleteAllCampaignContacts(campaignId: number): void {
-        if (!this.initialized) return;
-        try {
-            this.run(`DELETE FROM crm_campaign_contacts WHERE campaign_id=?`, [campaignId]);
-            this.save();
-        } catch (err: any) { Logger.error(`[DB] deleteAllCampaignContacts: ${err.message}`); }
+    public deleteCampaignContacts(campaignId: number, contactIds: string[]): Promise<void> {
+        return this.inTurn(`campaign:${campaignId}`, async () => {
+            if (!this.initialized) return;
+            await this.writeInSlices(contactIds.length, (from, to) => {
+                conn().prepare(`DELETE FROM crm_campaign_contacts WHERE campaign_id=? AND contact_id IN (SELECT value FROM json_each(?))`)
+                    .run(campaignId, JSON.stringify(contactIds.slice(from, to).map(String)));
+            });
+        });
+    }
+
+    /** Campaigns whose recipients are being removed right now, per DB: the send queue passes over them. */
+    private readonly campaignsEmptied = new WeakMap<BetterSqlite3.Database, Set<number>>();
+
+    public deleteAllCampaignContacts(campaignId: number): Promise<void> {
+        return this.inTurn(`campaign:${campaignId}`, async () => {
+            if (!this.initialized) return;
+            const target = conn();
+            const emptied = this.campaignsEmptied.get(target) ?? new Set<number>();
+            this.campaignsEmptied.set(target, emptied.add(campaignId));
+            try {
+                await this.deleteInSlices(CAMPAIGN_RECIPIENTS, [campaignId], { span: CHILD_ROWS_NOW, waiting: true, target });
+            } finally {
+                emptied.delete(campaignId);
+            }
+        });
     }
 
     public updateCampaignContactStatus(id: number, status: CRMContactStatus, error?: string): void {
@@ -9123,6 +10061,7 @@ class DatabaseService {
     public getNextPendingCampaignContact(ownerZaloId: string): CRMCampaignContact | null {
         if (!this.initialized) return null;
         try {
+            const emptied = [...(this.campaignsEmptied.get(conn()) ?? [])].map(Number).filter(Number.isInteger);
             const rows = this.query<any>(
                 `SELECT cc.*, c.template_message, c.delay_seconds, c.delay_min_seconds, c.delay_max_seconds,
                     c.per_contact_delay_min_seconds, c.per_contact_delay_max_seconds,
@@ -9134,8 +10073,13 @@ class DatabaseService {
                  JOIN crm_campaigns c ON c.id=cc.campaign_id
                  LEFT JOIN contacts cont ON cont.owner_zalo_id=cc.owner_zalo_id AND cont.contact_id=cc.contact_id
                  LEFT JOIN friends fr ON fr.owner_zalo_id=cc.owner_zalo_id AND fr.user_id=cc.contact_id
-                 WHERE cc.owner_zalo_id=? AND cc.status='pending' AND c.status='active' AND cc.retry_count < 3
-                 ORDER BY cc.id LIMIT 1`,
+                 WHERE cc.id = (
+                    -- The first waiting recipient of each running campaign: the queue asks every few seconds, so it must not walk through
+                    -- the recipients of paused and draft campaigns
+                    SELECT MIN((SELECT p.id FROM crm_campaign_contacts p
+                                WHERE p.campaign_id=a.id AND p.status='pending' AND p.retry_count < 3 AND +p.owner_zalo_id=a.owner_zalo_id
+                                ORDER BY p.id LIMIT 1))
+                    FROM crm_campaigns a WHERE a.owner_zalo_id=? AND a.status='active'${emptied.length ? ` AND a.id NOT IN (${emptied.join(',')})` : ''})`,
                 [ownerZaloId]
             );
             return rows[0] || null;
@@ -9223,11 +10167,18 @@ class DatabaseService {
      * sendType ('message' | 'friend_request' | 'invite_to_group'), search (name / content accent-insensitive, phone / uid LIKE).
      */
     public getSendLog(ownerZaloId: string, opts: SendLogOpts = {}): CRMSendLog[] {
+        return this.runReadPlan(this.getSendLogPlan(ownerZaloId, opts));
+    }
+
+    /** getSendLog in the read worker. */
+    public getSendLogAsync(...args: Parameters<DatabaseService['getSendLog']>): Promise<ReturnType<DatabaseService['getSendLog']>> {
+        return this.runReadPlanAsync(this.getSendLogPlan(...args), 'heavy');
+    }
+
+    private *getSendLogPlan(ownerZaloId: string, opts: SendLogOpts = {}): ReadPlan<CRMSendLog[]> {
         if (!this.initialized) return [];
-        try {
-            const where = this.buildSendLogWhere(ownerZaloId, opts);
-            return this.query<any>(`SELECT * FROM crm_send_log WHERE ${where.sql} ORDER BY sent_at DESC LIMIT ?`, [...where.params, opts.limit || 100]);
-        } catch (err: any) { Logger.error(`[DB] getSendLog: ${err.message}`); return []; }
+        const where = this.buildSendLogWhere(ownerZaloId, opts);
+        return yield readAll(`SELECT * FROM crm_send_log WHERE ${where.sql} ORDER BY sent_at DESC LIMIT ?`, [...where.params, opts.limit || 100]);
     }
 
     /**
@@ -9235,22 +10186,35 @@ class DatabaseService {
      * so the chips never depend on the loaded page or the chosen filter. byDay = local calendar day of sent_at, ascending, days with rows only.
      */
     public getSendLogCounts(ownerZaloId: string, opts: SendLogOpts = {}): SendLogCounts {
+        return this.runReadPlan(this.getSendLogCountsPlan(ownerZaloId, opts));
+    }
+
+    /** getSendLogCounts in the read worker. */
+    public getSendLogCountsAsync(...args: Parameters<DatabaseService['getSendLogCounts']>): Promise<ReturnType<DatabaseService['getSendLogCounts']>> {
+        return this.runReadPlanAsync(this.getSendLogCountsPlan(...args), 'heavy');
+    }
+
+    private *getSendLogCountsPlan(ownerZaloId: string, opts: SendLogOpts = {}): ReadPlan<SendLogCounts> {
         const counts: SendLogCounts = { total: 0, sent: 0, failed: 0, byType: {}, byDay: [] };
         if (!this.initialized) return counts;
-        try {
-            const w = this.buildSendLogWhere(ownerZaloId, { contactId: opts.contactId, campaignId: opts.campaignId });
-            const r = this.queryOne<any>(
-                `SELECT COUNT(*) AS total, COALESCE(SUM(status='sent'),0) AS sent, COALESCE(SUM(status='failed'),0) AS failed FROM crm_send_log WHERE ${w.sql}`, w.params);
-            counts.total = Number(r?.total) || 0; counts.sent = Number(r?.sent) || 0; counts.failed = Number(r?.failed) || 0;
-            for (const row of this.query<any>(`SELECT COALESCE(NULLIF(send_type,''),'message') AS t, COUNT(*) AS n FROM crm_send_log WHERE ${w.sql} GROUP BY t`, w.params)) {
-                counts.byType[String(row.t)] = Number(row.n) || 0;
-            }
-            const day = sqlLocalDay('sent_at');
-            for (const row of this.query<any>(
-                `SELECT ${day} AS d, COALESCE(SUM(status='sent'),0) AS sent, COALESCE(SUM(status='failed'),0) AS failed FROM crm_send_log WHERE ${w.sql} AND sent_at > 0 GROUP BY d ORDER BY d ASC`, w.params)) {
-                if (row.d) counts.byDay.push({ day: String(row.d), sent: Number(row.sent) || 0, failed: Number(row.failed) || 0 });
-            }
-        } catch (err: any) { Logger.error(`[DB] getSendLogCounts: ${err.message}`); }
+        const w = this.buildSendLogWhere(ownerZaloId, { contactId: opts.contactId, campaignId: opts.campaignId });
+        // One pass over the log for the three breakdowns (each row holds the request and the answer of the platform, so a pass reads a lot)
+        const rows: any[] = yield readAll(
+            `SELECT CASE WHEN sent_at > 0 THEN ${sqlLocalDay('sent_at')} END AS d, status AS s, COALESCE(NULLIF(send_type,''),'message') AS t, COUNT(*) AS n
+             FROM crm_send_log WHERE ${w.sql} GROUP BY 1, 2, 3`, w.params);
+        const byDay = new Map<string, { day: string; sent: number; failed: number }>();
+        for (const row of rows) {
+            const n = Number(row.n) || 0;
+            counts.total += n;
+            counts.byType[String(row.t)] = (counts.byType[String(row.t)] || 0) + n;
+            const state = row.s === 'sent' || row.s === 'failed' ? (row.s as 'sent' | 'failed') : null;
+            if (state) counts[state] += n;
+            if (!row.d) continue;
+            const day = byDay.get(String(row.d)) || { day: String(row.d), sent: 0, failed: 0 };
+            if (state) day[state] += n;
+            byDay.set(day.day, day);
+        }
+        counts.byDay = [...byDay.values()].sort((x, y) => (x.day < y.day ? -1 : 1));
         return counts;
     }
 
@@ -9259,65 +10223,73 @@ class DatabaseService {
      * (shared/analytics/messageEngagement; replied_count used to count every message arriving after sent_at, including system messages).
      */
     public getTopCampaignStats(ownerZaloId: string, limit = 10): any[] {
+        return this.runReadPlan(this.getTopCampaignStatsPlan(ownerZaloId, limit));
+    }
+
+    /** getTopCampaignStats in the read worker. */
+    public getTopCampaignStatsAsync(...args: Parameters<DatabaseService['getTopCampaignStats']>): Promise<ReturnType<DatabaseService['getTopCampaignStats']>> {
+        return this.runReadPlanAsync(this.getTopCampaignStatsPlan(...args), 'heavy');
+    }
+
+    private *getTopCampaignStatsPlan(ownerZaloId: string, limit = 10): ReadPlan<any[]> {
         if (!this.initialized) return [];
-        try {
-            const rows = this.query<any>(`
-                SELECT
-                    c.id, c.name, c.campaign_type, c.created_at, c.status, c.channel, c.mixed_config, c.owner_zalo_id,
-                    COUNT(DISTINCT cc.id) as total_contacts,
-                    COALESCE(SUM(CASE WHEN cc.status='sent' THEN 1 ELSE 0 END), 0) as sent_count,
-                    COALESCE(SUM(CASE WHEN cc.status='failed' THEN 1 ELSE 0 END), 0) as failed_count,
-                    COALESCE(SUM(CASE WHEN cc.status='pending' THEN 1 ELSE 0 END), 0) as pending_count
-                FROM crm_campaigns c
-                LEFT JOIN crm_campaign_contacts cc ON cc.campaign_id = c.id
-                WHERE c.owner_zalo_id = ?
-                GROUP BY c.id
-                ORDER BY c.created_at DESC
-                LIMIT ?
-            `, [ownerZaloId, limit]);
-            const engagement = this.campaignEngagementCounts(rows);
-            return rows.map(({ mixed_config: _mixed, owner_zalo_id: _owner, ...row }: any) => {
-                const counts = engagement.get(Number(row.id)) || emptyEngagement();
-                return {
-                    ...row,
-                    replied_count: counts.replied,
-                    seen_count: counts.seen,
-                    delivered_count: counts.delivered,
-                    delivered_base: counts.deliveredBase,
-                    sends_message: campaignSendsMessage(row.campaign_type, _mixed),
-                };
-            });
-        } catch (err: any) { Logger.error(`[DB] getTopCampaignStats: ${err.message}`); return []; }
+        const rows = yield* this.campaignRowsPlan(ownerZaloId, limit);
+        const engagement = yield* this.campaignEngagementCountsPlan(rows);
+        return rows.map(({ mixed_config: _mixed, owner_zalo_id: _owner, ...row }: any) => {
+            const counts = engagement.get(Number(row.id)) || emptyEngagement();
+            return {
+                ...row,
+                replied_count: counts.replied,
+                seen_count: counts.seen,
+                delivered_count: counts.delivered,
+                delivered_base: counts.deliveredBase,
+                sends_message: campaignSendsMessage(row.campaign_type, _mixed),
+            };
+        });
+    }
+
+    /** Campaigns of an account, newest first, with their recipients per state: the campaigns are picked before anything is counted. */
+    private *campaignRowsPlan(ownerZaloId: string, limit?: number): ReadPlan<any[]> {
+        const rows: any[] = yield readAll(
+            `SELECT id, name, campaign_type, created_at, status, channel, mixed_config, owner_zalo_id
+             FROM crm_campaigns WHERE owner_zalo_id = ? ORDER BY created_at DESC${limit === undefined ? '' : ' LIMIT ?'}`,
+            limit === undefined ? [ownerZaloId] : [ownerZaloId, limit],
+        );
+        const counts = yield* this.campaignContactCountsPlan(ownerZaloId, limit === undefined ? undefined : rows.map((row) => Number(row.id)));
+        return rows.map((row) => {
+            const n = counts.get(Number(row.id));
+            return { ...row, total_contacts: n?.total ?? 0, sent_count: n?.sent ?? 0, failed_count: n?.failed ?? 0, pending_count: n?.pending ?? 0 };
+        });
     }
 
     /** What the channel can report for a campaign: friend requests / group invites alone have no messages to receive / view. */
-    private campaignEngagementSupport(campaign: { owner_zalo_id?: string; channel?: string | null; campaign_type?: string | null; mixed_config?: string | null }): EngagementSupport {
+    private *campaignEngagementSupportPlan(campaign: { owner_zalo_id?: string; channel?: string | null; campaign_type?: string | null; mixed_config?: string | null }): ReadPlan<EngagementSupport> {
         if (!campaignSendsMessage(campaign.campaign_type, campaign.mixed_config)) return { delivered: false, seen: false };
         const channel = campaign.channel
-            || this.queryOne<{ channel?: string }>('SELECT channel FROM accounts WHERE zalo_id = ?', [campaign.owner_zalo_id || ''])?.channel
+            || (yield readOne('SELECT channel FROM accounts WHERE zalo_id = ?', [campaign.owner_zalo_id || '']))?.channel
             || 'zalo';
         return engagementSupport(channel);
     }
 
-    /** Effectiveness counters of several campaigns, one SQL statement (campaignEngagementRows) for all of them. */
-    private campaignEngagementCounts(campaigns: ReadonlyArray<{ id: number; owner_zalo_id?: string; channel?: string | null; campaign_type?: string | null; mixed_config?: string | null }>): Map<number, EngagementCounts> {
+    /** Effectiveness counters of several campaigns. */
+    private *campaignEngagementCountsPlan(campaigns: ReadonlyArray<{ id: number; owner_zalo_id?: string; channel?: string | null; campaign_type?: string | null; mixed_config?: string | null }>): ReadPlan<Map<number, EngagementCounts>> {
         const result = new Map<number, EngagementCounts>();
         if (campaigns.length === 0) return result;
         const supportById = new Map<number, EngagementSupport>();
         for (const campaign of campaigns) {
-            supportById.set(Number(campaign.id), this.campaignEngagementSupport(campaign));
+            supportById.set(Number(campaign.id), yield* this.campaignEngagementSupportPlan(campaign));
             result.set(Number(campaign.id), emptyEngagement());
         }
-        for (const row of campaignEngagementRows(this, [...supportById.keys()])) {
+        yield* campaignEngagementPlan([...supportById.keys()], (row) => {
             const id = Number(row.campaign_id);
             const support = supportById.get(id);
             const counts = result.get(id);
-            if (!support || !counts) continue;
+            if (!support || !counts) return;
             addEngagement(counts, engagementState({
                 anchorTs: Number(row.anchor_ts), deliveredTs: Number(row.delivered_ts),
                 readTs: Number(row.read_ts), replyTs: Number(row.reply_ts),
             }, support), support);
-        }
+        });
         return result;
     }
 
@@ -9326,28 +10298,36 @@ class DatabaseService {
      * screen). Contacts not sent yet / failed are not in `items`.
      */
     public getCampaignEngagement(campaignId: number): CampaignEngagementReport | null {
+        return this.runReadPlan(this.getCampaignEngagementPlan(campaignId));
+    }
+
+    /** getCampaignEngagement in the read worker. */
+    public getCampaignEngagementAsync(...args: Parameters<DatabaseService['getCampaignEngagement']>): Promise<ReturnType<DatabaseService['getCampaignEngagement']>> {
+        return this.runReadPlanAsync(this.getCampaignEngagementPlan(...args), 'heavy');
+    }
+
+    private *getCampaignEngagementPlan(campaignId: number): ReadPlan<CampaignEngagementReport | null> {
         if (!this.initialized) return null;
-        try {
-            const campaign = this.getCRMCampaign(campaignId);
-            if (!campaign) return null;
-            const channel = campaign.channel
-                || this.queryOne<{ channel?: string }>('SELECT channel FROM accounts WHERE zalo_id = ?', [campaign.owner_zalo_id])?.channel
-                || 'zalo';
-            const support = this.campaignEngagementSupport({ ...campaign, channel });
-            const counts = emptyEngagement();
-            const items = campaignEngagementRows(this, [campaignId]).map((row) => {
-                const state = engagementState({
-                    anchorTs: Number(row.anchor_ts), deliveredTs: Number(row.delivered_ts),
-                    readTs: Number(row.read_ts), replyTs: Number(row.reply_ts),
-                }, support);
-                addEngagement(counts, state, support);
-                return { contactId: String(row.contact_id), ...state, replyTs: Number(row.reply_ts) || 0 };
-            });
-            return {
-                campaignId, channel, sendsMessage: campaignSendsMessage(campaign.campaign_type, campaign.mixed_config),
-                support, counts, items,
-            };
-        } catch (err: any) { Logger.error(`[DB] getCampaignEngagement: ${err.message}`); return null; }
+        const campaign: CRMCampaign | undefined = yield readOne(`SELECT * FROM crm_campaigns WHERE id=? AND owner_zalo_id<>''`, [campaignId]);
+        if (!campaign) return null;
+        const channel = campaign.channel
+            || (yield readOne('SELECT channel FROM accounts WHERE zalo_id = ?', [campaign.owner_zalo_id]))?.channel
+            || 'zalo';
+        const support = yield* this.campaignEngagementSupportPlan({ ...campaign, channel });
+        const counts = emptyEngagement();
+        const items: CampaignEngagementReport['items'] = [];
+        yield* campaignEngagementPlan([campaignId], (row) => {
+            const state = engagementState({
+                anchorTs: Number(row.anchor_ts), deliveredTs: Number(row.delivered_ts),
+                readTs: Number(row.read_ts), replyTs: Number(row.reply_ts),
+            }, support);
+            addEngagement(counts, state, support);
+            items.push({ contactId: String(row.contact_id), ...state, replyTs: Number(row.reply_ts) || 0 });
+        });
+        return {
+            campaignId, channel, sendsMessage: campaignSendsMessage(campaign.campaign_type, campaign.mixed_config),
+            support, counts, items,
+        };
     }
 
     /** CRM Contacts - aggregate friends + contacts, dedup */
@@ -9362,6 +10342,15 @@ class DatabaseService {
         /** Leaves out the conversations hidden with a PIN on Zalo (AI agents never see them). */
         excludeHidden?: boolean;
     } = {}): { contacts: any[]; total: number } {
+        return this.runReadPlan(this.getCRMContactsPlan(ownerZaloId, opts));
+    }
+
+    /** getCRMContacts in the read worker: it reads every contact of the account before sorting and paging. */
+    public getCRMContactsAsync(...args: Parameters<DatabaseService['getCRMContacts']>): Promise<ReturnType<DatabaseService['getCRMContacts']>> {
+        return this.runReadPlanAsync(this.getCRMContactsPlan(...args), 'heavy');
+    }
+
+    private *getCRMContactsPlan(ownerZaloId: string, opts: NonNullable<Parameters<DatabaseService['getCRMContacts']>[1]> = {}): ReadPlan<ReturnType<DatabaseService['getCRMContacts']>> {
         if (!this.initialized) return { contacts: [], total: 0 };
         try {
             const { search, isFriendOnly, contactType = 'all', contactTypes, sortBy = 'name', sortDir = 'asc', limit = 50, offset = 0, filters } = opts;
@@ -9376,7 +10365,7 @@ class DatabaseService {
 
             if (!effectiveTypes && legacyType === 'group') {
                 // Only group contacts (legacy fast path)
-                all = this.query<any>(
+                all = yield readAll(
                     `SELECT contact_id, COALESCE(alias,'') as alias, COALESCE(display_name,'') as display_name,
                         COALESCE(avatar_url,'') as avatar, '' as phone,
                         0 as is_friend, COALESCE(last_message_time,0) as last_message_time, 'group' as contact_type,
@@ -9387,7 +10376,7 @@ class DatabaseService {
                 );
             } else if (!effectiveTypes && legacyType === 'friend') {
                 // Only friends (legacy fast path)
-                all = this.query<any>(
+                all = yield readAll(
                     `SELECT f.user_id as contact_id, COALESCE(c.alias,'') as alias,
                         COALESCE(c.display_name, f.display_name,'') as display_name,
                         COALESCE(c.avatar_url, f.avatar,'') as avatar,
@@ -9402,7 +10391,7 @@ class DatabaseService {
                 );
             } else {
                 // Build full list: friends + non-friend contacts (including groups)
-                const friends = this.query<any>(
+                const friends = yield readAll(
                     `SELECT f.user_id as contact_id, COALESCE(c.alias,'') as alias,
                         COALESCE(c.display_name, f.display_name,'') as display_name,
                         COALESCE(c.avatar_url, f.avatar,'') as avatar,
@@ -9416,16 +10405,16 @@ class DatabaseService {
                     [ownerZaloId]
                 );
                 const friendIds = new Set(friends.map((f: any) => f.contact_id));
-                const otherContacts = this.query<any>(
+                const otherContacts = (yield readAll(
                     `SELECT contact_id, COALESCE(alias,'') as alias, COALESCE(display_name,'') as display_name,
                         COALESCE(avatar_url,'') as avatar, COALESCE(phone,'') as phone,
                         is_friend, COALESCE(last_message_time,0) as last_message_time,
                         COALESCE(contact_type,'user') as contact_type,
                         gender, birthday, COALESCE(info_refreshed_at,0) as info_refreshed_at
-                     FROM contacts WHERE owner_zalo_id=?
+                     FROM contacts WHERE owner_zalo_id=? AND ${notCommentChatSql()}
                      AND contact_id IS NOT NULL AND contact_id != ''`,
                     [ownerZaloId]
-                ).filter((c: any) => !friendIds.has(c.contact_id));
+                )).filter((c: any) => !friendIds.has(c.contact_id));
                 all = [...friends, ...otherContacts];
 
                 // Apply multi-type filter when provided
@@ -9468,16 +10457,16 @@ class DatabaseService {
                 const localIds = Array.from(new Set([...(filters!.localLabelIds || []), ...(filters!.labelGroups || []).flatMap(g => g.localIds || [])].map(Number).filter(Number.isFinite)));
                 const localByThread = new Map<string, Set<number>>();
                 if (localIds.length > 0) {
-                    this.query<any>(
+                    (yield readAll(
                         `SELECT thread_id, label_id FROM local_label_threads WHERE owner_zalo_id=? AND label_id IN (${localIds.map(() => '?').join(',')})`,
                         [ownerZaloId, ...localIds]
-                    ).forEach((r: any) => {
+                    )).forEach((r: any) => {
                         const key = String(r.thread_id);
                         if (!localByThread.has(key)) localByThread.set(key, new Set());
                         localByThread.get(key)!.add(Number(r.label_id));
                     });
                 }
-                if (filters!.hasNotes) allNoteCounts = this.getCRMNoteCounts(ownerZaloId);
+                if (filters!.hasNotes) allNoteCounts = yield* this.crmNoteCountsPlan(ownerZaloId);
                 const matches = createCRMContactFilter(filters, {
                     localLabelsOf: (id) => localByThread.get(id),
                     noteCountOf: (id) => allNoteCounts?.get(id) ?? 0,
@@ -9503,7 +10492,7 @@ class DatabaseService {
 
             // Paginate + note counts
             const page = all.slice(offset, offset + limit);
-            const noteCounts = allNoteCounts ?? this.getCRMNoteCounts(ownerZaloId, page.map((c: any) => String(c.contact_id)));
+            const noteCounts = allNoteCounts ?? (yield* this.crmNoteCountsPlan(ownerZaloId, page.map((c: any) => String(c.contact_id))));
 
             const contacts = page.map((c: any) => ({
                 ...c,
@@ -9518,16 +10507,16 @@ class DatabaseService {
      * CRM note counts per contact. A large page (CSV export takes up to 100.000 rows) counts the whole account with one GROUP BY.
      * A long `IN (?, …)` list exceeds SQLite's parameter limit and makes the whole query fail (the exported list comes out empty).
      */
-    private getCRMNoteCounts(ownerZaloId: string, contactIds?: string[]): Map<string, number> {
+    private *crmNoteCountsPlan(ownerZaloId: string, contactIds?: string[]): ReadPlan<Map<string, number>> {
         const counts = new Map<string, number>();
         if (contactIds && contactIds.length === 0) return counts;
         const byIds = !!contactIds && contactIds.length <= 500;
-        this.query<any>(
+        (yield readAll(
             byIds
                 ? `SELECT contact_id, COUNT(*) as n FROM crm_notes WHERE owner_zalo_id=? AND contact_id IN (${contactIds!.map(() => '?').join(',')}) GROUP BY contact_id`
                 : `SELECT contact_id, COUNT(*) as n FROM crm_notes WHERE owner_zalo_id=? GROUP BY contact_id`,
             byIds ? [ownerZaloId, ...contactIds!] : [ownerZaloId]
-        ).forEach((r: any) => { counts.set(String(r.contact_id), Number(r.n) || 0); });
+        )).forEach((r: any) => { counts.set(String(r.contact_id), Number(r.n) || 0); });
         return counts;
     }
 
@@ -9535,9 +10524,18 @@ class DatabaseService {
     public getActivityStats(ownerZaloId: string, sinceTs: number, untilTs: number = Date.now()): {
         conversationCount: number; messageCount: number; sentCount: number; receivedCount: number;
     } {
+        return this.runReadPlan(this.getActivityStatsPlan(ownerZaloId, sinceTs, untilTs));
+    }
+
+    /** getActivityStats in the read worker. */
+    public getActivityStatsAsync(...args: Parameters<DatabaseService['getActivityStats']>): Promise<ReturnType<DatabaseService['getActivityStats']>> {
+        return this.runReadPlanAsync(this.getActivityStatsPlan(...args), 'heavy');
+    }
+
+    private *getActivityStatsPlan(ownerZaloId: string, sinceTs: number, untilTs: number = Date.now()): ReadPlan<ReturnType<DatabaseService['getActivityStats']>> {
         if (!this.initialized) return { conversationCount: 0, messageCount: 0, sentCount: 0, receivedCount: 0 };
         try {
-            const row = this.queryOne<any>(
+            const row = yield readOne(
                 `SELECT COUNT(DISTINCT thread_id) as conv_cnt,
                         COUNT(*) as msg_cnt,
                         COALESCE(SUM(CASE WHEN is_sent=1 THEN 1 ELSE 0 END), 0) as sent_cnt
@@ -9558,25 +10556,34 @@ class DatabaseService {
 
     /** Unfiltered aggregate stats - used by CRM Dashboard */
     public getContactStats(ownerZaloId: string): { total: number; friendCount: number; noteCount: number } {
+        return this.runReadPlan(this.getContactStatsPlan(ownerZaloId));
+    }
+
+    /** getContactStats in the read worker. */
+    public getContactStatsAsync(...args: Parameters<DatabaseService['getContactStats']>): Promise<ReturnType<DatabaseService['getContactStats']>> {
+        return this.runReadPlanAsync(this.getContactStatsPlan(...args), 'heavy');
+    }
+
+    private *getContactStatsPlan(ownerZaloId: string): ReadPlan<ReturnType<DatabaseService['getContactStats']>> {
         if (!this.initialized) return { total: 0, friendCount: 0, noteCount: 0 };
         try {
-            const friendCount: number = this.query<any>(
+            const friendCount: number = (yield readAll(
                 `SELECT COUNT(*) as cnt FROM friends WHERE owner_zalo_id=?`,
                 [ownerZaloId]
-            )[0]?.cnt || 0;
+            ))[0]?.cnt || 0;
 
-            const nonFriendCount: number = this.query<any>(
+            const nonFriendCount: number = (yield readAll(
                 `SELECT COUNT(*) as cnt FROM contacts
-                 WHERE owner_zalo_id=? AND contact_type != 'group'
+                 WHERE owner_zalo_id=? AND contact_type != 'group' AND ${notCommentChatSql()}
                  AND contact_id IS NOT NULL AND contact_id != ''
                  AND contact_id NOT IN (SELECT user_id FROM friends WHERE owner_zalo_id=?)`,
                 [ownerZaloId, ownerZaloId]
-            )[0]?.cnt || 0;
+            ))[0]?.cnt || 0;
 
-            const noteCount: number = this.query<any>(
+            const noteCount: number = (yield readAll(
                 `SELECT COUNT(DISTINCT contact_id) as cnt FROM crm_notes WHERE owner_zalo_id=?`,
                 [ownerZaloId]
-            )[0]?.cnt || 0;
+            ))[0]?.cnt || 0;
 
             return { total: friendCount + nonFriendCount, friendCount, noteCount };
         } catch (err: any) {
@@ -9598,6 +10605,15 @@ class DatabaseService {
         yesterdayMessages: number;
         activeCampaigns: number; totalCampaigns: number;
     } {
+        return this.runReadPlan(this.getDashboardOverviewPlan(zaloId, sinceTs, untilTs, threadType));
+    }
+
+    /** getDashboardOverview in the read worker. */
+    public getDashboardOverviewAsync(...args: Parameters<DatabaseService['getDashboardOverview']>): Promise<ReturnType<DatabaseService['getDashboardOverview']>> {
+        return this.runReadPlanAsync(this.getDashboardOverviewPlan(...args), 'heavy');
+    }
+
+    private *getDashboardOverviewPlan(zaloId: string, sinceTs?: number, untilTs?: number, threadType?: number): ReadPlan<ReturnType<DatabaseService['getDashboardOverview']>> {
         const empty = { totalMessages: 0, totalSent: 0, totalReceived: 0, totalContacts: 0, totalFriends: 0, totalGroups: 0, todayMessages: 0, todaySent: 0, todayReceived: 0, yesterdayMessages: 0, activeCampaigns: 0, totalCampaigns: 0 };
         if (!this.initialized || !zaloId) return empty;
         try {
@@ -9613,34 +10629,34 @@ class DatabaseService {
             const threadParams = threadFilter ? [threadType] : [];
             // Ship Nhanh order cards are UI elements, not messages: reports do not count them.
             const notCard = " AND COALESCE(msg_type, '') <> 'deplao.ship_order'";
-            const periodRow = this.queryOne<any>(
+            const periodRow = yield readOne(
                 `SELECT COUNT(*) AS total,
                         COALESCE(SUM(CASE WHEN is_sent = 1 THEN 1 ELSE 0 END), 0) AS sent
                  FROM messages
                  WHERE owner_zalo_id = ? AND timestamp >= ? AND timestamp <= ?${threadFilter}${notCard}`,
                 [zaloId, rangeStart, rangeEnd, ...threadParams],
             );
-            const todayRow = this.queryOne<any>(
+            const todayRow = yield readOne(
                 `SELECT COUNT(*) as total, COALESCE(SUM(CASE WHEN is_sent=1 THEN 1 ELSE 0 END),0) as sent FROM messages WHERE owner_zalo_id = ? AND timestamp >= ? AND timestamp <= ?${threadFilter}${notCard}`,
                 [zaloId, todayStart, todayEnd, ...threadParams]
             );
-            const yestRow = this.queryOne<any>(
+            const yestRow = yield readOne(
                 `SELECT COUNT(*) as total FROM messages WHERE owner_zalo_id = ? AND timestamp >= ? AND timestamp <= ?${threadFilter}${notCard}`,
                 [zaloId, yesterdayStart, yesterdayEnd, ...threadParams]
             );
-            const contactRow = this.queryOne<any>(
-                `SELECT COUNT(*) as cnt FROM contacts WHERE owner_zalo_id = ? AND contact_type != 'group'`,
+            const contactRow = yield readOne(
+                `SELECT COUNT(*) as cnt FROM contacts WHERE owner_zalo_id = ? AND contact_type != 'group' AND ${notCommentChatSql()}`,
                 [zaloId]
             );
-            const friendRow = this.queryOne<any>(
+            const friendRow = yield readOne(
                 `SELECT COUNT(*) as cnt FROM friends WHERE owner_zalo_id = ?`,
                 [zaloId]
             );
-            const groupRow = this.queryOne<any>(
+            const groupRow = yield readOne(
                 `SELECT COUNT(DISTINCT contact_id) as cnt FROM contacts WHERE owner_zalo_id = ? AND contact_type = 'group'`,
                 [zaloId]
             );
-            const campRow = this.queryOne<any>(
+            const campRow = yield readOne(
                 `SELECT COUNT(*) as total, COALESCE(SUM(CASE WHEN status='active' THEN 1 ELSE 0 END),0) as active FROM crm_campaigns WHERE owner_zalo_id = ?`,
                 [zaloId]
             );
@@ -9674,12 +10690,21 @@ class DatabaseService {
     public getMessageVolume(zaloId: string, sinceTs: number, untilTs: number, granularity: 'hour' | 'day', threadType?: number): Array<{
         bucket: string; sent: number; received: number; total: number;
     }> {
+        return this.runReadPlan(this.getMessageVolumePlan(zaloId, sinceTs, untilTs, granularity, threadType));
+    }
+
+    /** getMessageVolume in the read worker. */
+    public getMessageVolumeAsync(...args: Parameters<DatabaseService['getMessageVolume']>): Promise<ReturnType<DatabaseService['getMessageVolume']>> {
+        return this.runReadPlanAsync(this.getMessageVolumePlan(...args), 'heavy');
+    }
+
+    private *getMessageVolumePlan(zaloId: string, sinceTs: number, untilTs: number, granularity: 'hour' | 'day', threadType?: number): ReadPlan<ReturnType<DatabaseService['getMessageVolume']>> {
         if (!this.initialized || !zaloId) return [];
         try {
             const threadFilter = threadType !== undefined && threadType !== -1 ? ' AND thread_type = ?' : '';
             const threadParams = threadType !== undefined && threadType !== -1 ? [threadType] : [];
             const bucketExpr = granularity === 'hour' ? sqlLocalHour('timestamp') : sqlLocalDay('timestamp');
-            const rows = this.query<any>(
+            const rows: any[] = yield readAll(
                 `SELECT ${bucketExpr} as bucket_key,
                     COUNT(*) as total,
                     COALESCE(SUM(CASE WHEN is_sent=1 THEN 1 ELSE 0 END),0) as sent
@@ -9729,6 +10754,15 @@ class DatabaseService {
         distribution: Array<{ bucket: string; count: number }>;
         byHour: Array<{ hour: number; avgSeconds: number; count: number }>;
     } {
+        return this.runReadPlan(this.getResponseTimeStatsPlan(zaloIds, sinceTs, untilTs, threadType));
+    }
+
+    /** getResponseTimeStats in the read worker. */
+    public getResponseTimeStatsAsync(...args: Parameters<DatabaseService['getResponseTimeStats']>): Promise<ReturnType<DatabaseService['getResponseTimeStats']>> {
+        return this.runReadPlanAsync(this.getResponseTimeStatsPlan(...args), 'heavy');
+    }
+
+    private *getResponseTimeStatsPlan(zaloIds: string | string[], sinceTs: number, untilTs: number, threadType?: number): ReadPlan<ReturnType<DatabaseService['getResponseTimeStats']>> {
         const empty = { avgSeconds: 0, medianSeconds: 0, minSeconds: 0, maxSeconds: 0, totalConversations: 0, totalReplies: 0, distribution: [], byHour: [] };
         const accountIds = analyticsAccountIds(zaloIds);
         if (!this.initialized || accountIds.length === 0) return empty;
@@ -9766,7 +10800,7 @@ class DatabaseService {
                       AND reply_ts - incoming_ts < 604800000
                 )`;
             const queryParams = [...accountIds, ttFilter, sinceTs, untilTs];
-            const stats = this.queryOne<any>(`${repliesCte}
+            const stats = yield readOne(`${repliesCte}
                 SELECT COUNT(*) AS total_replies,
                     COUNT(DISTINCT ${threadKey}) AS total_threads,
                     COALESCE(AVG(gap_ms), 0) AS avg_ms,
@@ -9786,9 +10820,9 @@ class DatabaseService {
             const totalReplies = Number(stats?.total_replies || 0);
             if (!totalReplies) return empty;
 
-            const median = this.queryOne<any>(`${repliesCte}
+            const median = yield readOne(`${repliesCte}
                 SELECT gap_ms FROM replies ORDER BY gap_ms ASC LIMIT 1 OFFSET ?`, [...queryParams, Math.floor(totalReplies / 2)]);
-            const hourRows = this.query<any>(`${repliesCte}
+            const hourRows: any[] = yield readAll(`${repliesCte}
                 SELECT CAST(strftime('%H', incoming_ts / 1000, 'unixepoch', 'localtime') AS INTEGER) AS hour,
                     COUNT(*) AS count, AVG(gap_ms) AS avg_ms
                 FROM replies GROUP BY hour`, queryParams);
@@ -9833,11 +10867,20 @@ class DatabaseService {
         byLabel: Array<{ labelId: number; name: string; emoji: string; color: string; count: number }>;
         recentAssignments: Array<{ labelName: string; emoji: string; color: string; threadId: string; createdAt: number }>;
     } {
+        return this.runReadPlan(this.getLabelUsageAnalyticsPlan(zaloId, sinceTs, untilTs));
+    }
+
+    /** getLabelUsageAnalytics in the read worker. */
+    public getLabelUsageAnalyticsAsync(...args: Parameters<DatabaseService['getLabelUsageAnalytics']>): Promise<ReturnType<DatabaseService['getLabelUsageAnalytics']>> {
+        return this.runReadPlanAsync(this.getLabelUsageAnalyticsPlan(...args), 'heavy');
+    }
+
+    private *getLabelUsageAnalyticsPlan(zaloId: string, sinceTs: number, untilTs: number): ReadPlan<ReturnType<DatabaseService['getLabelUsageAnalytics']>> {
         const empty = { totalAssignments: 0, totalLabelsUsed: 0, avgPerDay: 0, timeline: [], byLabel: [], recentAssignments: [] };
         if (!this.initialized || !zaloId) return empty;
         try {
             // Total assignments in period
-            const totalRow = this.queryOne<any>(
+            const totalRow = yield readOne(
                 `SELECT COUNT(*) as cnt FROM local_label_threads WHERE owner_zalo_id = ? AND created_at >= ? AND created_at <= ?`,
                 [zaloId, sinceTs, untilTs]
             );
@@ -9845,7 +10888,7 @@ class DatabaseService {
             if (totalAssignments === 0) return empty;
 
             // Distinct labels used
-            const labelsUsedRow = this.queryOne<any>(
+            const labelsUsedRow = yield readOne(
                 `SELECT COUNT(DISTINCT label_id) as cnt FROM local_label_threads WHERE owner_zalo_id = ? AND created_at >= ? AND created_at <= ?`,
                 [zaloId, sinceTs, untilTs]
             );
@@ -9855,7 +10898,7 @@ class DatabaseService {
             const dayBuckets = localDayBuckets(sinceTs, untilTs);
             const days = Math.max(1, dayBuckets.length);
             const avgPerDay = Math.round((totalAssignments / days) * 10) / 10;
-            const timelineRows = this.query<any>(
+            const timelineRows = yield readAll(
                 `SELECT ${sqlLocalDay('created_at')} as day_key, COUNT(*) as cnt
                  FROM local_label_threads
                  WHERE owner_zalo_id = ? AND created_at >= ? AND created_at <= ?
@@ -9866,7 +10909,7 @@ class DatabaseService {
             const timeline: Array<{ bucket: string; count: number }> = dayBuckets.map(b => ({ bucket: b.label, count: timelineMap.get(b.key) || 0 }));
 
             // By label breakdown
-            const byLabel = this.query<any>(
+            const byLabel = (yield readAll(
                 `SELECT llt.label_id, ll.name, ll.emoji, ll.color, COUNT(*) as cnt
                  FROM local_label_threads llt
                  INNER JOIN local_labels ll ON ll.id = llt.label_id
@@ -9874,7 +10917,7 @@ class DatabaseService {
                  GROUP BY llt.label_id
                  ORDER BY cnt DESC`,
                 [zaloId, sinceTs, untilTs]
-            ).map((r: any) => ({
+            )).map((r: any) => ({
                 labelId: r.label_id,
                 name: r.name || tr('Không tên'),
                 emoji: r.emoji || '',
@@ -9883,7 +10926,7 @@ class DatabaseService {
             }));
 
             // Recent assignments (last 50)
-            const recentAssignments = this.query<any>(
+            const recentAssignments = (yield readAll(
                 `SELECT ll.name as label_name, ll.emoji, ll.color, llt.thread_id, llt.created_at
                  FROM local_label_threads llt
                  INNER JOIN local_labels ll ON ll.id = llt.label_id
@@ -9891,7 +10934,7 @@ class DatabaseService {
                  ORDER BY llt.created_at DESC
                  LIMIT 50`,
                 [zaloId, sinceTs, untilTs]
-            ).map((r: any) => ({
+            )).map((r: any) => ({
                 labelName: r.label_name || tr('Không tên'),
                 emoji: r.emoji || '',
                 color: r.color || '#3B82F6',
@@ -9913,12 +10956,21 @@ class DatabaseService {
     public getPeakHoursHeatmap(zaloId: string, sinceTs: number, untilTs: number, threadType?: number): Array<{
         dayOfWeek: number; hour: number; count: number;
     }> {
+        return this.runReadPlan(this.getPeakHoursHeatmapPlan(zaloId, sinceTs, untilTs, threadType));
+    }
+
+    /** getPeakHoursHeatmap in the read worker. */
+    public getPeakHoursHeatmapAsync(...args: Parameters<DatabaseService['getPeakHoursHeatmap']>): Promise<ReturnType<DatabaseService['getPeakHoursHeatmap']>> {
+        return this.runReadPlanAsync(this.getPeakHoursHeatmapPlan(...args), 'heavy');
+    }
+
+    private *getPeakHoursHeatmapPlan(zaloId: string, sinceTs: number, untilTs: number, threadType?: number): ReadPlan<ReturnType<DatabaseService['getPeakHoursHeatmap']>> {
         if (!this.initialized || !zaloId) return [];
         try {
             const threadFilter = threadType !== undefined && threadType !== -1 ? ' AND thread_type = ?' : '';
             const threadParams = threadType !== undefined && threadType !== -1 ? [threadType] : [];
             // Return the fixed 7×24 aggregate, never one IPC object per message.
-            const rows = this.query<any>(
+            const rows: any[] = yield readAll(
                 `SELECT
                     (CAST(strftime('%w', timestamp / 1000, 'unixepoch', 'localtime') AS INTEGER) + 6) % 7 AS day_of_week,
                     CAST(strftime('%H', timestamp / 1000, 'unixepoch', 'localtime') AS INTEGER) AS hour,
@@ -9949,9 +11001,18 @@ class DatabaseService {
     public getContactGrowth(zaloId: string, sinceTs: number, untilTs: number): Array<{
         bucket: string; newContacts: number; newFriends: number;
     }> {
+        return this.runReadPlan(this.getContactGrowthPlan(zaloId, sinceTs, untilTs));
+    }
+
+    /** getContactGrowth in the read worker. */
+    public getContactGrowthAsync(...args: Parameters<DatabaseService['getContactGrowth']>): Promise<ReturnType<DatabaseService['getContactGrowth']>> {
+        return this.runReadPlanAsync(this.getContactGrowthPlan(...args), 'heavy');
+    }
+
+    private *getContactGrowthPlan(zaloId: string, sinceTs: number, untilTs: number): ReadPlan<ReturnType<DatabaseService['getContactGrowth']>> {
         if (!this.initialized || !zaloId) return [];
         try {
-            const rows = this.query<any>(
+            const rows = yield readAll(
                 `SELECT thread_id, owner_zalo_id, MIN(timestamp) as first_ts
                  FROM messages
                  WHERE owner_zalo_id = ? AND thread_type = 0 AND timestamp >= ? AND timestamp <= ?
@@ -9960,7 +11021,7 @@ class DatabaseService {
                 [zaloId, sinceTs, untilTs, sinceTs, untilTs]
             );
             const friendSet = new Set<string>();
-            const friendRows = this.query<any>(
+            const friendRows = yield readAll(
                 `SELECT owner_zalo_id, user_id FROM friends WHERE owner_zalo_id = ?`,
                 [zaloId]
             );
@@ -9969,6 +11030,7 @@ class DatabaseService {
             // Bucket by the local calendar day of the first message.
             const dayMap = new Map<string, { contacts: number; friends: number }>();
             for (const r of rows) {
+                if (isFbpCommentThread(r.thread_id)) continue; // comments under a post: nobody the shop has a chat with yet
                 const dayKey = localDayKey(Number(r.first_ts));
                 const entry = dayMap.get(dayKey) || { contacts: 0, friends: 0 };
                 entry.contacts++;
@@ -9993,23 +11055,32 @@ class DatabaseService {
         tagged: number; untagged: number;
         withNotes: number; withoutNotes: number;
     } {
+        return this.runReadPlan(this.getContactSegmentationPlan(zaloId));
+    }
+
+    /** getContactSegmentation in the read worker. */
+    public getContactSegmentationAsync(...args: Parameters<DatabaseService['getContactSegmentation']>): Promise<ReturnType<DatabaseService['getContactSegmentation']>> {
+        return this.runReadPlanAsync(this.getContactSegmentationPlan(...args), 'heavy');
+    }
+
+    private *getContactSegmentationPlan(zaloId: string): ReadPlan<ReturnType<DatabaseService['getContactSegmentation']>> {
         const empty = { byType: [], tagged: 0, untagged: 0, withNotes: 0, withoutNotes: 0 };
         if (!this.initialized || !zaloId) return empty;
         try {
-            const friendCount = this.queryOne<any>(
+            const friendCount = (yield readOne(
                 `SELECT COUNT(*) as cnt FROM friends WHERE owner_zalo_id = ?`,
                 [zaloId]
-            )?.cnt || 0;
-            const nonFriendCount = this.queryOne<any>(
+            ))?.cnt || 0;
+            const nonFriendCount = (yield readOne(
                 `SELECT COUNT(*) as cnt FROM contacts
-                 WHERE owner_zalo_id = ? AND contact_type != 'group'
+                 WHERE owner_zalo_id = ? AND contact_type != 'group' AND ${notCommentChatSql()}
                  AND contact_id NOT IN (SELECT user_id FROM friends WHERE owner_zalo_id = ?)`,
                 [zaloId, zaloId]
-            )?.cnt || 0;
-            const groupCount = this.queryOne<any>(
+            ))?.cnt || 0;
+            const groupCount = (yield readOne(
                 `SELECT COUNT(DISTINCT contact_id) as cnt FROM contacts WHERE owner_zalo_id = ? AND contact_type = 'group'`,
                 [zaloId]
-            )?.cnt || 0;
+            ))?.cnt || 0;
 
             const byType = [
                 { type: 'Bạn bè', count: friendCount },
@@ -10018,23 +11089,23 @@ class DatabaseService {
             ];
 
             // Tagged vs untagged (CRM tags + local labels)
-            const taggedContacts = this.queryOne<any>(
+            const taggedContacts = (yield readOne(
                 `SELECT COUNT(DISTINCT contact_id) as cnt FROM crm_contact_tags WHERE owner_zalo_id = ?`,
                 [zaloId]
-            )?.cnt || 0;
-            const labeledThreads = this.queryOne<any>(
+            ))?.cnt || 0;
+            const labeledThreads = (yield readOne(
                 `SELECT COUNT(DISTINCT thread_id) as cnt FROM local_label_threads WHERE owner_zalo_id = ?`,
                 [zaloId]
-            )?.cnt || 0;
+            ))?.cnt || 0;
             const tagged = taggedContacts + labeledThreads;
             const totalContacts = friendCount + nonFriendCount;
             const untagged = Math.max(0, totalContacts - tagged);
 
             // With notes vs without
-            const withNotes = this.queryOne<any>(
+            const withNotes = (yield readOne(
                 `SELECT COUNT(DISTINCT contact_id) as cnt FROM crm_notes WHERE owner_zalo_id = ?`,
                 [zaloId]
-            )?.cnt || 0;
+            ))?.cnt || 0;
             const withoutNotes = Math.max(0, totalContacts - withNotes);
 
             return { byType, tagged, untagged, withNotes, withoutNotes };
@@ -10058,54 +11129,45 @@ class DatabaseService {
         receivedRate: number | null; seenRate: number;
         sendsMessage: boolean; channel: string;
     }> {
-        if (!this.initialized || !zaloId) return [];
-        try {
-            const rows = this.query<any>(`
-                SELECT
-                    c.id, c.name, c.campaign_type, c.status, c.created_at, c.channel, c.mixed_config, c.owner_zalo_id,
-                    COUNT(DISTINCT cc.id) as total_contacts,
-                    COALESCE(SUM(CASE WHEN cc.status='sent' THEN 1 ELSE 0 END), 0) as sent_count,
-                    COALESCE(SUM(CASE WHEN cc.status='failed' THEN 1 ELSE 0 END), 0) as failed_count,
-                    COALESCE(SUM(CASE WHEN cc.status='pending' THEN 1 ELSE 0 END), 0) as pending_count
-                FROM crm_campaigns c
-                LEFT JOIN crm_campaign_contacts cc ON cc.campaign_id = c.id
-                WHERE c.owner_zalo_id = ?
-                GROUP BY c.id
-                ORDER BY c.created_at DESC
-            `, [zaloId]);
-            const engagement = this.campaignEngagementCounts(rows);
+        return this.runReadPlan(this.getCampaignComparisonPlan(zaloId));
+    }
 
-            return rows.map((r: any) => {
-                const total = r.total_contacts || 0;
-                const sent = r.sent_count || 0;
-                const counts = engagement.get(Number(r.id)) || emptyEngagement();
-                const rates = engagementRates(counts);
-                return {
-                    id: r.id,
-                    name: r.name,
-                    type: r.campaign_type,
-                    status: r.status,
-                    created_at: r.created_at,
-                    total,
-                    sent,
-                    failed: r.failed_count || 0,
-                    pending: r.pending_count || 0,
-                    replied: counts.replied,
-                    deliveryRate: total > 0 ? Math.round(sent / total * 100) : 0,
-                    replyRate: sent > 0 ? Math.round(counts.replied / sent * 100) : 0,
-                    delivered: counts.delivered,
-                    deliveredBase: counts.deliveredBase,
-                    seen: counts.seen,
-                    receivedRate: rates.deliveredRate,
-                    seenRate: sent > 0 ? Math.round(counts.seen / sent * 100) : 0,
-                    sendsMessage: campaignSendsMessage(r.campaign_type, r.mixed_config),
-                    channel: String(r.channel || 'zalo'),
-                };
-            });
-        } catch (err: any) {
-            Logger.error(`[DB] getCampaignComparison: ${err.message}`);
-            return [];
-        }
+    /** getCampaignComparison in the read worker. */
+    public getCampaignComparisonAsync(...args: Parameters<DatabaseService['getCampaignComparison']>): Promise<ReturnType<DatabaseService['getCampaignComparison']>> {
+        return this.runReadPlanAsync(this.getCampaignComparisonPlan(...args), 'heavy');
+    }
+
+    private *getCampaignComparisonPlan(zaloId: string): ReadPlan<ReturnType<DatabaseService['getCampaignComparison']>> {
+        if (!this.initialized || !zaloId) return [];
+        const rows = yield* this.campaignRowsPlan(zaloId);
+        const engagement = yield* this.campaignEngagementCountsPlan(rows);
+        return rows.map((r: any) => {
+            const total = r.total_contacts || 0;
+            const sent = r.sent_count || 0;
+            const counts = engagement.get(Number(r.id)) || emptyEngagement();
+            const rates = engagementRates(counts);
+            return {
+                id: r.id,
+                name: r.name,
+                type: r.campaign_type,
+                status: r.status,
+                created_at: r.created_at,
+                total,
+                sent,
+                failed: r.failed_count || 0,
+                pending: r.pending_count || 0,
+                replied: counts.replied,
+                deliveryRate: total > 0 ? Math.round(sent / total * 100) : 0,
+                replyRate: sent > 0 ? Math.round(counts.replied / sent * 100) : 0,
+                delivered: counts.delivered,
+                deliveredBase: counts.deliveredBase,
+                seen: counts.seen,
+                receivedRate: rates.deliveredRate,
+                seenRate: sent > 0 ? Math.round(counts.seen / sent * 100) : 0,
+                sendsMessage: campaignSendsMessage(r.campaign_type, r.mixed_config),
+                channel: String(r.channel || 'zalo'),
+            };
+        });
     }
 
     /**
@@ -10114,8 +11176,17 @@ class DatabaseService {
      * the day of that message (the hour when granularity = 'hour').
      */
     public getOutreachStats(zaloId: string, sinceTs: number, untilTs: number, granularity: 'hour' | 'day' = 'day'): OutreachStats {
+        return this.runReadPlan(this.getOutreachStatsPlan(zaloId, sinceTs, untilTs, granularity));
+    }
+
+    /** getOutreachStats in the read worker. */
+    public getOutreachStatsAsync(...args: Parameters<DatabaseService['getOutreachStats']>): Promise<ReturnType<DatabaseService['getOutreachStats']>> {
+        return this.runReadPlanAsync(this.getOutreachStatsPlan(...args), 'heavy');
+    }
+
+    private *getOutreachStatsPlan(zaloId: string, sinceTs: number, untilTs: number, granularity: 'hour' | 'day' = 'day'): ReadPlan<ReturnType<DatabaseService['getOutreachStats']>> {
         const account = zaloId
-            ? this.queryOne<{ channel?: string; send2me_id?: string }>('SELECT channel, send2me_id FROM accounts WHERE zalo_id = ?', [zaloId])
+            ? yield readOne('SELECT channel, send2me_id FROM accounts WHERE zalo_id = ?', [zaloId])
             : undefined;
         const channel = account?.channel || 'zalo';
         const support = engagementSupport(channel);
@@ -10127,7 +11198,8 @@ class DatabaseService {
             const counts = emptyEngagement();
             const byBucket = new Map<string, EngagementCounts>();
             // Conversations with yourself: Telegram Saved Messages (= the account id), Zalo My Documents (send2me_id)
-            for (const row of outreachRows(this, zaloId, sinceTs, untilTs, [zaloId, account?.send2me_id || ''])) {
+            const outreach = outreachQuery(zaloId, sinceTs, untilTs, [zaloId, account?.send2me_id || '']);
+            for (const row of yield readAll(outreach.sql, outreach.params)) {
                 const state = engagementState({
                     anchorTs: Number(row.anchor_ts), deliveredTs: Number(row.delivered_ts),
                     readTs: Number(row.read_ts), replyTs: Number(row.reply_ts),
@@ -10153,25 +11225,34 @@ class DatabaseService {
         totalSent: number; totalReceived: number;
         timeline: Array<{ bucket: string; sent: number; received: number }>;
     } {
+        return this.runReadPlan(this.getFriendRequestAnalyticsPlan(zaloId, sinceTs, untilTs));
+    }
+
+    /** getFriendRequestAnalytics in the read worker. */
+    public getFriendRequestAnalyticsAsync(...args: Parameters<DatabaseService['getFriendRequestAnalytics']>): Promise<ReturnType<DatabaseService['getFriendRequestAnalytics']>> {
+        return this.runReadPlanAsync(this.getFriendRequestAnalyticsPlan(...args), 'heavy');
+    }
+
+    private *getFriendRequestAnalyticsPlan(zaloId: string, sinceTs: number, untilTs: number): ReadPlan<ReturnType<DatabaseService['getFriendRequestAnalytics']>> {
         const empty = { totalSent: 0, totalReceived: 0, timeline: [] };
         if (!this.initialized || !zaloId) return empty;
         try {
-            const sentCount = this.queryOne<any>(
+            const sentCount = (yield readOne(
                 `SELECT COUNT(*) as cnt FROM friend_requests WHERE owner_zalo_id = ? AND direction='sent' AND created_at >= ? AND created_at <= ?`,
                 [zaloId, sinceTs, untilTs]
-            )?.cnt || 0;
-            const receivedCount = this.queryOne<any>(
+            ))?.cnt || 0;
+            const receivedCount = (yield readOne(
                 `SELECT COUNT(*) as cnt FROM friend_requests WHERE owner_zalo_id = ? AND direction='received' AND created_at >= ? AND created_at <= ?`,
                 [zaloId, sinceTs, untilTs]
-            )?.cnt || 0;
+            ))?.cnt || 0;
 
-            const sentRows = this.query<any>(
+            const sentRows = yield readAll(
                 `SELECT ${sqlLocalDay('created_at')} as day_key, COUNT(*) as cnt
                  FROM friend_requests WHERE owner_zalo_id = ? AND direction='sent' AND created_at >= ? AND created_at <= ?
                  GROUP BY day_key`,
                 [zaloId, sinceTs, untilTs]
             );
-            const recvRows = this.query<any>(
+            const recvRows = yield readAll(
                 `SELECT ${sqlLocalDay('created_at')} as day_key, COUNT(*) as cnt
                  FROM friend_requests WHERE owner_zalo_id = ? AND direction='received' AND created_at >= ? AND created_at <= ?
                  GROUP BY day_key`,
@@ -10204,13 +11285,22 @@ class DatabaseService {
         topWorkflows: Array<{ workflowName: string; runs: number; successRate: number }>;
         timeline: Array<{ bucket: string; success: number; error: number }>;
     } {
+        return this.runReadPlan(this.getWorkflowAnalyticsPlan(zaloIds, sinceTs, untilTs));
+    }
+
+    /** getWorkflowAnalytics in the read worker. */
+    public getWorkflowAnalyticsAsync(...args: Parameters<DatabaseService['getWorkflowAnalytics']>): Promise<ReturnType<DatabaseService['getWorkflowAnalytics']>> {
+        return this.runReadPlanAsync(this.getWorkflowAnalyticsPlan(...args), 'heavy');
+    }
+
+    private *getWorkflowAnalyticsPlan(zaloIds: string | string[], sinceTs: number, untilTs: number): ReadPlan<ReturnType<DatabaseService['getWorkflowAnalytics']>> {
         const empty = { totalRuns: 0, successRuns: 0, errorRuns: 0, successRate: 0, avgDuration: 0, topWorkflows: [], timeline: [] };
         const accountIds = analyticsAccountIds(zaloIds);
         if (!this.initialized || accountIds.length === 0) return empty;
         try {
             // Get workflows that belong to these accounts
             const wanted = new Set(accountIds);
-            const allWfs = this.query<any>(`SELECT id, name, page_ids FROM workflows`);
+            const allWfs = yield readAll(`SELECT id, name, page_ids FROM workflows`);
             const accountWfIds = allWfs
                 .filter((w: any) => (w.page_ids || '').split(',').filter(Boolean).some((id: string) => wanted.has(id)))
                 .map((w: any) => w.id);
@@ -10219,7 +11309,7 @@ class DatabaseService {
             const ph = accountWfIds.map(() => '?').join(',');
 
             // Overall stats
-            const statsRow = this.queryOne<any>(
+            const statsRow = yield readOne(
                 `SELECT COUNT(*) as total,
                     COALESCE(SUM(CASE WHEN status='success' THEN 1 ELSE 0 END),0) as success_cnt,
                     COALESCE(SUM(CASE WHEN status='error' THEN 1 ELSE 0 END),0) as error_cnt,
@@ -10234,7 +11324,7 @@ class DatabaseService {
             const errorRuns = statsRow?.error_cnt || 0;
 
             // Top workflows
-            const topRows = this.query<any>(
+            const topRows = yield readAll(
                 `SELECT workflow_name, COUNT(*) as runs,
                     COALESCE(SUM(CASE WHEN status='success' THEN 1 ELSE 0 END),0) as success_cnt
                  FROM workflow_run_logs
@@ -10250,7 +11340,7 @@ class DatabaseService {
             }));
 
             // Timeline by local calendar day
-            const tlRows = this.query<any>(
+            const tlRows: any[] = yield readAll(
                 `SELECT ${sqlLocalDay('started_at')} as day_key,
                     COALESCE(SUM(CASE WHEN status='success' THEN 1 ELSE 0 END),0) as s,
                     COALESCE(SUM(CASE WHEN status='error' THEN 1 ELSE 0 END),0) as e
@@ -10289,11 +11379,20 @@ class DatabaseService {
         byAssistant: Array<{ assistantName: string; requests: number; tokens: number }>;
         timeline: Array<{ bucket: string; requests: number; tokens: number }>;
     } {
+        return this.runReadPlan(this.getAIAnalyticsPlan(sinceTs, untilTs));
+    }
+
+    /** getAIAnalytics in the read worker. */
+    public getAIAnalyticsAsync(...args: Parameters<DatabaseService['getAIAnalytics']>): Promise<ReturnType<DatabaseService['getAIAnalytics']>> {
+        return this.runReadPlanAsync(this.getAIAnalyticsPlan(...args), 'heavy');
+    }
+
+    private *getAIAnalyticsPlan(sinceTs: number, untilTs: number): ReadPlan<ReturnType<DatabaseService['getAIAnalytics']>> {
         const empty = { totalRequests: 0, totalTokens: 0, totalPromptTokens: 0, totalCompletionTokens: 0, byModel: [], byAssistant: [], timeline: [] };
         if (!this.initialized) return empty;
         try {
             // Overall stats
-            const statsRow = this.queryOne<any>(
+            const statsRow = yield readOne(
                 `SELECT COUNT(*) as total,
                     COALESCE(SUM(total_tokens),0) as tokens,
                     COALESCE(SUM(prompt_tokens),0) as prompt_tokens,
@@ -10303,7 +11402,7 @@ class DatabaseService {
             );
 
             // By model
-            const modelRows = this.query<any>(
+            const modelRows = yield readAll(
                 `SELECT model, COUNT(*) as requests, COALESCE(SUM(total_tokens),0) as tokens
                  FROM ai_usage_logs WHERE created_at >= ? AND created_at <= ?
                  GROUP BY model ORDER BY tokens DESC`,
@@ -10311,7 +11410,7 @@ class DatabaseService {
             );
 
             // By assistant
-            const assistantRows = this.query<any>(
+            const assistantRows = yield readAll(
                 `SELECT assistant_name, COUNT(*) as requests, COALESCE(SUM(total_tokens),0) as tokens
                  FROM ai_usage_logs WHERE created_at >= ? AND created_at <= ?
                  GROUP BY assistant_id ORDER BY tokens DESC`,
@@ -10319,7 +11418,7 @@ class DatabaseService {
             );
 
             // Timeline by local calendar day
-            const tlRows = this.query<any>(
+            const tlRows: any[] = yield readAll(
                 `SELECT ${sqlLocalDay('created_at')} as day_key,
                     COUNT(*) as requests, COALESCE(SUM(total_tokens),0) as tokens
                  FROM ai_usage_logs WHERE created_at >= ? AND created_at <= ?
@@ -10350,20 +11449,25 @@ class DatabaseService {
     // ─── Workflow Engine ──────────────────────────────────────────────────────
 
     public getWorkflows(): any[] {
+        return this.runReadPlan(this.getWorkflowsPlan());
+    }
+
+    /** getWorkflows in the read worker. */
+    public getWorkflowsAsync(...args: Parameters<DatabaseService['getWorkflows']>): Promise<ReturnType<DatabaseService['getWorkflows']>> {
+        return this.runReadPlanAsync(this.getWorkflowsPlan(...args), 'open');
+    }
+
+    private *getWorkflowsPlan(): ReadPlan<any[]> {
         if (!this.initialized) return [];
-        try {
-            return this.query<any>(`SELECT * FROM workflows ORDER BY updated_at DESC`).map(r => ({
-                ...r,
-                channel: this.normalizeWorkflowChannel(r.channel),
-                // Normalise: prefer page_ids, fall back to page_id for old rows
-                page_ids: r.page_ids && r.page_ids.trim()
-                    ? r.page_ids
-                    : (r.page_id && r.page_id.trim() ? r.page_id : ''),
-            }));
-        } catch (err: any) {
-            Logger.error(`[DB] getWorkflows: ${err.message}`);
-            return [];
-        }
+        const rows: any[] = yield readAll(`SELECT * FROM workflows ORDER BY updated_at DESC`);
+        return rows.map(r => ({
+            ...r,
+            channel: this.normalizeWorkflowChannel(r.channel),
+            // Normalise: prefer page_ids, fall back to page_id for old rows
+            page_ids: r.page_ids && r.page_ids.trim()
+                ? r.page_ids
+                : (r.page_id && r.page_id.trim() ? r.page_id : ''),
+        }));
     }
 
     public getWorkflowById(id: string): any | null {
@@ -10410,8 +11514,8 @@ class DatabaseService {
         if (!this.initialized) return;
         try {
             this.runNoSave(`DELETE FROM workflows WHERE id=?`, [id]);
-            this.runNoSave(`DELETE FROM workflow_run_logs WHERE workflow_id=?`, [id]);
-            this.save();
+            this.deleteInBackground(
+                `DELETE FROM workflow_run_logs WHERE rowid IN (SELECT rowid FROM workflow_run_logs WHERE workflow_id=? LIMIT ?)`, [id], 40);
         } catch (err: any) {
             Logger.error(`[DB] deleteWorkflow: ${err.message}`);
         }
@@ -10481,29 +11585,43 @@ class DatabaseService {
     }
 
     public getWorkflowRunLogs(workflowId: string, limit: number = 50): any[] {
+        return this.runReadPlan(this.getWorkflowRunLogsPlan(workflowId, limit));
+    }
+
+    /** getWorkflowRunLogs in the read worker. */
+    public getWorkflowRunLogsAsync(...args: Parameters<DatabaseService['getWorkflowRunLogs']>): Promise<ReturnType<DatabaseService['getWorkflowRunLogs']>> {
+        return this.runReadPlanAsync(this.getWorkflowRunLogsPlan(...args), 'heavy');
+    }
+
+    private *getWorkflowRunLogsPlan(workflowId: string, limit: number = 50): ReadPlan<any[]> {
         if (!this.initialized) return [];
-        try {
-            return this.query<any>(
-                `SELECT * FROM workflow_run_logs WHERE workflow_id=? ORDER BY started_at DESC LIMIT ?`,
-                [workflowId, limit]
-            ).map((r: any) => ({ ...r, nodeResults: JSON.parse(r.node_results || '[]') }));
-        } catch (err: any) {
-            Logger.error(`[DB] getWorkflowRunLogs: ${err.message}`);
-            return [];
-        }
+        const rows: any[] = yield readAll(
+            `SELECT * FROM workflow_run_logs WHERE workflow_id=? ORDER BY started_at DESC LIMIT ?`,
+            [workflowId, limit]
+        );
+        return rows.map((r) => ({ ...r, nodeResults: parseRunLogNodes(r.node_results) }));
     }
 
     public getRecentRunLogs(limit: number = 100): any[] {
+        return this.runReadPlan(this.getRecentRunLogsPlan(limit));
+    }
+
+    /** getRecentRunLogs in the read worker. */
+    public getRecentRunLogsAsync(...args: Parameters<DatabaseService['getRecentRunLogs']>): Promise<ReturnType<DatabaseService['getRecentRunLogs']>> {
+        return this.runReadPlanAsync(this.getRecentRunLogsPlan(...args), 'heavy');
+    }
+
+    /**
+     * The runs saved last, in the order they started. There is no index on the start time alone and the log is never trimmed: sorting all of it
+     * read every run ever made (with the result of each step). A run is saved when it ends, so a few long runs are picked up by the extra rows.
+     */
+    private *getRecentRunLogsPlan(limit: number = 100): ReadPlan<any[]> {
         if (!this.initialized) return [];
-        try {
-            return this.query<any>(
-                `SELECT * FROM workflow_run_logs ORDER BY started_at DESC LIMIT ?`,
-                [limit]
-            ).map((r: any) => ({ ...r, nodeResults: JSON.parse(r.node_results || '[]') }));
-        } catch (err: any) {
-            Logger.error(`[DB] getRecentRunLogs: ${err.message}`);
-            return [];
-        }
+        const rows: any[] = yield readAll(
+            `SELECT * FROM (SELECT * FROM workflow_run_logs ORDER BY rowid DESC LIMIT ?) ORDER BY started_at DESC LIMIT ?`,
+            [limit + 200, limit]
+        );
+        return rows.map((r) => ({ ...r, nodeResults: parseRunLogNodes(r.node_results) }));
     }
 
     public deleteOldRunLogs(olderThanDays: number = 30): void {
@@ -10725,6 +11843,17 @@ class DatabaseService {
         unread_count: number; has_mention: number; last_message_time: number; is_in_others: number;
         telegram_membership_state: string | null;
     }> {
+        return this.runReadPlan(this.getUnreadConversationsPlan(ownerZaloId, opts));
+    }
+
+    /** getUnreadConversations in the read worker. */
+    public getUnreadConversationsAsync(...args: Parameters<DatabaseService['getUnreadConversations']>): Promise<ReturnType<DatabaseService['getUnreadConversations']>> {
+        return this.runReadPlanAsync(this.getUnreadConversationsPlan(...args));
+    }
+
+    private *getUnreadConversationsPlan(ownerZaloId: string, opts: {
+        from?: number; to?: number; includeOthers?: boolean; channel?: string;
+    } = {}): ReadPlan<ReturnType<DatabaseService['getUnreadConversations']>> {
         if (!this.initialized || !ownerZaloId) return [];
         try {
             const conditions = ['owner_zalo_id = ?', '(unread_count > 0 OR IFNULL(has_mention, 0) = 1)'];
@@ -10735,7 +11864,7 @@ class DatabaseService {
             if (Number.isFinite(opts.from)) { conditions.push('IFNULL(last_message_time, 0) >= ?'); params.push(Number(opts.from)); }
             if (Number.isFinite(opts.to)) { conditions.push('IFNULL(last_message_time, 0) <= ?'); params.push(Number(opts.to)); }
             if (opts.channel && opts.channel !== 'all') { conditions.push("IFNULL(channel, 'zalo') = ?"); params.push(opts.channel); }
-            return this.query<any>(
+            return yield readAll(
                 `SELECT contact_id, contact_type, channel, display_name, alias, unread_count, has_mention,
                         last_message_time, is_in_others, telegram_membership_state
                  FROM contacts WHERE ${conditions.join(' AND ')}
@@ -10770,13 +11899,23 @@ class DatabaseService {
      * deleted from the app; the renderer then uses the snapshot), the sender's name / avatar and the conversation.
      */
     public getStarredMessages(ownerZaloIds: string[], limit = 50, offset = 0): any[] {
+        return this.runReadPlan(this.getStarredMessagesPlan(ownerZaloIds, limit, offset));
+    }
+
+    /** getStarredMessages in the read worker. */
+    public getStarredMessagesAsync(...args: Parameters<DatabaseService['getStarredMessages']>): Promise<ReturnType<DatabaseService['getStarredMessages']>> {
+        return this.runReadPlanAsync(this.getStarredMessagesPlan(...args), 'heavy');
+    }
+
+    private *getStarredMessagesPlan(ownerZaloIds: string[], limit = 50, offset = 0): ReadPlan<any[]> {
         const owners = [...new Set((ownerZaloIds || []).map(String).filter(Boolean))].slice(0, 50);
         if (!this.initialized || owners.length === 0) return [];
         try {
             const placeholders = owners.map(() => '?').join(',');
+            // The page is picked first, from the index alone: joining every starred message (each with its saved copy) before sorting read all of them.
             // CAST(m.thread_id AS TEXT) (the same value as before): `m.thread_id = s.thread_id` makes SQLite pick idx_messages_thread_cursor
             // and scan every message of the conversation for EACH starred message (a 100k-message conversation ~12 ms / row); now it looks up the message-id index.
-            return this.query<any>(
+            return yield readAll(
                 `SELECT s.owner_zalo_id, s.thread_id, s.msg_id, s.starred_at, s.snapshot,
                         m.sender_id, m.content, m.msg_type, m.timestamp, m.attachments, m.local_paths,
                         m.thread_type, m.channel, m.is_sent, m.is_recalled,
@@ -10784,14 +11923,13 @@ class DatabaseService {
                         COALESCE(NULLIF(gm.avatar, ''), NULLIF(sc.avatar_url, '')) AS sender_avatar,
                         c.display_name AS thread_name, c.alias AS thread_alias, c.avatar_url AS thread_avatar,
                         c.contact_type AS thread_contact_type, c.channel AS thread_channel
-                 FROM starred_messages s
+                 FROM (SELECT id FROM starred_messages WHERE owner_zalo_id IN (${placeholders}) ORDER BY starred_at DESC LIMIT ? OFFSET ?) page
+                 CROSS JOIN starred_messages s ON s.id = page.id
                  LEFT JOIN messages m ON m.msg_id = s.msg_id AND m.owner_zalo_id = s.owner_zalo_id AND CAST(m.thread_id AS TEXT) = s.thread_id
                  LEFT JOIN contacts c ON c.owner_zalo_id = s.owner_zalo_id AND c.contact_id = s.thread_id
                  LEFT JOIN page_group_member gm ON gm.owner_zalo_id = s.owner_zalo_id AND gm.group_id = s.thread_id AND gm.member_id = m.sender_id
                  LEFT JOIN contacts sc ON sc.owner_zalo_id = s.owner_zalo_id AND sc.contact_id = m.sender_id
-                 WHERE s.owner_zalo_id IN (${placeholders})
-                 ORDER BY s.starred_at DESC
-                 LIMIT ? OFFSET ?`,
+                 ORDER BY s.starred_at DESC`,
                 [...owners, Math.max(1, Math.min(500, Number(limit) || 50)), Math.max(0, Number(offset) || 0)],
             );
         } catch (err: any) {
@@ -10942,10 +12080,13 @@ class DatabaseService {
     public deleteEmployee(employeeId: string): void {
         if (!this.initialized) return;
         try {
-            this.run(`DELETE FROM employee_permissions WHERE employee_id = ?`, [employeeId]);
-            this.run(`DELETE FROM employee_account_access WHERE employee_id = ?`, [employeeId]);
-            this.run(`DELETE FROM employee_sessions WHERE employee_id = ?`, [employeeId]);
-            this.run(`DELETE FROM employees WHERE employee_id = ?`, [employeeId]);
+            const commit = this.beginWriteBatch();
+            try {
+                this.run(`DELETE FROM employee_permissions WHERE employee_id = ?`, [employeeId]);
+                this.run(`DELETE FROM employee_account_access WHERE employee_id = ?`, [employeeId]);
+                this.run(`DELETE FROM employee_sessions WHERE employee_id = ?`, [employeeId]);
+                this.run(`DELETE FROM employees WHERE employee_id = ?`, [employeeId]);
+            } finally { commit(); }
         } catch (err: any) {
             Logger.error(`[DB] deleteEmployee error: ${err.message}`);
         }
@@ -10975,14 +12116,16 @@ class DatabaseService {
     public setEmployeePermissions(employeeId: string, permissions: Array<{ module: string; can_access: number }>): void {
         if (!this.initialized) return;
         try {
-            this.runNoSave(`DELETE FROM employee_permissions WHERE employee_id = ?`, [employeeId]);
-            for (const perm of permissions) {
-                this.runNoSave(
-                    `INSERT INTO employee_permissions (employee_id, module, can_access) VALUES (?,?,?)`,
-                    [employeeId, perm.module, perm.can_access ? 1 : 0]
-                );
-            }
-            this.save();
+            const commit = this.beginWriteBatch();
+            try {
+                this.runNoSave(`DELETE FROM employee_permissions WHERE employee_id = ?`, [employeeId]);
+                for (const perm of permissions) {
+                    this.runNoSave(
+                        `INSERT INTO employee_permissions (employee_id, module, can_access) VALUES (?,?,?)`,
+                        [employeeId, perm.module, perm.can_access ? 1 : 0]
+                    );
+                }
+            } finally { commit(); }
         } catch (err: any) {
             Logger.error(`[DB] setEmployeePermissions error: ${err.message}`);
         }
@@ -11003,14 +12146,16 @@ class DatabaseService {
     public setEmployeeAccountAccess(employeeId: string, zaloIds: string[]): void {
         if (!this.initialized) return;
         try {
-            this.runNoSave(`DELETE FROM employee_account_access WHERE employee_id = ?`, [employeeId]);
-            for (const zaloId of zaloIds) {
-                this.runNoSave(
-                    `INSERT INTO employee_account_access (employee_id, zalo_id) VALUES (?,?)`,
-                    [employeeId, zaloId]
-                );
-            }
-            this.save();
+            const commit = this.beginWriteBatch();
+            try {
+                this.runNoSave(`DELETE FROM employee_account_access WHERE employee_id = ?`, [employeeId]);
+                for (const zaloId of zaloIds) {
+                    this.runNoSave(
+                        `INSERT INTO employee_account_access (employee_id, zalo_id) VALUES (?,?)`,
+                        [employeeId, zaloId]
+                    );
+                }
+            } finally { commit(); }
         } catch (err: any) {
             Logger.error(`[DB] setEmployeeAccountAccess error: ${err.message}`);
         }
@@ -11078,62 +12223,68 @@ class DatabaseService {
      *                Online hours come from login sessions, which are not per account, and ignore it.
      */
     public getEmployeeStats(employeeId: string, sinceTs?: number, untilTs?: number, zaloIds?: string[] | null): any {
+        return this.runReadPlan(this.getEmployeeStatsPlan(employeeId, sinceTs, untilTs, zaloIds));
+    }
+
+    /** getEmployeeStats in the read worker. */
+    public getEmployeeStatsAsync(...args: Parameters<DatabaseService['getEmployeeStats']>): Promise<ReturnType<DatabaseService['getEmployeeStats']>> {
+        return this.runReadPlanAsync(this.getEmployeeStatsPlan(...args), 'heavy');
+    }
+
+    private *getEmployeeStatsPlan(employeeId: string, sinceTs?: number, untilTs?: number, zaloIds?: string[] | null): ReadPlan<any> {
         if (!this.initialized) return {};
-        try {
-            const since = sinceTs || 0;
-            const until = untilTs || Date.now();
-            const acc = employeeLogAccountFilter(zaloIds);
-            const sent = this.queryOne<any>(
-                `SELECT COUNT(*) as count FROM employee_message_log WHERE employee_id = ? AND action = 'sent' AND timestamp >= ? AND timestamp <= ?${acc.sql}`,
-                [employeeId, since, until, ...acc.params]
-            );
-            const conversations = this.queryOne<any>(
-                `SELECT COUNT(DISTINCT thread_id) as count FROM employee_message_log WHERE employee_id = ? AND timestamp >= ? AND timestamp <= ?${acc.sql}`,
-                [employeeId, since, until, ...acc.params]
-            );
-            const avgResponse = this.queryOne<any>(
-                `SELECT AVG(CAST(json_extract(metadata, '$.response_time_ms') AS REAL)) as avg_ms
-                 FROM employee_message_log WHERE employee_id = ? AND action = 'replied'
-                 AND json_extract(metadata, '$.response_time_ms') IS NOT NULL
-                 AND timestamp >= ? AND timestamp <= ?${acc.sql}`,
-                [employeeId, since, until, ...acc.params]
-            );
-            // Include sessions that OVERLAP with the [since, until] window
-            // (not just sessions that started within the window)
-            const sessions = this.query<any>(
-                `SELECT connected_at, disconnected_at FROM employee_sessions
-                 WHERE employee_id = ? AND connected_at <= ? AND (disconnected_at >= ? OR disconnected_at IS NULL)`,
-                [employeeId, until, since]
-            );
-            let totalOnlineMs = 0;
-            for (const s of sessions) {
-                const start = Math.max(s.connected_at, since);
-                const end = Math.min(s.disconnected_at || Date.now(), until);
-                if (end > start) totalOnlineMs += (end - start);
-            }
-            return {
-                messages_sent: sent?.count || 0,
-                conversations_handled: conversations?.count || 0,
-                avg_response_time_ms: avgResponse?.avg_ms || 0,
-                total_online_hours: Math.round((totalOnlineMs / 3600000) * 10) / 10,
-            };
-        } catch (err: any) {
-            Logger.error(`[DB] getEmployeeStats error: ${err.message}`);
-            return {};
+        const stats = yield* this.employeeStatsPlan(sinceTs || 0, untilTs || Date.now(), zaloIds, employeeId);
+        return stats.get(employeeId) || { messages_sent: 0, conversations_handled: 0, avg_response_time_ms: 0, total_online_hours: 0 };
+    }
+
+    /**
+     * Figures of every employee (or of one) in a period: one pass over the activity log + one over the login sessions. Reading them employee by
+     * employee went through the same rows three times for each person.
+     */
+    private *employeeStatsPlan(since: number, until: number, zaloIds: string[] | null | undefined, employeeId?: string): ReadPlan<Map<string, {
+        messages_sent: number; conversations_handled: number; avg_response_time_ms: number; total_online_hours: number;
+    }>> {
+        const acc = employeeLogAccountFilter(zaloIds);
+        const one = employeeId === undefined ? { sql: '', params: [] as string[] } : { sql: ' AND employee_id = ?', params: [employeeId] };
+        const log: any[] = yield readAll(
+            `SELECT employee_id, SUM(action = 'sent') AS sent, COUNT(DISTINCT thread_id) AS threads,
+                    AVG(CASE WHEN action = 'replied' THEN CAST(json_extract(metadata, '$.response_time_ms') AS REAL) END) AS avg_ms
+             FROM employee_message_log WHERE timestamp >= ? AND timestamp <= ?${acc.sql}${one.sql} GROUP BY employee_id`,
+            [since, until, ...acc.params, ...one.params],
+        );
+        // Include sessions that OVERLAP with the [since, until] window (not just sessions that started within the window)
+        const sessions: any[] = yield readAll(
+            `SELECT employee_id, connected_at, disconnected_at FROM employee_sessions
+             WHERE connected_at <= ? AND (disconnected_at >= ? OR disconnected_at IS NULL)${employeeId === undefined ? '' : ' AND employee_id = ?'}`,
+            [until, since, ...one.params],
+        );
+        const onlineMs = new Map<string, number>();
+        const now = Date.now();
+        for (const s of sessions) {
+            const ms = Math.min(s.disconnected_at || now, until) - Math.max(s.connected_at, since);
+            if (ms > 0) onlineMs.set(s.employee_id, (onlineMs.get(s.employee_id) || 0) + ms);
         }
+        const logOf = new Map(log.map((row) => [row.employee_id as string, row]));
+        return new Map([...new Set([...logOf.keys(), ...onlineMs.keys()])].map((id) => [id, {
+            messages_sent: Number(logOf.get(id)?.sent) || 0,
+            conversations_handled: Number(logOf.get(id)?.threads) || 0,
+            avg_response_time_ms: Number(logOf.get(id)?.avg_ms) || 0,
+            total_online_hours: Math.round(((onlineMs.get(id) || 0) / 3600000) * 10) / 10,
+        }]));
     }
 
     public getEmployeeSessions(employeeId: string, limit: number = 50): any[] {
+        return this.runReadPlan(this.getEmployeeSessionsPlan(employeeId, limit));
+    }
+
+    /** getEmployeeSessions in the read worker. */
+    public getEmployeeSessionsAsync(...args: Parameters<DatabaseService['getEmployeeSessions']>): Promise<ReturnType<DatabaseService['getEmployeeSessions']>> {
+        return this.runReadPlanAsync(this.getEmployeeSessionsPlan(...args), 'heavy');
+    }
+
+    private *getEmployeeSessionsPlan(employeeId: string, limit: number = 50): ReadPlan<any[]> {
         if (!this.initialized) return [];
-        try {
-            return this.query<any>(
-                `SELECT * FROM employee_sessions WHERE employee_id = ? ORDER BY connected_at DESC LIMIT ?`,
-                [employeeId, limit]
-            );
-        } catch (err: any) {
-            Logger.error(`[DB] getEmployeeSessions error: ${err.message}`);
-            return [];
-        }
+        return yield readAll(`SELECT * FROM employee_sessions WHERE employee_id = ? ORDER BY connected_at DESC LIMIT ?`, [employeeId, limit]);
     }
 
     // ─── Employee Groups ──────────────────────────────────────────────
@@ -11194,37 +12345,50 @@ class DatabaseService {
      * @param zaloIds only activity on these accounts; omitted = every account.
      */
     public getEmployeeMessageTimeline(sinceTs: number, untilTs: number, zaloIds?: string[] | null): any[] {
+        return this.runReadPlan(this.getEmployeeMessageTimelinePlan(sinceTs, untilTs, zaloIds));
+    }
+
+    /** getEmployeeMessageTimeline in the read worker. */
+    public getEmployeeMessageTimelineAsync(...args: Parameters<DatabaseService['getEmployeeMessageTimeline']>): Promise<ReturnType<DatabaseService['getEmployeeMessageTimeline']>> {
+        return this.runReadPlanAsync(this.getEmployeeMessageTimelinePlan(...args), 'heavy');
+    }
+
+    private *getEmployeeMessageTimelinePlan(sinceTs: number, untilTs: number, zaloIds?: string[] | null): ReadPlan<any[]> {
         if (!this.initialized) return [];
-        try {
-            const acc = employeeLogAccountFilter(zaloIds);
-            // day_index = local calendar days since the day of sinceTs
-            // (EmployeeAnalyticsTab labels it with addLocalDays(sinceTs, day_index)).
-            return this.query<any>(
-                `SELECT
-                    employee_id,
-                    CAST(julianday(${sqlLocalDay('timestamp')}) - julianday(?) AS INTEGER) as day_index,
-                    COUNT(*) as count,
-                    SUM(CASE WHEN action = 'sent' THEN 1 ELSE 0 END) as sent,
-                    SUM(CASE WHEN action = 'received' THEN 1 ELSE 0 END) as received
-                 FROM employee_message_log
-                 WHERE timestamp >= ? AND timestamp <= ?${acc.sql}
-                 GROUP BY employee_id, day_index
-                 ORDER BY day_index ASC`,
-                [localDayKey(sinceTs), sinceTs, untilTs, ...acc.params]
-            );
-        } catch (err: any) {
-            Logger.error(`[DB] getEmployeeMessageTimeline error: ${err.message}`);
-            return [];
-        }
+        const acc = employeeLogAccountFilter(zaloIds);
+        // day_index = local calendar days since the day of sinceTs
+        // (EmployeeAnalyticsTab labels it with addLocalDays(sinceTs, day_index)).
+        return yield readAll(
+            `SELECT
+                employee_id,
+                CAST(julianday(${sqlLocalDay('timestamp')}) - julianday(?) AS INTEGER) as day_index,
+                COUNT(*) as count,
+                SUM(CASE WHEN action = 'sent' THEN 1 ELSE 0 END) as sent,
+                SUM(CASE WHEN action = 'received' THEN 1 ELSE 0 END) as received
+             FROM employee_message_log
+             WHERE timestamp >= ? AND timestamp <= ?${acc.sql}
+             GROUP BY employee_id, day_index
+             ORDER BY day_index ASC`,
+            [localDayKey(sinceTs), sinceTs, untilTs, ...acc.params]
+        );
     }
 
     /**
      * Get online hours breakdown per employee per day
      */
     public getEmployeeOnlineTimeline(sinceTs: number, untilTs: number): any[] {
+        return this.runReadPlan(this.getEmployeeOnlineTimelinePlan(sinceTs, untilTs));
+    }
+
+    /** getEmployeeOnlineTimeline in the read worker. */
+    public getEmployeeOnlineTimelineAsync(...args: Parameters<DatabaseService['getEmployeeOnlineTimeline']>): Promise<ReturnType<DatabaseService['getEmployeeOnlineTimeline']>> {
+        return this.runReadPlanAsync(this.getEmployeeOnlineTimelinePlan(...args), 'heavy');
+    }
+
+    private *getEmployeeOnlineTimelinePlan(sinceTs: number, untilTs: number): ReadPlan<any[]> {
         if (!this.initialized) return [];
         try {
-            const sessions = this.query<any>(
+            const sessions: any[] = yield readAll(
                 `SELECT es.employee_id, es.connected_at, es.disconnected_at
                  FROM employee_sessions es
                  WHERE es.connected_at <= ? AND (es.disconnected_at >= ? OR es.disconnected_at IS NULL)
@@ -11275,49 +12439,33 @@ class DatabaseService {
      * @param zaloIds only replies on these accounts; omitted = every account.
      */
     public getEmployeeResponseDistribution(sinceTs: number, untilTs: number, zaloIds?: string[] | null): any[] {
+        return this.runReadPlan(this.getEmployeeResponseDistributionPlan(sinceTs, untilTs, zaloIds));
+    }
+
+    /** getEmployeeResponseDistribution in the read worker. */
+    public getEmployeeResponseDistributionAsync(...args: Parameters<DatabaseService['getEmployeeResponseDistribution']>): Promise<ReturnType<DatabaseService['getEmployeeResponseDistribution']>> {
+        return this.runReadPlanAsync(this.getEmployeeResponseDistributionPlan(...args), 'heavy');
+    }
+
+    private *getEmployeeResponseDistributionPlan(sinceTs: number, untilTs: number, zaloIds?: string[] | null): ReadPlan<any[]> {
         if (!this.initialized) return [];
-        try {
-            const acc = employeeLogAccountFilter(zaloIds);
-            const rows = this.query<any>(
-                `SELECT employee_id,
-                    CAST(json_extract(metadata, '$.response_time_ms') AS REAL) as rt_ms
-                 FROM employee_message_log
-                 WHERE action = 'replied'
-                   AND json_extract(metadata, '$.response_time_ms') IS NOT NULL
-                   AND timestamp >= ? AND timestamp <= ?${acc.sql}`,
-                [sinceTs, untilTs, ...acc.params]
-            );
-
-            const buckets = ['<1m', '1-5m', '5-15m', '15-30m', '30-60m', '1-4h', '4-24h', '>24h'];
-            const empBuckets = new Map<string, number[]>();
-
-            for (const row of rows) {
-                if (!empBuckets.has(row.employee_id)) {
-                    empBuckets.set(row.employee_id, new Array(8).fill(0));
-                }
-                const b = empBuckets.get(row.employee_id)!;
-                const ms = row.rt_ms;
-                if (ms < 60000) b[0]++;
-                else if (ms < 300000) b[1]++;
-                else if (ms < 900000) b[2]++;
-                else if (ms < 1800000) b[3]++;
-                else if (ms < 3600000) b[4]++;
-                else if (ms < 14400000) b[5]++;
-                else if (ms < 86400000) b[6]++;
-                else b[7]++;
-            }
-
-            const result: any[] = [];
-            for (const [employee_id, counts] of empBuckets) {
-                buckets.forEach((bucket, i) => {
-                    if (counts[i] > 0) result.push({ employee_id, bucket, count: counts[i] });
-                });
-            }
-            return result;
-        } catch (err: any) {
-            Logger.error(`[DB] getEmployeeResponseDistribution error: ${err.message}`);
-            return [];
-        }
+        const acc = employeeLogAccountFilter(zaloIds);
+        const buckets = ['<1m', '1-5m', '5-15m', '15-30m', '30-60m', '1-4h', '4-24h', '>24h'];
+        // Counted in SQL: a busy team has hundreds of thousands of replies in a period, only the counts leave the read worker
+        const rows: any[] = yield readAll(
+            `SELECT employee_id,
+                CASE WHEN rt < 60000 THEN 0 WHEN rt < 300000 THEN 1 WHEN rt < 900000 THEN 2 WHEN rt < 1800000 THEN 3
+                     WHEN rt < 3600000 THEN 4 WHEN rt < 14400000 THEN 5 WHEN rt < 86400000 THEN 6 ELSE 7 END AS bucket,
+                COUNT(*) AS count
+             FROM (SELECT employee_id, CAST(json_extract(metadata, '$.response_time_ms') AS REAL) AS rt
+                   FROM employee_message_log
+                   WHERE action = 'replied' AND timestamp >= ? AND timestamp <= ?${acc.sql})
+             WHERE rt IS NOT NULL
+             GROUP BY employee_id, bucket
+             ORDER BY employee_id, bucket`,
+            [sinceTs, untilTs, ...acc.params]
+        );
+        return rows.map((row) => ({ employee_id: row.employee_id, bucket: buckets[Number(row.bucket)], count: Number(row.count) }));
     }
 
     /**
@@ -11325,24 +12473,28 @@ class DatabaseService {
      * @param zaloIds only activity on these accounts; omitted = every account.
      */
     public getEmployeeHourlyActivity(sinceTs: number, untilTs: number, zaloIds?: string[] | null): any[] {
+        return this.runReadPlan(this.getEmployeeHourlyActivityPlan(sinceTs, untilTs, zaloIds));
+    }
+
+    /** getEmployeeHourlyActivity in the read worker. */
+    public getEmployeeHourlyActivityAsync(...args: Parameters<DatabaseService['getEmployeeHourlyActivity']>): Promise<ReturnType<DatabaseService['getEmployeeHourlyActivity']>> {
+        return this.runReadPlanAsync(this.getEmployeeHourlyActivityPlan(...args), 'heavy');
+    }
+
+    private *getEmployeeHourlyActivityPlan(sinceTs: number, untilTs: number, zaloIds?: string[] | null): ReadPlan<any[]> {
         if (!this.initialized) return [];
-        try {
-            const acc = employeeLogAccountFilter(zaloIds);
-            return this.query<any>(
-                `SELECT
-                    employee_id,
-                    CAST(strftime('%H', timestamp / 1000, 'unixepoch', 'localtime') AS INTEGER) as hour,
-                    COUNT(*) as count
-                 FROM employee_message_log
-                 WHERE timestamp >= ? AND timestamp <= ?${acc.sql}
-                 GROUP BY employee_id, hour
-                 ORDER BY hour ASC`,
-                [sinceTs, untilTs, ...acc.params]
-            );
-        } catch (err: any) {
-            Logger.error(`[DB] getEmployeeHourlyActivity error: ${err.message}`);
-            return [];
-        }
+        const acc = employeeLogAccountFilter(zaloIds);
+        return yield readAll(
+            `SELECT
+                employee_id,
+                CAST(strftime('%H', timestamp / 1000, 'unixepoch', 'localtime') AS INTEGER) as hour,
+                COUNT(*) as count
+             FROM employee_message_log
+             WHERE timestamp >= ? AND timestamp <= ?${acc.sql}
+             GROUP BY employee_id, hour
+             ORDER BY hour ASC`,
+            [sinceTs, untilTs, ...acc.params]
+        );
     }
 
     /**
@@ -11350,31 +12502,36 @@ class DatabaseService {
      * @param zaloIds only activity on these accounts (online hours stay per session); omitted = every account.
      */
     public getEmployeeComparison(sinceTs: number, untilTs: number, zaloIds?: string[] | null): any[] {
-        if (!this.initialized) return [];
-        try {
-            const employees = this.query<any>(
-                `SELECT employee_id, display_name, avatar_url, role, is_active, group_id FROM employees ORDER BY display_name ASC`
-            );
+        return this.runReadPlan(this.getEmployeeComparisonPlan(sinceTs, untilTs, zaloIds));
+    }
 
-            return employees.map((emp: any) => {
-                const stats = this.getEmployeeStats(emp.employee_id, sinceTs, untilTs, zaloIds);
-                return {
-                    employee_id: emp.employee_id,
-                    display_name: emp.display_name,
-                    avatar_url: emp.avatar_url || '',
-                    role: emp.role,
-                    is_active: emp.is_active,
-                    group_id: emp.group_id,
-                    messages_sent: stats.messages_sent || 0,
-                    conversations_handled: stats.conversations_handled || 0,
-                    avg_response_time_ms: stats.avg_response_time_ms || 0,
-                    total_online_hours: stats.total_online_hours || 0,
-                };
-            });
-        } catch (err: any) {
-            Logger.error(`[DB] getEmployeeComparison error: ${err.message}`);
-            return [];
-        }
+    /** getEmployeeComparison in the read worker. */
+    public getEmployeeComparisonAsync(...args: Parameters<DatabaseService['getEmployeeComparison']>): Promise<ReturnType<DatabaseService['getEmployeeComparison']>> {
+        return this.runReadPlanAsync(this.getEmployeeComparisonPlan(...args), 'heavy');
+    }
+
+    private *getEmployeeComparisonPlan(sinceTs: number, untilTs: number, zaloIds?: string[] | null): ReadPlan<any[]> {
+        if (!this.initialized) return [];
+        const employees: any[] = yield readAll(
+            `SELECT employee_id, display_name, avatar_url, role, is_active, group_id FROM employees ORDER BY display_name ASC`
+        );
+        if (employees.length === 0) return [];
+        const statsOf = yield* this.employeeStatsPlan(sinceTs || 0, untilTs || Date.now(), zaloIds);
+        return employees.map((emp: any) => {
+            const stats = statsOf.get(emp.employee_id);
+            return {
+                employee_id: emp.employee_id,
+                display_name: emp.display_name,
+                avatar_url: emp.avatar_url || '',
+                role: emp.role,
+                is_active: emp.is_active,
+                group_id: emp.group_id,
+                messages_sent: stats?.messages_sent || 0,
+                conversations_handled: stats?.conversations_handled || 0,
+                avg_response_time_ms: stats?.avg_response_time_ms || 0,
+                total_online_hours: stats?.total_online_hours || 0,
+            };
+        });
     }
 
     // ─── Facebook Integration Methods ────────────────────────────────────────────
@@ -11485,28 +12642,37 @@ class DatabaseService {
     public saveFBHybridThreads(accountId: string, links: Array<{ threadKey: string; threadId: string; isGroup?: boolean }>): number {
         if (!this.initialized) return 0;
         let saved = 0;
-        for (const link of links || []) {
-            const threadId = String(link?.threadId || '');
-            const threadKey = String(link?.threadKey || '');
-            if (!/^\d+$/.test(threadId) || !/^\d+$/.test(threadKey) || threadId === threadKey) continue;
-            this.markFBThreadE2EE(threadId, accountId, link.isGroup ? 'group' : 'user');
-            this.run(`UPDATE fb_threads SET fb_thread_key = ? WHERE id = ? AND account_id = ?`, [threadKey, threadId, accountId]);
-            saved++;
-        }
+        const commit = this.beginWriteBatch();
+        try {
+            for (const link of links || []) {
+                const threadId = String(link?.threadId || '');
+                const threadKey = String(link?.threadKey || '');
+                if (!/^\d+$/.test(threadId) || !/^\d+$/.test(threadKey) || threadId === threadKey) continue;
+                this.markFBThreadE2EE(threadId, accountId, link.isGroup ? 'group' : 'user');
+                this.run(`UPDATE fb_threads SET fb_thread_key = ? WHERE id = ? AND account_id = ?`, [threadKey, threadId, accountId]);
+                saved++;
+            }
+        } finally { commit(); }
         return saved;
     }
 
     /** Saved Facebook thread keys of encrypted chats, given back to the bridge after it starts. */
     public getFBHybridThreads(accountId: string): Array<{ threadKey: string; threadId: string; isGroup: boolean }> {
+        return this.runReadPlan(this.getFBHybridThreadsPlan(accountId));
+    }
+
+    /** getFBHybridThreads in the read worker. */
+    public getFBHybridThreadsAsync(...args: Parameters<DatabaseService['getFBHybridThreads']>): Promise<ReturnType<DatabaseService['getFBHybridThreads']>> {
+        return this.runReadPlanAsync(this.getFBHybridThreadsPlan(...args), 'heavy');
+    }
+
+    private *getFBHybridThreadsPlan(accountId: string): ReadPlan<ReturnType<DatabaseService['getFBHybridThreads']>> {
         if (!this.initialized) return [];
-        try {
-            return this.query<{ id: string; fb_thread_key: string; type: string }>(
-                `SELECT id, fb_thread_key, type FROM fb_threads WHERE account_id = ? AND fb_thread_key IS NOT NULL AND fb_thread_key != ''`,
-                [accountId],
-            ).map(r => ({ threadKey: String(r.fb_thread_key), threadId: String(r.id), isGroup: r.type === 'group' }));
-        } catch {
-            return [];
-        }
+        const rows: Array<{ id: string; fb_thread_key: string; type: string }> = yield readAll(
+            `SELECT id, fb_thread_key, type FROM fb_threads WHERE account_id = ? AND fb_thread_key IS NOT NULL AND fb_thread_key != ''`,
+            [accountId],
+        );
+        return rows.map(r => ({ threadKey: String(r.fb_thread_key), threadId: String(r.id), isGroup: r.type === 'group' }));
     }
 
     /**
@@ -11526,9 +12692,9 @@ class DatabaseService {
         if (readUpToMs > 0) {
             const row = this.queryOne<{ n: number }>(
                 `SELECT COUNT(*) AS n FROM (
-                   SELECT is_sent, timestamp, msg_type FROM messages
-                   WHERE owner_zalo_id = ? AND thread_id = ? AND channel = 'facebook' ORDER BY timestamp DESC LIMIT 200
-                 ) WHERE is_sent = 0 AND timestamp > ? AND COALESCE(msg_type, '') NOT IN ('system', 'recalled')`,
+                   SELECT is_sent, msg_type FROM messages
+                   WHERE owner_zalo_id = ? AND thread_id = ? AND channel = 'facebook' AND timestamp > ? ORDER BY timestamp DESC LIMIT 200
+                 ) WHERE is_sent = 0 AND COALESCE(msg_type, '') NOT IN ('system', 'recalled')`,
                 [ownerId, threadId, readUpToMs]);
             remaining = Math.max(0, Number(row?.n || 0));
         }
@@ -11542,8 +12708,8 @@ class DatabaseService {
         if (unread === 0) {
             this.run(`UPDATE messages SET status = 'read'
                       WHERE id IN (SELECT id FROM messages WHERE owner_zalo_id = ? AND thread_id = ? AND channel = 'facebook'
-                                   ORDER BY timestamp DESC LIMIT 200)
-                        AND is_sent = 0 AND COALESCE(status, '') != 'read'`, [ownerId, threadId]);
+                                   ORDER BY timestamp DESC LIMIT ?)
+                        AND is_sent = 0 AND COALESCE(status, '') != 'read'`, [ownerId, threadId, Math.min(MARK_READ_SCOPE, current + MARK_READ_MARGIN)]);
         }
         if (unread !== current) result.unread = unread;
         result.mentionCleared = clearMention;
@@ -11588,8 +12754,8 @@ class DatabaseService {
         if (next === 0 && current > 0) {
             this.run(`UPDATE messages SET status = 'read'
                       WHERE id IN (SELECT id FROM messages WHERE owner_zalo_id = ? AND thread_id = ? AND channel = 'facebook'
-                                   ORDER BY timestamp DESC LIMIT 200)
-                        AND is_sent = 0 AND COALESCE(status, '') != 'read'`, [ownerId, threadId]);
+                                   ORDER BY timestamp DESC LIMIT ?)
+                        AND is_sent = 0 AND COALESCE(status, '') != 'read'`, [ownerId, threadId, Math.min(MARK_READ_SCOPE, current + MARK_READ_MARGIN)]);
         }
         return next;
     }
@@ -11721,9 +12887,16 @@ class DatabaseService {
 
     /** Get the list of E2EE-encrypted thread IDs of the account */
     public getE2EEThreadIds(accountId: string): string[] {
-        const rows = this.query<{ id: string }>(
-            `SELECT id FROM fb_threads WHERE account_id = ? AND is_e2ee = 1`, [accountId]
-        );
+        return this.runReadPlan(this.getE2EEThreadIdsPlan(accountId));
+    }
+
+    /** getE2EEThreadIds in the read worker. */
+    public getE2EEThreadIdsAsync(...args: Parameters<DatabaseService['getE2EEThreadIds']>): Promise<ReturnType<DatabaseService['getE2EEThreadIds']>> {
+        return this.runReadPlanAsync(this.getE2EEThreadIdsPlan(...args), 'heavy');
+    }
+
+    private *getE2EEThreadIdsPlan(accountId: string): ReadPlan<string[]> {
+        const rows: Array<{ id: string }> = yield readAll(`SELECT id FROM fb_threads WHERE account_id = ? AND is_e2ee = 1`, [accountId]);
         return rows.map(r => r.id);
     }
 
@@ -11741,43 +12914,54 @@ class DatabaseService {
             if (fbAcc?.facebook_id) ownerZaloId = fbAcc.facebook_id;
         } catch {}
 
-        for (const t of threads) {
-            this.saveFBThread({
-                id: t.id, account_id: accountId, name: t.name, type: t.type,
-                emoji: t.emoji, participant_count: t.participant_count || 0,
-                last_message_preview: t.last_message_preview,
-                last_message_at: t.last_message_at, unread_count: t.unread_count || 0,
-                is_muted: t.is_muted ? 1 : 0,
-                is_e2ee: t.is_e2ee,
-                metadata: t.metadata,
-            }, options);
-            const avatarUrl = t.metadata?.avatar_url || '';
-            // Sync to unified contacts table - use facebook_id as owner_zalo_id
-            this.run(`
-                INSERT INTO contacts (owner_zalo_id, contact_id, display_name, avatar_url, is_friend, contact_type, unread_count, last_message, last_message_time, channel)
-                VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, 'facebook')
-                ON CONFLICT(owner_zalo_id, contact_id) DO UPDATE SET
-                  display_name = CASE WHEN excluded.display_name != '' THEN excluded.display_name ELSE contacts.display_name END,
-                  avatar_url = CASE
-                    WHEN excluded.avatar_url != '' AND (contacts.avatar_url IS NULL OR contacts.avatar_url = '' OR contacts.avatar_url NOT LIKE 'media/%')
-                    THEN excluded.avatar_url
-                    ELSE contacts.avatar_url
-                  END,
-                  contact_type = excluded.contact_type,
-                  last_message = CASE WHEN excluded.last_message_time > COALESCE(contacts.last_message_time, 0) THEN excluded.last_message ELSE contacts.last_message END,
-                  last_message_time = MAX(COALESCE(contacts.last_message_time, 0), excluded.last_message_time),
-                  unread_count = ${options?.preserveUnread ? 'contacts.unread_count' : 'excluded.unread_count'},
-                  channel = 'facebook'
-            `, [ownerZaloId, t.id, t.name || '', avatarUrl, t.type === 'group' ? 'group' : 'user',
-                t.unread_count || 0, t.last_message_preview || '', t.last_message_at || 0]);
-        }
+        const commit = this.beginWriteBatch();
+        try {
+            for (const t of threads) this.saveFBThreadAndContact(ownerZaloId, accountId, t, options);
+        } finally { commit(); }
+    }
+
+    private saveFBThreadAndContact(ownerZaloId: string, accountId: string, t: any, options?: { preserveUnread?: boolean }): void {
+        this.saveFBThread({
+            id: t.id, account_id: accountId, name: t.name, type: t.type,
+            emoji: t.emoji, participant_count: t.participant_count || 0,
+            last_message_preview: t.last_message_preview,
+            last_message_at: t.last_message_at, unread_count: t.unread_count || 0,
+            is_muted: t.is_muted ? 1 : 0,
+            is_e2ee: t.is_e2ee,
+            metadata: t.metadata,
+        }, options);
+        const avatarUrl = t.metadata?.avatar_url || '';
+        // Sync to unified contacts table - use facebook_id as owner_zalo_id
+        this.run(`
+            INSERT INTO contacts (owner_zalo_id, contact_id, display_name, avatar_url, is_friend, contact_type, unread_count, last_message, last_message_time, channel)
+            VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, 'facebook')
+            ON CONFLICT(owner_zalo_id, contact_id) DO UPDATE SET
+              display_name = CASE WHEN excluded.display_name != '' THEN excluded.display_name ELSE contacts.display_name END,
+              avatar_url = CASE
+                WHEN excluded.avatar_url != '' AND (contacts.avatar_url IS NULL OR contacts.avatar_url = '' OR contacts.avatar_url NOT LIKE 'media/%')
+                THEN excluded.avatar_url
+                ELSE contacts.avatar_url
+              END,
+              contact_type = excluded.contact_type,
+              last_message = CASE WHEN excluded.last_message_time > COALESCE(contacts.last_message_time, 0) THEN excluded.last_message ELSE contacts.last_message END,
+              last_message_time = MAX(COALESCE(contacts.last_message_time, 0), excluded.last_message_time),
+              unread_count = ${options?.preserveUnread ? 'contacts.unread_count' : 'excluded.unread_count'},
+              channel = 'facebook'
+        `, [ownerZaloId, t.id, t.name || '', avatarUrl, t.type === 'group' ? 'group' : 'user',
+            t.unread_count || 0, t.last_message_preview || '', t.last_message_at || 0]);
     }
 
     public getFBThreads(accountId: string): any[] {
-        return this.query<any>(
-            `SELECT * FROM fb_threads WHERE account_id = ? ORDER BY last_message_at DESC NULLS LAST`,
-            [accountId]
-        );
+        return this.runReadPlan(this.getFBThreadsPlan(accountId));
+    }
+
+    /** getFBThreads in the read worker. */
+    public getFBThreadsAsync(...args: Parameters<DatabaseService['getFBThreads']>): Promise<ReturnType<DatabaseService['getFBThreads']>> {
+        return this.runReadPlanAsync(this.getFBThreadsPlan(...args), 'heavy');
+    }
+
+    private *getFBThreadsPlan(accountId: string): ReadPlan<any[]> {
+        return yield readAll(`SELECT * FROM fb_threads WHERE account_id = ? ORDER BY last_message_at DESC NULLS LAST`, [accountId]);
     }
 
     public updateFBThreadUnread(accountId: string, threadId: string, count: number): void {
@@ -12532,10 +13716,11 @@ class DatabaseService {
             } else if (result === 'unsupported') {
                 Logger.warn('[DatabaseService] FTS5 not supported by this SQLite build - search will use LIKE');
             }
+            if (result !== 'unsupported') setOwnMerging(conn(), true);
         } catch (err: any) {
             Logger.warn(`[DatabaseService] Search index check skipped: ${err.message}. Search will use LIKE fallback.`);
         }
-        this.messagesFtsReady = false;
+        this.messagesFtsReady.delete(conn());
     }
 
     private searchIndexTimer: ReturnType<typeof setTimeout> | null = null;
@@ -12554,6 +13739,7 @@ class DatabaseService {
             onSystemPower((ev) => { this.systemAsleep = ev === 'suspend'; });
         }
         whenStartupSettled(() => {
+            this.startMessageSearchMerge();
             if (this.searchIndexTimer) clearTimeout(this.searchIndexTimer);
             const wait = Math.max(0, lastWakeOrStartAt() + MESSAGE_SEARCH_INDEX_QUIET_MS - Date.now());
             this.searchIndexTimer = setTimeout(() => {
@@ -12562,6 +13748,51 @@ class DatabaseService {
             }, wait);
             (this.searchIndexTimer as any).unref?.();
         });
+    }
+
+    private searchMergeTimer: ReturnType<typeof setInterval> | null = null;
+    private searchMergeRunning = false;
+    private searchMergeFailedAt = 0;
+
+    /** Merges the segments of the search index between other work instead of inside the INSERT of a message (search/messageSearchMerge.ts). */
+    private startMessageSearchMerge(): void {
+        if (this.searchMergeTimer) return;
+        this.searchMergeTimer = setInterval(() => { void this.runMessageSearchMerge(); }, MESSAGE_SEARCH_MERGE_EVERY_MS);
+        (this.searchMergeTimer as any).unref?.();
+    }
+
+    private async runMessageSearchMerge(): Promise<void> {
+        if (this.searchMergeRunning || !this.initialized || Date.now() - this.searchMergeFailedAt < DELETE_RETRY_MS) return;
+        this.searchMergeRunning = true;
+        try {
+            for (const target of [db, uiDb]) {
+                if (target) await this.mergeMessageSearch(target);
+            }
+        } catch (err: any) {
+            this.searchMergeFailedAt = Date.now();
+            Logger.warn(`[Tìm kiếm] Chưa gộp được chỉ mục tìm kiếm: ${err?.message || err}`);
+        } finally {
+            this.searchMergeRunning = false;
+        }
+    }
+
+    private mergeMessageSearch(target: BetterSqlite3.Database, large?: boolean): Promise<unknown> {
+        return runMessageSearchMerge({
+            conn: () => (this.isOpenDb(target) ? target : null),
+            sleep: (ms) => new Promise((resolve) => { const t = setTimeout(resolve, ms); (t as any).unref?.(); }),
+            now: () => Date.now(),
+            holdMs: () => (this.systemAsleep ? 30_000 : ioPressureRemainingMs()),
+            mayMergeLarge: () => large || (systemIdleInfo()?.idleMs ?? Infinity) >= MESSAGE_SEARCH_LARGE_MERGE_IDLE_MS,
+        });
+    }
+
+    /** `target` is still one of the DBs in use (not closed, no switch under way). */
+    private isOpenDb(target: BetterSqlite3.Database): boolean {
+        if (target.open === false) return false;
+        if (target === db || target === uiDb) return true;
+        if (target !== _cachedSecondaryDb) return false;
+        keepCachedSecondaryDb();
+        return true;
     }
 
     private async runMessageSearchIndex(): Promise<void> {
@@ -12581,6 +13812,7 @@ class DatabaseService {
                     if (sinceWake < MESSAGE_SEARCH_INDEX_QUIET_MS) return MESSAGE_SEARCH_INDEX_QUIET_MS - sinceWake;
                     return ioPressureRemainingMs();
                 },
+                merge: () => this.mergeMessageSearch(target, true),
                 log: (message) => Logger.log(message),
             });
             if (result !== 'stopped') this.scheduleRetiredIndexDrop(target, Date.now());
@@ -12592,8 +13824,8 @@ class DatabaseService {
     }
 
     /**
-     * Drops the old index (renamed by ensureMessageSearchIndex). DROP frees every page of it on the main thread (up to a few hundred
-     * MB on a large DB), so it waits for an idle machine like the other heavy work (systemIdle), at most RETIRED_INDEX_MAX_WAIT_MS.
+     * Drops the old index (renamed by ensureMessageSearchIndex): up to a few hundred MB on a large DB. Its pages go in small slices first, and it waits for
+     * an idle machine like the other heavy work (systemIdle), at most RETIRED_INDEX_MAX_WAIT_MS.
      */
     private scheduleRetiredIndexDrop(target: BetterSqlite3.Database, dueSince: number): void {
         if (this.retiredIndexTimer) clearTimeout(this.retiredIndexTimer);
@@ -12610,14 +13842,30 @@ class DatabaseService {
             (this.retiredIndexTimer as any).unref?.();
             return;
         }
-        for (const name of names) {
-            const started = Date.now();
-            try {
-                dropRetiredIndexTable(target, name);
-                Logger.log(`[Tìm kiếm] Đã xoá chỉ mục tìm kiếm cũ ${name} (${Date.now() - started} ms)`);
-            } catch (err: any) {
-                Logger.warn(`[Tìm kiếm] Không xoá được chỉ mục cũ ${name}: ${err?.message || err}`);
+        void this.dropRetiredIndexes(target, names);
+    }
+
+    private retiredIndexDropping = false;
+
+    private async dropRetiredIndexes(target: BetterSqlite3.Database, names: string[]): Promise<void> {
+        if (this.retiredIndexDropping) return;
+        this.retiredIndexDropping = true;
+        try {
+            for (const name of names) {
+                const started = Date.now();
+                try {
+                    for (const slice of retiredIndexSlices(target, name)) {
+                        const result = await runSlices(this.purgeDeps(target, false), (limit) => withoutProtection(target, () => slice(limit)), BACKGROUND_PACE);
+                        if (result === 'stopped') return;
+                    }
+                    dropRetiredIndexTable(target, name);
+                    Logger.log(`[Tìm kiếm] Đã xoá chỉ mục tìm kiếm cũ ${name} (${Math.round((Date.now() - started) / 1000)} s ở nền)`);
+                } catch (err: any) {
+                    Logger.warn(`[Tìm kiếm] Không xoá được chỉ mục cũ ${name}: ${err?.message || err}`);
+                }
             }
+        } finally {
+            this.retiredIndexDropping = false;
         }
     }
 
@@ -12652,16 +13900,17 @@ class DatabaseService {
 
     /** Get all messages of 1 conversation */
     public getAIConversationMessages(conversationId: string): any[] {
+        return this.runReadPlan(this.getAIConversationMessagesPlan(conversationId));
+    }
+
+    /** getAIConversationMessages in the read worker. */
+    public getAIConversationMessagesAsync(...args: Parameters<DatabaseService['getAIConversationMessages']>): Promise<ReturnType<DatabaseService['getAIConversationMessages']>> {
+        return this.runReadPlanAsync(this.getAIConversationMessagesPlan(...args), 'open');
+    }
+
+    private *getAIConversationMessagesPlan(conversationId: string): ReadPlan<any[]> {
         if (!this.initialized) return [];
-        try {
-            return this.query<any>(
-                `SELECT * FROM ai_conversation_messages WHERE conversation_id = ? ORDER BY created_at ASC`,
-                [conversationId]
-            );
-        } catch (err: any) {
-            Logger.error(`[DB] getAIConversationMessages: ${err.message}`);
-            return [];
-        }
+        return yield readAll(`SELECT * FROM ai_conversation_messages WHERE conversation_id = ? ORDER BY created_at ASC`, [conversationId]);
     }
 
     /** Add a message to the conversation */
@@ -12721,10 +13970,13 @@ class DatabaseService {
         if (!this.initialized) return;
         try {
             const convs = this.query<any>(`SELECT id FROM ai_conversations WHERE zalo_id = ? AND thread_id = ?`, [zaloId, threadId]);
-            for (const c of convs) {
-                this.run(`DELETE FROM ai_conversation_messages WHERE conversation_id = ?`, [c.id]);
-            }
-            this.run(`DELETE FROM ai_conversations WHERE zalo_id = ? AND thread_id = ?`, [zaloId, threadId]);
+            const commit = this.beginWriteBatch();
+            try {
+                for (const c of convs) {
+                    this.run(`DELETE FROM ai_conversation_messages WHERE conversation_id = ?`, [c.id]);
+                }
+                this.run(`DELETE FROM ai_conversations WHERE zalo_id = ? AND thread_id = ?`, [zaloId, threadId]);
+            } finally { commit(); }
         } catch (err: any) {
             Logger.error(`[DB] deleteAIConversationsForThread: ${err.message}`);
         }

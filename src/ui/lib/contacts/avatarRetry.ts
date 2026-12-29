@@ -1,5 +1,5 @@
 /**
- * Shared avatar retry logic for Zalo, Facebook, Telegram and Instagram contacts.
+ * Shared avatar retry logic for Zalo, Facebook, Facebook Page, Telegram and Instagram contacts.
  * Handles an avatar that fails to load (403, expired CDN, broken URL, file missing) by
  * calling the refresh API and updating the contact store again.
  *
@@ -7,8 +7,9 @@
  */
 
 import ipc from '../ipc';
-import { CHANNEL, isFacebook, isInstagram, isTelegram, isZalo } from '@/lib/channels/channelHelper';
+import { CHANNEL, isFacebook, isFacebookPage, isInstagram, isTelegram, isZalo } from '@/lib/channels/channelHelper';
 import { igIpc } from '@/lib/instagram/igIpc';
+import { fbpIpc } from '@/lib/facebookPage/fbpIpc';
 import { useAccountStore } from '@/store/accounts/accountStore';
 
 // ─── Module-level debounce: avoids duplicate refresh calls ─────────────────────
@@ -96,6 +97,12 @@ async function _doRefresh(ownerId: string, contactId: string, channel: string): 
     } else if (isInstagram(channel)) {
       // Instagram: picture links expire; the profile brings a fresh one (main saves it). The account itself: its own id.
       const res: any = await igIpc.getProfile({ accountId: ownerId, userId: contactId });
+      if (res?.success && res.person?.avatar) newUrl = String(res.person.avatar);
+      else if (res?.code === 'NOT_CONNECTED' || res?.code === 'NOT_LOGGED_IN') return { url: null, retryLater: true };
+    } else if (isFacebookPage(channel)) {
+      // A customer of the Page: their card on Facebook brings a fresh link (main saves it). The Page's own picture is renewed when it connects.
+      if (contactId === ownerId) return { url: null };
+      const res: any = await fbpIpc.getProfile({ accountId: ownerId, userId: contactId });
       if (res?.success && res.person?.avatar) newUrl = String(res.person.avatar);
       else if (res?.code === 'NOT_CONNECTED' || res?.code === 'NOT_LOGGED_IN') return { url: null, retryLater: true };
     } else if (!isZalo(channel)) {

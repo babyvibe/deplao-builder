@@ -12,9 +12,9 @@
  */
 import { REPLY_STATE_IGNORED_MSG_TYPES, personChatSql, settledRowSql } from '../../shared/chat/replyState';
 
-/** Read access to the DB. `query` must throw when the statement fails: a failed read must never look like "no data". */
+/** Read access to the DB. `query` must reject when the statement fails: a failed read must never look like "no data". */
 export interface ReportDb {
-    query<T = any>(sql: string, params?: any[]): T[];
+    query<T = any>(sql: string, params?: any[]): Promise<T[]>;
 }
 
 export interface ReplySpeed {
@@ -100,7 +100,7 @@ function speedOf(row: any): ReplySpeed {
 }
 
 /** Replies of the period grouped by who sent them ('' = not attributed). */
-function replyRows(db: ReportDb, accountIds: string[], opts: EmployeeReplyReportOptions): any[] {
+function replyRows(db: ReportDb, accountIds: string[], opts: EmployeeReplyReportOptions): Promise<any[]> {
     const multi = accountIds.length > 1;
     const owner = multi ? 'owner_zalo_id, ' : '';
     // Several accounts: the same customer chatting with two accounts stays two conversations.
@@ -144,15 +144,15 @@ function replyRows(db: ReportDb, accountIds: string[], opts: EmployeeReplyReport
 }
 
 /** Customers of these accounts who wrote last inside the period and are still waiting (rule of shared/chat/replyState). */
-function waitingCustomers(db: ReportDb, accountIds: string[], opts: EmployeeReplyReportOptions): WaitingCustomers {
-    const columns = new Set(db.query<{ name: string }>('PRAGMA table_info(contacts)').map(row => String(row.name)));
+async function waitingCustomers(db: ReportDb, accountIds: string[], opts: EmployeeReplyReportOptions): Promise<WaitingCustomers> {
+    const columns = new Set((await db.query<{ name: string }>('PRAGMA table_info(contacts)')).map(row => String(row.name)));
     // A manual "đã trả lời" (replied) mark covers the messages up to it, like the conversation list.
     const marked = columns.has('reply_marked_at') ? 'COALESCE(reply_marked_at, 0)' : '0';
     const ignored = REPLY_STATE_IGNORED_MSG_TYPES.map(type => `'${type}'`).join(', ');
     const newest = (field: string): string => `(SELECT ${field} FROM messages m
             WHERE m.owner_zalo_id = c.owner_zalo_id AND m.thread_id = c.contact_id AND COALESCE(m.msg_type, '') NOT IN (${ignored})
             ORDER BY m.timestamp DESC, m.id DESC LIMIT 1)`;
-    const row = db.query<any>(`
+    const [row] = await db.query<any>(`
         SELECT COUNT(*) AS waiting,
             COALESCE(SUM(CASE WHEN ? - last_ts >= ${HOUR_MS} THEN 1 ELSE 0 END), 0) AS over_1_hour,
             COALESCE(SUM(CASE WHEN ? - last_ts >= ${DAY_MS} THEN 1 ELSE 0 END), 0) AS over_24_hours,
@@ -168,7 +168,7 @@ function waitingCustomers(db: ReportDb, accountIds: string[], opts: EmployeeRepl
             ) c
         )
         WHERE last_sent = 0 AND last_ts > marked AND last_ts >= ? AND last_ts <= ?`,
-    [opts.now, opts.now, ...accountIds, opts.sinceTs, opts.sinceTs, opts.untilTs])[0];
+    [opts.now, opts.now, ...accountIds, opts.sinceTs, opts.sinceTs, opts.untilTs]);
     const oldest = num(row?.oldest_ts);
     return {
         conversations: num(row?.waiting),
@@ -185,23 +185,23 @@ function compareEmployees(a: EmployeeReplySpeed, b: EmployeeReplySpeed): number 
     return a.name.localeCompare(b.name) || a.employeeId.localeCompare(b.employeeId);
 }
 
-export function employeeReplyReport(db: ReportDb, opts: EmployeeReplyReportOptions): EmployeeReplyReport {
+export async function employeeReplyReport(db: ReportDb, opts: EmployeeReplyReportOptions): Promise<EmployeeReplyReport> {
     const accountIds = Array.from(new Set((opts.accountIds || []).map(id => String(id ?? '').trim()).filter(Boolean)));
     if (accountIds.length === 0) {
         return { totalReplies: 0, employees: [], notAttributed: emptySpeed(), waiting: { conversations: 0, over1Hour: 0, over24Hours: 0, longestWaitSeconds: 0 } };
     }
 
     const bySender = new Map<string, ReplySpeed>();
-    for (const row of replyRows(db, accountIds, opts)) bySender.set(String(row?.employee_id ?? ''), speedOf(row));
+    for (const row of await replyRows(db, accountIds, opts)) bySender.set(String(row?.employee_id ?? ''), speedOf(row));
 
     const people = new Map<string, { name: string; active: boolean }>();
-    for (const row of db.query<any>('SELECT employee_id, display_name, username, is_active FROM employees')) {
+    for (const row of await db.query<any>('SELECT employee_id, display_name, username, is_active FROM employees')) {
         people.set(String(row.employee_id), { name: String(row.display_name || row.username || ''), active: num(row.is_active) === 1 });
     }
-    const assigned = new Set(db.query<any>(
+    const assigned = new Set((await db.query<any>(
         `SELECT DISTINCT employee_id FROM employee_account_access WHERE ${accountFilter('zalo_id', accountIds)}`,
         accountIds,
-    ).map(row => String(row.employee_id)));
+    )).map(row => String(row.employee_id)));
 
     const employees: EmployeeReplySpeed[] = [];
     const listed = new Set<string>();
@@ -225,6 +225,6 @@ export function employeeReplyReport(db: ReportDb, opts: EmployeeReplyReportOptio
         totalReplies,
         employees,
         notAttributed: bySender.get('') ?? emptySpeed(),
-        waiting: waitingCustomers(db, accountIds, opts),
+        waiting: await waitingCustomers(db, accountIds, opts),
     };
 }

@@ -364,13 +364,13 @@ class MediaCacheService {
    * A copy with the exact name + extension in the media folder, made from the cache file. The cache is named by hash with no extension,
    * so the default app cannot open it. Used when the cache exists but the copy does not (downloaded before the copy existed, the media folder was cleared…).
    */
-  public ensureLocalCopy(bossUrl: string, sourcePath: string): string {
+  public async ensureLocalCopy(bossUrl: string, sourcePath: string): Promise<string> {
     try {
       const structuredPath = this.structuredPathFor(bossUrl);
       if (!structuredPath || !sourcePath || !fs.existsSync(sourcePath)) return '';
       if (!fs.existsSync(structuredPath)) {
-        fs.mkdirSync(path.dirname(structuredPath), { recursive: true });
-        fs.copyFileSync(sourcePath, structuredPath);
+        await fs.promises.mkdir(path.dirname(structuredPath), { recursive: true });
+        await fs.promises.copyFile(sourcePath, structuredPath);
       }
       return structuredPath;
     } catch {

@@ -62,7 +62,7 @@ export function registerCRMIpc(): void {
     ipcMain.handle('crm:getNotes', async (_e, { zaloId, contactId }: { zaloId: string; contactId: string }) => {
         try {
             if (isEmployeeMode()) return { success: true, notes: [] };
-            return { success: true, notes: DatabaseService.getInstance().getCRMNotes(zaloId, contactId) };
+            return { success: true, notes: await DatabaseService.getInstance().getCRMNotesAsync(zaloId, contactId) };
         }
         catch (e: any) { return { success: false, error: e.message }; }
     });
@@ -123,7 +123,7 @@ export function registerCRMIpc(): void {
     ipcMain.handle('crm:getContacts', async (_e, { zaloId, opts }: { zaloId: string; opts?: any }) => {
         try {
             if (isEmployeeMode()) return { success: true, contacts: [], total: 0 };
-            return { success: true, ...DatabaseService.getInstance().getCRMContacts(zaloId, opts || {}) };
+            return { success: true, ...(await DatabaseService.getInstance().getCRMContactsAsync(zaloId, opts || {})) };
         }
         catch (e: any) { return { success: false, error: e.message, contacts: [], total: 0 }; }
     });
@@ -131,7 +131,7 @@ export function registerCRMIpc(): void {
     ipcMain.handle('crm:getContactStats', async (_e, { zaloId }: { zaloId: string }) => {
         try {
             if (isEmployeeMode()) return { success: true, total: 0, friendCount: 0, noteCount: 0 };
-            return { success: true, ...DatabaseService.getInstance().getContactStats(zaloId) };
+            return { success: true, ...(await DatabaseService.getInstance().getContactStatsAsync(zaloId)) };
         }
         catch (e: any) { return { success: false, error: e.message, total: 0, friendCount: 0, noteCount: 0 }; }
     });
@@ -142,7 +142,7 @@ export function registerCRMIpc(): void {
             if (isEmployeeMode()) return { success: true, campaigns: [] };
             const capability = getCRMChannelDecision(zaloId, 'campaign');
             if (!capability.allowed) return { success: true, campaigns: [] };
-            return { success: true, campaigns: DatabaseService.getInstance().getCRMCampaigns(zaloId) };
+            return { success: true, campaigns: await DatabaseService.getInstance().getCRMCampaignsAsync(zaloId) };
         }
         catch (e: any) { return { success: false, error: e.message }; }
     });
@@ -172,7 +172,7 @@ export function registerCRMIpc(): void {
     ipcMain.handle('crm:deleteCampaign', async (_e, { zaloId, campaignId }: { zaloId: string; campaignId: number }) => {
         try {
             if (isEmployeeMode()) return await proxyToBossWithResult('crm:deleteCampaign', { zaloId, campaignId });
-            // deleteCRMCampaign deletes contacts by campaignId before deleting the campaign by owner → check the owner first
+            // Another account's campaign (or none) is an error, not a silent no-op
             const existing = DatabaseService.getInstance().getCRMCampaign(campaignId);
             if (!existing || existing.owner_zalo_id !== zaloId) return { success: false, error: tr('Không tìm thấy chiến dịch') };
             DatabaseService.getInstance().deleteCRMCampaign(campaignId, zaloId);
@@ -190,7 +190,7 @@ export function registerCRMIpc(): void {
                 const { zaloId, campaignId, includeContacts, newName, contactIds, targetZaloIds } = params || ({} as CampaignCloneParams);
                 return await proxyToBossWithResult('crm:cloneCampaign', { zaloId, campaignId, includeContacts, newName, contactIds, targetZaloIds });
             }
-            return cloneCampaignToAccounts(params);
+            return await cloneCampaignToAccounts(params);
         } catch (e: any) { return { success: false, error: e.message }; }
     });
 
@@ -227,22 +227,21 @@ export function registerCRMIpc(): void {
             const capability = validateCampaignForChannel(zaloId, campaign);
             if (!capability.allowed) return { success: false, error: capability.reason };
             // added / updated (a waiting recipient got a new own message) / matched (a phone number that is already a chat)
-            const result = DatabaseService.getInstance().addCampaignContacts(campaignId, zaloId, contacts);
-            DatabaseService.getInstance().save();
+            const result = await DatabaseService.getInstance().addCampaignContacts(campaignId, zaloId, contacts);
             EventBroadcaster.emit('crm:campaignChanged', { action: 'contactsAdded', ownerZaloId: zaloId, campaignId });
             return { success: true, ...result };
         } catch (e: any) { return { success: false, error: e.message }; }
     });
 
     ipcMain.handle('crm:getCampaignContacts', async (_e, { campaignId }: { campaignId: number }) => {
-        try { return { success: true, contacts: DatabaseService.getInstance().getCampaignContacts(campaignId) }; }
+        try { return { success: true, contacts: await DatabaseService.getInstance().getCampaignContactsAsync(campaignId) }; }
         catch (e: any) { return { success: false, error: e.message }; }
     });
 
     // Campaign results: contacts sent → received / viewed / replied (shared/analytics/messageEngagement)
     ipcMain.handle('crm:getCampaignEngagement', async (_e, { campaignId }: { campaignId: number }) => {
         try {
-            const report = DatabaseService.getInstance().getCampaignEngagement(Number(campaignId));
+            const report = await DatabaseService.getInstance().getCampaignEngagementAsync(Number(campaignId));
             if (!report) return { success: false, error: tr('Không tìm thấy chiến dịch') };
             return { success: true, ...report };
         }
@@ -256,7 +255,7 @@ export function registerCRMIpc(): void {
             if (isEmployeeMode()) return await proxyToBossWithResult('crm:deleteCampaignContacts', { campaignId, contactIds });
             const campaign = DatabaseService.getInstance().getCRMCampaign(campaignId);
             if (!campaign) return { success: false, error: tr('Không tìm thấy chiến dịch') };
-            DatabaseService.getInstance().deleteCampaignContacts(campaignId, contactIds || []);
+            await DatabaseService.getInstance().deleteCampaignContacts(campaignId, contactIds || []);
             EventBroadcaster.emit('crm:campaignChanged', { action: 'contactsRemoved', ownerZaloId: campaign.owner_zalo_id, campaignId });
             return { success: true };
         } catch (e: any) { return { success: false, error: e.message }; }
@@ -267,7 +266,7 @@ export function registerCRMIpc(): void {
             if (isEmployeeMode()) return await proxyToBossWithResult('crm:deleteAllCampaignContacts', { campaignId });
             const campaign = DatabaseService.getInstance().getCRMCampaign(campaignId);
             if (!campaign) return { success: false, error: tr('Không tìm thấy chiến dịch') };
-            DatabaseService.getInstance().deleteAllCampaignContacts(campaignId);
+            await DatabaseService.getInstance().deleteAllCampaignContacts(campaignId);
             EventBroadcaster.emit('crm:campaignChanged', { action: 'contactsRemoved', ownerZaloId: campaign.owner_zalo_id, campaignId });
             return { success: true };
         } catch (e: any) { return { success: false, error: e.message }; }
@@ -282,20 +281,20 @@ export function registerCRMIpc(): void {
             const db = DatabaseService.getInstance();
             return {
                 success: true,
-                logs: withCounts && opts?.countsOnly ? [] : db.getSendLog(zaloId, opts || {}),
-                ...(withCounts ? { counts: db.getSendLogCounts(zaloId, opts || {}) } : {}),
+                logs: withCounts && opts?.countsOnly ? [] : await db.getSendLogAsync(zaloId, opts || {}),
+                ...(withCounts ? { counts: await db.getSendLogCountsAsync(zaloId, opts || {}) } : {}),
             };
         }
         catch (e: any) { return { success: false, error: e.message }; }
     });
 
     ipcMain.handle('crm:getCampaignStats', async (_e, { zaloId, limit }: { zaloId: string; limit?: number }) => {
-        try { return { success: true, stats: DatabaseService.getInstance().getTopCampaignStats(zaloId, limit || 10) }; }
+        try { return { success: true, stats: await DatabaseService.getInstance().getTopCampaignStatsAsync(zaloId, limit || 10) }; }
         catch (e: any) { return { success: false, error: e.message }; }
     });
 
     ipcMain.handle('crm:getActivityStats', async (_e, { zaloId, sinceTs, untilTs }: { zaloId: string; sinceTs: number; untilTs?: number }) => {
-        try { return { success: true, ...DatabaseService.getInstance().getActivityStats(zaloId, sinceTs, untilTs) }; }
+        try { return { success: true, ...(await DatabaseService.getInstance().getActivityStatsAsync(zaloId, sinceTs, untilTs)) }; }
         catch (e: any) { return { success: false, error: e.message }; }
     });
 
@@ -307,80 +306,80 @@ export function registerCRMIpc(): void {
 
     // ─── Analytics / Reporting ─────────────────────────────────────────────────
     ipcMain.handle('analytics:dashboardOverview', async (_e, { zaloId, sinceTs, untilTs, threadType }: { zaloId: string; sinceTs?: number; untilTs?: number; threadType?: number }) => {
-        try { return { success: true, ...DatabaseService.getInstance().getDashboardOverview(zaloId, sinceTs, untilTs, threadType) }; }
+        try { return { success: true, ...(await DatabaseService.getInstance().getDashboardOverviewAsync(zaloId, sinceTs, untilTs, threadType)) }; }
         catch (e: any) { return { success: false, error: e.message }; }
     });
 
     ipcMain.handle('analytics:messageVolume', async (_e, { zaloId, sinceTs, untilTs, granularity, threadType }: { zaloId: string; sinceTs: number; untilTs: number; granularity: 'hour' | 'day'; threadType?: number }) => {
-        try { return { success: true, data: DatabaseService.getInstance().getMessageVolume(zaloId, sinceTs, untilTs, granularity, threadType) }; }
+        try { return { success: true, data: await DatabaseService.getInstance().getMessageVolumeAsync(zaloId, sinceTs, untilTs, granularity, threadType) }; }
         catch (e: any) { return { success: false, error: e.message }; }
     });
 
     ipcMain.handle('analytics:peakHours', async (_e, { zaloId, sinceTs, untilTs, threadType }: { zaloId: string; sinceTs: number; untilTs: number; threadType?: number }) => {
-        try { return { success: true, data: DatabaseService.getInstance().getPeakHoursHeatmap(zaloId, sinceTs, untilTs, threadType) }; }
+        try { return { success: true, data: await DatabaseService.getInstance().getPeakHoursHeatmapAsync(zaloId, sinceTs, untilTs, threadType) }; }
         catch (e: any) { return { success: false, error: e.message }; }
     });
 
     ipcMain.handle('analytics:contactGrowth', async (_e, { zaloId, sinceTs, untilTs }: { zaloId: string; sinceTs: number; untilTs: number }) => {
-        try { return { success: true, data: DatabaseService.getInstance().getContactGrowth(zaloId, sinceTs, untilTs) }; }
+        try { return { success: true, data: await DatabaseService.getInstance().getContactGrowthAsync(zaloId, sinceTs, untilTs) }; }
         catch (e: any) { return { success: false, error: e.message }; }
     });
 
     ipcMain.handle('analytics:contactSegmentation', async (_e, { zaloId }: { zaloId: string }) => {
-        try { return { success: true, ...DatabaseService.getInstance().getContactSegmentation(zaloId) }; }
+        try { return { success: true, ...(await DatabaseService.getInstance().getContactSegmentationAsync(zaloId)) }; }
         catch (e: any) { return { success: false, error: e.message }; }
     });
 
     ipcMain.handle('analytics:campaignComparison', async (_e, { zaloId }: { zaloId: string }) => {
-        try { return { success: true, data: DatabaseService.getInstance().getCampaignComparison(zaloId) }; }
+        try { return { success: true, data: await DatabaseService.getInstance().getCampaignComparisonAsync(zaloId) }; }
         catch (e: any) { return { success: false, error: e.message }; }
     });
 
     // Outgoing messages: 1:1 recipients in the range → received / viewed / replied
     ipcMain.handle('analytics:outreach', async (_e, { zaloId, sinceTs, untilTs, granularity }: { zaloId: string; sinceTs: number; untilTs: number; granularity?: 'hour' | 'day' }) => {
-        try { return { success: true, ...DatabaseService.getInstance().getOutreachStats(zaloId, sinceTs, untilTs, granularity === 'hour' ? 'hour' : 'day') }; }
+        try { return { success: true, ...(await DatabaseService.getInstance().getOutreachStatsAsync(zaloId, sinceTs, untilTs, granularity === 'hour' ? 'hour' : 'day')) }; }
         catch (e: any) { return { success: false, error: e.message }; }
     });
 
     ipcMain.handle('analytics:friendRequests', async (_e, { zaloId, sinceTs, untilTs }: { zaloId: string; sinceTs: number; untilTs: number }) => {
-        try { return { success: true, ...DatabaseService.getInstance().getFriendRequestAnalytics(zaloId, sinceTs, untilTs) }; }
+        try { return { success: true, ...(await DatabaseService.getInstance().getFriendRequestAnalyticsAsync(zaloId, sinceTs, untilTs)) }; }
         catch (e: any) { return { success: false, error: e.message }; }
     });
 
     // zaloIds (Reports, several accounts): one query — a workflow attached to several of them counts once.
     ipcMain.handle('analytics:workflowAnalytics', async (_e, { zaloId, zaloIds, sinceTs, untilTs }: { zaloId?: string; zaloIds?: string[]; sinceTs: number; untilTs: number }) => {
-        try { return { success: true, ...DatabaseService.getInstance().getWorkflowAnalytics(Array.isArray(zaloIds) && zaloIds.length > 0 ? zaloIds.map(String) : zaloId, sinceTs, untilTs) }; }
+        try { return { success: true, ...(await DatabaseService.getInstance().getWorkflowAnalyticsAsync(Array.isArray(zaloIds) && zaloIds.length > 0 ? zaloIds.map(String) : zaloId, sinceTs, untilTs)) }; }
         catch (e: any) { return { success: false, error: e.message }; }
     });
 
     ipcMain.handle('analytics:aiAnalytics', async (_e, { sinceTs, untilTs }: { sinceTs: number; untilTs: number }) => {
-        try { return { success: true, ...DatabaseService.getInstance().getAIAnalytics(sinceTs, untilTs) }; }
+        try { return { success: true, ...(await DatabaseService.getInstance().getAIAnalyticsAsync(sinceTs, untilTs)) }; }
         catch (e: any) { return { success: false, error: e.message }; }
     });
 
     // zaloIds (Reports, several accounts): one query — median / min / max over all their replies.
     ipcMain.handle('analytics:responseTime', async (_e, { zaloId, zaloIds, sinceTs, untilTs, threadType }: { zaloId?: string; zaloIds?: string[]; sinceTs: number; untilTs: number; threadType?: number }) => {
-        try { return { success: true, ...DatabaseService.getInstance().getResponseTimeStats(Array.isArray(zaloIds) && zaloIds.length > 0 ? zaloIds.map(String) : zaloId, sinceTs, untilTs, threadType) }; }
+        try { return { success: true, ...(await DatabaseService.getInstance().getResponseTimeStatsAsync(Array.isArray(zaloIds) && zaloIds.length > 0 ? zaloIds.map(String) : zaloId, sinceTs, untilTs, threadType)) }; }
         catch (e: any) { return { success: false, error: e.message }; }
     });
 
     ipcMain.handle('analytics:labelUsage', async (_e, { zaloId, sinceTs, untilTs }: { zaloId: string; sinceTs: number; untilTs: number }) => {
-        try { return { success: true, ...DatabaseService.getInstance().getLabelUsageAnalytics(zaloId, sinceTs, untilTs) }; }
+        try { return { success: true, ...(await DatabaseService.getInstance().getLabelUsageAnalyticsAsync(zaloId, sinceTs, untilTs)) }; }
         catch (e: any) { return { success: false, error: e.message }; }
     });
 
-    // Reports of the API and MCP (no screen yet). Reads go through queryStrict: a failed read answers an error, never zeros.
-    const reportDb: ReportDb = { query: (sql, params) => DatabaseService.getInstance().queryStrict(sql, params) };
+    // Reports of the API and MCP (no screen yet). Reads go through queryStrictAsync: a failed read answers an error, never zeros.
+    const reportDb: ReportDb = { query: (sql, params) => DatabaseService.getInstance().queryStrictAsync(sql, params) };
     const reportAccounts = (zaloId?: string, zaloIds?: string[]): string[] =>
         (Array.isArray(zaloIds) && zaloIds.length > 0 ? zaloIds : [zaloId]).map(id => String(id ?? '')).filter(Boolean);
 
     ipcMain.handle('analytics:employeeResponseTime', async (_e, { zaloId, zaloIds, sinceTs, untilTs, threadType }: { zaloId?: string; zaloIds?: string[]; sinceTs: number; untilTs: number; threadType?: number }) => {
-        try { return { success: true, ...employeeReplyReport(reportDb, { accountIds: reportAccounts(zaloId, zaloIds), sinceTs, untilTs, threadType, now: Date.now() }) }; }
+        try { return { success: true, ...await employeeReplyReport(reportDb, { accountIds: reportAccounts(zaloId, zaloIds), sinceTs, untilTs, threadType, now: Date.now() }) }; }
         catch (e: any) { return { success: false, error: e.message }; }
     });
 
     ipcMain.handle('analytics:shipOrders', async (_e, { zaloId, zaloIds, sinceTs, untilTs }: { zaloId?: string; zaloIds?: string[]; sinceTs: number; untilTs: number }) => {
-        try { return { success: true, ...shipOrdersReport(reportDb, { accountIds: reportAccounts(zaloId, zaloIds), sinceTs, untilTs }) }; }
+        try { return { success: true, ...await shipOrdersReport(reportDb, { accountIds: reportAccounts(zaloId, zaloIds), sinceTs, untilTs }) }; }
         catch (e: any) { return { success: false, error: e.message }; }
     });
 }

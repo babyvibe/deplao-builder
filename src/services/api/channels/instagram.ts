@@ -4,8 +4,10 @@
  * the API answers them with 422 CHANNEL_UNSUPPORTED (sticker by id, link cards: a link goes out as plain text, forward).
  * A media caption goes out as a separate text message after the media (Instagram has no caption).
  */
+import { forwardFileIndexes } from '../../workflow/forwardSource';
 import type { ChannelActionModule } from './registry';
 import type { Mention } from './ChannelActions';
+import { fetchOnDemand } from './mediaOnDemand';
 
 const richMentions = (mentions?: Mention[]) =>
   mentions?.length ? mentions.map((m) => ({ uid: String(m.user_id), pos: Number(m.offset) || 0, len: Number(m.length) || 0 })) : undefined;
@@ -18,6 +20,14 @@ const rowRef = (acc: { id: string }, row: any) => ({ accountId: acc.id, threadId
 
 export const instagramActions: ChannelActionModule = {
   channel: 'instagram',
+
+  // Asked without a number = the first file, also when a shared post comes before it
+  fetchMedia: async (ctx, acc, row, index) => {
+    const files = row.is_recalled === 1 ? [] : forwardFileIndexes(row);
+    const at = files.includes(index) ? index : index === 0 ? files[0] : undefined;
+    return at === undefined ? '' : fetchOnDemand(ctx, acc, 'ig:downloadMedia', row, at);
+  },
+
   actions: {
     sendText: (ctx, acc, input) => ctx.call('ig:sendText', {
       accountId: acc.id, threadId: input.threadId, text: input.text,

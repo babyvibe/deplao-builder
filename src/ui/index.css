@@ -31,21 +31,21 @@
 html[data-theme="dark"] {
   color-scheme: dark;
 
-  /* surfaces */
-  --background: 19 21 24;          /* #131518 app shell / chat area */
-  --card: 28 31 37;                /* #1c1f25 panels, list rows */
+  /* surfaces (Telegram-inspired dark slate palette) */
+  --background: 24 25 29;          /* #18191d app shell / chat area */
+  --card: 40 46 51;                /* #282e33 panels, headers, list rows */
   --card-shadow: none;             /* raised cards on the grey page in light; dark separates cards by fill */
-  --popover: 35 39 45;             /* #23272d menus, dialogs */
-  --muted: 41 46 53;               /* #292e35 inputs, subtle fills, row hover */
-  --accent: 55 63 73;              /* #373f49 stronger fill, active row */
+  --popover: 48 55 61;             /* #30373d menus, dialogs */
+  --muted: 51 57 63;               /* #33393f inputs, subtle fills, row hover */
+  --accent: 61 68 75;              /* #3d444b stronger fill, active controls */
   --field: 255 255 255;            /* control background: translucent white over the surface (demo --fi) */
-  --field-alpha: 0.04;
-  --secondary-hover: 66 75 87;     /* #424b57 hover of secondary / cancel buttons */
+  --field-alpha: 0.06;
+  --secondary-hover: 72 80 88;     /* #485058 hover of secondary / cancel buttons */
 
   /* lines */
-  --border: 43 49 57;              /* #2b3139 */
-  --input: 55 63 73;               /* #373f49 input border */
-  --border-strong: 70 80 92;       /* #46505c */
+  --border: 52 59 66;              /* #343b42 */
+  --input: 64 72 81;               /* #404851 input border */
+  --border-strong: 80 90 100;      /* #505a64 */
 
   /* text */
   --foreground: 221 226 233;       /* #dde2e9 */
@@ -64,10 +64,16 @@ html[data-theme="dark"] {
   --ring: 47 123 255;
 
   /* chat */
-  --bubble-in: 43 49 57;           /* #2b3139 incoming message */
-  --bubble-in-border: 55 63 73;    /* #373f49 */
+  --bubble-in: 51 57 63;           /* #33393f incoming message */
+  --bubble-in-border: 63 70 78;    /* #3f464e */
   --bubble-out: 27 62 112;         /* #1b3e70 outgoing message (navy) */
   --bubble-out-border: 42 79 138;  /* #2a4f8a */
+
+  /* buttons a message brings along (messages/MessageButtons): one set per thing they lie on */
+  --msg-button-in: 62 70 81; --msg-button-in-hover: 70 79 91; --msg-button-in-border: 84 94 108;
+  --msg-button-out: 38 76 133; --msg-button-out-hover: 42 82 142; --msg-button-out-border: 68 110 176;
+  --msg-button-page: 35 41 49; --msg-button-page-hover: 44 51 60; --msg-button-page-border: 66 76 90;
+  --msg-button-link: 158 203 255; --msg-button-shadow: inset 0 1px 0 rgb(255 255 255 / 0.07), 0 1px 2px rgb(0 0 0 / 0.25);
   --selected: 29 44 71;            /* #1d2c47 active conversation row */
 
   /* Peer colours, mọi kênh (tên / trích dẫn / ảnh đại diện chữ theo người, như Telegram Desktop tối): đỏ, cam,
@@ -82,8 +88,9 @@ html[data-theme="dark"] {
   --chat-rank: 72 160 84;          /* #48a054 chức vụ (quản trị viên) */
 
   /* app frame (rail) */
-  --sidebar: 22 24 27;             /* #16181b */
-  --sidebar-hover: 35 39 45;       /* #23272d */
+  --sidebar: 24 25 29;             /* #18191d matching Telegram dark rail */
+  --sidebar-hover: 40 46 51;       /* #282e33 */
+  --sidebar-selected: 33 65 112;   /* #214170 deeper blue for active account tile */
   --sidebar-active: 47 123 255;    /* selected tile = primary */
   --sidebar-foreground: 221 226 233;
   --sidebar-active-foreground: 255 255 255;
@@ -94,21 +101,20 @@ html[data-theme="dark"] {
 html[data-theme="light"] {
   color-scheme: light;
 
-  /* surfaces: no pure white on large areas (glare on big bright screens). Tone steps like Material 3 and
-     Windows 11 Fluent, with a cool tint for the blue brand: page L*92, panels L*95, floating surfaces L*97. */
-  --background: 230 233 238;       /* #e6e9ee page / chat area */
-  --card: 240 242 245;             /* #f0f2f5 panels, list rows */
-  --card-shadow: 0 1px 2px rgb(15 31 61 / 0.06), 0 4px 12px -2px rgb(15 31 61 / 0.1); /* raised cards on the grey page in light */
-  --popover: 246 247 249;          /* #f6f7f9 menus, dialogs float a step above cards */
-  --muted: 234 237 241;            /* #eaedf1 subtle fills, row hover (between page and card) */
-  --accent: 220 224 231;           /* #dce0e7 stronger fill */
-  --field: 246 247 249;            /* #f6f7f9 control background, a step above the card */
+  /* surfaces: Telegram-like crisp white panels/frames, keeping neutral light grey chat background (not Telegram's green). */
+  --background: 235 238 242;       /* #ebeef2 page / chat area */
+  --card: 255 255 255;             /* #ffffff panels, headers, list rows */
+  --card-shadow: 0 1px 2px rgb(15 31 61 / 0.06), 0 4px 12px -2px rgb(15 31 61 / 0.08); /* raised cards on the grey page in light */
+  --popover: 255 255 255;          /* #ffffff menus, dialogs */
+  --muted: 241 241 241;            /* #f1f1f1 subtle fills, search bar, row hover */
+  --accent: 229 233 239;           /* #e5e9ef stronger fill */
+  --field: 245 247 250;            /* #f5f7fa control background */
   --field-alpha: 1;
-  --secondary-hover: 207 212 221;  /* #cfd4dd hover of secondary / cancel buttons */
+  --secondary-hover: 215 220 228;  /* #d7dce4 hover of secondary / cancel buttons */
 
-  --border: 214 219 226;           /* #d6dbe2 */
-  --input: 193 199 209;            /* #c1c7d1 */
-  --border-strong: 170 177 190;    /* #aab1be */
+  --border: 226 230 235;           /* #e2e6eb */
+  --input: 206 212 220;            /* #ced4dc */
+  --border-strong: 180 188 200;    /* #b4bcc8 */
 
   --foreground: 15 31 61;          /* #0f1f3d */
   --muted-foreground: 83 97 122;   /* #53617a, 4.5:1 or more on every light surface (WCAG AA) */
@@ -125,10 +131,16 @@ html[data-theme="light"] {
   --ring: 31 107 242;
 
   /* chat */
-  --bubble-in: 246 247 249;        /* #f6f7f9 incoming message */
-  --bubble-in-border: 219 223 229; /* #dbdfe5 */
+  --bubble-in: 255 255 255;        /* #ffffff incoming message */
+  --bubble-in-border: 226 230 235; /* #e2e6eb */
   --bubble-out: 219 231 250;       /* #dbe7fa outgoing message */
   --bubble-out-border: 189 212 246;/* #bdd4f6 */
+
+  /* buttons a message brings along (messages/MessageButtons) */
+  --msg-button-in: 226 236 253; --msg-button-in-hover: 214 228 252; --msg-button-in-border: 184 208 245;
+  --msg-button-out: 246 247 249; --msg-button-out-hover: 234 241 252; --msg-button-out-border: 170 198 241;
+  --msg-button-page: 246 247 249; --msg-button-page-hover: 234 241 252; --msg-button-page-border: 184 208 245;
+  --msg-button-link: 21 87 214; --msg-button-shadow: 0 1px 2px rgb(15 31 61 / 0.1);
   --selected: 219 231 250;         /* #dbe7fa active conversation row */
 
   /* Peer colours — giao diện sáng (đậm hơn để đọc được trên nền trắng) */
@@ -141,9 +153,10 @@ html[data-theme="light"] {
   --chat-peer-6: 199 80 139;       /* #c7508b */
   --chat-rank: 46 140 64;          /* #2e8c40 */
 
-  /* app frame (rail): pale blue-grey, solid blue selected tile */
-  --sidebar: 231 235 242;          /* #e7ebf2 */
-  --sidebar-hover: 219 225 236;    /* #dbe1ec */
+  /* app frame (rail): crisp white like Telegram light, solid blue selected tile */
+  --sidebar: 255 255 255;          /* #ffffff */
+  --sidebar-hover: 241 241 241;    /* #f1f1f1 */
+  --sidebar-selected: 190 214 252; /* #bed6fc deeper blue for active account tile */
   --sidebar-active: 31 107 242;    /* = primary */
   --sidebar-foreground: 15 31 61;  /* dark icons at rest (use /70) */
   --sidebar-active-foreground: 255 255 255;
@@ -188,6 +201,18 @@ html[data-theme="light"] {
   .btn-secondary {
     @apply bg-muted hover:bg-accent text-foreground px-4 py-2 rounded-lg font-medium transition-colors duration-150;
   }
+
+  /* Buttons of a message (messages/MessageButtons): each one a block that stands out from what it lies on */
+  .msg-bubble:has(.msg-button) > .cursor-default.select-none { justify-content: flex-end; } /* send time of the row: bottom right, under the buttons */
+  .msg-button {
+    --fill: var(--msg-button-in); --fill-hover: var(--msg-button-in-hover); --line: var(--msg-button-in-border);
+    background-color: rgb(var(--fill)); border: 1px solid rgb(var(--line)); color: rgb(var(--foreground)); box-shadow: var(--msg-button-shadow); cursor: default;
+  }
+  .msg-button[data-tone="out"] { --fill: var(--msg-button-out); --fill-hover: var(--msg-button-out-hover); --line: var(--msg-button-out-border); }
+  .msg-button[data-tone="page"] { --fill: var(--msg-button-page); --fill-hover: var(--msg-button-page-hover); --line: var(--msg-button-page-border); }
+  .msg-button-on { color: rgb(var(--msg-button-link)); cursor: pointer; }
+  .msg-button-on:hover:not([aria-busy='true']) { background-color: rgb(var(--fill-hover)); }
+  .msg-button-on[aria-busy='true'] { cursor: progress; }
 
   /* Press feedback (ui-motion section 4). The doubled class beats the transition-* utilities on the same button. */
   .press.press,
@@ -444,6 +469,43 @@ html[data-theme="light"] {
   .scroll-x-hidden[data-fade='both'] {
     -webkit-mask-image: linear-gradient(to right, transparent, #000 2rem, #000 calc(100% - 2rem), transparent);
     mask-image: linear-gradient(to right, transparent, #000 2rem, #000 calc(100% - 2rem), transparent);
+  }
+
+  /* Hide native scrollbar completely (no reserved layout gutter); pair with an overlay thumb when needed. */
+  .scrollbar-none {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+
+  /* Vertical scroller whose scrollbar stays hidden until hovered (e.g. account rail). */
+  .scrollbar-hover {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+  .scrollbar-hover:hover {
+    scrollbar-color: rgb(var(--border-strong)) transparent;
+  }
+  .scrollbar-hover::-webkit-scrollbar {
+    width: 0.25rem;
+    height: 0.25rem;
+  }
+  .scrollbar-hover::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .scrollbar-hover::-webkit-scrollbar-thumb {
+    background: transparent;
+    border-radius: 9999px;
+  }
+  .scrollbar-hover:hover::-webkit-scrollbar-thumb {
+    background: rgb(var(--border-strong));
+  }
+  .scrollbar-hover:hover::-webkit-scrollbar-thumb:hover {
+    background: rgb(var(--subtle-foreground));
   }
 
   /* Inline sticker suggestion bar - ultra-thin scrollbar */

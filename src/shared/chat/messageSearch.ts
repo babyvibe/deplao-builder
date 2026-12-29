@@ -5,8 +5,9 @@
  * Measured on a real DB (1.6 million messages, the largest account 1.36 million, 10/2026):
  *  - Old way: FTS5 exact-word match + ORDER BY timestamp over EVERY matching row ("anh" ≈ 0.6-0.8 s). When FTS returns 0 results (partial typing, typos, rare words),
  *    LIKE '%…%' scans the whole table ≈ 16-30 s. It runs on Electron's main process, so the whole app freezes.
- *  - New way: FTS5 by prefix, takes ≤ MESSAGE_SEARCH_FTS_CANDIDATES of the newest matching rows by rowid (≈ storage order),
- *    and only then sorts them by time → ≤ 20 ms. With no match, LIKE only runs on the MESSAGE_SEARCH_RECENT_SCAN newest messages.
+ *  - Now: FTS5 by prefix, then the newest matches: a common word is looked for from the newest message back, on the time indexes of
+ *    messages; the matches of a rare word are all read and sorted (services/database/search/messageSearchPlan.ts). With no match,
+ *    LIKE only runs on the newest messages.
  *  - Index v2 (11/2026): the v1 triggers were lost when a migration rebuilt the messages table, so ~91 % of the messages were
  *    never indexed, and the v1 tokenizer did not fold Vietnamese letters with two marks. See MESSAGE_FTS_CREATE_SQL below and
  *    services/database/search/messageSearchIndex.ts (repair at open, background fill).
@@ -16,12 +17,14 @@
 export const MESSAGE_SEARCH_LIMIT = 100;
 /** Largest page a caller may ask for. */
 export const MESSAGE_SEARCH_MAX_PAGE = 200;
+/** Up to this many matching messages (all accounts) are simply all read and sorted by time. */
+export const MESSAGE_SEARCH_READ_EVERY = 300;
 /**
- * Up to this many matching messages (all accounts) are sorted exactly by time (≈ 60 ms for 16k matches measured on the real
- * DB). A word that matches more (a very common word) only looks at the MESSAGE_SEARCH_FTS_CANDIDATES newest rows by rowid.
+ * More matches than this are never all read (one page read each: 23,000 reads for 20,000 of them on a real DB), even when the newest
+ * messages hold too few of them.
  */
 export const MESSAGE_SEARCH_FULL_SORT_MAX = 20_000;
-/** Number of the newest FTS matching rows (by rowid) examined before sorting by time, for a very common word. */
+/** What is looked at then: this many of the matches stored last. Also how far the pages of a search go. */
 export const MESSAGE_SEARCH_FTS_CANDIDATES = 2_000;
 /** No FTS / FTS has no match: LIKE only runs on this many of the account's newest messages (not a scan of the whole table). */
 export const MESSAGE_SEARCH_RECENT_SCAN = 10_000;

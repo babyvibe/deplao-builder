@@ -7,6 +7,7 @@
 import React, { useEffect, useRef } from 'react';
 import { useAppStore } from '@/store/app/appStore';
 import { useChatStore } from '@/store/chat/chatStore';
+import { useEmployeeStore } from '@/store/employee/employeeStore';
 import GroupAvatar from '../../common/avatars/GroupAvatar';
 import { groupAvatarSatisfied } from '@/lib/chat/conversations/groupAvatarLoader';
 import { isFacebook } from '@/lib/channels/channelHelper';
@@ -21,6 +22,8 @@ function ConversationGroupAvatar({ accountId, groupId, avatarUrl, name, observer
   channel?: string;
 }) {
   const groupInfo = useAppStore(s => s.groupInfoCache[accountId]?.[groupId]);
+  // An employee's machine gets the pictures from the owner's machine: draw them again when its address changes (toLocalMediaUrl)
+  useEmployeeStore(s => (s.mode === 'employee' ? s.bossUrl : ''));
   const ref = useRef<HTMLDivElement>(null);
   const needsData = !groupAvatarSatisfied(avatarUrl, groupInfo);
 

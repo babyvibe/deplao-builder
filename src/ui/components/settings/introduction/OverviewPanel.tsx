@@ -17,9 +17,9 @@ type InfoItem = { icon: React.ReactNode; title: string; desc: string };
 
 // From the README "🎯 Phù hợp với ai?" (Who is it for?)
 const TARGET_USERS: InfoItem[] = [
-  { icon: <HomeIcon className="w-5 h-5" />, title: tr('Doanh nghiệp vừa và nhỏ (SME)'), desc: tr('Nhiều nhân viên cùng xử lý inbox của nhiều tài khoản Zalo, Messenger, WhatsApp, Instagram, Telegram; giao tài khoản cho từng người và theo dõi hiệu suất qua báo cáo.') },
+  { icon: <HomeIcon className="w-5 h-5" />, title: tr('Doanh nghiệp vừa và nhỏ (SME)'), desc: tr('Nhiều nhân viên cùng xử lý inbox của nhiều tài khoản Zalo, Messenger, Facebook Page, WhatsApp, Instagram, Telegram; giao tài khoản cho từng người và theo dõi hiệu suất qua báo cáo.') },
   { icon: <MegaphoneIcon className="w-5 h-5" />, title: tr('Marketing Agency / Freelancer Marketing'), desc: tr('Quản lý tài khoản của nhiều khách hàng (tách riêng bằng workspace), chạy chiến dịch gửi tin, quét thành viên nhóm để tìm khách mới, tự động chăm sóc khách tiềm năng.') },
-  { icon: <ShoppingCartIcon className="w-5 h-5" />, title: tr('Shop online / Thương mại điện tử'), desc: tr('Chốt đơn, chăm sóc khách qua Zalo, Messenger, WhatsApp, Instagram, Telegram; tra cứu và tạo đơn POS ngay khi đang chat, tạo vận đơn Ship Nhanh và nhận thanh toán SePay, Casso.') },
+  { icon: <ShoppingCartIcon className="w-5 h-5" />, title: tr('Shop online / Thương mại điện tử'), desc: tr('Chốt đơn, chăm sóc khách qua Zalo, Messenger, Facebook Page, WhatsApp, Instagram, Telegram; tra cứu và tạo đơn POS ngay khi đang chat, tạo vận đơn Ship Nhanh và nhận thanh toán SePay, Casso.') },
   { icon: <PhoneIcon className="w-5 h-5" />, title: tr('Sales & Telesales'), desc: tr('Theo dõi khách bằng nhãn, ghi chú nội bộ, lịch hẹn; lọc và sắp xếp theo tin nhắn gần nhất; dùng workflow để tự gửi tin nhắc lại (follow-up).') },
   { icon: <AwardIcon className="w-5 h-5" />, title: tr('Trung tâm đào tạo / Giáo dục'), desc: tr('Gửi thông báo lịch học, nhắc học viên, chăm sóc phụ huynh hàng loạt; phân nhóm theo lớp / khoá học bằng nhãn.') },
   { icon: <HeartIcon className="w-5 h-5" />, title: tr('Phòng khám / Spa / Làm đẹp'), desc: tr('Nhắc lịch hẹn và chăm sóc sau dịch vụ bằng workflow; lọc khách có sinh nhật hôm nay / tuần này trong CRM để gửi lời chúc, kéo khách quay lại.') },
@@ -27,14 +27,14 @@ const TARGET_USERS: InfoItem[] = [
   { icon: <UsersIcon className="w-5 h-5" />, title: tr('Đội nhóm bán hàng nhiều người'), desc: tr('Boss cấp tài khoản nhân viên, giao từng tài khoản chat và phân quyền từng module; nhân viên kết nối qua mạng LAN hoặc Internet, Boss theo dõi hiệu suất từng người.') },
   { icon: <BriefcaseIcon className="w-5 h-5" />, title: tr('Đại lý / Nhà phân phối'), desc: tr('Gửi bảng giá, sản phẩm mới cho mạng lưới đại lý bằng chiến dịch hoặc workflow; phân nhóm đại lý theo khu vực bằng nhãn.') },
   { icon: <SmartphoneIcon className="w-5 h-5" />, title: tr('Content Creator / KOC / KOL'), desc: tr('Gom tin nhắn từ người theo dõi về một chỗ, dùng AI trả lời câu hỏi thường gặp 24/7, chăm sóc người theo dõi thành khách mua hàng.') },
-  { icon: <TerminalIcon className="w-5 h-5" />, title: tr('Đội kỹ thuật / Tích hợp hệ thống'), desc: tr('Nối Zalo, Messenger, WhatsApp, Instagram, Telegram vào website, n8n hay phần mềm riêng qua Public API, webhook hoặc ứng dụng tự viết chạy ngay trong Deplao.') },
+  { icon: <TerminalIcon className="w-5 h-5" />, title: tr('Đội kỹ thuật / Tích hợp hệ thống'), desc: tr('Nối Zalo, Messenger, Facebook Page, WhatsApp, Instagram, Telegram vào website, n8n hay phần mềm riêng qua Public API, webhook hoặc ứng dụng tự viết chạy ngay trong Deplao.') },
 ];
 
 // From the README "✨ Điểm nổi bật" (Highlights)
 const HIGHLIGHTS: InfoItem[] = [
-  { icon: <UsersIcon className="w-4 h-4" />, title: tr('Đa tài khoản, đa kênh'), desc: tr('Zalo, Messenger, WhatsApp, Instagram, Telegram, Telegram Bot - không giới hạn tài khoản') },
+  { icon: <UsersIcon className="w-4 h-4" />, title: tr('Đa tài khoản, đa kênh'), desc: tr('Zalo, Messenger, Facebook Page (cả bình luận), WhatsApp, Instagram, Telegram, Telegram Bot - không giới hạn tài khoản') },
   { icon: <InboxIcon className="w-4 h-4" />, title: tr('Hộp thư tập trung'), desc: tr('Gộp hội thoại của nhiều tài khoản vào một danh sách') },
-  { icon: <RefreshIcon className="w-4 h-4" />, title: tr('Đồng bộ tin nhắn cũ'), desc: tr('Theo khoảng thời gian: Zalo, WhatsApp từ điện thoại; Messenger, Instagram, Telegram cá nhân từ máy chủ') },
+  { icon: <RefreshIcon className="w-4 h-4" />, title: tr('Đồng bộ tin nhắn cũ'), desc: tr('Theo khoảng thời gian: Zalo, WhatsApp từ điện thoại; Messenger, Facebook Page, Instagram, Telegram cá nhân từ máy chủ') },
   { icon: <CampaignIcon className="w-4 h-4" />, title: tr('CRM & Chiến dịch'), desc: tr('Liên hệ, nhãn, ghi chú, quét thành viên nhóm, gửi tin hàng loạt') },
   { icon: <LightningIcon className="w-4 h-4" />, title: tr('Workflow tự động hoá'), desc: tr('Kéo-thả hoặc nhờ AI copilot, chạy thử ở chế độ Mô phỏng') },
   { icon: <BotIcon className="w-4 h-4" />, title: tr('Trợ lý AI'), desc: tr('Gợi ý trả lời, hỏi đáp trong khung chat, trả lời khách 24/7') },
@@ -60,7 +60,7 @@ export function OverviewPanel() {
         <div>
           <h3 className="text-foreground font-bold text-base">Deplao</h3>
           <p className="text-muted-foreground text-xs mt-0.5 leading-relaxed">
-            {trx('Phần mềm desktop quản lý nhiều tài khoản <0>Zalo</0> (cá nhân / Business), <1>Facebook Messenger</1>, <2>WhatsApp</2>, <3>Instagram</3>, <4>Telegram</4> (tài khoản cá nhân) và <5>Telegram Bot</5> trong một ứng dụng. Tích hợp CRM, chiến dịch gửi tin, Workflow tự động, Trợ lý AI, POS - vận chuyển - thanh toán và quản lý công việc nội bộ, giúp đội bán hàng, chăm sóc khách hàng và marketing làm việc tập trung.', { 0: <strong className="text-foreground" />, 1: <strong className="text-foreground" />, 2: <strong className="text-foreground" />, 3: <strong className="text-foreground" />, 4: <strong className="text-foreground" />, 5: <strong className="text-foreground" /> })}
+            {trx('Phần mềm desktop quản lý nhiều tài khoản <0>Zalo</0> (cá nhân / Business), <1>Facebook Messenger</1>, <6>Facebook Page</6>, <2>WhatsApp</2>, <3>Instagram</3>, <4>Telegram</4> (tài khoản cá nhân) và <5>Telegram Bot</5> trong một ứng dụng. Tích hợp CRM, chiến dịch gửi tin, Workflow tự động, Trợ lý AI, POS - vận chuyển - thanh toán và quản lý công việc nội bộ, giúp đội bán hàng, chăm sóc khách hàng và marketing làm việc tập trung.', { 0: <strong className="text-foreground" />, 1: <strong className="text-foreground" />, 2: <strong className="text-foreground" />, 3: <strong className="text-foreground" />, 4: <strong className="text-foreground" />, 5: <strong className="text-foreground" />, 6: <strong className="text-foreground" /> })}
           </p>
           <div className="flex gap-1.5 mt-2 flex-wrap">
             <Badge text={tr('Desktop App')} color="bg-primary/15 text-primary" />

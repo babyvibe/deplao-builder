@@ -4,14 +4,18 @@
  * Supports:
  *   - Local file (local-media:// protocol)
  *   - Remote CDN URL (http/https)
- *   - Keyboard shortcuts: Space (play/pause), Esc (close), F (fullscreen), arrow keys (seek/volume)
+ *   - Keyboard shortcuts: Space (play/pause), Esc (close), F (fullscreen), M (mute), arrow keys (seek/volume)
  *   - Toolbar: play/pause, volume, progress, time, fullscreen, download, open folder, close
  *   - Gate: only decode the video being played; release on close
  */
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import ipc from '@/lib/ipc';
 import { appendUrlParam, toLocalMediaUrl, withCloudWaitHint } from '@/lib/media/localMedia';
+import {
+  savedVideoVolume, saveVideoVolume, toggledMute, VOLUME_KEY_STEP, withLevel, type VideoVolume,
+} from '@/lib/chat/media/videoVolume';
 import { Spinner } from '@/components/common/PageLoading';
+import { VideoVolumeControl } from './VideoVolumeControl';
 import { tr } from '../../../../shared/i18n';
 import Logger from '../../../../utils/Logger';
 
@@ -57,8 +61,8 @@ export default function VideoPlayer({
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [totalDuration, setTotalDuration] = useState(0);
-  const [volume, setVolume] = useState(1);
-  const [isMuted, setIsMuted] = useState(false);
+  const [volume, setVolume] = useState<VideoVolume>(savedVideoVolume);
+  const volumeRef = useRef(volume);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isBuffering, setIsBuffering] = useState(true);
   const [showControls, setShowControls] = useState(true);
@@ -196,6 +200,7 @@ export default function VideoPlayer({
     const v = videoRef.current;
     if (!v || !videoSrc) return;
     console.log('[VideoPlayer] Loading video:', { localPath, remoteUrl, videoSrc });
+    v.volume = volumeRef.current.level; // the level of the last video
     v.play().catch(() => {});
   }, [videoSrc]);
 
@@ -215,6 +220,21 @@ export default function VideoPlayer({
       if (hideControlsTimerRef.current) clearTimeout(hideControlsTimerRef.current);
     };
   }, []);
+
+  // ─── Volume (slider, wheel, ↑ ↓, M) ─────────────────────────────────
+  const changeVolume = useCallback((update: (current: VideoVolume) => VideoVolume) => {
+    const before = volumeRef.current;
+    const next = update(before);
+    volumeRef.current = next;
+    setVolume(next);
+    const v = videoRef.current;
+    if (v) {
+      v.volume = next.level;
+      v.muted = next.level === 0;
+    }
+    if (next.audible !== before.audible) saveVideoVolume(next);
+    resetHideTimer(); // the bar shows the new level, also when a key changed it
+  }, [resetHideTimer]);
 
   // ─── Fullscreen ─────────────────────────────────────────────────────
   const toggleFullscreen = useCallback(() => {
@@ -238,6 +258,8 @@ export default function VideoPlayer({
     const handler = (e: KeyboardEvent) => {
       const v = videoRef.current;
       if (!v) return;
+      // The volume slider reached with Tab: ← → move it instead of seeking
+      if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && (e.target as HTMLElement | null)?.matches?.('input[type="range"]')) return;
 
       switch (e.key) {
         case ' ':
@@ -263,25 +285,21 @@ export default function VideoPlayer({
           break;
         case 'ArrowUp':
           e.preventDefault();
-          v.volume = Math.min(1, v.volume + 0.1);
-          setVolume(v.volume);
-          setIsMuted(false);
+          changeVolume((current) => withLevel(current, current.level + VOLUME_KEY_STEP));
           break;
         case 'ArrowDown':
           e.preventDefault();
-          v.volume = Math.max(0, v.volume - 0.1);
-          setVolume(v.volume);
+          changeVolume((current) => withLevel(current, current.level - VOLUME_KEY_STEP));
           break;
         case 'm':
           e.preventDefault();
-          v.muted = !v.muted;
-          setIsMuted(v.muted);
+          changeVolume(toggledMute);
           break;
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [onClose, toggleFullscreen]);
+  }, [onClose, toggleFullscreen, changeVolume]);
 
   // ─── Progress bar click ─────────────────────────────────────────────
   const handleProgressClick = useCallback((e: React.MouseEvent) => {
@@ -298,14 +316,6 @@ export default function VideoPlayer({
     const v = videoRef.current;
     if (!v) return;
     v.paused ? v.play() : v.pause();
-  }, []);
-
-  // ─── Toggle mute ────────────────────────────────────────────────────
-  const toggleMute = useCallback(() => {
-    const v = videoRef.current;
-    if (!v) return;
-    v.muted = !v.muted;
-    setIsMuted(v.muted);
   }, []);
 
   // ─── Save as ────────────────────────────────────────────────────────
@@ -395,7 +405,7 @@ export default function VideoPlayer({
       {/* ── Buffering spinner ── */}
       {isBuffering && !loadError && !repairing && (
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-          <div className="w-12 h-12 rounded-full border-3 border-foreground/20 border-t-white animate-spin" />
+          <div className="w-12 h-12 rounded-full border-3 border-white/20 border-t-white animate-spin" />
         </div>
       )}
 
@@ -409,7 +419,7 @@ export default function VideoPlayer({
 
       {/* ── Load error ── */}
       {loadError && !repairing && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-foreground/60">
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-white/70">
           <svg width="3rem" height="3rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
             <circle cx="12" cy="12" r="10"/>
             <line x1="15" y1="9" x2="9" y2="15"/>
@@ -458,7 +468,7 @@ export default function VideoPlayer({
             onClick={handleSaveAs}
             disabled={saving}
             title={tr('Lưu về máy')}
-            className="w-8 h-8 rounded-lg bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-foreground/80 hover:text-foreground transition-colors disabled:opacity-40 press-sm"
+            className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 hover:text-white transition-colors disabled:opacity-40 press-sm"
           >
             {saving ? (
               <Spinner size={3} />
@@ -506,7 +516,7 @@ export default function VideoPlayer({
           {/* Play/Pause */}
           <button
             onClick={togglePlay}
-            className="w-9 h-9 flex items-center justify-center text-foreground hover:text-blue-400 transition-colors"
+            className="w-9 h-9 flex items-center justify-center text-white transition-colors"
             title={isPlaying ? tr('Tạm dừng (Space)') : tr('Phát (Space)')}
           >
             {isPlaying ? (
@@ -521,33 +531,10 @@ export default function VideoPlayer({
             )}
           </button>
 
-          {/* Volume */}
-          <button
-            onClick={toggleMute}
-            className="w-8 h-8 flex items-center justify-center text-foreground/70 hover:text-foreground transition-colors"
-            title={isMuted ? tr('Bật tiếng (M)') : tr('Tắt tiếng (M)')}
-          >
-            {isMuted || volume === 0 ? (
-              <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
-                <line x1="23" y1="9" x2="17" y2="15"/>
-                <line x1="17" y1="9" x2="23" y2="15"/>
-              </svg>
-            ) : volume < 0.5 ? (
-              <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
-                <path d="M15.54 8.46a5 5 0 010 7.07"/>
-              </svg>
-            ) : (
-              <svg width="1rem" height="1rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
-                <path d="M19.07 4.93a10 10 0 010 14.14M15.54 8.46a5 5 0 010 7.07"/>
-              </svg>
-            )}
-          </button>
+          <VideoVolumeControl volume={volume} onChange={changeVolume} />
 
           {/* Time */}
-          <span className="text-foreground/70 text-xs font-mono min-w-20">
+          <span className="text-white/80 text-xs font-mono min-w-20">
             {fmt(currentTime)} / {fmt(totalDuration)}
           </span>
 
@@ -556,7 +543,7 @@ export default function VideoPlayer({
           {/* Fullscreen */}
           <button
             onClick={toggleFullscreen}
-            className="w-8 h-8 flex items-center justify-center text-foreground/70 hover:text-foreground transition-colors"
+            className="w-8 h-8 flex items-center justify-center text-white/80 hover:text-white transition-colors"
             title={isFullscreen ? tr('Thoát fullscreen (F)') : tr('Fullscreen (F)')}
           >
             {isFullscreen ? (

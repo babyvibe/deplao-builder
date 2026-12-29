@@ -295,7 +295,7 @@ export function registerTelegramUserIpc(): void {
     }
     catch (err: any) { return { success: false, error: err.message }; }
   });
-  ipcMain.handle('telegramUser:pressInlineButton', async (_event, params: { accountId: string; chatId: string; msgId: number; row: number; col: number }) => {
+  ipcMain.handle('telegramUser:pressInlineButton', async (_event, params: { accountId: string; chatId: string; msgId: number; row: number; col: number; text?: string; key?: string }) => {
     const chatId = optionalId(params.chatId);
     const msgId = Number(params.msgId);
     const row = Number(params.row);
@@ -304,7 +304,15 @@ export function registerTelegramUserIpc(): void {
     if (!chatId || !Number.isInteger(msgId) || msgId <= 0 || msgId > 0x7fffffff || !index(row) || !index(col)) {
       return { success: false, error: tr('Thiếu thông tin nút') };
     }
-    try { return await TelegramUser.pressInlineButton(params.accountId, chatId, msgId, row, col); }
+    // The button as drawn: main refuses to press when the bot has changed it since
+    const shown = typeof params.text === 'string'
+      ? { text: params.text.slice(0, 512), ...(typeof params.key === 'string' ? { key: params.key.slice(0, 64) } : {}) }
+      : undefined;
+    try {
+      return shown
+        ? await TelegramUser.pressInlineButton(params.accountId, chatId, msgId, row, col, shown)
+        : await TelegramUser.pressInlineButton(params.accountId, chatId, msgId, row, col);
+    }
     catch (err: any) { return { success: false, error: err.message }; }
   });
   ipcMain.handle('telegramUser:startBot', async (_event, params: { accountId: string; botId: string; startParam: string }) => {
@@ -394,6 +402,12 @@ export function registerTelegramUserIpc(): void {
   // Re-fetch the official reactions of the messages (fixes counts that were wrongly added up before)
   ipcMain.handle('telegramUser:refreshReactions', async (_event, params: { accountId: string; chatId: string; messageIds: string[] }) => {
     try { return await TelegramUser.refreshMessageReactions(params.accountId, params.chatId, params.messageIds || []); }
+    catch (err: any) { return { success: false, error: err.message }; }
+  });
+
+  // Buttons of bot messages saved before they were stored (or without button keys)
+  ipcMain.handle('telegramUser:refreshInlineButtons', async (_event, params: { accountId: string; chatId: string; messageIds: string[] }) => {
+    try { return await TelegramUser.refreshInlineButtons(params.accountId, params.chatId, params.messageIds || []); }
     catch (err: any) { return { success: false, error: err.message }; }
   });
 
@@ -884,12 +898,12 @@ export function registerTelegramUserIpc(): void {
   });
 
   ipcMain.handle('telegramUser:searchContacts', async (_event, params: { accountId: string; query: string }) => {
-    try { return TelegramUser.searchContacts(params.accountId, params.query); }
+    try { return await TelegramUser.searchContacts(params.accountId, params.query); }
     catch (err: any) { return { success: false, error: err.message }; }
   });
 
   ipcMain.handle('telegramUser:getPeers', async (_event, params: { accountId: string; peerType?: string }) => {
-    try { return TelegramUser.getPeers(params.accountId, params.peerType); }
+    try { return await TelegramUser.getPeers(params.accountId, params.peerType); }
     catch (err: any) { return { success: false, error: err.message }; }
   });
 

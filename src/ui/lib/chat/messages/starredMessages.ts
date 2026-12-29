@@ -273,7 +273,7 @@ function remoteMediaUrl(item: StarredItem, preferThumb = false): string {
   }
   const attachment = firstAttachment(item.attachments);
   return preferThumb
-    ? str(attachment?.thumb || attachment?.thumbnail)
+    ? str(attachment?.thumb || attachment?.thumbnail || attachment?.previewUrl)
     : str(attachment?.thumb || attachment?.thumbnail || attachment?.url || attachment?.href);
 }
 
@@ -303,9 +303,9 @@ export function buildStarredPreview(item: StarredItem, toMediaUrl: (path: string
   if (isStickerType(type)) return { kind: 'sticker', text: '[Sticker]' };
   if (isVoiceType(type)) return { kind: 'voice', text: tr('[Tin nhắn thoại]') };
   if (isLocationType(type)) return { kind: 'location', text: parseContent(item.content, type) || tr('📍 [Vị trí]') };
-  if (isVideoType(type)) {
+  if (isVideoType(type) || type === 'gif') {
     const local = localMediaPath(item, true);
-    return { kind: 'video', text: '[Video]', thumb: (local && !/\.(mp4|mov|webm|mkv)$/i.test(local) ? toMediaUrl(local) : '') || remoteMediaUrl(item, true) || undefined };
+    return { kind: 'video', text: type === 'gif' ? '[GIF]' : '[Video]', thumb: (local && !/\.(mp4|mov|webm|mkv)$/i.test(local) ? toMediaUrl(local) : '') || remoteMediaUrl(item, true) || undefined };
   }
   if (isMediaType(type, item.content, item.attachments)) {
     const local = localMediaPath(item);

@@ -7,6 +7,7 @@
  * (AccountSettingSection), the options sit right below it.
  * "Menu của bot" (Telegram Bot, owner's machine only): the command menu customers see and what the bot answers
  * (botMenu/BotMenuSection).
+ * "Nhận bình luận" (Facebook Page, owner's machine only): a switch next to the title (facebookPage/FbpCommentsSection).
  * "Thông báo trong app" (In-app notifications): a switch next to the title, applies at once.
  * "Proxy" (Zalo, Facebook): add / change / remove a proxy, the account reconnects by itself (AccountProxySettings).
  * "Tự động xoá media" (Auto-delete media): every channel, reads its config when the account opens (app_settings on this
@@ -28,10 +29,12 @@ import { Button, ChoiceCard, ChoiceCardGroup, Dialog, DialogBody, DialogFooter, 
 import { ListEmpty, ListSearchBox } from '@/components/ui/select';
 import { AccountAvatar } from '@/components/common/accounts/AccountAvatar';
 import AccountSelect, { ACCOUNT_SEARCH_MIN, accountSecondaryLine, groupAccountsByChannel } from '@/components/common/accounts/AccountSelect';
+import FbpAccountNote from '@/components/common/accounts/facebookPage/FbpAccountNote';
+import { hostRemovalWarning } from '@/lib/facebookPage/fbpHostPages';
 import { useFrameRem } from '@/hooks/layout/useFrameRem';
 import { matchAccountSearch } from '@/lib/accounts/accountSearch';
 import { getChannelLabel, resolveAccountChannel } from '../../../../configs/channels/channelConfig';
-import { isTelegramBot, isZalo } from '@/lib/channels/channelHelper';
+import { isFacebookPage, isTelegramBot, isZalo } from '@/lib/channels/channelHelper';
 import { useInAppNotifyStore } from '@/store/chat/inAppNotifyStore';
 import { isInAppNotifyEnabled } from '@/lib/chat/notifications/inAppNotify';
 import ZaloPrivacySettings from './ZaloPrivacySettings';
@@ -39,8 +42,10 @@ import ZaloHiddenPinSection from './ZaloHiddenPinSection';
 import AccountProxySettings, { type ProxyOption } from './AccountProxySettings';
 import MediaAutoDeleteSection from './MediaAutoDeleteSection';
 import BotMenuSection from './botMenu/BotMenuSection';
+import FbpCommentsSection from './facebookPage/FbpCommentsSection';
 import { AccountSettingSection } from './AccountSettingSection';
 import { supportsAccountProxy } from '../../../../shared/accounts/accountProxy';
+import { fbpPageId } from '../../../../shared/facebookPage/ids';
 import { SettingsPage } from '../settingsUi';
 import { tr, trc } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
@@ -93,6 +98,8 @@ export function AccountDetail({ acc, proxies, onDelete }: {
 }) {
   const zalo = isZalo(acc.channel);
   const name = acc.full_name || acc.zalo_id;
+  // A Facebook Page: the id Facebook shows
+  const uid = fbpPageId(acc.zalo_id) || acc.zalo_id;
 
   return (
     <section aria-label={name}>
@@ -107,10 +114,11 @@ export function AccountDetail({ acc, proxies, onDelete }: {
                 {getChannelLabel(resolveAccountChannel(acc))}
               </span>
             </div>
-            <p className="truncate text-13 text-muted-foreground" title={acc.phone ? tr('UID {{zalo_id}} · SĐT {{phone}}', { zalo_id: acc.zalo_id, phone: acc.phone }) : `UID ${acc.zalo_id}`}>
-              {acc.zalo_id}
+            <p className="truncate text-13 text-muted-foreground" title={acc.phone ? tr('UID {{zalo_id}} · SĐT {{phone}}', { zalo_id: uid, phone: acc.phone }) : `UID ${uid}`}>
+              {uid}
               {acc.phone && <> {trx('· SĐT {{phone}}', { phone: acc.phone })}</>}
             </p>
+            {isFacebookPage(acc.channel) && <FbpAccountNote accountId={acc.zalo_id} className="text-13" />}
           </div>
         </div>
         <div className="flex flex-shrink-0 items-center gap-4">
@@ -124,6 +132,7 @@ export function AccountDetail({ acc, proxies, onDelete }: {
       {/* The account's own settings, each one open with its title above its options */}
       <div className="space-y-8 px-6 py-6">
         {isTelegramBot(acc.channel) && <BotMenuSection accountId={acc.zalo_id} deferMs={PLATFORM_READ_DELAY_MS} />}
+        {isFacebookPage(acc.channel) && <FbpCommentsSection accountId={acc.zalo_id} />}
         <InAppNotifySection accountId={acc.zalo_id} />
         {proxies !== undefined && supportsAccountProxy(acc.channel) && <AccountProxySettings account={acc} proxies={proxies} />}
         <MediaAutoDeleteSection accountId={acc.zalo_id} />
@@ -197,29 +206,47 @@ export default function AccountSettings() {
   // Delete account dialog: defaults to "Chỉ xoá tài khoản" (Delete account only) (keeps data); deleting all data must be chosen explicitly
   const [deleteModalAcc, setDeleteModalAcc] = useState<string | null>(null);
   const [deleteWithData, setDeleteWithData] = useState(false);
+  // Account being deleted now. An account with years of messages takes a few minutes: the app stays usable, the dialog may be closed
+  const [deleting, setDeleting] = useState<{ zaloId: string; percent: number } | null>(null);
+  const deletingThis = deleting !== null && deleting.zaloId === deleteModalAcc;
   const openDelete = (zaloId: string) => {
-    setDeleteWithData(false);
+    if (deleting?.zaloId !== zaloId) setDeleteWithData(false);
     setDeleteModalAcc(zaloId);
   };
 
   const handleDeleteAccount = async (zaloId: string) => {
     const ok = await showConfirm({
       title: deleteWithData ? tr('Xoá tài khoản và tất cả dữ liệu?') : tr('Xoá tài khoản này?'),
-      message: deleteWithData
-        ? tr('Tài khoản, tin nhắn, hội thoại, danh bạ, khách hàng, file media, nhãn, ghi chú và tất cả dữ liệu CRM sẽ bị XOÁ VĨNH VIỄN. Không thể khôi phục!')
-        : tr('Tài khoản sẽ bị xoá khỏi ứng dụng. Bạn cần đăng nhập lại để thêm lại. Dữ liệu tin nhắn và media được giữ lại.'),
+      message: [
+        deleteWithData
+          ? tr('Tài khoản, tin nhắn, hội thoại, danh bạ, khách hàng, file media, nhãn, ghi chú và tất cả dữ liệu CRM sẽ bị XOÁ VĨNH VIỄN. Không thể khôi phục!')
+          : tr('Tài khoản sẽ bị xoá khỏi ứng dụng. Bạn cần đăng nhập lại để thêm lại. Dữ liệu tin nhắn và media được giữ lại.'),
+        hostRemovalWarning(zaloId),
+      ].filter(Boolean).join('\n\n'),
       confirmText: deleteWithData ? tr('Xoá tất cả') : tr('Xoá tài khoản'),
       variant: deleteWithData ? 'danger' : 'warning',
     });
     if (!ok) return;
-    const res = await ipc.login?.removeAccount(zaloId, deleteWithData);
+    setDeleting({ zaloId, percent: 0 });
+    const unsub = ipc.on?.('account:deleteProgress', (data: { zaloId: string; percent: number }) => {
+      if (data?.zaloId === zaloId) setDeleting({ zaloId, percent: data.percent });
+    });
+    let res: any;
+    try {
+      res = await ipc.login?.removeAccount(zaloId, deleteWithData);
+    } catch (err) {
+      res = err;
+    } finally {
+      unsub?.();
+      setDeleting(null);
+    }
     if (res?.success) {
       removeAccount(zaloId);
       showNotification(
         deleteWithData ? tr('Đã xoá tài khoản và toàn bộ dữ liệu') : tr('Đã xoá tài khoản'),
         'success'
       );
-      setDeleteModalAcc(null);
+      setDeleteModalAcc((open) => (open === zaloId ? null : open));
     } else {
       showNotification(extractApiError(res, tr('Xoá tài khoản thất bại')), 'error');
     }
@@ -322,22 +349,40 @@ export default function AccountSettings() {
           <ChoiceCardGroup aria-label={tr('Cách xoá')} className="space-y-2.5">
             <ChoiceCard
               selected={!deleteWithData}
+              disabled={deletingThis}
               onSelect={() => setDeleteWithData(false)}
               title={tr('Chỉ xoá tài khoản')}
               description={tr('Gỡ khỏi danh sách đăng nhập. Tin nhắn, danh bạ, CRM và file vẫn giữ trên máy.')}
             />
             <ChoiceCard
               selected={deleteWithData}
+              disabled={deletingThis}
               onSelect={() => setDeleteWithData(true)}
               title={tr('Xoá tất cả dữ liệu')}
               description={tr('Xoá vĩnh viễn tin nhắn, hội thoại, danh bạ, khách hàng, nhãn, ghi chú, chiến dịch, workflow và mọi file của tài khoản. Không thể khôi phục.')}
             />
           </ChoiceCardGroup>
+          {deletingThis && deleteWithData && (
+            <div className="mt-4" role="status">
+              <div className="flex items-baseline justify-between gap-3 text-13">
+                <span className="min-w-0 text-foreground">{tr('Đang xoá dữ liệu')}</span>
+                <span className="flex-shrink-0 tabular-nums text-muted-foreground">{deleting.percent}%</span>
+              </div>
+              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
+                <div className="h-full origin-left rounded-full bg-destructive transition-transform duration-200 ease-out"
+                  style={{ transform: `scaleX(${Math.max(1, deleting.percent) / 100})` }} />
+              </div>
+              <p className="mt-2 text-13 text-muted-foreground">
+                {tr('Tài khoản nhiều tin nhắn có thể mất vài phút. Bạn vẫn dùng app bình thường và đóng được cửa sổ này.')}
+              </p>
+            </div>
+          )}
         </DialogBody>
 
         <DialogFooter>
-          <Button variant="secondary" onClick={() => setDeleteModalAcc(null)}>{tr('Huỷ')}</Button>
-          <Button variant="destructive" onClick={() => { if (deleteModalAcc) void handleDeleteAccount(deleteModalAcc); }}>
+          <Button variant="secondary" onClick={() => setDeleteModalAcc(null)}>{deletingThis ? tr('Đóng') : tr('Huỷ')}</Button>
+          <Button variant="destructive" loading={deletingThis} disabled={deleting !== null && !deletingThis}
+            onClick={() => { if (deleteModalAcc) void handleDeleteAccount(deleteModalAcc); }}>
             {deleteWithData ? tr('Xoá tất cả') : tr('Xoá tài khoản')}
           </Button>
         </DialogFooter>

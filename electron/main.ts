@@ -87,6 +87,7 @@ import { facebookAccountAgent, streamFacebookVideo } from '../src/services/faceb
 import { isExternalUrl, isInAppChatLink, mainFrameNavigation } from './app/mainWindowLinks';
 import { watchMiniAppFrame } from './app/miniAppFrame';
 import { createAutoLaunch, type AutoLaunch } from '../src/utils/startup/autoLaunch';
+import { sessionLogInfo } from '../src/utils/zalo/sessionLogInfo';
 import { tr } from '../src/shared/i18n';
 
 
@@ -1247,7 +1248,7 @@ async function startupAllWorkspaces(): Promise<void> {
         if (connectedZaloIds.has(acc.zalo_id)) continue; // already connected
         try {
           const decryptedCookies = decryptCookiesForStartup(acc.cookies || '');
-          console.log(`[startupAllWorkspaces] ${acc.zalo_id}: raw prefix="${(acc.cookies || '').substring(0, 20)}" → decrypted prefix="${decryptedCookies.substring(0, 40)}" len=${decryptedCookies.length}`);
+          console.log(`[startupAllWorkspaces] ${acc.zalo_id}: stored session ${sessionLogInfo(acc.cookies)} → decrypted ${sessionLogInfo(decryptedCookies)}`);
           const connected = await loginService.connectUser({
             cookies: decryptedCookies,
             imei: acc.imei || '',
@@ -1670,21 +1671,15 @@ app.whenReady().then(async () => {
 
   // ── Migrate absolute local_paths → relative ──────────────────────────────
   // Defer this compatibility work until the renderer has had time to paint.
-  // DatabaseService records completion, so it never scans the message table on
-  // every app launch again.
+  // The read worker looks for the rows, and DatabaseService records completion,
+  // so the message table is scanned once per database.
   let startupPathMigrationScheduled = false;
   const runStartupPathMigration = () => {
     if (startupPathMigrationScheduled) return;
     startupPathMigrationScheduled = true;
     setTimeout(() => {
-      try {
-        const migrated = DatabaseService.getInstance().migrateAllAbsolutePathsToRelative();
-        if (migrated > 0) {
-          console.log(`[main] Startup migration: converted ${migrated} message(s) to relative paths`);
-        }
-      } catch (e: any) {
-        console.warn(`[main] Startup path migration failed: ${e.message}`);
-      }
+      DatabaseService.getInstance().migrateAllAbsolutePathsToRelative()
+        .catch((e: any) => console.warn(`[main] Startup path migration failed: ${e?.message || e}`));
     }, 30_000).unref();
   };
 
@@ -1972,7 +1967,7 @@ registerCallSettingsIpc();
       for (const acc of accounts) {
         const config = db.getMediaAutoDeleteConfig(acc.zalo_id);
         if (config?.enabled && config.days > 0) {
-          const deleted = FileStorageService.cleanupOldMedia(acc.zalo_id, config.days);
+          const deleted = await FileStorageService.cleanupOldMedia(acc.zalo_id, config.days);
           if (deleted > 0) {
             console.log(`[MediaCleanup] Cleaned ${deleted} dirs for ${acc.zalo_id}`);
           }

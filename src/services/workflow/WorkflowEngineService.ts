@@ -47,9 +47,10 @@ import {
   type ForwardFile, type ForwardFileKind, type ForwardRow,
 } from './forwardSource';
 
-// Loaded on first use: only the forward step sends to these two channels from here (their own steps live in ./families)
+// Loaded on first use: only the forward step sends to these channels from here (their own steps live in ./families)
 const whatsAppSend = () => require('../whatsapp/send') as typeof import('../whatsapp/send');
 const instagramSend = () => require('../instagram/send') as typeof import('../instagram/send');
+const facebookPageSend = () => require('../facebookPage/send') as typeof import('../facebookPage/send');
 
 /** Channels that can forward a message themselves, inside one account. */
 const NATIVE_FORWARD_CHANNELS = new Set<string>([CHANNEL.FACEBOOK, CHANNEL.TELEGRAM_USER, CHANNEL.TELEGRAM_BOT, CHANNEL.WHATSAPP]);
@@ -154,15 +155,15 @@ export type NodeType =
   | 'tgbot.action.unpinMessage' | 'tgbot.action.addReaction' | 'tgbot.action.sendPoll'
   | 'tgbot.action.sendChatAction' | 'tgbot.action.banMember' | 'tgbot.action.restrictMember'
   | 'tgbot.action.answerCallback'
-  // WhatsApp / Instagram node families, contributed by registerWorkflowNodeFamily
-  | `wa.${string}` | `ig.${string}`;
+  // WhatsApp / Instagram / Facebook Page node families, contributed by registerWorkflowNodeFamily
+  | `wa.${string}` | `ig.${string}` | `fbp.${string}`;
 
 /** Every channel can own workflows (same list as channelConfig). */
 export type WorkflowChannel = Channel;
 export const WORKFLOW_CHANNELS: readonly WorkflowChannel[] = getAllChannels();
 
 /**
- * A per-channel node family (fb.*, tg.*, tgbot.*, wa.*, ig.*). A new channel adds one module exporting a family and one
+ * A per-channel node family (fb.*, tg.*, tgbot.*, wa.*, ig.*, fbp.*). A new channel adds one module exporting a family and one
  * registerWorkflowNodeFamily(...) line; the engine routes the family's nodes to `execute` and fires `messageTrigger` for
  * event:message of that channel.
  */
@@ -172,6 +173,8 @@ export interface WorkflowNodeFamily {
   channel: WorkflowChannel;
   /** Trigger fired for every event:message of `channel` (e.g. 'wa.trigger.message'); absent = none. */
   messageTrigger?: string;
+  /** Trigger fired for every event:comment of `channel` (comments under a post, 'fbp.trigger.comment'); absent = none. */
+  commentTrigger?: string;
   /** Filters of the family's trigger nodes (config of the trigger node vs the event); absent = the trigger always matches. */
   matchesTrigger?: (triggerType: string, cfg: Record<string, any>, data: any) => boolean;
   /** $trigger.* of the family's trigger events; absent = the event as it is. */
@@ -379,7 +382,7 @@ const SIMULATE_REAL_TYPES = new Set<string>([
   'data.textFormat', 'data.randomPick', 'data.dateFormat', 'data.jsonParse',
 ]);
 
-const OUTBOUND_SEND_RE = /^(zalo|fb\.action|tg|tgbot\.action)\.(sendMessage|sendImage|sendPhoto|sendFile|sendVideo|sendVoice|sendAudio|sendSticker|sendGif|sendTextStyle|sendBusinessCard|sendBankCard|sendMenu|sendPoll|sendForm|forwardMessage)$/;
+const OUTBOUND_SEND_RE = /^(zalo|fb\.action|tg|tgbot\.action|wa\.action|ig\.action|fbp\.action)\.(sendMessage|reply|sendImage|sendPhoto|sendFile|sendVideo|sendVoice|sendAudio|sendSticker|sendGif|sendTextStyle|sendBusinessCard|sendBankCard|sendMenu|sendPoll|sendForm|forwardMessage|replyComment|privateReply)$/;
 
 /** Best-effort outbound text of a send node's rendered config. */
 function outboundText(cfg: Record<string, any>): string {
@@ -599,15 +602,21 @@ class WorkflowEngineService {
     this.registerNodeFamilyEventListeners();
   }
 
-  /** Message triggers of the registered node families (wa.trigger.message…), read at event time so late registrations work. */
+  /**
+   * Message and comment triggers of the registered node families (wa.trigger.message, fbp.trigger.comment…), read at event
+   * time so late registrations work. A comment never starts a message trigger: what answers a chat would answer in public.
+   */
   private registerNodeFamilyEventListeners(): void {
-    this.onEvent('event:message', (data: any) => {
-      const ch = data?.channel || data?.message?.channel || data?.message?.data?.channel || data?.data?.channel;
-      if (!ch) return;
-      for (const family of workflowNodeFamilies()) {
-        if (family.messageTrigger && family.channel === ch) this.triggerMessageOnce(family.messageTrigger, data);
-      }
-    });
+    for (const [event, triggerOf] of [['event:message', 'messageTrigger'], ['event:comment', 'commentTrigger']] as const) {
+      this.onEvent(event, (data: any) => {
+        const ch = data?.channel || data?.message?.channel || data?.message?.data?.channel || data?.data?.channel;
+        if (!ch) return;
+        for (const family of workflowNodeFamilies()) {
+          const trigger = family[triggerOf];
+          if (trigger && family.channel === ch) this.triggerMessageOnce(trigger, data);
+        }
+      });
+    }
   }
 
   private registerZaloEventListeners(): void {
@@ -2464,8 +2473,9 @@ class WorkflowEngineService {
         // Captions and the optional compose text deliberately travel as separate
         // messages, matching the chat forward modal and never replacing media.
         const texts = [native ? '' : text, String(cfg.companionText || '')].map(value => value.trim()).filter(Boolean);
-        // Checked before anything goes out: a text Instagram refuses (too long) must not leave the photo sent alone
+        // Checked before anything goes out: a text the channel refuses (too long) must not leave the photo sent alone
         if (targetChannel === CHANNEL.INSTAGRAM) texts.forEach(item => instagramSend().checkText(item));
+        if (targetChannel === CHANNEL.FACEBOOK_PAGE) texts.forEach(item => facebookPageSend().checkText(item));
 
         if (files.length) {
           const mediaResult = await this.sendForwardFiles(targetChannel, targetAccountId, targetChatId, files, targetThreadType);
@@ -4677,7 +4687,7 @@ class WorkflowEngineService {
       found = forwardFiles(row, stored => this.locateMediaFile(stored));
     };
     if (!found.complete && ref.messageId) {
-      if (ref.channel === CHANNEL.WHATSAPP || ref.channel === CHANNEL.INSTAGRAM) {
+      if (ref.channel === CHANNEL.WHATSAPP || ref.channel === CHANNEL.INSTAGRAM || ref.channel === CHANNEL.FACEBOOK_PAGE) {
         error = await this.fetchForwardFiles(ref, row);
         readAgain();
       } else {
@@ -4692,12 +4702,16 @@ class WorkflowEngineService {
     return { row, files: found.complete ? found.files : [], error };
   }
 
-  /** WhatsApp and Instagram fetch a video, a document or a large photo only when asked. Returns why it failed, '' = done. */
+  /** WhatsApp, Instagram and Facebook Pages fetch a video, a document or a large photo only when asked. Returns why it failed, '' = done. */
   private async fetchForwardFiles(ref: { channel: string; accountId: string; chatId: string; messageId: string }, row: ForwardRow): Promise<string> {
     const args = { accountId: ref.accountId, threadId: String((row as any).thread_id || ref.chatId || ''), msgId: ref.messageId };
     try {
-      if (ref.channel === CHANNEL.WHATSAPP) await whatsAppSend().downloadMedia(args);
-      else for (const index of forwardFileIndexes(row)) await instagramSend().downloadMedia({ ...args, index });
+      if (ref.channel === CHANNEL.WHATSAPP) {
+        await whatsAppSend().downloadMedia(args);
+        return '';
+      }
+      const { downloadMedia } = ref.channel === CHANNEL.INSTAGRAM ? instagramSend() : facebookPageSend();
+      for (const index of forwardFileIndexes(row)) await downloadMedia({ ...args, index });
       return '';
     } catch (err: any) {
       return err?.message || String(err);
@@ -4735,10 +4749,12 @@ class WorkflowEngineService {
     }
     if (channel === 'telegram_bot') return TelegramBot.sendMessage(accountId, chatId, text);
     if (channel === 'telegram_user') return TelegramUser.sendMessage(accountId, chatId, text);
-    if (channel === CHANNEL.WHATSAPP || channel === CHANNEL.INSTAGRAM) {
+    if (channel === CHANNEL.WHATSAPP || channel === CHANNEL.INSTAGRAM || channel === CHANNEL.FACEBOOK_PAGE) {
       try {
         const payload = { accountId, threadId: chatId, text };
-        const sent = channel === CHANNEL.WHATSAPP ? await whatsAppSend().sendText(payload) : await instagramSend().sendText(payload);
+        const sent = channel === CHANNEL.WHATSAPP ? await whatsAppSend().sendText(payload)
+          : channel === CHANNEL.INSTAGRAM ? await instagramSend().sendText(payload)
+            : await facebookPageSend().sendText(payload);
         return { success: true, messageId: sent.messageId };
       } catch (err: any) { return { success: false, error: err?.message || String(err) }; }
     }
@@ -4792,6 +4808,13 @@ class WorkflowEngineService {
         const sent = channel === CHANNEL.WHATSAPP ? await whatsAppSend().sendMedia(payload)
           : payload.kind === 'voice' ? await instagramSend().sendVoice(payload)
             : await instagramSend().sendMedia(payload);
+        return { success: true, messageId: sent.messageId };
+      } catch (err: any) { return { success: false, error: err?.message || String(err) }; }
+    }
+    if (channel === CHANNEL.FACEBOOK_PAGE) {
+      try {
+        const payload = { accountId, threadId: chatId, filePath };
+        const sent = file.kind === 'voice' ? await facebookPageSend().sendVoice(payload) : await facebookPageSend().sendMedia(payload);
         return { success: true, messageId: sent.messageId };
       } catch (err: any) { return { success: false, error: err?.message || String(err) }; }
     }
@@ -5150,14 +5173,14 @@ class WorkflowEngineService {
 
     switch (source) {
       case 'friends': {
-        const friends = db.getFriends(owner).filter(f => notExcluded(f.userId)).slice(0, limit);
+        const friends = (await db.getFriendsAsync(owner)).filter(f => notExcluded(f.userId)).slice(0, limit);
         threadIds = friends.map(f => String(f.userId)).filter(Boolean);
         items = friends.map(f => ({ threadId: String(f.userId), name: f.displayName || f.userId }));
         break;
       }
       case 'group_members': {
         if (!cfg.groupId) throw new Error(tr('[logic.forEachContact] groupId required khi chọn nguồn "thành viên nhóm"'));
-        const members = db.getGroupMembers(owner, String(cfg.groupId)).filter(m => notExcluded(m.member_id)).slice(0, limit);
+        const members = (await db.getGroupMembersAsync(owner, String(cfg.groupId))).filter(m => notExcluded(m.member_id)).slice(0, limit);
         threadIds = members.map(m => String(m.member_id)).filter(Boolean);
         items = members.map(m => ({ threadId: String(m.member_id), name: m.display_name || m.member_id }));
         break;
@@ -5173,7 +5196,7 @@ class WorkflowEngineService {
             return Number(value.startsWith('local:') ? value.slice('local:'.length) : value);
           })
           .filter((id: number) => Number.isFinite(id));
-        const rows = db.getLocalLabelThreads(owner);
+        const rows = await db.getLocalLabelThreadsAsync(owner);
         const filtered = rawLabelIds.length ? rows.filter(r => labelIds.includes(Number(r.label_id))) : rows;
         const unique = [...new Set(filtered.map(r => String(r.thread_id)).filter(Boolean))].filter(notExcluded).slice(0, limit);
         threadIds = unique;
@@ -5183,7 +5206,7 @@ class WorkflowEngineService {
       case 'crm_contacts': {
         // getCRMContacts pages by limit → fetch extra rows equal to the number of excluded ids, so the recipient count is not short
         // (the extra count is capped so the IN (...) clause does not exceed SQLite's parameter limit)
-        const res = db.getCRMContacts(owner, { limit: limit + Math.min(excludedIds.size, 20000) });
+        const res = await db.getCRMContactsAsync(owner, { limit: limit + Math.min(excludedIds.size, 20000) });
         const contacts = res.contacts.filter((c: any) => notExcluded(c.contact_id)).slice(0, limit);
         threadIds = contacts.map((c: any) => String(c.contact_id)).filter(Boolean).slice(0, limit);
         items = contacts.map((c: any) => ({ threadId: String(c.contact_id), name: c.display_name || c.alias || c.contact_id }));

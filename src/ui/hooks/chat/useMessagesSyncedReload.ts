@@ -5,7 +5,8 @@
  * the account; this reloads its conversation list, flags and open conversation (lib/chat/realtime/messagesSyncedReload).
  *
  * Events of one account close together (catch-up replay after a reconnect, a sync right after another) → one reload, never two at once.
- * Boss / standalone: registers nothing (the sync buttons there reload from their own progress events).
+ * Boss / standalone: only what WhatsApp, Instagram and Facebook Pages stored without being asked (chat list, messages missed while
+ * away); "Tải tin nhắn cũ" and "Tải thêm tin cũ" of any channel reload from their own events there.
  */
 import { useEffect } from 'react';
 import ipc from '@/lib/ipc';
@@ -43,14 +44,22 @@ export function subscribeMessagesSynced(
   };
 }
 
+/** Whether this machine reloads after the event: an employee always, the machine that keeps the connection only when nobody asked there. */
+export function followsMessagesSynced(event: Partial<MessagesSyncedEvent> | null | undefined, isEmployee: boolean): boolean {
+  return isEmployee || (!event?.asked && ['facebook_page', 'whatsapp', 'instagram'].includes(event?.source || ''));
+}
+
 export function useMessagesSyncedReload(): void {
   // Boolean selector: re-renders only when the mode changes
   const isEmployee = useEmployeeStore((s) => s.mode === 'employee');
 
   useEffect(() => {
     const on = ipc.on;
-    if (!isEmployee || !on) return undefined;
-    return subscribeMessagesSynced((channel, callback) => on(channel, callback), reloadAfterMessagesSynced);
+    if (!on) return undefined;
+    return subscribeMessagesSynced(
+      (channel, callback) => on(channel, (event: any) => { if (followsMessagesSynced(event, isEmployee)) callback(event); }),
+      reloadAfterMessagesSynced,
+    );
   }, [isEmployee]);
 }
 

@@ -52,10 +52,11 @@ const normalizeWorkflowChannel = (ch?: string): Channel => {
 };
 
 /** Order, look and caption of each channel tile in the create dialog; the tiles shown come from getAvailableChannels(). */
-const WORKFLOW_CHANNEL_ORDER: Channel[] = ['zalo', 'facebook', 'telegram_user', 'telegram_bot', 'whatsapp', 'instagram'];
+const WORKFLOW_CHANNEL_ORDER: Channel[] = ['zalo', 'facebook', 'facebook_page', 'telegram_user', 'telegram_bot', 'whatsapp', 'instagram'];
 const WORKFLOW_CHANNEL_META: Record<Channel, { hover: string; circle: string; desc: () => string }> = {
   zalo: { hover: 'hover:border-blue-500 hover:bg-blue-500/10', circle: 'bg-[#2B6AFF]/20 group-hover:bg-[#2B6AFF]/30', desc: () => tr('Tạo workflow cho Zalo') },
   facebook: { hover: 'hover:border-blue-500 hover:bg-blue-500/10', circle: 'bg-[#A033FF]/15 group-hover:bg-[#A033FF]/25', desc: () => tr('Tạo workflow cho Facebook') },
+  facebook_page: { hover: 'hover:border-blue-500 hover:bg-blue-500/10', circle: 'bg-[#1877F2]/15 group-hover:bg-[#1877F2]/25', desc: () => tr('Tạo workflow cho Facebook Page') },
   telegram_user: { hover: 'hover:border-cyan-500 hover:bg-cyan-500/10', circle: 'bg-[#0088CC]/20 group-hover:bg-[#0088CC]/30', desc: () => tr('MTProto — tài khoản cá nhân') },
   telegram_bot: { hover: 'hover:border-cyan-500 hover:bg-cyan-500/10', circle: 'bg-[#0088CC]/20 group-hover:bg-[#0088CC]/30', desc: () => tr('Bot API — tài khoản bot') },
   whatsapp: { hover: 'hover:border-green-500 hover:bg-green-500/10', circle: 'bg-[#25D366]/15 group-hover:bg-[#25D366]/25', desc: () => tr('Tạo workflow cho WhatsApp') },

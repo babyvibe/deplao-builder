@@ -3,8 +3,12 @@
  * opening a conversation, searching messages, photo / file lists do not block the app's main thread when the disk is slow (the machine just woke up, RAM full).
  * The statements and parameters are built by DatabaseService as before (DbReadClient.ts); this file only runs them.
  *
- * A connection is kept per DB path and closed automatically after IDLE_CLOSE_MS unused: it does not hold the file for long (switching workspace, restoring,
- * moving the folder needs to replace / delete the file; DatabaseService also calls closeAll right before those moments).
+ * A connection is kept per DB path and closed after IDLE_CLOSE_MS unused. Opening one again reads the whole schema (about 70 pages of a real DB, more than
+ * the 43 of a conversation) and starts with an empty page cache, so it stays open between two conversations a person reads. Nothing waits for that:
+ * DatabaseService calls closeAll right before the file is replaced or deleted (switching workspace, restoring, moving the folder).
+ *
+ * A statement that finds the file damaged or the disk failing is run once more on a new connection: a page can be read wrong once (a drive that was just
+ * unplugged and plugged in again), and what this connection remembers of the file can be out of date.
  *
  * This file and dbReadWorker.ts import only Node: the worker runs even when the folder is unpacked from app.asar.
  */
@@ -25,7 +29,9 @@ export interface ReadRequest {
     params: unknown[];
 }
 
-export const IDLE_CLOSE_MS = 10_000;
+export const IDLE_CLOSE_MS = 5 * 60_000;
+/** How often the worker looks for connections unused that long. */
+export const IDLE_SWEEP_MS = 60_000;
 
 /**
  * SQL function `deplao_fold` of the worker connection: the same fold as shared/chat/searchFold foldSearchText (copied, this folder
@@ -64,17 +70,26 @@ export function createReadOps(open: OpenReadConn, opts: { idleCloseMs?: number; 
         conns.delete(key);
         try { entry.conn.close(); } catch { /* closed */ }
     };
+    const runOnce = (key: string, req: ReadRequest): unknown => {
+        let entry = conns.get(key);
+        if (!entry) {
+            entry = { conn: open(path.resolve(String(req.dbPath))), usedAt: now() };
+            conns.set(key, entry);
+        }
+        entry.usedAt = now();
+        const params = Array.isArray(req.params) ? req.params : [];
+        return req.op === 'get' ? entry.conn.get(req.sql, params) : entry.conn.all(req.sql, params);
+    };
     return {
         run(req: ReadRequest): unknown {
             const key = keyOf(req.dbPath);
-            let entry = conns.get(key);
-            if (!entry) {
-                entry = { conn: open(path.resolve(String(req.dbPath))), usedAt: now() };
-                conns.set(key, entry);
+            try {
+                return runOnce(key, req);
+            } catch (err: any) {
+                if (!/^SQLITE_(CORRUPT|NOTADB|IOERR)/.test(String(err?.code || ''))) throw err;
+                closeOne(key);
+                return runOnce(key, req);
             }
-            entry.usedAt = now();
-            const params = Array.isArray(req.params) ? req.params : [];
-            return req.op === 'get' ? entry.conn.get(req.sql, params) : entry.conn.all(req.sql, params);
         },
         closeAll(): void {
             for (const key of [...conns.keys()]) closeOne(key);

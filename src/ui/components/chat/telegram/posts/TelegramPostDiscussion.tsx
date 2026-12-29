@@ -38,12 +38,15 @@ import FBVideoThumb from '../../media/FBVideoThumb';
 import MessageInput from '../../composer/MessageInput';
 import { ComposerTargetContext, type ComposerTarget } from '../../composer/composerTarget';
 import {
-  FileBubble, MediaBubble, MediaGroupBubble, MsgActionBtn, StickerBubble, TelegramVideoPending, TextWithMentions, VoiceBubble,
+  BubbleEmbedContext, FileBubble, MediaBubble, MediaGroupBubble, MsgActionBtn, StickerBubble, TelegramVideoPending, TextWithMentions, VoiceBubble,
   getGroupLayoutId, getTelegramVideoMedia,
 } from '../../messages/ChatWindowBubbles';
 import { ReactionPopup, parseReactions, parseReactionsFull } from '../../messages/reactions/ReactionComponents';
 import { MessageReactionCorner, useReactionHoverPicker } from '../../messages/reactions/MessageReactionCorner';
-import { formatBubbleTime, formatFullDateTime } from '../../messages/MessageTime';
+import { formatBubbleTime, formatFullDateTime, MessageTimeElsewhereContext } from '../../messages/MessageTime';
+import { TelegramInlineButtons } from '../messages/TelegramInlineButtons';
+import { hasInlineButtons, parseInlineButtonRows } from '../../../../../shared/telegram/inlineButtons';
+import { handleTelegramInlineButton } from '@/lib/chat/links/chatLinks';
 import { TELEGRAM_POST_WIDTH, TelegramPostLayoutContext, formatTelegramPostCount, pickTelegramPostStats } from './telegramPostLayout';
 import { TelegramPostFooter } from './TelegramPostParts';
 import TelegramRichMessageBody, { getRichMessageBlocks } from '../messages/TelegramRichMessageBody';
@@ -106,6 +109,7 @@ interface Comment {
   reply_to_id?: string | null;
   is_edited?: number;
   temp_id?: string;
+  inline_buttons?: string | null;
   real_msg_id?: string;
   send_status?: string;
 }
@@ -778,6 +782,10 @@ export default function TelegramPostDiscussion({ accountId, channelId, postId, o
     const hasReactions = Object.values(reactionCounts).some((count) => count > 0);
     const mine = myReactionOf(comment.reactions, accountId);
     const { boxed, node } = renderContent(comment);
+    // A comment still being sent has a temporary id and nothing to press
+    const buttonRows = numericId ? parseInlineButtonRows(comment.inline_buttons) : [];
+    const hasButtons = hasInlineButtons(buttonRows);
+    const framed = boxed || !!replyId || (startsRun && !isSent) || hasButtons;
     const avatar = sender.avatar ? toLocalMediaUrl(sender.avatar) : '';
     // Click the commenter's photo / name → the Telegram profile, as in the group
     const openProfile = isUserCommentSender(comment)
@@ -815,7 +823,7 @@ export default function TelegramPostDiscussion({ accountId, channelId, postId, o
             </div>
           )}
           <div className={`relative flex min-w-0 max-w-[min(30rem,85%)] flex-col ${isSent ? 'items-end' : 'items-start'}${hasReactions ? ' mb-3' : ''}`}>
-            <div className={`min-w-0 max-w-full overflow-hidden rounded-lg ${boxed || replyId || (startsRun && !isSent)
+            <div className={`min-w-0 max-w-full overflow-hidden rounded-lg ${framed
               ? `${isSent ? 'bg-bubble-out border-bubble-out-border' : 'bg-bubble-in border-bubble-in-border'} border px-3 py-1.5`
               : ''}${pending ? ' opacity-70' : ''}`}>
               {startsRun && !isSent && (openProfile ? (
@@ -832,11 +840,22 @@ export default function TelegramPostDiscussion({ accountId, channelId, postId, o
                   <div className="truncate text-foreground/80">{commentSnippet(replied)}</div>
                 </div>
               )}
-              <div className={boxed ? 'flex flex-wrap items-end justify-end' : ''}>
-                <div className={boxed ? 'min-w-0 flex-1' : ''}>{node}</div>
-                {boxed && time}
-              </div>
-              {!boxed && <div className="mt-0.5 flex justify-end">{time}</div>}
+              {hasButtons ? (
+                <>
+                  {/* The time goes under the buttons, so the content draws neither its own time nor its own surface */}
+                  <BubbleEmbedContext.Provider value>
+                    <MessageTimeElsewhereContext.Provider value>{node}</MessageTimeElsewhereContext.Provider>
+                  </BubbleEmbedContext.Provider>
+                  <TelegramInlineButtons rows={buttonRows} tone={isSent ? 'out' : 'in'} fitContent={!boxed} className="mt-1.5"
+                    onPress={(button, row, col) => handleTelegramInlineButton(comment, button, accountId, sender.name, { row, col })} />
+                </>
+              ) : (
+                <div className={boxed ? 'flex flex-wrap items-end justify-end' : ''}>
+                  <div className={boxed ? 'min-w-0 flex-1' : ''}>{node}</div>
+                  {boxed && time}
+                </div>
+              )}
+              {(!boxed || hasButtons) && <div className="mt-0.5 flex justify-end">{time}</div>}
             </div>
             {/* Reaction button / chip at the bottom corner of the bubble, same as the chat frame (hold the mouse 300 ms to open the picker, click the chip to see who reacted) */}
             {numericId && (
@@ -901,6 +920,7 @@ export default function TelegramPostDiscussion({ accountId, channelId, postId, o
     }
     // Image / album draws its own caption; video / text: the caption is drawn here
     const showText = !isAlbum && !isPhoto && (rich || (caption && !caption.startsWith('{')));
+    const buttonRows = parseInlineButtonRows(post.inline_buttons);
     return (
       <div className="mb-2 flex justify-start">
         <div className="overflow-hidden rounded-lg border border-bubble-in-border bg-bubble-in" style={{ width: TELEGRAM_POST_WIDTH }}>
@@ -910,6 +930,10 @@ export default function TelegramPostDiscussion({ accountId, channelId, postId, o
               {rich ? <TelegramRichMessageBody msg={post} onOpenImages={openImages} /> : <div className="whitespace-pre-wrap"><TextWithMentions text={caption} channel={post.channel} /></div>}
               {caption && !caption.startsWith('{') && <MessageTranslationBlock msg={post} text={caption} isSent={false} />}
             </div>
+          )}
+          {hasInlineButtons(buttonRows) && (
+            <TelegramInlineButtons rows={buttonRows} tone="in" className="px-3 pt-2"
+              onPress={(button, row, col) => handleTelegramInlineButton(post, button, accountId, discussion?.title, { row, col })} />
           )}
           <TelegramPostFooter postAuthor={stats?.postAuthor} views={stats?.views || 0} edited={post.is_edited === 1} timestamp={post.timestamp} />
         </div>

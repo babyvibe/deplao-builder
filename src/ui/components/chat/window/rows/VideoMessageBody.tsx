@@ -1,9 +1,12 @@
 /**
  * Video message content: a local file → player frame (Telegram auto-plays small files silently); Zalo with no local file → cover image +
- * playback from the CDN; Telegram not downloaded yet → download on click. Caption (clickable link / @name), Telegram link card with a video.
+ * playback from the CDN; Telegram and Facebook Page not downloaded yet → download on click. Caption (clickable link / @name), Telegram
+ * link card with a video.
  */
 import { isFacebook, isTelegramUser, isZalo } from '@/lib/channels/channelHelper';
 import { getLocalMediaPath } from '@/lib/media/mediaResolver';
+import { fbpFiles } from '@/lib/facebookPage/fbpFiles';
+import { FbpVideoPending } from '../../facebookPage/FbpMedia';
 import FBVideoThumb from '../../media/FBVideoThumb';
 import { ZaloRemoteVideoThumb } from '../../zalo/messages/ZaloMediaExpiry';
 import { getMentionRanges } from '@/lib/chat/messages/messageParser';
@@ -33,6 +36,8 @@ export function VideoMessageBody({ ctx, msg, isSent = false, telegramPostMeta }:
   if (!videoPath && isFacebook(msg.channel)) {
     videoPath = getLocalMediaPath(msg, 'video') || getLocalMediaPath(msg);
   }
+  const pageFile = fbpFiles(msg).find((f) => f.moving);
+  if (!videoPath && pageFile) videoPath = pageFile.localPath;
   // Caption from the content (Telegram video + text); Facebook list labels ("🎬 Video", "📎 name") are not one (lib/chat/messages/messageCaption)
   const videoCaption = videoCaptionOf(msg);
   // Zalo has no local file (e.g. a message synced from the phone) → thumbnail + playback from the CDN,
@@ -42,15 +47,17 @@ export function VideoMessageBody({ ctx, msg, isSent = false, telegramPostMeta }:
     // Telegram has no file: download on click (≤ 10 MB downloads automatically), then open the player. Before, clicking did nothing
     : !videoPath && isTelegramUser(msg.channel)
       ? <TelegramVideoPending msg={msg} onPlay={(downloaded) => openVideoPlayer(downloaded)} />
+      : !videoPath && pageFile
+      ? <FbpVideoPending msg={msg} file={pageFile} onPlay={openVideoPlayer} />
       : (() => {
           // Telegram: frame at the real aspect ratio + a blurred cover image while the first frame is captured (matches the not-yet-loaded state)
           const tgVideo = isTelegramUser(msg.channel) ? getTelegramVideoMedia(msg) : null;
           return (
             <FBVideoThumb videoPath={videoPath} onPlay={() => openVideoPlayer(msg)} dimsMsg={msg}
-              width={tgVideo?.width || undefined} height={tgVideo?.height || undefined}
-              placeholderSrc={tgVideo?.thumb || undefined}
-              autoPlayInline={!!tgVideo && tgVideo.size > 0 && tgVideo.size <= TELEGRAM_INLINE_AUTOPLAY_MAX_BYTES}
-              duration={tgVideo?.duration || undefined} />
+              width={tgVideo?.width || pageFile?.width || undefined} height={tgVideo?.height || pageFile?.height || undefined}
+              placeholderSrc={tgVideo?.thumb || pageFile?.previewUrl || undefined}
+              autoPlayInline={pageFile?.type === 'gif' || (!!tgVideo && tgVideo.size > 0 && tgVideo.size <= TELEGRAM_INLINE_AUTOPLAY_MAX_BYTES)}
+              duration={tgVideo?.duration || pageFile?.durationSec || undefined} />
           );
         })();
   // Link preview with a video (e.g. fxTikTok): link on top, site name / title / description card wrapping the video, like Telegram

@@ -95,6 +95,13 @@ class EmployeeService {
         this.initJwtSecret();
     }
 
+    /** The data folder changed while the relay is on: the same workspace's DB is now in another place. */
+    public movePinnedDb(moved: (dbPath: string) => string): void {
+        if (!this.pinnedDbPath) return;
+        this.pinnedDbPath = moved(this.pinnedDbPath);
+        this.initJwtSecret();
+    }
+
     /** Unpin when relay stops */
     public unpinDb(): void {
         this.pinnedDbPath = null;
@@ -472,12 +479,12 @@ class EmployeeService {
 
     // ─── Stats ─────────────────────────────────────────────────────────
 
-    public getEmployeeStats(employeeId: string, sinceTs?: number, untilTs?: number): any {
-        return this.runOnDb((db) => db.getEmployeeStats(employeeId, sinceTs, untilTs));
+    public getEmployeeStats(employeeId: string, sinceTs?: number, untilTs?: number): Promise<any> {
+        return this.runOnDb((db) => db.getEmployeeStatsAsync(employeeId, sinceTs, untilTs));
     }
 
-    public getEmployeeSessions(employeeId: string, limit?: number): any[] {
-        return this.runOnDb((db) => db.getEmployeeSessions(employeeId, limit));
+    public getEmployeeSessions(employeeId: string, limit?: number): Promise<any[]> {
+        return this.runOnDb((db) => db.getEmployeeSessionsAsync(employeeId, limit));
     }
 
     // ─── Static helpers ────────────────────────────────────────────────

@@ -17,11 +17,12 @@
  */
 
 import { getMessageCacheKeysForThread, useChatStore, type MessageItem } from '@/store/chat/chatStore';
-import { CHANNEL, isFacebook, isWhatsApp, isInstagram } from '@/lib/channels/channelHelper';
+import { CHANNEL, isFacebook, isFacebookPage, isWhatsApp, isInstagram } from '@/lib/channels/channelHelper';
 import type { Channel } from '../../../../configs/channels/channelConfig';
 
 /** Bridge channels reply with { messageId }, and a lost response may still mean the message went out. */
-export const isBridgeSendChannel = (ch?: string | null): boolean => isFacebook(ch || undefined) || isWhatsApp(ch || undefined) || isInstagram(ch || undefined);
+export const isBridgeSendChannel = (ch?: string | null): boolean =>
+  isFacebook(ch || undefined) || isWhatsApp(ch || undefined) || isInstagram(ch || undefined) || isFacebookPage(ch || undefined);
 import { tr } from '../../../../shared/i18n';
 
 // ─── Types ───────────────────────────────────────────────────────────────────

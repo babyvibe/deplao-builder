@@ -7,8 +7,10 @@
  *   GET  https://deplaoapp.com/api/shared-groups/list     → the shared group library list
  *
  * ─── Hidden group scan: data leaves the machine (read carefully before changing it / when reviewing security) ────────────────────────────────
- * - WHAT IS SENT: the Zalo login session (cookie + IMEI) of the account being scanned + groupId + page_id (= zalo_id). The cookie lets
+ * - WHAT IS SENT: the Zalo login session (cookie + IMEI) of the account being scanned + groupId + page_id. The cookie lets
  *   anyone use the Zalo account, so this is the most sensitive data the app has ever sent out.
+ *   page_id is the account code (shared/accounts/accountCode), never the Zalo UID: the server log only needs to tell accounts
+ *   apart. The same goes for sharing a group; the library list does not say who is asking at all.
  * - WHY VIA THE SERVER: the hidden member scan runs on the server to keep it private (the app source code is public). The server uses the
  *   cookie to call Zalo (getLoginInfo → list of IDs → member info), then returns the list; it does not store the cookie, and does not
  *   write the cookie to the log. Server log: endpoint, IP, user agent, page_id, group_id, time, result code
@@ -27,6 +29,7 @@
  */
 
 import { hasHiddenScanConsent } from './hiddenScanConsent';
+import { accountCode } from '../../../shared/accounts/accountCode';
 import { tr } from '../../../shared/i18n';
 
 const BACKEND_URL = 'https://deplaoapp.com';
@@ -143,7 +146,7 @@ export async function scanGroupViaBackend(params: {
   console.log(`[backendService] scan group ${params.groupId} (người dùng đã đồng ý gửi phiên đăng nhập)`);
   try {
     const res = await callBackend<ScanGroupResult>('/api/scan/group', {
-      page_id: params.pageId,
+      page_id: await accountCode(params.pageId),
       cookie: params.cookie,
       imei: params.imei,
       groupId: params.groupId,
@@ -195,9 +198,7 @@ export interface SharedGroupItem {
   memberCount: number;
   category: SharedGroupCategory;
   note?: string;               // Note when sharing
-  submittedBy: string;         // Display name
-  submittedByUid?: string;     // UID Zalo
-  submittedByAvatar?: string;  // Avatar
+  submittedBy: string;         // Alias made by the server ("#7F3A2C"): tells sharers apart without saying who they are
   approvedAt?: string;
   status: 'pending' | 'approved' | 'rejected';
 }
@@ -232,7 +233,7 @@ export async function submitSharedGroup(params: {
       'x-api-key': SECRET_KEY,
     },
     body: JSON.stringify({
-      page_id: params.pageId,
+      page_id: await accountCode(params.pageId),
       group_id: params.groupId,
       group_name: params.groupName,
       group_avatar: params.groupAvatar,
@@ -247,7 +248,7 @@ export async function submitSharedGroup(params: {
     success: data.success,
     shareId: data.share_id,
     status: data.status,
-    message: data.message,
+    message: data.message || data.error || '',
   };
 }
 
@@ -255,13 +256,11 @@ export async function submitSharedGroup(params: {
  * Gets the shared group list (already approved by an admin).
  */
 export async function getSharedGroups(params: {
-  pageId: string;
   categoryId?: number;
   page?: number;
   limit?: number;
 }): Promise<SharedGroupsListResponse> {
   const query = new URLSearchParams({
-    page_id: params.pageId,
     ...(params.categoryId ? { category_id: String(params.categoryId) } : {}),
     ...(params.page ? { page: String(params.page) } : {}),
     ...(params.limit ? { limit: String(params.limit) } : {}),
@@ -283,9 +282,7 @@ export async function getSharedGroups(params: {
       memberCount: item.member_count,
       category: item.category,
       note: item.note,
-      submittedBy: item.submitted_by,
-      submittedByUid: item.submitted_by_uid,
-      submittedByAvatar: item.submitted_by_avatar,
+      submittedBy: item.submitted_by || '',
       approvedAt: item.approved_at,
       status: item.status,
     })),

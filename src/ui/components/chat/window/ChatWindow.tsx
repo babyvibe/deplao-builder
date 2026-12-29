@@ -42,12 +42,14 @@ import type { MessageRowContext } from './rows/rowContext';
 import { NoThreadSelected } from './parts/NoThreadSelected';
 import { DropOverlay } from './parts/DropOverlay';
 import { ForumTopicBar } from './parts/ForumTopicBar';
+import { FbpPostBar } from '../facebookPage/comments/FbpPostBar';
 import { FriendRequestArea } from './parts/FriendRequestArea';
 import { ScrollToLatestButton } from './parts/ScrollToLatestButton';
 import { LoadOlderButton } from './parts/LoadOlderButton';
 import { EmptyMessages } from './parts/EmptyMessages';
 import { SelectionBar } from './parts/SelectionBar';
 import { copyMessagesSelection } from '@/lib/chat/messages/messageSelectionCopy';
+import { isFbpCommentThread } from '@/lib/facebookPage/fbpComments';
 import { TypingIndicatorSlot } from './parts/TypingIndicator';
 import { SeenIndicator } from './parts/SeenIndicator';
 import { ChatWindowModals } from './parts/ChatWindowModals';
@@ -235,6 +237,9 @@ export default function ChatWindow() {
       {activeTopicId && activeTopicTitle && activeContact?.channel === 'telegram_user' && (
         <ForumTopicBar activeForumTopicId={activeForumTopicId} activeTopicTitle={activeTopicTitle} />
       )}
+
+      {/* ── Comments of a Facebook Page: the post this conversation is about ── */}
+      {activeAccountId && activeThreadId && isFbpCommentThread(activeThreadId) && <FbpPostBar accountId={activeAccountId} threadId={activeThreadId} />}
 
       {/* ── Pinned messages + notes bar: shown only when ready ── */}
       {threadReady && activeAccountId && activeThreadId && (

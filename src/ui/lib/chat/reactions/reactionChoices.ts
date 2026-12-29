@@ -1,15 +1,18 @@
 import React from 'react';
 import ipc from '@/lib/ipc';
 import { EMOJI_TO_REACTION } from '@/lib/chat/messages/emojiUtils';
-import { isFacebook, isInstagram, isTelegram, isWhatsApp, isZalo } from '@/lib/channels/channelHelper';
+import { isFacebook, isFacebookPage, isInstagram, isTelegram, isWhatsApp, isZalo } from '@/lib/channels/channelHelper';
 import { DEFAULT_TELEGRAM_REACTIONS, normalizeTelegramReaction } from '../../../../shared/telegram/telegramReactions';
+import { isFbpCommentThread } from '../../../../shared/facebookPage/ids';
+import { FBP_COMMENT_REACTIONS } from '../../../../shared/facebookPage/reactions';
 
 /**
  * Reaction list per channel: shared by the hover pickers and the right-click menu.
  * - The 6 reactions shown by default are in the SAME ORDER on every channel (REACTION_SLOTS), Zalo's order: like, heart, haha,
  *   wow, sad, angry. Zalo's horizontal bar and the right-click menu read left to right; Telegram's column starts at the button.
  * - Zalo: only the types Zalo has (EMOJI_TO_REACTION); other emoji are sent as ❤️.
- * - Facebook (Messenger accepts every emoji): the 6 default Messenger reactions.
+ * - Facebook, Facebook Pages (Messenger accepts every emoji): the 6 default Messenger reactions. Comments under a post of a Page have
+ *   the reactions of Facebook posts instead (`threadId` tells which it is).
  * - Telegram: the conversation's real list (useTelegramChatReactions): strings exactly as Telegram (heart is "❤").
  */
 const unique = (items: readonly string[]) => [...new Set(items)];
@@ -48,7 +51,7 @@ export const WHATSAPP_ALL_REACTIONS: string[] = [...WHATSAPP_QUICK_REACTIONS, '�
 export const INSTAGRAM_QUICK_REACTIONS: string[] = ['❤️', '😂', '😮', '😢', '😡', '👍'];
 export const INSTAGRAM_ALL_REACTIONS: string[] = [...INSTAGRAM_QUICK_REACTIONS, '🔥', '👏', '🎉', '😍', '🙏', '👎', '💯', '🙌', '😊'];
 
-export function getReactionChoices(channel: string | undefined, telegramReactions: readonly string[]): { quick: string[]; all: string[] } {
+export function getReactionChoices(channel: string | undefined, telegramReactions: readonly string[], threadId?: string): { quick: string[]; all: string[] } {
   if (isTelegram(channel)) {
     // A group / channel allows only some reactions → drop the ones not allowed, fill up with the next allowed reactions
     const allowed = new Set(telegramReactions);
@@ -59,7 +62,8 @@ export function getReactionChoices(channel: string | undefined, telegramReaction
     }
     return { quick, all: unique([...quick, ...telegramReactions]) };
   }
-  if (isFacebook(channel)) return { quick: FACEBOOK_QUICK_REACTIONS, all: FACEBOOK_ALL_REACTIONS };
+  if (isFbpCommentThread(threadId)) return { quick: [...FBP_COMMENT_REACTIONS], all: [...FBP_COMMENT_REACTIONS] };
+  if (isFacebook(channel) || isFacebookPage(channel)) return { quick: FACEBOOK_QUICK_REACTIONS, all: FACEBOOK_ALL_REACTIONS };
   if (isZalo(channel)) return { quick: ZALO_QUICK_REACTIONS, all: ZALO_ALL_REACTIONS };
   // WhatsApp: any emoji, one per person per message; the quick row is WhatsApp's own six
   if (isWhatsApp(channel)) return { quick: WHATSAPP_QUICK_REACTIONS, all: WHATSAPP_ALL_REACTIONS };

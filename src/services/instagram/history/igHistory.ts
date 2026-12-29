@@ -20,6 +20,7 @@ import { saveIgMessage } from '../ingest/igMessageStore';
 import type { IgWireMessage } from '../ingest/igMessageMap';
 import { applyIgThread } from '../contacts/igConversations';
 import { activityMs } from '../../../shared/chat/historySync';
+import type { MessagesSyncedEvent } from '../../../shared/chat/messagesSynced';
 
 const BATCH = 50;
 const INBOX_PAGES_MAX = 10;
@@ -45,14 +46,23 @@ const catchUpPages = new Map<string, number>();
 /** "Tải tin nhắn cũ" is listing the inbox itself: its pages start no catch-up. */
 const rangeListing = new Set<string>();
 
-/** List refresh after a batch (Boss renderer). Employees get one event:messagesSynced per sync, see announceSynced. */
+/** The conversation list changed without a live message: the renderer reads it again (lib/chat/conversations/listRefresh). */
 function emitBatchDone(accountId: string, source: string): void {
   safeEmit('db:unreadChanged', { zaloId: accountId, source });
 }
 
-/** event:messagesSynced: once per finished sync / 'Tải thêm' page, only when rows were inserted (relayed to employees). */
-function announceSynced(accountId: string, inserted: number): void {
-  if (inserted > 0) safeEmit('event:messagesSynced', { zaloId: accountId, source: 'instagram', inserted });
+/** What the list shows of a conversation's messages; '' = it is not in the list. */
+function listPreview(db: IgDb, accountId: string, threadId: string): string {
+  const row = db.queryOne<{ last_message_time: number; last_message: string }>(
+    'SELECT last_message_time, last_message FROM contacts WHERE owner_zalo_id = ? AND contact_id = ?', [accountId, threadId]);
+  return row ? `${row.last_message_time}|${row.last_message}` : '';
+}
+
+/** event:messagesSynced: once per finished sync / 'Tải thêm' page (asked), only when rows were inserted (relayed to employees). */
+function announceSynced(accountId: string, inserted: number, asked = false): void {
+  if (inserted > 0) {
+    safeEmit('event:messagesSynced', { zaloId: accountId, source: 'instagram', inserted, ...(asked ? { asked: true } : {}) } satisfies MessagesSyncedEvent);
+  }
 }
 
 function countForFirstSync(accountId: string, inserted: number): void {
@@ -92,9 +102,10 @@ export async function importIgMailboxBatch(
       for (const t of threads.slice(i, i + BATCH)) {
         const threadId = String(t?.threadId || '');
         if (!threadId) continue;
-        // Newest stored message of the conversation before this page (0 = nothing stored yet)
+        // Newest stored message of the conversation before this page (0 = nothing stored yet). No condition on the channel (the account has one):
+        // the index answers alone
         const prevNewest = Number(db.queryOne<{ ts: number | null }>(
-          `SELECT MAX(timestamp) AS ts FROM messages WHERE owner_zalo_id = ? AND thread_id = ? AND channel = 'instagram'`, [accountId, threadId],
+          'SELECT MAX(timestamp) AS ts FROM messages WHERE owner_zalo_id = ? AND thread_id = ?', [accountId, threadId],
         )?.ts) || 0;
         applyIgThread(db, accountId, t, { authoritativeUnread: true });
         if (t.lastMessage) {
@@ -168,6 +179,7 @@ export async function importIgMessagesBatch(
   ensureIgTables(db);
   const threadId = String(data?.threadId || '');
   const messages = (Array.isArray(data?.messages) ? data.messages : []).map((m) => ({ ...m, threadId: m.threadId || threadId }));
+  const before = listPreview(db, accountId, threadId);
   const inserted = await importMessages(db, accountId, messages);
   if (threadId) {
     db.run(
@@ -179,7 +191,8 @@ export async function importIgMessagesBatch(
     );
     safeEmitIg('historyBatch', accountId, { threadId, inserted, hasMore: !!data?.hasMore });
   }
-  emitBatchDone(accountId, 'instagram_history');
+  // Older messages leave the list as it is, and most pages are older ones
+  if (listPreview(db, accountId, threadId) !== before) emitBatchDone(accountId, 'instagram_history');
   // Pages of the first sync (its own fetches and their echo events) count toward its single announcement.
   if (opts.countForSync !== false && walking.has(accountId)) countForFirstSync(accountId, inserted);
   return inserted;
@@ -333,8 +346,7 @@ export async function loadOlderIgMessages(accountId: string, threadId: string, l
   const db = requireDb();
   ensureIgTables(db);
   const oldest = db.queryOne<{ msg_id: string; timestamp: number }>(
-    `SELECT msg_id, timestamp FROM messages WHERE owner_zalo_id = ? AND thread_id = ? AND channel = 'instagram'
-       AND msg_id LIKE 'mid.%' ORDER BY timestamp ASC LIMIT 1`,
+    `SELECT msg_id, timestamp FROM messages WHERE owner_zalo_id = ? AND thread_id = ? AND msg_id LIKE 'mid.%' ORDER BY timestamp ASC LIMIT 1`,
     [accountId, threadId],
   );
   const row = igThreadRow(db, accountId, threadId);
@@ -346,7 +358,7 @@ export async function loadOlderIgMessages(accountId: string, threadId: string, l
   const inserted = await importIgMessagesBatch(
     accountId, { threadId, messages: res?.messages, cursor: res?.cursor, hasMore: res?.hasMore }, { countForSync: false },
   );
-  announceSynced(accountId, inserted);
+  announceSynced(accountId, inserted, true);
   return { inserted, hasMore: !!res?.hasMore };
 }
 

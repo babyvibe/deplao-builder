@@ -15,16 +15,20 @@ import { accountAllowed } from '../auth/ApiAuth';
 import { hidesPinChats } from '../auth/hiddenConversations';
 import * as actions from '../channels/ChannelActions';
 import { CHANNELS, ThreadType, extractSentId, messageText } from '../channels/ChannelActions';
+import { channelActionModule } from '../channels/registry';
 import { UploadStore, kindFromName } from '../UploadStore';
 import { getApiSettingNumber } from '../settings';
 import {
-    accountParams, mapConversation, mapMessage, messageParams, notFound, offsetPage, pageShape, threadParams,
+    accountParams, conversationTypeSchema, mapConversation, mapMessage, messageParams, notFound, offsetPage, pageShape, threadParams,
     threadTypeSchema, allowPrivateTargets,
 } from './common';
 import { MESSAGE_CARD_KINDS } from '../../../shared/chat/messageCard';
+import { isCommentChat } from '../../../shared/chat/commentChat';
+import { FBP_CHANNEL } from '../../../shared/facebookPage/ids';
 import { isLocalMediaUrl, localMediaUrlToPath } from '../../../shared/media/localMediaUrl';
 import { tr } from '../../../shared/i18n';
 import { libraryFileName, storedFilePath } from '../../library/libraryCopy';
+import type { FbpSource } from '../../../models/facebookPage/comments';
 
 export { libraryFileName, storedFilePath };
 
@@ -33,12 +37,14 @@ export interface ChatRouteDeps {
 }
 
 const conversationSchema = s.object({
-    thread_id: s.string(), account_id: s.string(), channel: s.string(), type: s.string(), display_name: s.string(),
-    alias: s.string(), avatar_url: s.string(),
+    thread_id: s.string(), account_id: s.string(), channel: s.string(),
+    type: s.string().describe(tr('user = chat 1-1, group = nhóm, comment = bình luận của một khách dưới một bài viết của Facebook Page (công khai)')),
+    display_name: s.string(), alias: s.string(), avatar_url: s.string(),
     has_avatar_file: s.boolean().optional().describe(tr('Ảnh đại diện là file app lưu trên máy (avatar_url để trống): lấy ảnh bằng getConversationAvatar')),
     phone: s.string(), is_friend: s.boolean(), unread_count: s.int(),
     last_message: s.string(), last_message_time: s.int(), is_muted: s.boolean(), mute_until: s.int(),
     is_in_others: s.boolean(), has_mention: s.boolean(),
+    ad_ids: s.array(s.string()).optional().describe(tr('Chỉ có khi khách của Facebook Page đến từ quảng cáo: ID các quảng cáo. Mảng rỗng = chưa biết ID')),
     is_replied: s.boolean().nullable().optional().describe(tr('false = người kia nhắn cuối và chưa ai trả lời, true = đã trả lời (hoặc đánh dấu đã trả lời), null = chưa có tin')),
     peer_delivered_ts: s.int().optional().describe(tr('Tin của bạn đến mốc này đã tới phía kia (epoch ms, 0 = chưa biết)')),
     peer_read_ts: s.int().optional().describe(tr('Tin của bạn đến mốc này đã được phía kia xem (epoch ms, 0 = chưa biết)')),
@@ -209,6 +215,16 @@ export async function resolveAttachment(ctx: ApiContext, deps: ChatRouteDeps, a:
     return { path: rec.path, name: rec.name, kind: (a.kind || rec.kind) as actions.FileKind, caption: a.caption };
 }
 
+/** Where a Messenger chat of a Facebook Page came from (fbp:chatSource), in the field names of the API. */
+function presentSource({ kind, link, ad, post, comment }: FbpSource, time: number) {
+    return {
+        kind, time, link,
+        ...(ad ? { ad_title: ad.title, ad_subtitle: ad.subtitle } : {}),
+        ...(post ? { post: { post_id: post.id, text: post.text, link: post.link, picture: post.picture } } : {}),
+        ...(comment ? { comment: { comment_id: comment.id, text: comment.text, thread_id: comment.threadId } } : {}),
+    };
+}
+
 export function chatRoutes(deps: ChatRouteDeps): RouteDef[] {
     const tags = ['Chat'];
     return [
@@ -222,16 +238,17 @@ export function chatRoutes(deps: ChatRouteDeps): RouteDef[] {
                 search: s.string().max(200).optional().describe(tr('Tìm theo tên/số điện thoại')),
                 unread_only: s.boolean().optional(),
                 unreplied_only: s.boolean().optional().describe(tr('Chỉ chat 1-1 mà người kia nhắn cuối và chưa ai trả lời (như bộ lọc "Chưa trả lời" của app)')),
-                type: threadTypeSchema.optional().describe(tr('Chỉ chat 1-1 (user) hoặc chỉ nhóm (group)')),
+                type: conversationTypeSchema.optional().describe(tr('user = chỉ chat 1-1, group = chỉ nhóm, comment = chỉ bình luận dưới bài viết của Facebook Page')),
                 from: timeParam.optional().describe(tr('Chỉ hội thoại có tin cuối từ mốc này (epoch ms hoặc ngày ISO, vd 2026-12-01 = đầu ngày giờ máy)')),
                 to: timeParam.optional().describe(tr('Chỉ hội thoại có tin cuối đến mốc này (epoch ms hoặc ngày ISO; ngày không kèm giờ = hết ngày đó)')),
                 thread_ids: s.array(s.id()).max(200).optional().describe(tr('Chỉ các hội thoại này (tối đa 200 ID)')),
+                ads_only: s.boolean().optional().describe(tr('Chỉ khách của Facebook Page đến từ quảng cáo (hội thoại có ad_ids)')),
                 folder: s.enum(['all', 'main', 'others'] as const).default('all').describe(tr('Zalo: hộp thư chính / khác')),
             }),
             response: s.array(conversationSchema),
             handler: async ctx => {
                 const acc = await ctx.account(ctx.params.accountId);
-                const { limit, offset, search, unread_only, unreplied_only, type, from, to, thread_ids, folder } = ctx.query;
+                const { limit, offset, search, unread_only, unreplied_only, type, from, to, thread_ids, folder, ads_only } = ctx.query;
                 const res = await ctx.call('db:getContactsFiltered', {
                     zaloId: acc.id,
                     search: search || undefined,
@@ -241,6 +258,7 @@ export function chatRoutes(deps: ChatRouteDeps): RouteDef[] {
                     fromTs: timeBound(from, 'from'),
                     toTs: timeBound(to, 'to'),
                     contactIds: thread_ids,
+                    ...(ads_only ? { adsOnly: true } : {}),
                     ...(hidesPinChats(ctx) ? { excludeHidden: true } : {}),
                     othersOnly: folder === 'others',
                     excludeOthers: folder === 'main',
@@ -253,6 +271,8 @@ export function chatRoutes(deps: ChatRouteDeps): RouteDef[] {
         route({
             method: 'GET', path: '/accounts/:accountId/conversations/:threadId', scope: 'chat:read', tags, operationId: 'getConversation',
             summary: tr('Một hội thoại kèm nhãn và trạng thái ghim'),
+            description: tr('Hội thoại bình luận (type = comment) có thêm `post`: bài viết mà khách bình luận.')
+                + ' ' + tr('Hội thoại Messenger của Facebook Page có thêm `source` khi biết khách nhắn từ quảng cáo, bài viết hay bình luận nào.'),
             params: threadParams,
             handler: async ctx => {
                 const acc = await ctx.account(ctx.params.accountId);
@@ -262,10 +282,17 @@ export function chatRoutes(deps: ChatRouteDeps): RouteDef[] {
                     ctx.call('db:getThreadLocalLabels', { zaloId: acc.id, threadId: ctx.params.threadId }).catch(() => null),
                     ctx.call('db:getLocalPinnedConversations', { zaloId: acc.id }).catch(() => null),
                 ]);
+                // Comments make sense only with the post they are about
+                const about = isCommentChat(res.contact)
+                    ? await ctx.call('fbp:threadPost', { accountId: acc.id, threadId: ctx.params.threadId }).catch(() => null) : null;
+                const from = !isCommentChat(res.contact) && acc.channel === FBP_CHANNEL
+                    ? await ctx.call('fbp:chatSource', { accountId: acc.id, threadId: ctx.params.threadId }).catch(() => null) : null;
                 return {
                     ...mapConversation(res.contact),
                     labels: labels?.labels || [],
                     pinned: (pins?.threadIds || []).map(String).includes(String(ctx.params.threadId)),
+                    ...(about?.post ? { post: { post_id: about.post.id, text: about.post.text, link: about.post.link, picture: about.post.picture } } : {}),
+                    ...(from?.source ? { source: presentSource(from.source, from.at) } : {}),
                 };
             },
         }),
@@ -713,7 +740,7 @@ export function chatRoutes(deps: ChatRouteDeps): RouteDef[] {
             summary: tr('Tải file/ảnh/video/ghi âm của một tin (tự tải về máy nếu chưa có)'),
             params: messageParams,
             query: s.object({
-                index: s.int().min(0).max(99).default(0).describe(tr('Tệp thứ mấy của tin (Facebook, Instagram có thể gửi nhiều tệp trong một tin), bắt đầu từ 0')),
+                index: s.int().min(0).max(99).default(0).describe(tr('Tệp thứ mấy của tin (Facebook, Facebook Page, Instagram có thể gửi nhiều tệp trong một tin), bắt đầu từ 0')),
             }),
             rawResponse: { contentType: 'application/octet-stream', description: tr('Nội dung file'), file: true },
             handler: async ctx => {
@@ -725,9 +752,11 @@ export function chatRoutes(deps: ChatRouteDeps): RouteDef[] {
                 let filePath = '';
                 try {
                     const lp = typeof row.local_paths === 'string' ? JSON.parse(row.local_paths || '{}') : (row.local_paths || {});
-                    // Facebook / Instagram keep the files of a message as att_0, att_1...; the first one may also be main / file
+                    // Facebook / Instagram / Facebook Page keep the files of a message as att_0, att_1...; the first one may also be main / file
                     filePath = index > 0 ? String(lp?.[`att_${index}`] || '') : (actions.storedMediaPath(lp) || String(lp?.att_0 || ''));
                 } catch { filePath = ''; }
+                const { fetchMedia } = channelActionModule(acc.channel) || {};
+                if (fetchMedia && !fileOnDisk(filePath)) filePath = await fetchMedia(ctx, acc, row, index);
                 if (index > 0 && !filePath) throw new ApiError(404, 'NOT_FOUND', tr('Tin này không có tệp thứ {{index}} trên máy', { index }));
                 if (!filePath && acc.channel === CHANNELS.ZALO && (kind === 'image' || kind === 'video' || kind === 'file' || kind === 'voice')) {
                     const dl = await ctx.call('file:downloadMessageMedia', { zaloId: acc.id, msgId: String(row.msg_id), threadId: String(row.thread_id), kind }, { timeoutMs: 300_000 });

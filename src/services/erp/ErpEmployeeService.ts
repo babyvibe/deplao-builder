@@ -255,14 +255,14 @@ export default class ErpEmployeeService {
     return row;
   }
 
-  listAttendance(filter: { employeeId?: string; from?: string; to?: string }): ErpAttendance[] {
+  async listAttendance(filter: { employeeId?: string; from?: string; to?: string }): Promise<ErpAttendance[]> {
     let sql = `SELECT * FROM erp_attendance WHERE 1=1`;
     const params: any[] = [];
     if (filter.employeeId) { sql += ' AND employee_id = ?'; params.push(filter.employeeId); }
     if (filter.from) { sql += ' AND date >= ?'; params.push(filter.from); }
     if (filter.to) { sql += ' AND date <= ?'; params.push(filter.to); }
     sql += ' ORDER BY date DESC, employee_id';
-    return this.db().query<ErpAttendance>(sql, params);
+    return this.db().queryAsync<ErpAttendance>(sql, params);
   }
 
   getTodayAttendance(employeeId: string): ErpAttendance | undefined {

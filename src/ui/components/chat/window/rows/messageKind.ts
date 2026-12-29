@@ -5,7 +5,7 @@
  */
 import { isZinstantMsgType } from '../../../../../shared/zalo/zaloZinstant';
 import { FB_TEMPLATE_MSG_TYPE } from '../../../../../shared/facebook/facebookTemplate';
-import { isFacebook, isTelegram as isTelegramCh } from '@/lib/channels/channelHelper';
+import { isFacebook, isFacebookPage, isTelegram as isTelegramCh } from '@/lib/channels/channelHelper';
 import { waBubbleKind } from '../../whatsapp/waMessageView';
 import { igBubbleKind } from '../../instagram/igMessageView';
 import { parseContent } from '@/lib/chat/messages/messageParser';
@@ -34,7 +34,7 @@ export interface MessageKind {
   isFbTemplateMsg: boolean;
   /** News / notification from a Zalo Official Account (zinstant) */
   isZinstantMsg: boolean;
-  /** Old Facebook message saved empty (an earlier version could not read the template message) */
+  /** Message without any content: an old Messenger one (an earlier version could not read it), or one Facebook tells a Page nothing about */
   isFbEmptyMsg: boolean;
   /** Photo album (first message): groupMediaMsgs = every message of the album */
   isGroupMedia: boolean;
@@ -74,10 +74,10 @@ export function classifyMessage(msg: any, cached: MsgTypeInfo | undefined, group
   const isVoiceMsg = cached?.isVoice ?? isVoiceType(msg.msg_type);
   const isBankCardMsg = isBankCardType(msg.msg_type, msg.content);
   const isLocationMsg = msg.msg_type === 'chat.location.new';
-  // Facebook Page template message (card + button) / old Facebook message saved empty (an earlier version could not read the template message)
+  // Facebook Page template message (card + button) / message without any content
   const isFbTemplateMsg = msg.msg_type === FB_TEMPLATE_MSG_TYPE;
   const isZinstantMsg = cached?.isZinstant ?? isZinstantMsgType(msg.msg_type, msg.content);
-  const isFbEmptyMsg = !isFbTemplateMsg && isFacebook(msg.channel) && (!msg.msg_type || msg.msg_type === 'text')
+  const isFbEmptyMsg = !isFbTemplateMsg && (isFacebook(msg.channel) || isFacebookPage(msg.channel)) && (!msg.msg_type || msg.msg_type === 'text')
     && !msg.is_recalled && !String(msg.content || '').trim() && !hasStoredAttachments(msg.attachments);
   const isGroupMedia = cached?.isGroupMedia ?? (!isPollMsg && !isVoiceMsg && !!groupedFirstMsgs[msg.msg_id]);
   const groupMediaMsgs = isGroupMedia ? groupedFirstMsgs[msg.msg_id] : null;

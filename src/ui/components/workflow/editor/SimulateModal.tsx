@@ -11,10 +11,11 @@ import ipc from '../../../lib/ipc';
 import { Channel, getChannelLabel } from '../../../../configs/channels/channelConfig';
 import { useAppStore } from '@/store/app/appStore';
 import {
-  AlertIcon, CheckIcon, CloseIcon, LightningIcon, PlayIcon, RefreshIcon, SendIcon, SkipForwardIcon, SparklesIcon, UserIcon,
+  AlertIcon, CheckIcon, CloseIcon, LightningIcon, PlayIcon, PostIcon, RefreshIcon, SendIcon, SkipForwardIcon, SparklesIcon, UserIcon,
 } from '@/components/common/icons';
 import { getNodeLabel } from '../nodes/workflowConfig';
 import { tr, trc } from '../../../../shared/i18n';
+import { FBP_ENTRY } from '../../../../shared/facebookPage/ids';
 import { trx } from '@/lib/i18n/trx';
 import { Input, Textarea } from '@/components/ui';
 import { useOverlayMotion } from '@/components/ui/dialog';
@@ -39,8 +40,12 @@ interface Props {
 const MESSAGE_TRIGGERS = new Set([
   'trigger.message', 'trigger.manual', 'fb.trigger.message', 'fb.trigger.image', 'fb.trigger.video',
   'fb.trigger.file', 'fb.trigger.sticker', 'tg.trigger.message', 'tgbot.trigger.message',
-  'tgbot.trigger.command', 'tgbot.trigger.callback', 'wa.trigger.message', 'ig.trigger.message',
+  'tgbot.trigger.command', 'tgbot.trigger.callback', 'wa.trigger.message', 'ig.trigger.message', 'fbp.trigger.message', 'fbp.trigger.comment',
 ]);
+
+/** A comment stands under a post, whose text the workflow can use too. */
+const COMMENT_TRIGGER = 'fbp.trigger.comment';
+const MOCK_POST = { id: '1000000000000001', text: tr('Áo thun cotton mùa hè, giảm 20% trong tuần này'), picture: '', link: 'https://www.facebook.com/' };
 
 const CHANNEL_ACCENT: Record<string, string> = {
   zalo: '#0068ff',
@@ -49,6 +54,7 @@ const CHANNEL_ACCENT: Record<string, string> = {
   telegram_bot: '#2aabee',
   whatsapp: '#25d366',
   instagram: '#d6249f',
+  facebook_page: '#1877f2',
 };
 
 function buildMockTrigger(channel: string, triggerType: string, name: string, content: string): { triggeredBy: string; data: any } {
@@ -74,13 +80,15 @@ function buildMockTrigger(channel: string, triggerType: string, name: string, co
   if (channel === 'telegram_bot') {
     return { triggeredBy, data: { accountId: 'mock-bot', chatId: 'mock-chat', fromId: 'mock-friend', fromName: name, content, isSelf: false, timestamp: Date.now() } };
   }
-  if (channel === 'whatsapp' || channel === 'instagram') {
-    // Same envelope as the live event:message of the channel
+  if (channel === 'whatsapp' || channel === 'instagram' || channel === 'facebook_page') {
+    // Same envelope as the live event:message of the channel (a comment: event:comment)
+    const comment = triggerType === COMMENT_TRIGGER;
     return {
       triggeredBy,
       data: {
-        zaloId: 'mock-account', channel,
-        message: { channel, type: 0, threadId: 'mock-thread', isSelf: false, data: { uidFrom: 'mock-friend', idTo: 'mock-thread', msgId: 'mock-msg-1', content, msgType: 'text', channel, ts: String(Date.now()), dName: name } },
+        zaloId: 'mock-account', channel, ...(comment ? { post: MOCK_POST } : {}),
+        message: { channel, type: 0, threadId: 'mock-thread', isSelf: false, data: { uidFrom: 'mock-friend', idTo: 'mock-thread', msgId: 'mock-msg-1', content, msgType: 'text', channel, ts: String(Date.now()), dName: name,
+          ...(comment ? { first: true, attachments: [{ type: FBP_ENTRY.comment, postId: MOCK_POST.id, parentId: '', depth: 0, link: MOCK_POST.link, privateReply: 'can' }] } : {}) } },
       },
     };
   }
@@ -91,8 +99,10 @@ function buildMockTrigger(channel: string, triggerType: string, name: string, co
 }
 
 const EXAMPLES = [tr('bao nhiêu tiền vậy shop?'), tr('còn hàng không?'), tr('gửi mình bảng giá nhé'), tr('đặt 2 cái áo trắng size L')];
+/** People leave their number under a post, for everybody to see. */
+const COMMENT_EXAMPLES = [...EXAMPLES, tr('mình lấy 1 cái, số của mình 0900 000 000')];
 
-const MARKER_TYPES = ['logic.if', 'logic.switch', 'logic.wait', 'ai.generateText', 'ai.classify', 'data.randomPick', 'logic.setVariable', 'logic.stopIf'];
+const MARKER_TYPES = ['logic.if', 'logic.switch', 'logic.wait', 'ai.generateText', 'ai.classify', 'data.randomPick', 'logic.setVariable', 'logic.stopIf', 'fbp.action.likeComment', 'fbp.action.hideComment', 'fbp.action.deleteComment'];
 
 export default function SimulateModal({ workflowId, channel, triggerType, triggerLabel, onClose }: Props) {
   const motionRef = useOverlayMotion('dialog');
@@ -103,6 +113,7 @@ export default function SimulateModal({ workflowId, channel, triggerType, trigge
   const accent = CHANNEL_ACCENT[channel] || '#0068ff';
 
   const hasInput = MESSAGE_TRIGGERS.has(triggerType) || triggerType === 'trigger.friendRequest';
+  const isComment = triggerType === COMMENT_TRIGGER;
   const [name, setName] = useState(tr('Khách Minh'));
   const [content, setContent] = useState(tr('Xin chào, shop cho mình xin bảng giá với ạ'));
   const [running, setRunning] = useState(false);
@@ -176,12 +187,12 @@ export default function SimulateModal({ workflowId, channel, triggerType, trigge
                   <Input value={name} onChange={e => setName(e.target.value)} placeholder={tr('Khách Minh')} />
                 </div>
                 <div>
-                  <label className="wf-label !mb-1">{tr('Tin nhắn khách gửi đến')}</label>
+                  <label className="wf-label !mb-1">{isComment ? tr('Bình luận của khách') : tr('Tin nhắn khách gửi đến')}</label>
                   <Textarea value={content} onChange={e => setContent(e.target.value)} rows={3}
                     placeholder={tr('VD: bao nhiêu tiền vậy shop?')} />
                 </div>
                 <div className="flex flex-wrap gap-1.5">
-                  {EXAMPLES.map(ex => (
+                  {(isComment ? COMMENT_EXAMPLES : EXAMPLES).map(ex => (
                     <button key={ex} type="button" className="wf-chip" onClick={() => setContent(ex)} disabled={running}>{ex}</button>
                   ))}
                 </div>
@@ -251,6 +262,12 @@ export default function SimulateModal({ workflowId, channel, triggerType, trigge
 
                 {result && (
                   <>
+                    {isComment && (
+                      <div className="wf-sim-marker">
+                        <span className="wf-sim-marker__icon"><PostIcon className="w-3 h-3" /></span>
+                        <span className="truncate">{tr('Dưới bài viết: {{text}}', { text: MOCK_POST.text })}</span>
+                      </div>
+                    )}
                     {hasInput && (
                       <div className="wf-bubble wf-bubble--in">
                         {inboundText}

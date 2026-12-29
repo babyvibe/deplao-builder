@@ -7,7 +7,9 @@
  *    table dropped them once, and 91 % of the messages were never indexed after that).
  *  - runMessageSearchBackfill: indexes the existing messages in small batches, newest first (recent messages are searchable
  *    first), with the event loop free in between. The caller decides when it may run (app settled, a few quiet minutes).
- *  - dropRetiredIndexTable: removes an old index, only when the machine is idle (the caller waits for that).
+ *  - retiredIndexSlices, dropRetiredIndexTable: remove an old index, first its pages in small slices, then the empty table.
+ *  - ensureMessageSearchIndex with `damaged`: the index in use is broken. Saving a message writes into it too (triggers), so nothing could be saved any
+ *    more: it is put aside like an old one, a new one takes its place and fills again in the background.
  *
  * The functions take the connection, so the tests run them on node:sqlite.
  */
@@ -128,11 +130,16 @@ function installTriggers(conn: SqlConn): void {
   for (const sql of messageFtsTriggerSql()) conn.exec(sql);
 }
 
+/** A statement failed because the search index is broken, not the messages themselves. */
+export function isSearchIndexDamage(err: any): boolean {
+  return /^SQLITE_CORRUPT_VTAB/.test(String(err?.code || '')) || /^fts5: corruption/i.test(String(err?.message || ''));
+}
+
 /** When a DB opens (after createTables / migrate). Schema work only; the rows are indexed later by runMessageSearchBackfill. */
-export function ensureMessageSearchIndex(conn: SqlConn, now = Date.now()): EnsureResult {
+export function ensureMessageSearchIndex(conn: SqlConn, now = Date.now(), opts: { damaged?: boolean } = {}): EnsureResult {
   if (!conn.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'messages'").get()) return 'ok';
   const table = conn.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'messages_fts'").get();
-  if (!table || !isCurrentMessageFtsSql(table.sql)) {
+  if (!table || opts.damaged || !isCurrentMessageFtsSql(table.sql)) {
     let noFts5 = false;
     try {
       inSavepoint(conn, () => {
@@ -208,6 +215,8 @@ export interface BackfillRunDeps {
   now: () => number;
   /** > 0 = wait this long before the next batch (the machine just woke up, is asleep…). */
   holdMs: () => number;
+  /** After a batch: merges the index segments it left behind (messageSearchMerge.ts), in small steps. */
+  merge?: () => Promise<unknown>;
   log: (message: string) => void;
 }
 
@@ -258,6 +267,7 @@ export async function runMessageSearchBackfill(deps: BackfillRunDeps, options: B
       deps.log(`[Tìm kiếm] Lập chỉ mục tin nhắn: ${tenth * 10}%`);
     }
     if (!state) break;
+    await deps.merge?.();
     const before = deps.now();
     await deps.sleep(pauseMs);
     if (deps.now() - before - pauseMs > BUSY_LAG_MS) await deps.sleep(BUSY_BACKOFF_MS);
@@ -274,7 +284,25 @@ export function listRetiredIndexTables(conn: SqlConn): string[] {
     .filter(name => name.startsWith(RETIRED_PREFIX) && /^messages_fts_old_\d+$/.test(name));
 }
 
-/** Drops one old index (frees all of its pages: run it when the machine is idle). */
+/** Tables of an FTS5 index that hold its pages. */
+const INDEX_PAGE_TABLES = ['data', 'content', 'docsize'] as const;
+
+/**
+ * Deletes that empty an old index bit by bit (each returns how many rows went): dropping it in one go frees a few hundred MB on the main thread. The
+ * tables belong to a virtual table: better-sqlite3 lets nobody write into them unless the connection is in "unsafe" mode (the caller sees to that).
+ */
+export function retiredIndexSlices(conn: SqlConn, name: string): Array<(limit: number) => number> {
+  if (!/^messages_fts_old_\d+$/.test(name)) return [];
+  return INDEX_PAGE_TABLES
+    .map(part => `${name}_${part}`)
+    .filter(table => !!conn.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = ?").get(table))
+    // Ids up to 10 of _data describe the index itself: the DROP still needs them
+    .map(table => (limit: number) => Number(conn.prepare(
+      `DELETE FROM "${table}" WHERE id IN (SELECT id FROM "${table}" WHERE id > ${table.endsWith('_data') ? 10 : 0} LIMIT ?)`,
+    ).run(limit)?.changes) || 0);
+}
+
+/** Drops one old index: quick once retiredIndexSlices has emptied it. */
 export function dropRetiredIndexTable(conn: SqlConn, name: string): void {
   if (!/^messages_fts_old_\d+$/.test(name)) return;
   conn.exec(`DROP TABLE IF EXISTS "${name}"`);

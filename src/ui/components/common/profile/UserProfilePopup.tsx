@@ -11,6 +11,7 @@ import ipc, { buildZaloAuth } from '@/lib/ipc'
 import DataAccessor from '@/lib/data/DataAccessor';;
 import { channelSupports, type Channel } from '@/../configs/channels/channelConfig';
 import { CHANNEL, isZalo, isFacebook, isTelegram, isNonZalo } from '@/lib/channels/channelHelper';
+import { isFbpCommentThread } from '../../../../shared/facebookPage/ids';
 import PhoneDisplay from '../inputs/PhoneDisplay';
 import GroupAvatarCommon from '../avatars/GroupAvatar';
 import { FBUserProfilePopup } from './FBUserProfilePopup';
@@ -620,8 +621,8 @@ export function UserProfilePopup({ userId, anchorX, anchorY, contacts, activeAcc
           </div>
         </div>
 
-        {/* Primary actions */}
-        {!isMe && (
+        {/* Primary actions. Not for somebody who comments under a post: what is written to that conversation is public. */}
+        {!isMe && !isFbpCommentThread(userId) && (
           <div className="px-4 pb-3">
             <div className="flex gap-2">
               {!isFriend && channelCap.supportsFriendRequest && (

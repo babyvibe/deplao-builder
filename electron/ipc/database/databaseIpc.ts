@@ -7,12 +7,14 @@ import { markConversationUnread } from '../../../src/services/chat/unread/marked
 import { markAgentMessages } from '../../../src/services/chat/agent/agentMarks';
 import MediaCacheService from '../../../src/services/cache/MediaCacheService';
 import { proxyToBoss, proxyToBossWithResult } from '../network/proxyHelper';
+import { setDataFolder } from './dataFolder';
 import Logger from '../../../src/utils/Logger';
 import * as path from 'path';
 import * as fs from 'fs';
 import AppModeManager from '../../../src/utils/app/AppModeManager';
 import WorkspaceManager from '../../../src/utils/app/WorkspaceManager';
 import { clampMediaPageLimit, normalizeMediaCursor } from '../../../src/services/database/mediaMessagesQuery';
+import { LatestSearches, SearchDropped } from '../../../src/services/database/search/latestSearch';
 import { contactAliasChanged, contactProfileChanged } from '../../../src/services/database/contactProfileChange';
 import { tr } from '../../../src/shared/i18n';
 import { pinOnZaloBeforeSaving, unpinOnZaloBeforeRemoving } from '../../../src/services/zalo/zaloMessagePins';
@@ -61,53 +63,13 @@ function telegramListener(): typeof import('../../../src/services/telegram/Teleg
     return require('../../../src/services/telegram/TelegramUserListener') as typeof import('../../../src/services/telegram/TelegramUserListener');
 }
 
-// Copy the whole src folder → dest (async, recursive).
-// opts.overwrite=true → overwrite existing files; opts.onFile → progress callback.
-// Yield to event-loop every 20 files so IPC progress events can be delivered.
-async function copyDirRecursive(
-    src: string,
-    dest: string,
-    opts?: { overwrite?: boolean; onFile?: (count: number) => void },
-    _counter = { n: 0 },
-): Promise<number> {
-    await fs.promises.mkdir(dest, { recursive: true });
-    const entries = await fs.promises.readdir(src, { withFileTypes: true });
-    for (const entry of entries) {
-        const srcPath = path.join(src, entry.name);
-        const destPath = path.join(dest, entry.name);
-        if (entry.isDirectory()) {
-            await copyDirRecursive(srcPath, destPath, opts, _counter);
-        } else {
-            const exists = !opts?.overwrite && await fs.promises.access(destPath).then(() => true).catch(() => false);
-            if (!exists) {
-                await fs.promises.copyFile(srcPath, destPath);
-                _counter.n++;
-                opts?.onFile?.(_counter.n);
-                // Yield every 20 files → lets IPC events go out
-                if (_counter.n % 20 === 0) {
-                    await new Promise<void>(resolve => setImmediate(resolve));
-                }
-            }
-        }
-    }
-    return _counter.n;
-}
-
-// Count the total number of files in the folder (recursive) - used to show progress X / Y.
-async function countFiles(dir: string): Promise<number> {
-    let count = 0;
-    const entries = await fs.promises.readdir(dir, { withFileTypes: true });
-    for (const entry of entries) {
-        if (entry.isDirectory()) {
-            count += await countFiles(path.join(dir, entry.name));
-        } else {
-            count++;
-        }
-    }
-    return count;
-}
+/** The search boxes of the windows. */
+const searchBoxes = new LatestSearches();
 
 export function registerDatabaseIpc() {
+    // Saving stopped working on this machine (disk full, data file held or damaged): only its own window tells it
+    DatabaseService.getInstance().onSaveTrouble((kind) => EventBroadcaster.sendDirect('db:trouble', { kind }));
+
     ipcMain.handle('db:getMessages', async (_event, { zaloId, threadId, limit = 50, offset = 0, before = 0, topicId }: { zaloId: string; threadId: string; limit?: number; offset?: number; before?: number; topicId?: string }) => {
         try {
             const _isEmp = isEmployeeMode();
@@ -196,7 +158,7 @@ export function registerDatabaseIpc() {
     ipcMain.handle('db:getContacts', async (_event, { zaloId }) => {
         try {
             if (isEmployeeMode()) return { success: true };
-            const contacts = DatabaseService.getInstance().getContacts(zaloId);
+            const contacts = await DatabaseService.getInstance().getContactsAsync(zaloId);
             return { success: true, contacts };
         } catch (error: any) {
             return { success: false, error: error.message };
@@ -213,7 +175,7 @@ export function registerDatabaseIpc() {
         }
     });
 
-    ipcMain.handle('db:getContactsFiltered', async (_event, params: { zaloId: string; channel?: string; search?: string; othersOnly?: boolean; excludeOthers?: boolean; unreadOnly?: boolean; contactType?: 'user' | 'group'; unrepliedOnly?: boolean; mentionsOnly?: boolean; fromTs?: number; toTs?: number; notesOnly?: boolean; notesFromTs?: number; notesToTs?: number; appointmentsOnly?: boolean; appointmentsFromTs?: number; appointmentsToTs?: number; contactIds?: string[]; excludeHidden?: boolean; limit?: number; offset?: number }) => {
+    ipcMain.handle('db:getContactsFiltered', async (_event, params: { zaloId: string; channel?: string; search?: string; othersOnly?: boolean; excludeOthers?: boolean; unreadOnly?: boolean; contactType?: 'user' | 'group' | 'comment'; unrepliedOnly?: boolean; mentionsOnly?: boolean; adsOnly?: boolean; fromTs?: number; toTs?: number; notesOnly?: boolean; notesFromTs?: number; notesToTs?: number; appointmentsOnly?: boolean; appointmentsFromTs?: number; appointmentsToTs?: number; contactIds?: string[]; excludeHidden?: boolean; limit?: number; offset?: number }) => {
         try {
             if (isEmployeeMode()) return { success: true, contacts: [] };
             const contacts = await DatabaseService.getInstance().getContactsFilteredAsync(params.zaloId, params);
@@ -227,7 +189,7 @@ export function registerDatabaseIpc() {
         const empty = { items: [], total: 0, counts: { all: 0, user: 0, group: 0 } };
         try {
             if (isEmployeeMode()) return { success: true, ...empty };
-            return { success: true, ...DatabaseService.getInstance().searchContactsForPicker(params.zaloId, params) };
+            return { success: true, ...(await DatabaseService.getInstance().searchContactsForPickerAsync(params.zaloId, params)) };
         } catch (error: any) {
             return { success: false, error: error.message, ...empty };
         }
@@ -245,15 +207,19 @@ export function registerDatabaseIpc() {
 
     // zaloIds: every account of the merged inbox; threadId: the search box of the chat window; limit / offset: "Xem thêm" pages;
     // threadType, sender, fromTs, toTs, excludeHidden: filters of the Public API and AI agents (MessageSearchFilters)
-    ipcMain.handle('db:searchMessages', async (_event, { zaloId, zaloIds, query, threadId, threadType, sender, fromTs, toTs, excludeHidden, limit, offset }) => {
+    ipcMain.handle('db:searchMessages', async (event, { zaloId, zaloIds, query, threadId, threadType, sender, fromTs, toTs, excludeHidden, limit, offset }) => {
         try {
             if (isEmployeeMode()) return { success: true };
             const ownerIds = Array.isArray(zaloIds) && zaloIds.length > 0 ? zaloIds.map(String) : [String(zaloId ?? '')];
+            // The two search boxes of a window: the next letters replace the search still running (calls of the Public API have no window)
+            const windowId = Number((event as any)?.sender?.id);
+            const stillWanted = windowId > 0 ? searchBoxes.start(`${windowId}:${threadId ? 'chat' : 'list'}`) : undefined;
             const page = await DatabaseService.getInstance().searchMessagesPageAsync({
                 ownerIds, query, threadId, threadType, sender, fromTs, toTs, excludeHidden, limit, offset,
-            });
+            }, stillWanted);
             return { success: true, results: page.rows, hasMore: page.hasMore, indexingPercent: page.indexingPercent };
         } catch (error: any) {
+            if (error instanceof SearchDropped) return { success: true, results: [], hasMore: false, dropped: true };
             return { success: false, error: error.message };
         }
     });
@@ -287,7 +253,7 @@ export function registerDatabaseIpc() {
     ipcMain.handle('db:getUnreadCount', async (_event, { zaloId }) => {
         try {
             if (isEmployeeMode()) return { success: true };
-            const total = DatabaseService.getInstance().getTotalUnread(zaloId);
+            const total = await DatabaseService.getInstance().getTotalUnreadAsync(zaloId);
             return { success: true, total };
         } catch (error: any) {
             return { success: false, error: error.message };
@@ -404,7 +370,7 @@ export function registerDatabaseIpc() {
             // Boss is called for almost every incoming message → emit the event only when the profile REALLY changed (compare the record before / after)
             const emit = !isEmployeeMode() && !!contactId;
             const before = emit ? db.getContactById(zaloId, String(contactId)) : undefined;
-            db.updateContactProfile(zaloId, contactId, displayName || '', avatarUrl || '', phone || '', contactType || '', gender ?? null, birthday ?? null, isBot ?? null, Boolean(manualDetails));
+            db.updateContactProfile(zaloId, contactId, displayName || '', avatarUrl || '', phone || '', contactType || '', gender ?? null, birthday ?? null, isBot ?? null, manualDetails || false);
             if (emit) {
                 const after: any = db.getContactById(zaloId, String(contactId));
                 if (contactProfileChanged(before as any, after)) {
@@ -523,132 +489,11 @@ export function registerDatabaseIpc() {
         }
     });
 
-    ipcMain.handle('db:setStoragePath', async (event, { newFolder, useExisting }: { newFolder: string; useExisting?: boolean }) => withCloudDbPaused('storage-path', async () => {
-        try {
-            if (!fs.existsSync(newFolder)) {
-                fs.mkdirSync(newFolder, { recursive: true });
-            }
-
-            const configPath = path.join(app.getPath('userData'), 'deplao-config.json');
-            const oldDbPath = DatabaseService.getInstance().getDbPath();
-            const newDbPath = path.join(newFolder, 'deplao-tool.db');
-
-            if (oldDbPath === newDbPath) {
-                return { success: true, newPath: newDbPath, message: tr('Thư mục không thay đổi.') };
-            }
-
-            if (useExisting) {
-                // ── Mode "dùng dữ liệu cũ" (use existing data): only updates the config, no copy ──────────
-                let cfg: any = {};
-                if (fs.existsSync(configPath)) {
-                    try { cfg = JSON.parse(fs.readFileSync(configPath, 'utf-8')); } catch {}
-                }
-                cfg.dbFolder = newFolder;
-                fs.writeFileSync(configPath, JSON.stringify(cfg, null, 2), 'utf-8');
-                await DatabaseService.getInstance().reinitialize();
-                FileStorageService.resetBaseDir();
-
-                // Convert ALL absolute local_paths → relative (folder-agnostic).
-                // Works for any old base dir - no need to rewriteLocalPaths first.
-                try {
-                    const migrated = DatabaseService.getInstance().migrateAllAbsolutePathsToRelative();
-                    if (migrated > 0) {
-                        DatabaseService.getInstance().forceFlush();
-                        console.log(`[databaseIpc] useExisting: migrated ${migrated} messages to relative paths`);
-                    }
-                } catch {}
-
-                return { success: true, newPath: newDbPath, message: tr('Đã chuyển sang dữ liệu cũ thành công.') };
-            }
-
-            // ── Step 1: Force flush in-memory DB → disk ───────────────────────────────
-            DatabaseService.getInstance().forceFlush();
-
-            // ── Step 2: Copy DB file ──────────────────────────────────────────────────
-            if (oldDbPath && fs.existsSync(oldDbPath)) {
-                fs.copyFileSync(oldDbPath, newDbPath);
-            }
-
-            // ── Step 3: Copy media folder ─────────────────────────────────────────────
-            // Compute oldMediaDir directly from the old DB location (avoids using FileStorageService's cache)
-            const oldMediaDir = path.join(path.dirname(oldDbPath), 'media');
-            const newMediaDir = path.join(newFolder, 'media');
-            let mediaCopied = 0;
-            let mediaTotal = 0;
-            let mediaError: string | undefined;
-
-            if (oldMediaDir !== newMediaDir && fs.existsSync(oldMediaDir)) {
-                // Count the total number of files first so the UI can show progress X/Y
-                try {
-                    mediaTotal = await countFiles(oldMediaDir);
-                    try { event.sender.send('db:copyProgress', { copied: 0, total: mediaTotal }); } catch {}
-                } catch {}
-
-                try {
-                    mediaCopied = await copyDirRecursive(oldMediaDir, newMediaDir, {
-                        overwrite: true,
-                        onFile: (count) => {
-                            try { event.sender.send('db:copyProgress', { copied: count, total: mediaTotal }); } catch {}
-                        },
-                    });
-                    // Emit completion
-                    try { event.sender.send('db:copyProgress', { copied: mediaCopied, total: mediaTotal, done: true }); } catch {}
-                } catch (copyErr: any) {
-                    mediaError = copyErr.message;
-                    console.error(`[databaseIpc] Media copy error: ${copyErr.message}`);
-                }
-            }
-
-            // ── Step 4: Save config ────────────────────────────────────────────────────
-            let cfg: any = {};
-            if (fs.existsSync(configPath)) {
-                try { cfg = JSON.parse(fs.readFileSync(configPath, 'utf-8')); } catch {}
-            }
-            cfg.dbFolder = newFolder;
-            fs.writeFileSync(configPath, JSON.stringify(cfg, null, 2), 'utf-8');
-
-            // ── Step 5: Reinitialize DatabaseService from the new path ─────────────────────
-            await DatabaseService.getInstance().reinitialize();
-
-            // ── Step 6: Reset FileStorageService cache ────────────────────────────────
-            FileStorageService.resetBaseDir();
-
-            // ── Step 7: Update local_paths in the DB to the new paths ─────────────
-            // Runs even if the media copy partly failed (mediaError set) - the DB has already been
-            // copied, so the paths must be rewritten to point to the new location.
-            let pathsRewritten = 0;
-            if (oldMediaDir !== newMediaDir) {
-                try {
-                    pathsRewritten = DatabaseService.getInstance().rewriteLocalPaths(oldMediaDir, newMediaDir);
-                } catch (rewriteErr: any) {
-                    console.error(`[databaseIpc] rewriteLocalPaths error: ${rewriteErr.message}`);
-                }
-            }
-
-            // ── Step 8: Convert all remaining absolute paths to relative ────────────
-            // After step 7, every path from oldMediaDir has been rewritten to newMediaDir.
-            // This step parses the JSON properly and converts ANY remaining absolute path
-            // (including paths from older folder changes) → relative, folder-agnostic.
-            let pathsMigrated = 0;
-            try {
-                pathsMigrated = DatabaseService.getInstance().migrateAllAbsolutePathsToRelative();
-            } catch (migrateErr: any) {
-                console.error(`[databaseIpc] migrateAllAbsolutePathsToRelative error: ${migrateErr.message}`);
-            }
-
-            if (pathsRewritten > 0 || pathsMigrated > 0) {
-                DatabaseService.getInstance().forceFlush();
-            }
-
-            const message = mediaCopied > 0
-                ? tr('Đã sao chép DB + {{v1}} file media thành công.', { v1: mediaCopied.toLocaleString() })
-                : tr('Đã thay đổi thư mục lưu trữ thành công.');
-
-            return { success: true, newPath: newDbPath, message, mediaCopied, mediaError, pathsRewritten, pathsMigrated };
-        } catch (error: any) {
-            return { success: false, error: error.message };
-        }
-    }));
+    // Copies everything to the new folder while the app keeps running, then switches to it (dataFolder.ts)
+    ipcMain.handle('db:setStoragePath', async (event, { newFolder, useExisting }: { newFolder: string; useExisting?: boolean }) => withCloudDbPaused('storage-path', () =>
+        setDataFolder(newFolder, !!useExisting, (progress) => {
+            try { event.sender.send('db:copyProgress', progress); } catch { /* the window was closed */ }
+        })));
 
     ipcMain.handle('db:selectStorageFolder', async () => {
         try {
@@ -682,8 +527,8 @@ export function registerDatabaseIpc() {
     ipcMain.handle('db:getFriends', async (_event, { zaloId }: { zaloId: string }) => {
         try {
             if (isEmployeeMode()) return { success: true };
-            const friends = DatabaseService.getInstance().getFriends(zaloId);
-            const lastFetched = DatabaseService.getInstance().getFriendsLastFetched(zaloId);
+            const friends = await DatabaseService.getInstance().getFriendsAsync(zaloId);
+            const lastFetched = await DatabaseService.getInstance().getFriendsLastFetchedAsync(zaloId);
             return { success: true, friends, lastFetched };
         } catch (error: any) {
             return { success: false, error: error.message };
@@ -715,7 +560,7 @@ export function registerDatabaseIpc() {
     ipcMain.handle('db:getLinks', async (_event, { zaloId, threadId, limit, offset }: { zaloId: string; threadId: string; limit?: number; offset?: number }) => {
         try {
             if (isEmployeeMode()) return { success: true };
-            const links = DatabaseService.getInstance().getLinks(zaloId, threadId, limit ?? 50, offset ?? 0);
+            const links = await DatabaseService.getInstance().getLinksAsync(zaloId, threadId, limit ?? 50, offset ?? 0);
             return { success: true, links };
         } catch (error: any) {
             return { success: false, error: error.message };
@@ -735,7 +580,7 @@ export function registerDatabaseIpc() {
     // ─── Group Member Cache ───────────────────────────────────────────────
     ipcMain.handle('db:getGroupMembers', async (_event, { zaloId, groupId }: { zaloId: string; groupId: string }) => {
         try {
-            const members = DatabaseService.getInstance().getGroupMembers(zaloId, groupId);
+            const members = await DatabaseService.getInstance().getGroupMembersAsync(zaloId, groupId);
             return { success: true, members };
         } catch (error: any) {
             return { success: false, error: error.message };
@@ -746,7 +591,7 @@ export function registerDatabaseIpc() {
     ipcMain.handle('db:getGroupMembersPage', async (_event, params: { zaloId: string; groupId: string; query?: string; limit?: number; offset?: number; ownerRole?: number; namedOnly?: boolean }) => {
         try {
             const { zaloId, groupId, query, limit, offset, ownerRole, namedOnly } = params || ({} as any);
-            const page = DatabaseService.getInstance().getGroupMembersPage(zaloId, groupId, { query, limit, offset, ownerRole, namedOnly: !!namedOnly });
+            const page = await DatabaseService.getInstance().getGroupMembersPageAsync(zaloId, groupId, { query, limit, offset, ownerRole, namedOnly: !!namedOnly });
             return { success: true, ...page };
         } catch (error: any) {
             return { success: false, error: error.message, members: [], total: 0 };
@@ -755,7 +600,7 @@ export function registerDatabaseIpc() {
 
     ipcMain.handle('db:getAllGroupMembers', async (_event, { zaloId }: { zaloId: string }) => {
         try {
-            const rows = DatabaseService.getInstance().getAllGroupMembers(zaloId);
+            const rows = await DatabaseService.getInstance().getAllGroupMembersAsync(zaloId);
             return { success: true, rows };
         } catch (error: any) {
             return { success: false, error: error.message };
@@ -765,7 +610,7 @@ export function registerDatabaseIpc() {
     ipcMain.handle('db:saveGroupMembers', async (_event, { zaloId, groupId, members }: { zaloId: string; groupId: string; members: any[] }) => {
         try {
             if (isEmployeeMode()) proxyToBoss('db:saveGroupMembers', { zaloId, groupId, members });
-            DatabaseService.getInstance().saveGroupMembers(zaloId, groupId, members);
+            await DatabaseService.getInstance().saveGroupMembersAsync(zaloId, groupId, members);
             return { success: true };
         } catch (error: any) {
             return { success: false, error: error.message };
@@ -821,7 +666,7 @@ export function registerDatabaseIpc() {
         try {
             if (isEmployeeMode()) return { success: true };
             const limit = params?.limit ?? 30;
-            const stickers = DatabaseService.getInstance().getRecentStickers(limit);
+            const stickers = await DatabaseService.getInstance().getRecentStickersAsync(limit);
             return { success: true, stickers };
         } catch (error: any) {
             return { success: false, error: error.message };
@@ -871,7 +716,7 @@ export function registerDatabaseIpc() {
     ipcMain.handle('db:getStickersByPackId', async (_event, { catId }: { catId: number }) => {
         try {
             if (isEmployeeMode()) return { success: true };
-            const stickers = DatabaseService.getInstance().getStickersByPackId(catId);
+            const stickers = await DatabaseService.getInstance().getStickersByPackIdAsync(catId);
             return { success: true, stickers };
         } catch (error: any) {
             return { success: false, error: error.message, stickers: [] };
@@ -913,7 +758,7 @@ export function registerDatabaseIpc() {
     ipcMain.handle('db:getAllCachedPackSummaries', async () => {
         try {
             if (isEmployeeMode()) return { success: true };
-            const packs = DatabaseService.getInstance().getAllCachedPackSummaries();
+            const packs = await DatabaseService.getInstance().getAllCachedPackSummariesAsync();
             return { success: true, packs };
         } catch (error: any) {
             return { success: false, error: error.message, packs: [] };
@@ -985,7 +830,7 @@ export function registerDatabaseIpc() {
     ipcMain.handle('db:getMessagesByType', async (_event, { zaloId, threadId, msgType, limit = 100 }: { zaloId: string; threadId: string; msgType: string; limit?: number }) => {
         try {
             if (isEmployeeMode()) return { success: true };
-            const messages = DatabaseService.getInstance().getMessagesByType(zaloId, threadId, msgType, limit);
+            const messages = await DatabaseService.getInstance().getMessagesByTypeAsync(zaloId, threadId, msgType, limit);
             return { success: true, messages };
         } catch (error: any) {
             return { success: false, error: error.message };
@@ -1170,7 +1015,7 @@ export function registerDatabaseIpc() {
 
     ipcMain.handle('db:deleteLocalLabel', async (_event, { id }) => {
         try {
-            DatabaseService.getInstance().deleteLocalLabel(id);
+            await DatabaseService.getInstance().deleteLocalLabel(id);
             EventBroadcaster.emit('db:localLabelChanged', { action: 'delete', labelId: id });
             proxyToBoss('db:deleteLocalLabel', { id });
             return { success: true };
@@ -1207,7 +1052,7 @@ export function registerDatabaseIpc() {
     ipcMain.handle('db:getLocalLabelThreads', async (_event, { zaloId }) => {
         try {
             if (isEmployeeMode()) return { success: true, threads: [] };
-            const threads = DatabaseService.getInstance().getLocalLabelThreads(zaloId);
+            const threads = await DatabaseService.getInstance().getLocalLabelThreadsAsync(zaloId);
             return { success: true, threads };
         } catch (error: any) {
             return { success: false, error: error.message };
@@ -1245,12 +1090,12 @@ export function registerDatabaseIpc() {
         }
     });
 
-    // ── Bulk assign labels — single transaction, no per-item IPC overhead ──
+    // ── Bulk assign labels: no per-item IPC overhead ──
     ipcMain.handle('db:bulkAssignLocalLabelToThread', async (_event, { zaloId, labelIds, threadIds }: {
         zaloId: string; labelIds: number[]; threadIds: string[];
     }) => {
         try {
-            const count = DatabaseService.getInstance().bulkAssignLocalLabelToThread(zaloId, labelIds, threadIds);
+            const count = await DatabaseService.getInstance().bulkAssignLocalLabelToThread(zaloId, labelIds, threadIds);
             // Emit single event after bulk operation
             EventBroadcaster.emit('db:localLabelThreadChanged', { action: 'bulkAssign', ownerZaloId: zaloId, labelIds, threadIds });
             proxyToBoss('db:bulkAssignLocalLabelToThread', { zaloId, labelIds, threadIds });
@@ -1292,7 +1137,7 @@ export function registerDatabaseIpc() {
     ipcMain.handle('db:getThreadLocalLabels', async (_event, { zaloId, threadId }: { zaloId: string; threadId: string }) => {
         try {
             if (isEmployeeMode()) return { success: true };
-            const labels = DatabaseService.getInstance().getThreadLocalLabels(zaloId, threadId);
+            const labels = await DatabaseService.getInstance().getThreadLocalLabelsAsync(zaloId, threadId);
             return { success: true, labels };
         } catch (error: any) {
             return { success: false, error: error.message };
@@ -1314,7 +1159,7 @@ export function registerDatabaseIpc() {
     ipcMain.handle('db:getContactsWithFlags', async (_event, { zaloId }: { zaloId: string }) => {
         try {
             if (isEmployeeMode()) return { success: true };
-            const rows = DatabaseService.getInstance().getContactsWithFlags(zaloId);
+            const rows = await DatabaseService.getInstance().getContactsWithFlagsAsync(zaloId);
             return { success: true, rows };
         } catch (error: any) {
             return { success: false, error: error.message };
@@ -1432,7 +1277,7 @@ export function registerDatabaseIpc() {
         try {
             if (isEmployeeMode()) return { success: true, conversations: [] };
             const { zaloId, ...opts } = params || ({} as any);
-            return { success: true, conversations: DatabaseService.getInstance().getUnreadConversations(zaloId, opts) };
+            return { success: true, conversations: await DatabaseService.getInstance().getUnreadConversationsAsync(zaloId, opts) };
         } catch (error: any) { return { success: false, error: error.message, conversations: [] }; }
     });
 
@@ -1449,7 +1294,7 @@ export function registerDatabaseIpc() {
         try {
             if (isEmployeeMode()) return { success: true, items: [], hasMore: false };
             const pageSize = Math.max(1, Math.min(200, Number(limit) || 50));
-            const rows = DatabaseService.getInstance().getStarredMessages(Array.isArray(zaloIds) ? zaloIds : [], pageSize + 1, offset || 0);
+            const rows = await DatabaseService.getInstance().getStarredMessagesAsync(Array.isArray(zaloIds) ? zaloIds : [], pageSize + 1, offset || 0);
             return { success: true, items: rows.slice(0, pageSize), hasMore: rows.length > pageSize };
         } catch (error: any) { return { success: false, error: error.message, items: [], hasMore: false }; }
     });

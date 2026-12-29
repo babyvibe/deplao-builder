@@ -24,6 +24,8 @@ export const COMMUNITY_TELEGRAM_URL = 'https://t.me/DeplaoCommunity';
 
 /** User guide on the Deplao website ("Hướng dẫn sử dụng" in the Tools menu and in the top bar ⋯ menu). */
 export const USER_GUIDE_URL = 'https://deplaoapp.com/docs';
+/** Terms of use and privacy policy: the full, dated text. Settings → Giới thiệu only carries a summary. */
+export const TERMS_URL = 'https://deplaoapp.com/terms';
 
 /** One GitHub issue (a known problem a guide points to). */
 export function githubIssueUrl(issue: number): string {

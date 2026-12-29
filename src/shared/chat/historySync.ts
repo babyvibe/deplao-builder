@@ -1,6 +1,6 @@
 /**
- * "Tải tin nhắn cũ" for the channels other than Zalo (Zalo has its own phone sync): Facebook, personal Telegram, Instagram
- * and WhatsApp. Every channel loads missed messages by itself after Deplao was off or offline; this is the manual download
+ * "Tải tin nhắn cũ" for the channels other than Zalo (Zalo has its own phone sync): Facebook, personal Telegram, Instagram,
+ * WhatsApp and Facebook Pages. Every channel loads missed messages by itself after Deplao was off or offline; this is the manual download
  * of a time range the user picks, for every conversation active in it. One status shape for all channels (main ↔
  * renderer), pure rules shared by the services and the UI.
  *
@@ -9,9 +9,9 @@
  */
 
 /** Channels with a manual history download (Channel values). Telegram bots cannot read history at all. */
-export type HistorySyncChannel = 'facebook' | 'telegram_user' | 'instagram' | 'whatsapp';
+export type HistorySyncChannel = 'facebook' | 'telegram_user' | 'instagram' | 'whatsapp' | 'facebook_page';
 
-export const HISTORY_SYNC_CHANNELS: readonly HistorySyncChannel[] = ['facebook', 'telegram_user', 'instagram', 'whatsapp'];
+export const HISTORY_SYNC_CHANNELS: readonly HistorySyncChannel[] = ['facebook', 'telegram_user', 'instagram', 'whatsapp', 'facebook_page'];
 
 export function historySyncChannelOf(channel: unknown): HistorySyncChannel | null {
   return HISTORY_SYNC_CHANNELS.includes(channel as HistorySyncChannel) ? channel as HistorySyncChannel : null;

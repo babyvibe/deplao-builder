@@ -11,6 +11,8 @@ import { DELETED_GROUP, statusGroupOf } from '../../../shared/integrations/nhanh
 export interface ShipDb {
   run(sql: string, params?: any[]): void;
   query<T = any>(sql: string, params?: any[]): T[];
+  /** The same read in a worker, for a large conversation. */
+  queryAsync?<T = any>(sql: string, params?: any[], lane?: 'open' | 'heavy'): Promise<T[]>;
 }
 
 export interface ShipOrderRow {
@@ -286,7 +288,7 @@ export interface SearchLocalOptions {
 }
 
 /** Free-text search on this machine: customer name, phone (inside receiver_json) or order code. */
-export function searchLocal(db: ShipDb, q: string, opts: SearchLocalOptions = {}): ShipOrderRow[] {
+export async function searchLocal(db: ShipDb, q: string, opts: SearchLocalOptions = {}): Promise<ShipOrderRow[]> {
   const needle = String(q || '').trim();
   if (!needle) return [];
   const like = `%${needle}%`;
@@ -307,7 +309,8 @@ export function searchLocal(db: ShipDb, q: string, opts: SearchLocalOptions = {}
     return [];
   }
   params.push(Math.max(1, Math.min(200, opts.limit || 50)));
-  return db.query<ShipOrderRow>(
+  const read = (db.queryAsync ?? db.query).bind(db) as typeof db.query;
+  return await read<ShipOrderRow>(
     `SELECT * FROM shipping_orders WHERE ${where.join(' AND ')} ORDER BY updated_at DESC LIMIT ?`,
     params,
   );

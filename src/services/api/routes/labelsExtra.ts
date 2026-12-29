@@ -12,6 +12,7 @@ import { CHANNELS, requireOnline, unsupported, zaloAuth } from '../channels/Chan
 import { threadTypeOf } from './chat';
 import { accountParams, notFound, scrub } from './common';
 import { tr } from '../../../shared/i18n';
+import { isFbpCommentThread } from '../../../shared/facebookPage/ids';
 
 const labelIdParams = s.object({ labelId: s.int().min(1) });
 
@@ -89,6 +90,17 @@ export function labelExtraRoutes(): RouteDef[] {
                 if (!ids.length) return [];
                 const found = (await ctx.call('db:searchContactsForPicker', { zaloId: acc.id, ids, limit: 200 }))?.items || [];
                 const byId = new Map<string, any>(found.map((c: any) => [String(c.id), c]));
+                // The picker lists people and groups to write to: comments under a post are read on their own.
+                const comments = ids.filter(id => !byId.has(id) && isFbpCommentThread(id));
+                for (let i = 0; i < comments.length; i += 200) {
+                    const part = comments.slice(i, i + 200);
+                    const rows: any[] = (await ctx.call('db:getContactsFiltered', { zaloId: acc.id, contactIds: part, limit: part.length }))?.contacts || [];
+                    for (const c of rows) {
+                        byId.set(String(c.contact_id), {
+                            name: c.alias || c.display_name, type: 'comment', avatar: c.avatar_url, lastActivity: Number(c.last_message_time) || 0,
+                        });
+                    }
+                }
                 return ids.map(id => {
                     const c = byId.get(id);
                     return { thread_id: id, name: c?.name ?? '', type: c?.type ?? 'user', avatar_url: c?.avatar || '', last_activity: c?.lastActivity || 0 };

@@ -88,6 +88,9 @@ function recalledPreviewIfLatest(db: IgDb, accountId: string, threadId: string, 
   safeEmit('event:contactPreview', { zaloId: accountId, contactId: threadId, lastMessage });
 }
 
+/** A removal that names no message is looked for among this many newest messages (the event comes right after the click). */
+const REACTION_LOOK_BACK = 1_000;
+
 /** reaction / reactionDelete. A removal may carry only the reaction log id: matched against the stored ids. */
 export function applyIgReaction(
   db: IgDb, accountId: string, remove: boolean,
@@ -102,9 +105,9 @@ export function applyIgReaction(
     row = db.queryOne<Row>(
       `SELECT id, msg_id, thread_id, content, msg_type, sender_id, timestamp, attachments, reactions, edit_history,
               recalled_content, recalled_msg_type
-       FROM messages WHERE owner_zalo_id = ? AND thread_id = ? AND channel = '${IG}' AND instr(reactions, ?) > 0
-       ORDER BY timestamp DESC LIMIT 1`,
-      [accountId, threadId, JSON.stringify(reactionId)],
+       FROM (SELECT * FROM messages WHERE owner_zalo_id = ? AND thread_id = ? ORDER BY timestamp DESC LIMIT ?)
+       WHERE instr(reactions, ?) > 0 ORDER BY timestamp DESC LIMIT 1`,
+      [accountId, threadId, REACTION_LOOK_BACK, JSON.stringify(reactionId)],
     ) ?? null;
     if (row) msgId = row.msg_id;
   }

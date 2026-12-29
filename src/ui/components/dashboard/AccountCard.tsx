@@ -12,12 +12,16 @@ import { extractApiError } from '@/lib/app/apiError';
 import ChannelBadge from '../common/avatars/ChannelBadge';
 import { AccountAvatarImage } from '../common/accounts/AccountAvatarImage';
 import { AccountFallbackAvatar } from '../common/accounts/AccountFallbackAvatar';
-import { isZalo, isFacebook, isTelegram, isTelegramUser, isTelegramBot } from '@/lib/channels/channelHelper';
+import { isZalo, isFacebook, isFacebookPage, isTelegram, isTelegramUser, isTelegramBot } from '@/lib/channels/channelHelper';
 import { getAccountActionRoute } from './accountActionRoute';
 import { PhoneIcon } from '@/components/common/icons';
 import { Spinner } from '@/components/common/PageLoading';
 import { resolveAccountChannel, getChannelLabel } from '@/../configs/channels/channelConfig';
 import * as channelIpc from '@/lib/channels/channelIpc';
+import { reconnectFbpPage } from '@/lib/facebookPage/fbpReconnect';
+import { fbpLoginWindow, hostRemovalWarning } from '@/lib/facebookPage/fbpHostPages';
+import FbpAccountNote from '../common/accounts/facebookPage/FbpAccountNote';
+import { fbpPageId } from '../../../shared/facebookPage/ids';
 import { tr } from '../../../shared/i18n';
 
 interface AccountCardProps {
@@ -35,10 +39,13 @@ export default function AccountCard({ account: acc, onReconnect, employeeChatOnl
   const accountChannel = resolveAccountChannel(acc);
   const isFacebookAcc = isFacebook(accountChannel);
   const isZaloAcc = isZalo(accountChannel);
+  const isPageAcc = isFacebookPage(accountChannel);
+  // The id its platform shows
+  const shownId = isFacebookAcc ? acc.facebook_id || acc.zalo_id : fbpPageId(acc.zalo_id) || acc.zalo_id;
   // Channels without a runtime yet: actions stay disabled, they never fall back to Zalo calls
   const actionRoute = getAccountActionRoute(accountChannel);
   const channelPending = actionRoute === 'pending';
-  // WhatsApp / Instagram: generic channel runtime paths (login disconnect / remove, proxy:applyToAccount)
+  // WhatsApp / Instagram / Facebook Page: generic channel runtime paths (login disconnect / remove, proxy:applyToAccount)
   const isBridgeAcc = actionRoute === 'bridge';
   const pendingHint = tr('Kênh này chưa sẵn sàng');
 
@@ -60,6 +67,13 @@ export default function AccountCard({ account: acc, onReconnect, employeeChatOnl
     if (onReconnect && isZaloAcc) { onReconnect(acc); return; }
     showNotification(tr('Đang kết nối {{v1}}...', { v1: acc.full_name || acc.zalo_id }), 'info');
     try {
+      if (isPageAcc) {
+        // The new state comes with its own event, reason included
+        const res = await reconnectFbpPage(acc.zalo_id);
+        showNotification(res?.success ? tr('Kết nối {{v1}} thành công!', { v1: getChannelLabel(accountChannel) })
+          : res?.error || tr('Kết nối {{v1}} thất bại', { v1: getChannelLabel(accountChannel) }), res?.success ? 'success' : 'error');
+        return;
+      }
       if (isBridgeAcc) {
         // WhatsApp / Instagram: reconnect the saved session through the channel runtime (proxy:applyToAccount, same proxy, forced)
         const res = await ipc.proxy?.applyToAccount(acc.zalo_id, acc.proxy_id ?? null, { force: true });
@@ -134,7 +148,10 @@ export default function AccountCard({ account: acc, onReconnect, employeeChatOnl
     const ok = await showConfirm({
       title: tr('Xóa tài khoản này?'),
       // All channels (including Facebook) keep their data; delete the data too only in Settings → Accounts
-      message: tr('Tài khoản "{{v1}}" sẽ bị xóa khỏi ứng dụng. Tin nhắn, hội thoại và dữ liệu CRM vẫn được giữ — đăng nhập lại đúng tài khoản này để dùng tiếp. Muốn xóa cả dữ liệu, dùng Cài đặt → Tài khoản → "Xoá tất cả dữ liệu".', { v1: acc.full_name || acc.zalo_id }),
+      message: [
+        tr('Tài khoản "{{v1}}" sẽ bị xóa khỏi ứng dụng. Tin nhắn, hội thoại và dữ liệu CRM vẫn được giữ — đăng nhập lại đúng tài khoản này để dùng tiếp. Muốn xóa cả dữ liệu, dùng Cài đặt → Tài khoản → "Xoá tất cả dữ liệu".', { v1: acc.full_name || acc.zalo_id }),
+        hostRemovalWarning(acc.zalo_id),
+      ].filter(Boolean).join('\n\n'),
       confirmText: tr('Xóa'),
       variant: 'danger',
     });
@@ -301,8 +318,9 @@ export default function AccountCard({ account: acc, onReconnect, employeeChatOnl
             )}
           </p>
           <p className="text-xs text-muted-foreground truncate">
-            <CopyableText value={isFacebookAcc ? `${acc.facebook_id || acc.zalo_id}` : acc.zalo_id} title={tr('Click để copy UID')} />
+            <CopyableText value={shownId} title={tr('Click để copy UID')} />
           </p>
+          {isPageAcc && <FbpAccountNote accountId={acc.zalo_id} className="mt-0.5" />}
           {acc.phone ? (
             <p className="text-xs text-muted-foreground truncate mt-0.5">
               <PhoneIcon className="w-3 h-3 inline" /> <PhoneDisplay phone={acc.phone} className="text-xs text-muted-foreground" />
@@ -375,7 +393,7 @@ export default function AccountCard({ account: acc, onReconnect, employeeChatOnl
               <button
                 onClick={() => {
                   setMenuOpen(false);
-                  const uid = isFacebookAcc ? (acc.facebook_id || acc.zalo_id) : acc.zalo_id;
+                  const uid = shownId;
                   navigator.clipboard.writeText(uid).then(() => {
                     showNotification(tr('Đã sao chép UID: {{uid}}', { uid }), 'success');
                   }).catch(() => {
@@ -465,6 +483,9 @@ export default function AccountCard({ account: acc, onReconnect, employeeChatOnl
               onClick={() => {
                 if (isZaloAcc) {
                   setAddAccountModalOpen(true);
+                } else if (isPageAcc) {
+                  const { channel, proxyId } = fbpLoginWindow(acc.zalo_id);
+                  setAddAccountModalOpen(true, channel, proxyId);
                 } else {
                   // Facebook / Telegram session expired: open the login popup from scratch (like adding a new account).
                   // Facebook preselects the proxy in use; logging in to the same old account keeps the conversations and messages.

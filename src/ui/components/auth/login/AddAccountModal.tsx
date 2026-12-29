@@ -1,10 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import ipc from '@/lib/ipc';
-import { useAccountStore } from '@/store/accounts/accountStore';
+import { useAccountStore, type AccountInfo } from '@/store/accounts/accountStore';
 import { useAppStore } from '@/store/app/appStore';
 import { useEmployeeStore } from '@/store/employee/employeeStore';
-import {ZaloIcon, MessengerLogo, TelegramIcon} from '../../common/avatars/ChannelBadge';
-import { CHANNEL, isFacebook, isTelegramBot, isTelegramUser } from '@/lib/channels/channelHelper';
+import {ChannelLogo, ZaloIcon, MessengerLogo, TelegramIcon} from '../../common/avatars/ChannelBadge';
+import { CHANNEL, isFacebook, isFacebookPage, isTelegramBot, isTelegramUser } from '@/lib/channels/channelHelper';
 import { CHANNEL_CONFIG, type Channel } from '../../../../configs/channels/channelConfig';
 import { BrandLogo } from '@/components/common/brand/BrandLogo';
 import { Spinner } from '@/components/common/PageLoading';
@@ -13,6 +13,7 @@ import TelegramBotLoginStep from './TelegramBotLoginStep';
 import PhoneLoginTab from './PhoneLoginTab';
 import WhatsAppLoginTab from './WhatsAppLoginTab';
 import InstagramLoginTab from './InstagramLoginTab';
+import FacebookPageAddStep from './facebookPage/FacebookPageAddStep';
 import NativeLoginWizard, { type NativeLoginAdapter } from './NativeLoginWizard';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
@@ -53,7 +54,7 @@ function NewCornerTag() {
   );
 }
 
-type Step = 'channel' | 'proxy' | 'detail' | 'telegram' | 'telegram_user';
+type Step = 'channel' | 'proxy' | 'detail' | 'telegram' | 'telegram_user' | 'facebook_page';
 
 export default function AddAccountModal({ onClose }: AddAccountModalProps) {
   const { addAccountInitialChannel, addAccountInitialProxyId } = useAppStore();
@@ -64,6 +65,7 @@ export default function AddAccountModal({ onClose }: AddAccountModalProps) {
     if (!initialCh) return 'channel';
     if (isTelegramBot(initialCh)) return 'telegram';
     if (isTelegramUser(initialCh)) return 'telegram_user';
+    if (isFacebookPage(initialCh)) return 'facebook_page';
     return 'proxy';
   };
 
@@ -72,8 +74,9 @@ export default function AddAccountModal({ onClose }: AddAccountModalProps) {
   // The + button's red dot clears once the channel picker shows; the "Mới" tag stays on a new channel until it is picked
   const whatsappSeen = useFeatureSeen('channelWhatsapp');
   const instagramSeen = useFeatureSeen('channelInstagram');
+  const facebookPageSeen = useFeatureSeen('channelFacebookPage');
   useEffect(() => {
-    if (step === 'channel') markFeatureSeen('newChannels');
+    if (step === 'channel') markFeatureSeen('newChannels2');
   }, [step]);
   // Move to another machine: restore data from the copy on Cloudflare R2 (server, app build with the Cloudflare module).
   const canRestoreFromCloud = useEmployeeStore(s => s.mode) !== 'employee' && !!(ipc as { cloudflare?: unknown }).cloudflare;
@@ -85,6 +88,10 @@ export default function AddAccountModal({ onClose }: AddAccountModalProps) {
   const [selectedProxyId, setSelectedProxyId] = useState<number | null>(addAccountInitialProxyId);
   const [proxies, setProxies] = useState<any[]>([]);
   const [proxyLoading, setProxyLoading] = useState(false);
+  // Facebook Page: the Messenger account picked, and the way back to that step after its login
+  const [pageHostId, setPageHostId] = useState<string | null>(null);
+  const [loginForPage, setLoginForPage] = useState(false);
+  const knownMessengers = useRef<Set<string>>(new Set());
 
   // Load proxies when the proxy step is shown
   useEffect(() => {
@@ -104,18 +111,41 @@ export default function AddAccountModal({ onClose }: AddAccountModalProps) {
   const handleSelectChannel = (ch: Channel) => {
     if (ch === CHANNEL.WHATSAPP) markFeatureSeen('channelWhatsapp');
     else if (ch === CHANNEL.INSTAGRAM) markFeatureSeen('channelInstagram');
+    else if (ch === CHANNEL.FACEBOOK_PAGE) markFeatureSeen('channelFacebookPage');
     setChannel(ch);
     if (isTelegramBot(ch)) {
       setStep('telegram');
     } else if (isTelegramUser(ch)) {
       setStep('telegram_user');
+    } else if (isFacebookPage(ch)) {
+      setStep('facebook_page');
     } else {
       setStep('proxy');
     }
   };
 
+  const messengerIds = () => useAccountStore.getState().accounts.filter((a) => isFacebook(a.channel)).map((a) => a.zalo_id);
+
+  const openMessengerLoginForPage = (again?: AccountInfo) => {
+    knownMessengers.current = new Set(messengerIds());
+    setLoginForPage(true);
+    setChannel('facebook');
+    setSelectedProxyId(again?.proxy_id ?? null);
+    setStep('proxy');
+  };
+
+  const handleMessengerDone = () => {
+    if (!loginForPage) { onClose(); return; }
+    // The account just signed in is the one to pick Pages from; signing in to a known one again keeps the choice
+    const added = messengerIds().find((id) => !knownMessengers.current.has(id));
+    if (added) setPageHostId(added);
+    setLoginForPage(false);
+    setStep('facebook_page');
+  };
+
   const handleBack = () => {
     if (step === 'detail') setStep('proxy');
+    else if (step === 'proxy' && loginForPage) { setLoginForPage(false); setStep('facebook_page'); }
     else if (step === 'proxy') setStep('channel');
     else setStep('channel');
   };
@@ -125,14 +155,15 @@ export default function AddAccountModal({ onClose }: AddAccountModalProps) {
     : step === 'proxy' ? tr('Chọn Proxy (tuỳ chọn)')
     : step === 'telegram' ? tr('Kết nối Telegram Bot')
     : step === 'telegram_user' ? tr('Đăng nhập Telegram cá nhân')
+    : step === 'facebook_page' ? tr('Thêm Facebook Page')
     : channel === CHANNEL.ZALO ? tr('Đăng nhập {{v1}} cá nhân', { v1: 'Zalo' })
     : channel === CHANNEL.WHATSAPP ? tr('Đăng nhập {{v1}} cá nhân', { v1: 'WhatsApp' })
     : channel === CHANNEL.INSTAGRAM ? tr('Đăng nhập {{v1}} cá nhân', { v1: 'Instagram' })
     : tr('Đăng nhập {{v1}} cá nhân', { v1: 'Facebook' });
 
   return (
-    // The channel picker shows three cards per row, so it needs the wider size; the login steps keep the narrow form size
-    <Dialog open onOpenChange={(next) => { if (!next) onClose(); }} size={step === 'channel' ? 'lg' : 'sm'} closeOnOverlay={false}>
+    // The channel picker shows three cards per row, so it needs the wider size, and the Page picker a list; the login steps keep the narrow form size
+    <Dialog open onOpenChange={(next) => { if (!next) onClose(); }} size={step === 'channel' ? 'lg' : step === 'facebook_page' ? 'md' : 'sm'} closeOnOverlay={false}>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         {/* Header */}
         <DialogHeader>
@@ -162,7 +193,7 @@ export default function AddAccountModal({ onClose }: AddAccountModalProps) {
           <div className="p-6 space-y-4">
             <p className="text-muted-foreground text-sm text-center mb-6">{tr('Chọn kênh bạn muốn thêm tài khoản')}</p>
             {/* Three cards per row; a narrow window or a large font size drops to two. Cards start at the top so the
-                icons and names line up even when a subtitle wraps. Order: Zalo, Messenger, WhatsApp, Instagram, Telegram. */}
+                icons and names line up even when a subtitle wraps. Order: Zalo, Messenger, Facebook Page, WhatsApp, Instagram, Telegram. */}
             <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-3">
               {/* Zalo */}
               <button
@@ -191,6 +222,22 @@ export default function AddAccountModal({ onClose }: AddAccountModalProps) {
                   <p className="text-muted-foreground text-xs mt-0.5">{tr('Đăng nhập tài khoản')}</p>
                 </div>
               </button>
+              {/* Facebook Page: opened with a Messenger account */}
+              {CHANNEL_CONFIG.facebook_page.available && (
+                <button
+                  onClick={() => handleSelectChannel('facebook_page')}
+                  className="flex flex-col items-center justify-start gap-3 px-4 py-5 rounded-2xl border-2 border-input hover:border-blue-500 hover:bg-blue-500/10 bg-muted/50 transition-colors group relative press-lg"
+                >
+                  <div className="w-14 h-14 rounded-full bg-[#1877F2]/15 flex items-center justify-center group-hover:bg-[#1877F2]/25 transition-colors">
+                    <ChannelLogo channel="facebook_page" size={32} />
+                  </div>
+                  <div className="text-center">
+                    <p className="text-foreground font-semibold text-sm">Facebook Page</p>
+                    <p className="text-muted-foreground text-xs mt-0.5">{tr('Hộp thư của Page')}</p>
+                  </div>
+                  {!facebookPageSeen && <NewCornerTag />}
+                </button>
+              )}
               {/* WhatsApp (shown once the channel is available) */}
               {CHANNEL_CONFIG.whatsapp.available && (
                 <button
@@ -338,7 +385,7 @@ export default function AddAccountModal({ onClose }: AddAccountModalProps) {
               </div>
             )}
             <div className="p-6">
-              <FacebookMessengerLiteLoginTab onSuccess={onClose} proxyId={selectedProxyId} />
+              <FacebookMessengerLiteLoginTab onSuccess={handleMessengerDone} proxyId={selectedProxyId} />
             </div>
           </>
         )}
@@ -349,6 +396,17 @@ export default function AddAccountModal({ onClose }: AddAccountModalProps) {
               ? <WhatsAppLoginTab onSuccess={onClose} proxyId={selectedProxyId} />
               : <InstagramLoginTab onSuccess={onClose} proxyId={selectedProxyId} />}
           </div>
+        )}
+
+        {/* Facebook Page: pick the Messenger account, then its Pages */}
+        {step === 'facebook_page' && (
+          <FacebookPageAddStep
+            hostAccountId={pageHostId}
+            onHostChange={setPageHostId}
+            onMessengerLogin={openMessengerLoginForPage}
+            onBack={() => setStep('channel')}
+            onDone={onClose}
+          />
         )}
 
         {/* Step Telegram - Bot Token */}

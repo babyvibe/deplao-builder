@@ -13,7 +13,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { AccountInfo, useAccountStore } from '@/store/accounts/accountStore';
 import { isMessageWindowDetached, useChatStore } from '@/store/chat/chatStore';
 import { Spinner } from '@/components/common/PageLoading';
-import { SmartphoneIcon } from '@/components/common/icons';
+import { InfoIcon, SmartphoneIcon } from '@/components/common/icons';
 import AccountSelect from '@/components/common/accounts/AccountSelect';
 import { isSyncableAccount } from '@/lib/chat/history/historySyncUi';
 import { useHistorySyncStore } from '@/store/chat/historySyncStore';
@@ -23,6 +23,7 @@ import {
   type RangePreset, type SyncRange, SyncRangePicker, WEEK_DAYS, describeRange, resolveRange, startOfDaysAgo, toDateInput,
 } from '@/components/common/inputs/SyncRangePicker';
 import { offlineWindow, reminderAccountId, withOfflineGap } from '@/lib/zalo/offlineReminder';
+import { withAnsweredStatus } from '@/lib/zalo/phoneSyncStatus';
 import { offlineSyncRange, type ZaloOfflineGap } from '../../../../shared/zalo/zaloOfflineGap';
 import ZaloOfflineReminderCard from './ZaloOfflineReminderCard';
 import { tr, appLocale } from '../../../../shared/i18n';
@@ -44,9 +45,9 @@ const STEPS: Array<{ label: string; stages: MobileSyncStage[] }> = [
 
 const PROGRESS_STAGES: MobileSyncStage[] = ['downloading', 'decrypting', 'importing'];
 
-/** How the phone sends the messages: Zalo Web's current sync (default) or the older backup upload (kept for phones where one fails). */
+/** How the phone sends the messages: Zalo Web's current sync (default; main goes on with the other one when it cannot work) or the older backup upload. */
 const METHODS: Array<{ id: MobileSyncMethod; label: string; hint: string; device: string }> = [
-  { id: 'v2', label: tr('Cách mới'), hint: tr('Như Zalo Web: điện thoại gửi tin của từng hội thoại trong khoảng đã chọn.'), device: 'Chrome - Windows' },
+  { id: 'v2', label: tr('Cách mới'), hint: tr('Như Zalo Web: điện thoại gửi tin của từng hội thoại trong khoảng đã chọn. Không chạy được thì Deplao tự chuyển sang Cách cũ.'), device: 'Chrome - Windows' },
   { id: 'backup', label: tr('Cách cũ'), hint: tr('Điện thoại tạo bản sao lưu tin nhắn rồi gửi sang. Dùng khi cách mới không chạy.'), device: 'Web' },
 ];
 const METHOD_STORAGE_KEY = 'deplao:mobile-sync-method';
@@ -307,7 +308,7 @@ export default function MobileSyncButton({ renderButton }: { renderButton: (stat
     setBusy(true);
     try {
       const res = await ipc.mobileSync.start(targetId, { ...range, method });
-      if (res?.status) setStatuses(prev => ({ ...prev, [targetId]: res.status as MobileSyncStatus }));
+      if (res?.status) setStatuses(prev => withAnsweredStatus(prev, targetId, res.status as MobileSyncStatus));
       if (!res?.success && !res?.status) showNotification(res?.error || tr('Không thể bắt đầu đồng bộ'), 'error');
     } catch (e: any) {
       showNotification(tr('Lỗi: {{v1}}', { v1: (e?.message || tr('Không thể bắt đầu đồng bộ')) }), 'error');
@@ -319,7 +320,7 @@ export default function MobileSyncButton({ renderButton }: { renderButton: (stat
   const handleCancel = useCallback(async () => {
     if (!targetId || !ipc.mobileSync) return;
     const res = await ipc.mobileSync.cancel(targetId).catch(() => null);
-    if (res?.status) setStatuses(prev => ({ ...prev, [targetId]: res.status as MobileSyncStatus }));
+    if (res?.status) setStatuses(prev => withAnsweredStatus(prev, targetId, res.status as MobileSyncStatus));
   }, [targetId]);
 
   // Always mounted so no event is missed while on another account; without a Zalo account to sync the shared button decides alone.
@@ -445,6 +446,13 @@ export default function MobileSyncButton({ renderButton }: { renderButton: (stat
                       );
                     })}
                   </ul>
+
+                  {status.note && (
+                    <div className="flex items-start gap-2 rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 text-xs leading-relaxed text-foreground/80">
+                      <InfoIcon className="mt-0.5 size-3.5 flex-shrink-0 text-primary" />
+                      <span className="min-w-0 flex-1">{status.note}</span>
+                    </div>
+                  )}
 
                   <div className={`rounded-xl px-3.5 py-2.5 text-sm font-semibold text-center ${
                     status.stage === 'failed' ? 'bg-red-500/10 text-red-300 border border-red-500/30'

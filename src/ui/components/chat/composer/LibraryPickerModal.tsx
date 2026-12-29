@@ -39,6 +39,7 @@ import { Input } from '@/components/ui';
 import { useOverlayMotion } from '@/components/ui/dialog';
 import AccountSelect from '@/components/common/accounts/AccountSelect';
 import { showConfirm } from '@/components/common/ConfirmDialog';
+import type { ClipboardImage } from './ClipboardImageStrip';
 
 /**
  * Resolves the local file path to hand to a channel for a library item.
@@ -101,7 +102,12 @@ interface Props {
   replyToMsgId?: string | null;
   /** Sent (so the composer drops the quote) */
   onSent?: () => void;
+  /** Hands the chosen pictures over instead of sending them: they go out together with the text. */
+  onPick?: (pictures: PickedPicture[]) => void;
 }
+
+/** A picture for the strip above the composer. The employee machine has no library file: only its uuid. */
+export type PickedPicture = Pick<ClipboardImage, 'dataUrl' | 'path' | 'libraryUuid'>;
 
 const TYPE_LABELS: Record<MediaType, string> = {
   all: tr('Tất cả'),
@@ -111,7 +117,7 @@ const TYPE_LABELS: Record<MediaType, string> = {
 };
 
 export default function LibraryPickerModal({
-  zaloId, threadId, threadType, initialType = 'all', onClose, topicRootMessageId, replyToMsgId, onSent,
+  zaloId, threadId, threadType, initialType = 'all', onClose, topicRootMessageId, replyToMsgId, onSent, onPick,
 }: Props) {
   // Telegram: forum topic / comment thread + the replied message, attached to every send through the adapter (not Zalo)
   const sendTarget = {
@@ -581,6 +587,12 @@ export default function LibraryPickerModal({
   const handleSendSelected = async () => {
     const selectedItems = items.filter(i => selected.has(i.uuid));
     if (selectedItems.length === 0) { onClose(); return; }
+    if (onPick) {
+      onPick(selectedItems.filter(i => i.type === 'image').map(i => (i._localPath
+        ? { path: i._localPath, dataUrl: toLocalMediaUrl(i._localPath) } : { libraryUuid: i.uuid, dataUrl: i.fileUrl })));
+      onClose();
+      return;
+    }
     const addMessage = useChatStore.getState().addMessage;
     const removeMessage = useChatStore.getState().removeMessage;
     const imageItems = selectedItems.filter(i => i.type === 'image');
@@ -620,7 +632,7 @@ export default function LibraryPickerModal({
                   accountId: zaloId, threadId, threadType, filePath: fp, body: '', fileType: 'image',
                   ...(fp ? {} : { libraryUuid: item.uuid }), ...sendTarget,
                 });
-                if (res && res.success === false) return { success: false, error: res.error || tr('Gửi ảnh thất bại') };
+                if (res && res.success === false) return { success: false, uncertain: !!res.uncertain, error: res.error || tr('Gửi ảnh thất bại') };
                 if (res?.messageId) lastMsgId = res.messageId;
               }
               return { success: true, msgId: lastMsgId };
@@ -756,6 +768,7 @@ export default function LibraryPickerModal({
       const isNonZaloChannel = isNonZalo(channel);
       const auth = isNonZaloChannel ? null : await getAuthForZaloId();
 
+      const picked: PickedPicture[] = [];
       const imagePaths: string[] = [];
       const videoPromises: Promise<void>[] = [];
       const filePromises: Promise<void>[] = [];
@@ -772,7 +785,9 @@ export default function LibraryPickerModal({
         }
         const filePath = saveRes.filePath;
 
-        if (isNonZaloChannel) {
+        if (onPick) {
+          if (file.type.startsWith('image/')) picked.push({ path: filePath, dataUrl: toLocalMediaUrl(filePath) });
+        } else if (isNonZaloChannel) {
           // Facebook and Telegram: images are collected and sent as ONE batch (Telegram album) below,
           // videos / other files go out individually.
           if (file.type.startsWith('image/')) {
@@ -805,6 +820,8 @@ export default function LibraryPickerModal({
           }
         }
       }
+
+      if (onPick && picked.length > 0) onPick(picked);
 
       // Phase 2: send images in one batch (Zalo sendImages / Telegram album / Facebook sendAttachments)
       if (imagePaths.length > 0) {
@@ -1199,7 +1216,7 @@ export default function LibraryPickerModal({
                 ? 'bg-blue-600 hover:bg-blue-500 text-white'
                 : 'bg-muted text-muted-foreground cursor-not-allowed'
             } press`}>
-            {trx('Gửi {{v1}}', { v1: selectedItems.length ? `${selectedItems.length} file` : '' })}
+            {onPick ? tr('Chọn {{count}} ảnh', { count: selectedItems.length }) : trx('Gửi {{v1}}', { v1: selectedItems.length ? `${selectedItems.length} file` : '' })}
           </button>
         </div>
       </div>

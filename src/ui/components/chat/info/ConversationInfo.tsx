@@ -11,6 +11,7 @@ import PhoneDisplay from '../../common/inputs/PhoneDisplay';
 import { CreateGroupModal } from '../groups/GroupModals';
 import GroupInfoPanel from '../groups/GroupInfoPanel';
 import MediaSection, { MediaDetailPanel, MediaTab } from './MediaSection';
+import PersonDetails from './PersonDetails';
 import { UserActionSection } from './ConversationActions';
 import { extractUserProfile } from '../../../../utils/zalo/profileUtils';
 import { fetchAllAliases } from '@/lib/zalo/zaloAliasUtils';
@@ -18,17 +19,19 @@ import { Spinner } from '@/components/common/PageLoading';
 import GroupAvatar from '../../common/avatars/GroupAvatar';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import { getCapability, channelSupports, type Channel } from '../../../../configs/channels/channelConfig';
-import { CHANNEL, isZalo as isZaloCh, isNonZalo, isFacebook, isTelegram as isTelegramCh, resolveChannel } from '@/lib/channels/channelHelper';
+import { CHANNEL, isZalo as isZaloCh, isNonZalo, isFacebook, isFacebookPage, isTelegram as isTelegramCh, resolveChannel } from '@/lib/channels/channelHelper';
 import { syncFacebookMute } from '@/lib/chat/facebook/facebookThreadSync';
 import { fetchContactInfo } from '@/hooks/chat/useZaloEvents';
-import { BellIcon, BellOffIcon, CloudIcon, GiftIcon, MarsIcon, PhoneIcon, PushPinIcon, UserIcon, UsersIcon, VenusIcon } from '@/components/common/icons';
+import { BellIcon, BellOffIcon, CloudIcon, PushPinIcon, UsersIcon } from '@/components/common/icons';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
 import ZaloPresenceLine from '../zalo/presence/ZaloPresenceLine';
 import ZaloAutoDeleteSection from '../zalo/ZaloAutoDeleteSection';
+import { FbpCustomerProfile } from '../facebookPage/FbpCustomerProfile';
+import { FbpCustomerThreads } from '../facebookPage/comments/FbpCustomerThreads';
 import { MY_DOCUMENTS_NAME, isMyDocumentsThread, isSavedMessagesAccount } from '@/lib/chat/zalo/myDocuments';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
-import { DateInput, Input } from '@/components/ui';
+import { Input } from '@/components/ui';
 
 function muteUntilToDuration(until: number): number | string {
   if (until === 0) return -1;
@@ -89,15 +92,6 @@ function UserConversationInfo() {
   // isFriendDB: checked directly from the friends table in the DB (more reliable than contact.is_friend)
   const [isFriendDB, setIsFriendDB] = useState<boolean | null>(null);
   const [aliasRefreshing, setAliasRefreshing] = useState(false);
-  // Editable contact info states
-  const [editingPhone, setEditingPhone] = useState(false);
-  const [phoneInput, setPhoneInput] = useState('');
-  const [editingBirthday, setEditingBirthday] = useState(false);
-  const [birthdayInput, setBirthdayInput] = useState('');
-  // Gender picker popup
-  const [showGenderPicker, setShowGenderPicker] = useState(false);
-  const genderBtnRef = useRef<HTMLDivElement>(null);
-
   const contactList = activeAccountId ? (contacts[activeAccountId] || []) : [];
   const contact = contactList.find((c) => c.contact_id === activeThreadId);
   // The real channel of the conversation (resolveChannel): a Telegram / Facebook account → that account's channel, even when the old row says
@@ -460,76 +454,6 @@ function UserConversationInfo() {
     }
   };
 
-  // ─── Editable contact info handlers ─────────────────────────────────────
-  const handleSavePhone = async () => {
-    if (!activeAccountId || !activeThreadId) return;
-    const normalized = phoneInput.trim();
-    updateContact(activeAccountId, { contact_id: activeThreadId, phone: normalized || undefined });
-    await DataAccessor.updateContactProfile({
-      zaloId: activeAccountId, contactId: activeThreadId,
-      phone: normalized,
-      gender: contact?.gender ?? null,
-      birthday: contact?.birthday ?? null,
-      displayName: contact?.display_name || '',
-      avatarUrl: contact?.avatar_url || '',
-    }).catch(() => {});
-    setEditingPhone(false);
-    showNotification(tr('Đã cập nhật số điện thoại'), 'success');
-  };
-
-  const handleSaveBirthday = async () => {
-    if (!activeAccountId || !activeThreadId) return;
-    const val = birthdayInput.trim();
-    // Basic validation: DD/MM/YYYY or empty
-    if (val && !/^\d{2}\/\d{2}\/\d{4}$/.test(val)) {
-      showNotification(tr('Ngày sinh không đúng định dạng DD/MM/YYYY'), 'error');
-      return;
-    }
-    updateContact(activeAccountId, { contact_id: activeThreadId, birthday: val || null });
-    await DataAccessor.updateContactProfile({
-      zaloId: activeAccountId, contactId: activeThreadId,
-      phone: contact?.phone || '',
-      gender: contact?.gender ?? null,
-      birthday: val || null,
-      displayName: contact?.display_name || '',
-      avatarUrl: contact?.avatar_url || '',
-    }).catch(() => {});
-    setEditingBirthday(false);
-    showNotification(tr('Đã cập nhật ngày sinh'), 'success');
-  };
-
-  const handleSetGender = async (gender: number | null) => {
-    if (!activeAccountId || !activeThreadId) return;
-    updateContact(activeAccountId, { contact_id: activeThreadId, gender });
-    await DataAccessor.updateContactProfile({
-      zaloId: activeAccountId, contactId: activeThreadId,
-      phone: contact?.phone || '',
-      gender,
-      birthday: contact?.birthday || null,
-      displayName: contact?.display_name || '',
-      avatarUrl: contact?.avatar_url || '',
-    }).catch(() => {});
-    const label = gender === 0 ? 'Nam' : gender === 1 ? tr('Nữ') : tr('chưa xác định');
-    showNotification(tr('Đã đặt giới tính: {{label}}', { label }), 'success');
-  };
-
-  // Close gender picker on outside click
-  useEffect(() => {
-    if (!showGenderPicker) return;
-    const handler = (e: MouseEvent) => {
-      if (genderBtnRef.current && !genderBtnRef.current.contains(e.target as Node)) setShowGenderPicker(false);
-    };
-    const keyHandler = (e: KeyboardEvent) => { if (e.key === 'Escape') setShowGenderPicker(false); };
-    setTimeout(() => {
-      document.addEventListener('mousedown', handler);
-      document.addEventListener('keydown', keyHandler);
-    }, 0);
-    return () => {
-      document.removeEventListener('mousedown', handler);
-      document.removeEventListener('keydown', keyHandler);
-    };
-  }, [showGenderPicker]);
-
   // Load mutual groups when the sub-panel opens
   const handleOpenMutualGroups = () => {
     if (!channelCap.supportsMutualGroups) return;
@@ -730,52 +654,10 @@ function UserConversationInfo() {
         <ZaloPresenceLine accountId={activeAccountId} userId={activeThreadId} enabled={zaloDirect} className="mt-1" />
       </div>
 
-      {/* Contact detail info - editable phone, birthday, gender */}
-      <div className="border-b border-border divide-y divide-border/50">
-        <ContactInfoRow
-          icon={<PhoneIcon className="w-4 h-4" />}
-          label={tr('Số điện thoại')}
-          value={contact?.phone || ''}
-          placeholder={tr('Thêm số điện thoại')}
-          editing={editingPhone}
-          editValue={phoneInput}
-          onStartEdit={() => { setPhoneInput(contact?.phone || ''); setEditingPhone(true); }}
-          onCancelEdit={() => setEditingPhone(false)}
-          onSave={handleSavePhone}
-          onEditChange={setPhoneInput}
-        />
-        <ContactInfoRow
-          icon={<GiftIcon className="w-4 h-4" />}
-          label={tr('Sinh nhật')}
-          value={contact?.birthday || ''}
-          placeholder={tr('Chọn ngày')}
-          editing={editingBirthday}
-          editValue={birthdayInput}
-          onStartEdit={() => { setBirthdayInput(contact?.birthday || ''); setEditingBirthday(true); }}
-          onCancelEdit={() => setEditingBirthday(false)}
-          onSave={handleSaveBirthday}
-          onEditChange={setBirthdayInput}
-          inputType="date"
-        />
-        <div ref={genderBtnRef} className="relative">
-          <ContactInfoRow
-            icon={<UserIcon className="w-4 h-4" />}
-            label={tr('Giới tính')}
-            value={contact?.gender === 0 ? 'Nam' : contact?.gender === 1 ? 'Nữ' : ''}
-            placeholder={tr('Chọn giới tính')}
-            editing={false}
-            onStartEdit={() => setShowGenderPicker(true)}
-            isClickable
-          />
-          {showGenderPicker && (
-            <GenderPickerPopup
-              current={contact?.gender ?? null}
-              onSelect={(g) => { handleSetGender(g); setShowGenderPicker(false); }}
-              onClose={() => setShowGenderPicker(false)}
-            />
-          )}
-        </div>
-      </div>
+      {/* Phone, birthday, gender: edited in place. A key of its own: with the same one as the list below, React keeps the last customer's form */}
+      {activeAccountId && activeThreadId && (
+        <PersonDetails key={`details_${activeAccountId}_${activeThreadId}`} accountId={activeAccountId} threadId={activeThreadId} contact={contact} />
+      )}
 
       {/* Action buttons */}
       <div className="flex justify-around py-3 border-b border-border relative">
@@ -829,6 +711,14 @@ function UserConversationInfo() {
         </div>
       )}
 
+      {/* Facebook Page: the customer's profile and ads, their comments under other posts, and the Messenger chat */}
+      {isFacebookPage(effectiveChannel) && activeAccountId && activeThreadId && (
+        <React.Fragment key={`page_${activeAccountId}_${activeThreadId}`}>
+          <FbpCustomerProfile accountId={activeAccountId} threadId={activeThreadId} adIds={contact?.ad_ids} />
+          <FbpCustomerThreads accountId={activeAccountId} threadId={activeThreadId} />
+        </React.Fragment>
+      )}
+
       {/* Shared media / file / link section */}
       {activeThreadId && (
         <MediaSection
@@ -875,147 +765,5 @@ function UserActionBtn({ icon, label, onClick, active }: { icon: React.ReactNode
       <div className={`w-9 h-9 rounded-full flex items-center justify-center text-lg ${active ? 'bg-primary text-primary-foreground' : 'bg-muted'}`}>{icon}</div>
       <span className={`text-9 leading-tight ${active ? 'text-primary' : 'text-muted-foreground'}`}>{label}</span>
     </button>
-  );
-}
-
-// ─── ContactInfoRow ──────────────────────────────────────────────────────────
-/** Inline-editable row: icon + label + value/input. Click value to edit, Enter to save, Esc to cancel. */
-function ContactInfoRow({ icon, label, value, placeholder, editing, editValue, onStartEdit, onCancelEdit, onSave, onEditChange, onClick, isClickable, inputType }: {
-  icon: React.ReactNode; label: string; value: string; placeholder?: string;
-  editing?: boolean; editValue?: string;
-  onStartEdit?: () => void; onCancelEdit?: () => void; onSave?: () => void; onEditChange?: (v: string) => void;
-  onClick?: () => void; isClickable?: boolean;
-  inputType?: 'text' | 'date';
-}) {
-  /** Convert DD/MM/YYYY → YYYY-MM-DD cho date input */
-  const toDateInputValue = (ddmmyyyy: string): string => {
-    if (!ddmmyyyy) return '';
-    const parts = ddmmyyyy.split('/');
-    if (parts.length !== 3) return '';
-    return `${parts[2]}-${parts[1]}-${parts[0]}`;
-  };
-  /** Convert YYYY-MM-DD → DD/MM/YYYY cho DB */
-  const fromDateInputValue = (yyyyMmDd: string): string => {
-    if (!yyyyMmDd) return '';
-    const parts = yyyyMmDd.split('-');
-    if (parts.length !== 3) return '';
-    return `${parts[2]}/${parts[1]}/${parts[0]}`;
-  };
-
-  const isDate = inputType === 'date';
-  const inputVal = isDate ? toDateInputValue(editValue || '') : (editValue || '');
-
-  return (
-    <div className="flex items-center justify-between px-4 py-2.5 hover:bg-muted/20 transition-colors min-h-11">
-      <div className="flex items-center gap-2.5 min-w-0 flex-1">
-        <span className="text-base flex-shrink-0 leading-none">{icon}</span>
-        <div className="min-w-0 flex-1">
-          <p className="text-10 text-muted-foreground font-medium uppercase tracking-[0.08em]">{label}</p>
-          {editing && onEditChange ? (
-            <div className="flex items-center gap-1 mt-1">
-              {isDate ? (
-                <DateInput controlSize="sm"
-                  value={inputVal}
-                  onChange={e => onEditChange(fromDateInputValue(e.target.value))}
-                  className="flex-1 w-28 px-2 [color-scheme:dark]"
-                  autoFocus
-                  onKeyDown={e => { if (e.key === 'Enter') onSave?.(); if (e.key === 'Escape') onCancelEdit?.(); }}
-                />
-              ) : (
-                <Input controlSize="sm"
-                  value={editValue || ''}
-                  onChange={e => onEditChange(e.target.value)}
-                  className="flex-1 w-24"
-                  placeholder={placeholder}
-                  autoFocus
-                  onKeyDown={e => { if (e.key === 'Enter') onSave?.(); if (e.key === 'Escape') onCancelEdit?.(); }}
-                />
-              )}
-              <button onClick={onSave}
-                className="px-2 py-1 text-xs font-medium text-green-400 hover:text-green-300 bg-muted/50 hover:bg-muted rounded-lg transition-colors flex-shrink-0 press">
-                {tr('Lưu')}
-              </button>
-              <button onClick={onCancelEdit}
-                className="px-2 py-1 text-xs text-muted-foreground hover:text-foreground bg-muted/50 hover:bg-muted rounded-lg transition-colors flex-shrink-0 press">
-                ✕
-              </button>
-            </div>
-          ) : (
-            <button
-              onClick={onClick || onStartEdit}
-              className="text-left mt-0.5 block w-full"
-              title={isClickable ? tr('Nhấn để chọn') : tr('Nhấn để sửa')}
-            >
-              {value ? (
-                <span className={`pv-name text-sm ${isClickable ? 'text-blue-400 hover:text-blue-300 cursor-pointer' : 'text-foreground'}`}>
-                  {isClickable && value === 'Nam' && <MarsIcon className="size-3.5 inline-block align-[-0.125em] mr-1" />}
-                  {isClickable && value === 'Nữ' && <VenusIcon className="size-3.5 inline-block align-[-0.125em] mr-1" />}
-                  {value}
-                </span>
-              ) : (
-                <span className="text-sm text-muted-foreground italic">{placeholder || tr('Chưa cập nhật')}</span>
-              )}
-            </button>
-          )}
-        </div>
-      </div>
-      {!editing && !isClickable && (
-        <button onClick={onStartEdit}
-          className="text-muted-foreground hover:text-foreground/80 transition-colors flex-shrink-0 ml-2"
-          title={tr('Sửa')}>
-          <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-            <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
-            <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
-          </svg>
-        </button>
-      )}
-    </div>
-  );
-}
-
-// ─── GenderPickerPopup ────────────────────────────────────────────────────────
-function GenderPickerPopup({ current, onSelect, onClose }: {
-  current: number | null;
-  onSelect: (g: number | null) => void;
-  onClose: () => void;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const h = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
-    };
-    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    setTimeout(() => {
-      document.addEventListener('mousedown', h);
-      document.addEventListener('keydown', k);
-    }, 0);
-    return () => {
-      document.removeEventListener('mousedown', h);
-      document.removeEventListener('keydown', k);
-    };
-  }, [onClose]);
-
-  const OPTIONS = [
-    { value: null, label: tr('Không xác định') },
-    { value: 0, label: tr('Nam') },
-    { value: 1, label: tr('Nữ') },
-  ];
-
-  return (
-    <div ref={ref}
-      className="absolute left-12 bottom-0 bg-card border border-border rounded-xl shadow-2xl z-50 w-44 py-1"
-    >
-      {OPTIONS.map(opt => (
-        <button key={String(opt.value)} onClick={() => onSelect(opt.value)}
-          className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted ${
-            current === opt.value ? 'bg-blue-600/20 text-blue-400' : 'text-foreground'
-          }`}
-        >
-          <span className="text-sm flex-1">{opt.label}</span>
-          {current === opt.value && <span className="text-blue-400 text-xs">✓</span>}
-        </button>
-      ))}
-    </div>
   );
 }

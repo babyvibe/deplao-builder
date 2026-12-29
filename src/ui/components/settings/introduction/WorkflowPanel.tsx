@@ -32,6 +32,7 @@ const TRIGGERS: { title: string; items: string[] }[] = [
     title: 'Facebook Messenger',
     items: [tr('Khi nhận tin nhắn'), tr('Khi nhận tin nhắn ảnh'), tr('Khi nhận tin nhắn video'), tr('Khi nhận tin nhắn file'), tr('Khi nhận sticker'), tr('Khi có reaction'), tr('Khi thu hồi tin nhắn'), tr('Khi có sự kiện nhóm')],
   },
+  { title: 'Facebook Page', items: [tr('Khi khách nhắn cho Page'), tr('Khi khách bình luận bài viết')] },
   { title: 'WhatsApp', items: [tr('Khi nhận tin nhắn WhatsApp')] },
   { title: 'Instagram', items: [tr('Khi nhận tin nhắn Instagram')] },
   { title: tr('Telegram (Cá nhân)'), items: [tr('Khi nhận tin nhắn Telegram'), tr('Khi thu hồi tin nhắn Telegram'), tr('Sự kiện nhóm Telegram')] },
@@ -45,7 +46,7 @@ const ACTIONS: { title: string; items: string[]; note?: string }[] = [
   {
     title: tr('Mọi kênh'),
     items: [tr('Chuyển tiếp đa kênh')],
-    note: tr('Gửi lại tin gốc (chữ, ảnh, video, tin thoại, file) sang Zalo, Facebook, WhatsApp, Instagram, Telegram User hoặc Telegram Bot. Instagram chỉ nhận ảnh, video, âm thanh và tin chữ tối đa 1000 ký tự; sticker Zalo chỉ gửi được sang Zalo.'),
+    note: tr('Gửi lại tin gốc (chữ, ảnh, video, tin thoại, file) sang Zalo, Facebook, Facebook Page, WhatsApp, Instagram, Telegram User hoặc Telegram Bot. Instagram chỉ nhận ảnh, video, âm thanh và tin chữ tối đa 1000 ký tự; sticker Zalo chỉ gửi được sang Zalo.'),
   },
   {
     title: 'Zalo',
@@ -65,6 +66,18 @@ const ACTIONS: { title: string; items: string[]; note?: string }[] = [
       tr('Đổi tên nhóm'), tr('Đổi biểu tượng nhóm'), tr('Đổi biệt danh thành viên'),
     ],
     note: tr('Gửi tệp đính kèm dùng cho ảnh, video, audio và file. "Gửi lại nội dung" gửi cả chữ, ảnh, video, file của tin sang hội thoại Messenger khác; muốn gửi sang kênh khác thì dùng "Chuyển tiếp đa kênh".'),
+  },
+  {
+    title: 'Facebook Page',
+    items: [
+      tr('Gửi tin nhắn'), tr('Trả lời tin nhắn'), tr('Gửi ảnh'), tr('Gửi video'), tr('Gửi file đính kèm'), tr('Gửi âm thanh'),
+      tr('Gửi tin nhắn thoại'), tr('Thả reaction'), tr('Đánh dấu đã đọc'),
+      tr('Trả lời bình luận'), tr('Nhắn riêng người bình luận'), tr('Thả cảm xúc bình luận'), tr('Ẩn / bỏ ẩn bình luận'), tr('Xoá bình luận'),
+    ],
+    note: [
+      tr('Kích hoạt lọc được tin khách tự gõ hay khách bấm nút trên tin của Page. Page đang có chatbot khác trả lời thì chọn "Khách tự gõ" để khách không nhận hai câu trả lời.'),
+      tr('Các bước về bình luận dùng trong workflow bắt đầu bằng "Khi khách bình luận bài viết". Trả lời bình luận thì ai cũng đọc được; nhắn riêng được một lần cho mỗi bình luận.'),
+    ].join(' '),
   },
   {
     title: 'WhatsApp',
@@ -113,7 +126,7 @@ export function WorkflowPanel() {
         <StepList steps={[
           {
             title: tr('Tạo workflow'),
-            desc: tr('Bấm <strong class="text-foreground">Tạo workflow</strong> → chọn kênh <strong class="text-foreground">Zalo cá nhân</strong>, <strong class="text-foreground">Messenger</strong>, <strong class="text-foreground">WhatsApp</strong>, <strong class="text-foreground">Instagram</strong>, <strong class="text-foreground">Telegram</strong> (tài khoản cá nhân) hoặc <strong class="text-foreground">Telegram Bot</strong>. Mỗi workflow dùng cho một kênh, bảng node chỉ hiện node hợp với kênh đó. Có thể bắt đầu từ <strong class="text-foreground">Kho mẫu</strong> hoặc <strong class="text-foreground">Nhập JSON</strong>.'),
+            desc: tr('Bấm <strong class="text-foreground">Tạo workflow</strong> → chọn kênh <strong class="text-foreground">Zalo cá nhân</strong>, <strong class="text-foreground">Messenger</strong>, <strong class="text-foreground">Facebook Page</strong>, <strong class="text-foreground">WhatsApp</strong>, <strong class="text-foreground">Instagram</strong>, <strong class="text-foreground">Telegram</strong> (tài khoản cá nhân) hoặc <strong class="text-foreground">Telegram Bot</strong>. Mỗi workflow dùng cho một kênh, bảng node chỉ hiện node hợp với kênh đó. Có thể bắt đầu từ <strong class="text-foreground">Kho mẫu</strong> hoặc <strong class="text-foreground">Nhập JSON</strong>.'),
           },
           {
             title: tr('Chọn tài khoản áp dụng'),
@@ -180,7 +193,8 @@ export function WorkflowPanel() {
           tr('<strong class="text-foreground">Phạm vi</strong>: tất cả / chỉ tin cá nhân / chỉ tin nhóm (Telegram có thêm kênh và topic), chỉ một nhóm hoặc hội thoại cụ thể, <strong class="text-foreground">Chat / nhóm áp dụng</strong>: tất cả, chỉ các chat / nhóm đã chọn, hoặc trừ các chat / nhóm đã chọn.'),
           tr('<strong class="text-foreground">Người gửi</strong>: chỉ một người cụ thể, <strong class="text-foreground">Loại trừ người gửi</strong>, <strong class="text-foreground">Bỏ qua tin nhắn do mình gửi</strong> (bật sẵn, tránh workflow tự kích hoạt lại chính nó). Zalo có thêm <strong class="text-foreground">Vai trò người gửi trong nhóm</strong>: Trưởng nhóm, Phó nhóm, Trưởng + phó nhóm hoặc Thành viên thường.'),
           tr('<strong class="text-foreground">Nội dung</strong>: <strong class="text-foreground">Từ khóa kích hoạt</strong> (nhiều từ cách nhau bằng dấu phẩy, không phân biệt hoa / thường; chứa ít nhất 1 từ, chứa đủ tất cả, khớp nguyên câu, bắt đầu bằng...). Zalo có thêm <strong class="text-foreground">Loại tin nhắn</strong> (văn bản, hình ảnh, sticker, tệp, ghi âm, video, liên kết) và <strong class="text-foreground">Chỉ khi được @nhắc tên trong nhóm</strong> (tính cả @Tất cả).'),
-          tr('<strong class="text-foreground">Thời gian &amp; tần suất</strong> (Zalo, Facebook, Telegram cá nhân, WhatsApp, Instagram): <strong class="text-foreground">Khung giờ hoạt động</strong> - chỉ chạy trong giờ hoặc ngoài giờ (VD tự trả lời ngoài giờ làm việc); <strong class="text-foreground">Giới hạn tần suất (phút)</strong> - mỗi hội thoại chạy tối đa 1 lần trong N phút, bộ đếm đặt lại khi khởi động lại app; <strong class="text-foreground">Gom tin nhắn liên tiếp</strong> - chờ N giây sau tin cuối rồi xử lý một lần (nên đặt 10-15 giây khi dùng AI trả lời).'),
+          tr('<strong class="text-foreground">Thời gian &amp; tần suất</strong> (Zalo, Facebook, Facebook Page, Telegram cá nhân, WhatsApp, Instagram): <strong class="text-foreground">Khung giờ hoạt động</strong> - chỉ chạy trong giờ hoặc ngoài giờ (VD tự trả lời ngoài giờ làm việc); <strong class="text-foreground">Giới hạn tần suất (phút)</strong> - mỗi hội thoại chạy tối đa 1 lần trong N phút, bộ đếm đặt lại khi khởi động lại app; <strong class="text-foreground">Gom tin nhắn liên tiếp</strong> - chờ N giây sau tin cuối rồi xử lý một lần (nên đặt 10-15 giây khi dùng AI trả lời).'),
+          tr('<strong class="text-foreground">Khi khách bình luận bài viết</strong> (Facebook Page): chọn bài viết áp dụng, bình luận ngay dưới bài hay trong trả lời, bình luận có số điện thoại hay không, chỉ bình luận đầu tiên của mỗi khách, từ khóa và khung giờ.'),
           tr('<strong class="text-foreground">Telegram (Bot)</strong>: lọc theo nguồn chat, chat cụ thể, loại nội dung, từ khóa; có Giới hạn tần suất và Gom tin nhắn liên tiếp. <strong class="text-foreground">Bỏ qua lệnh /...</strong> (bật sẵn) để lệnh như /start chỉ chạy workflow <strong class="text-foreground">Khi user gửi lệnh cho Bot</strong>, khách không nhận 2 câu trả lời. Kích hoạt lệnh lọc được lệnh chính, lệnh thay thế, tham số và danh sách Telegram user ID được phép; phần khách gõ sau lệnh là <code class="font-mono text-foreground">{{ $trigger.args }}</code>.'),
           tr('<strong class="text-foreground">Menu của bot</strong>: bấm <strong class="text-foreground">Thêm vào menu…</strong> dưới ô Lệnh chính để khách bấm chọn thay vì phải gõ lệnh. Câu trả lời gõ ở Cài đặt → Tài khoản → <strong class="text-foreground">Menu của bot</strong> nằm trong workflow <strong class="text-foreground">Menu @tênbot</strong>, mở ra gắn thêm nút, AI, tra đơn được.'),
         ]} />
@@ -237,7 +251,8 @@ export function WorkflowPanel() {
         <BulletList items={[
           tr('<strong class="text-foreground">Lịch sử chạy</strong> (thanh dưới sơ đồ, bấm để mở): 30 lần chạy gần nhất với trạng thái, thời lượng, nguồn kích hoạt. Mở từng lần để xem node nào thành công / lỗi / bị bỏ qua, thông báo lỗi, <strong class="text-foreground">Đầu vào</strong> và <strong class="text-foreground">Đầu ra</strong> của từng node.'),
           tr('Thống kê lượt chạy, lỗi và tỷ lệ thành công ở <strong class="text-foreground">Báo cáo → Workflow</strong>.'),
-          tr('<strong class="text-foreground">Kho mẫu</strong>: lọc theo nhóm (Bán hàng &amp; CSKH, Marketing &amp; Tiếp thị, AI &amp; Thông minh, Tích hợp POS &amp; Thanh toán, Webhooks...) và theo kênh (Zalo, Facebook, Telegram, Telegram Bot, WhatsApp, Instagram) → <strong class="text-foreground">Xem trước</strong> → <strong class="text-foreground">Cài đặt</strong> (đặt tên, chọn tài khoản đúng kênh của mẫu). Workflow cài từ mẫu ở trạng thái <strong class="text-foreground">TẮT</strong> để bạn kiểm tra trước.'),
+          tr('<strong class="text-foreground">Kho mẫu</strong>: lọc theo nhóm (Bán hàng &amp; CSKH, Marketing &amp; Tiếp thị, AI &amp; Thông minh, Tích hợp POS &amp; Thanh toán, Webhooks...) và theo kênh (Zalo, Facebook, Facebook Page, Telegram, Telegram Bot, WhatsApp, Instagram) → <strong class="text-foreground">Xem trước</strong> → <strong class="text-foreground">Cài đặt</strong> (đặt tên, chọn tài khoản đúng kênh của mẫu). Workflow cài từ mẫu ở trạng thái <strong class="text-foreground">TẮT</strong> để bạn kiểm tra trước.'),
+          tr('Mẫu bình luận của <strong class="text-foreground">Facebook Page</strong>: ẩn bình luận có số điện thoại rồi nhắn riêng cho khách, nhắn riêng rồi báo dưới bài viết, AI đọc bài viết và trả lời bình luận.'),
           tr('Mẫu <strong class="text-foreground">Telegram Bot</strong>: menu /start, tin có nút inline, trợ lý AI chat riêng, chuyển tin khách vào nhóm nhân viên, nhân viên tra đơn KiotViet bằng /donhang, chào thành viên mới, tự duyệt người xin vào nhóm, chặn link spam, báo tiền về / đơn mới vào nhóm, đăng tin và bình chọn theo lịch. Mẫu cần nhóm nhận thì chọn nhóm ở bước gửi tin; bước "điền Telegram ID" chưa cho ai qua cho tới khi bạn điền.'),
           tr('Danh sách workflow: tìm theo tên / mô tả, lọc theo tài khoản và kênh. Mỗi thẻ có công tắc bật/tắt, Chạy thử, Xuất JSON, Nhân bản sang tài khoản khác cùng kênh, Chỉnh sửa, Xóa (xóa cả lịch sử chạy). Khi lọc đúng 1 tài khoản sẽ có nút <strong class="text-foreground">Clone tất cả</strong> để chép mọi workflow sang tài khoản khác cùng kênh. Bản sao ở trạng thái tắt, bạn bật khi cần.'),
           tr('<strong class="text-foreground">Nhập JSON</strong> / <strong class="text-foreground">Xuất</strong> để sao lưu hoặc chia sẻ workflow giữa các máy.'),

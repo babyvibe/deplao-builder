@@ -2,7 +2,7 @@
  * Effectiveness of the messages I SEND: Sent → Delivered → Read → Replied. Shared by main (DatabaseService: CRM campaigns, Reports → Messages / Campaigns / Workflow) and the renderer (filtering the contacts of a campaign, merging reports of several accounts).
  *
  * No new send status is added (crm_campaign_contacts.status keeps pending / sent / failed). Every metric is computed at read time from existing data, compared with the ANCHOR = the time of the first message I sent to that person in the send being checked (the campaign's message; the first message in the report range; the message sent by the workflow):
- *  - Delivered: the conversation's delivered mark contacts.peer_delivered_ts ≥ anchor. Only Zalo and Facebook report "đã nhận"; Telegram has no such concept, so it is not counted (deliveredBase = 0, the UI shows a dash).
+ *  - Delivered: the conversation's delivered mark contacts.peer_delivered_ts ≥ anchor. Only Zalo, Facebook (Messenger and Pages) and WhatsApp report "đã nhận"; Telegram has no such concept, so it is not counted (deliveredBase = 0, the UI shows a dash).
  *  - Read: contacts.peer_read_ts ≥ anchor (Zalo, Facebook, personal Telegram) OR replied.
  *  - Replied: the recipient has a REAL message that arrives AFTER the anchor (at any time, even after the report range). System messages, OA broadcasts, Page template messages and deleted messages are not counted (REPLY_STATE_IGNORED_MSG_TYPES, like the "đã trả lời" (replied) state).
  * Same rule as the ✓✓ marks in the chat frame (ui/lib/chat/messages/messageStatus.ts): replied ⇒ read ⇒ delivered.
@@ -12,9 +12,9 @@
 import { REPLY_STATE_IGNORED_MSG_TYPES } from '../chat/replyState';
 
 export interface EngagementSupport {
-  /** Platforms that report "đã nhận" (delivered): Zalo, Facebook, WhatsApp. */
+  /** Platforms that report "đã nhận" (delivered): Zalo, Facebook, Facebook Page, WhatsApp. */
   delivered: boolean;
-  /** Platforms that report "đã xem" (read): Zalo, Facebook, WhatsApp, Instagram, personal Telegram. Without it, read = replied. */
+  /** Platforms that report "đã xem" (read): Zalo, Facebook, Facebook Page, WhatsApp, Instagram, personal Telegram. Without it, read = replied. */
   seen: boolean;
 }
 
@@ -22,7 +22,7 @@ export interface EngagementSupport {
 export function engagementSupport(channel: string | null | undefined): EngagementSupport {
   const ch = String(channel || 'zalo');
   // WhatsApp reports delivered + read receipts; Instagram only reports "seen" (no delivery receipt)
-  if (ch === 'zalo' || ch === 'facebook' || ch === 'whatsapp') return { delivered: true, seen: true };
+  if (ch === 'zalo' || ch === 'facebook' || ch === 'whatsapp' || ch === 'facebook_page') return { delivered: true, seen: true };
   if (ch === 'telegram_user' || ch === 'instagram') return { delivered: false, seen: true };
   return { delivered: false, seen: false };
 }

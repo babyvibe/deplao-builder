@@ -7,15 +7,15 @@ import React from 'react';
 import { NODE_GROUPS, getNodeLabel } from './workflowConfig';
 import {
   BarChartIcon, BellOffIcon, BookIcon, BoxIcon, BrainIcon, CalendarIcon, CheckCircleIcon,
-  ClipboardListIcon, ClockIcon, CreditCardIcon, CrownIcon, EditIcon, FileIcon, FileTextIcon,
+  ClipboardListIcon, ClockIcon, CommentIcon, CreditCardIcon, CrownIcon, EditIcon, EyeOffIcon, FileIcon, FileTextIcon,
   GlobeIcon, HashIcon, HeartIcon, ImageIcon, InboxIcon, LightningIcon, LinkIcon, LockIcon,
   MailIcon, MenuIcon, MessageCircleIcon, MessageSquareIcon, MusicIcon, PackageIcon,
   PaperclipIcon, PinIcon, PlayIcon, RepeatIcon, ReplyIcon, SearchIcon, SendIcon, ShareIcon,
   ShieldIcon, ShoppingCartIcon, ShuffleIcon, SmileIcon, SparklesIcon, TagIcon, TargetIcon,
-  TerminalIcon, TrashIcon, TruckIcon, UndoIcon, UserCheckIcon, UserIcon, UserPlusIcon, UsersIcon,
+  TerminalIcon, ThumbsUpIcon, TrashIcon, TruckIcon, UndoIcon, UserCheckIcon, UserIcon, UserPlusIcon, UsersIcon,
   WebhookIcon,
 } from '@/components/common/icons';
-import { FacebookIcon, TelegramIcon, ZaloIcon, WhatsAppIcon, InstagramIcon, MESSENGER_GRADIENT, INSTAGRAM_GRADIENT } from '@/components/common/avatars/ChannelBadge';
+import { FacebookIcon, FacebookPageIcon, TelegramIcon, ZaloIcon, WhatsAppIcon, InstagramIcon, FACEBOOK_BLUE, MESSENGER_GRADIENT, INSTAGRAM_GRADIENT } from '@/components/common/avatars/ChannelBadge';
 import { tr, trc } from '../../../../shared/i18n';
 import { retiredIntegrationOfNode } from '../../../../shared/integrations/retiredIntegrations';
 import { getChannelLabel } from '../../../../configs/channels/channelConfig';
@@ -131,7 +131,7 @@ export function getNodeFamily(type: string): NodeFamily {
 
 // ─── Channel ─────────────────────────────────────────────────────────────────
 
-export type NodeChannel = 'zalo' | 'facebook' | 'telegram_user' | 'telegram_bot' | 'whatsapp' | 'instagram';
+export type NodeChannel = 'zalo' | 'facebook' | 'facebook_page' | 'telegram_user' | 'telegram_bot' | 'whatsapp' | 'instagram';
 
 const ITEM_BY_TYPE: Record<string, { label: string; desc: string; channel?: string }> = (() => {
   const map: Record<string, { label: string; desc: string; channel?: string }> = {};
@@ -145,7 +145,7 @@ export function getNodeChannel(type: string): NodeChannel | undefined {
   const t = type || '';
   const declared = ITEM_BY_TYPE[t]?.channel;
   if (declared === 'zalo' || declared === 'facebook' || declared === 'telegram_user' || declared === 'telegram_bot'
-    || declared === 'whatsapp' || declared === 'instagram') {
+    || declared === 'whatsapp' || declared === 'instagram' || declared === 'facebook_page') {
     return declared;
   }
   if (declared === 'both') return undefined;
@@ -155,6 +155,7 @@ export function getNodeChannel(type: string): NodeChannel | undefined {
   if (t.startsWith('tg.')) return 'telegram_user';
   if (t.startsWith('wa.')) return 'whatsapp';
   if (t.startsWith('ig.')) return 'instagram';
+  if (t.startsWith('fbp.')) return 'facebook_page';
   return undefined;
 }
 
@@ -166,6 +167,7 @@ export const CHANNEL_NAME: Record<NodeChannel, string> = {
   get telegram_bot() { return getChannelLabel('telegram_bot'); },
   get whatsapp() { return getChannelLabel('whatsapp'); },
   get instagram() { return getChannelLabel('instagram'); },
+  get facebook_page() { return getChannelLabel('facebook_page'); },
 };
 
 /** Node description from the palette catalogue (empty for engine-only types). */
@@ -181,7 +183,7 @@ const TRIGGER_ICONS: Record<string, IconComponent> = {
   payment: CreditCardIcon, posWebhook: ShoppingCartIcon, webhook: WebhookIcon, unsend: UndoIcon, image: ImageIcon,
   video: VideoIcon, file: FileIcon, sticker: SmileIcon, command: TerminalIcon,
   telegramCommand: TerminalIcon, callback: PointerIcon, join: UserCheckIcon,
-  editedMessage: EditIcon, joinRequest: UserPlusIcon,
+  editedMessage: EditIcon, joinRequest: UserPlusIcon, comment: CommentIcon,
 };
 
 const OP_ICONS: Record<string, IconComponent> = {
@@ -192,9 +194,10 @@ const OP_ICONS: Record<string, IconComponent> = {
   createPoll: BarChartIcon, sendMenu: MenuIcon, sendForm: ClipboardListIcon,
   answerCallback: ReplyIcon, forwardMessage: ShareIcon, forward: ShareIcon,
   forwardCrossChannel: ShuffleIcon, undoMessage: UndoIcon, unsend: UndoIcon,
-  getMessageHistory: InboxIcon, addReaction: HeartIcon, editMessage: EditIcon,
+  getMessageHistory: InboxIcon, addReaction: HeartIcon, react: HeartIcon, reply: ReplyIcon, editMessage: EditIcon,
   deleteMessage: TrashIcon, pin: PinIcon, pinMessage: PinIcon, unpin: PinIcon,
   unpinMessage: PinIcon, markAsRead: CheckCircleIcon, markTopicAsRead: CheckCircleIcon,
+  replyComment: ReplyIcon, privateReply: LockIcon, likeComment: ThumbsUpIcon, hideComment: EyeOffIcon, deleteComment: TrashIcon,
   // People & groups
   findUser: SearchIcon, getUserInfo: UserIcon, acceptFriendRequest: UserCheckIcon,
   rejectFriendRequest: UserXIcon, sendFriendRequest: UserPlusIcon, addToGroup: UserPlusIcon,
@@ -287,12 +290,14 @@ export function ChannelMark({ channel, className = '' }: { channel: NodeChannel;
   const bg = channel === 'facebook' ? MESSENGER_GRADIENT
     : channel === 'instagram' ? INSTAGRAM_GRADIENT
     : channel === 'whatsapp' ? '#25D366'
+    : channel === 'facebook_page' ? FACEBOOK_BLUE
     : '#229ED9';
   return (
     <span className={`wf-channel-mark ${className}`} style={{ background: bg }} title={CHANNEL_NAME[channel]}>
       {channel === 'facebook' ? <FacebookIcon size={10} />
         : channel === 'instagram' ? <InstagramIcon size={10} />
         : channel === 'whatsapp' ? <WhatsAppIcon size={10} />
+        : channel === 'facebook_page' ? <FacebookPageIcon size={16} />
         : <TelegramIcon size={10} />}
     </span>
   );

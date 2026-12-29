@@ -148,6 +148,7 @@ function ApprovalCardImpl({ entry, expiryText, onDecide, onClose, onOpenThread, 
           <div className="flex min-w-0 items-center gap-2">
             <span className="min-w-0 truncate text-sm font-semibold text-foreground" title={view.threadName}>{view.threadName}</span>
             {view.isGroup && <Badge className="shrink-0 text-13">{tr('Nhóm')}</Badge>}
+            {view.isPublic && <Badge className="shrink-0 text-13">{tr('Bình luận công khai')}</Badge>}
           </div>
           <div className="mt-1 flex min-w-0 items-center gap-2 text-13 text-muted-foreground">
             <AccountAvatar account={sender} size={24} />

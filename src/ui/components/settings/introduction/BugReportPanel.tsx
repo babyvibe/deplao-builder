@@ -54,7 +54,7 @@ export function BugReportPanel() {
           },
           {
             title: tr('Ghi thông tin môi trường'),
-            desc: tr('Phiên bản Deplao (cạnh chữ Deplao ở góc trên bên trái, hoặc Cài đặt → Log phiên bản); hệ điều hành (Windows 10/11, macOS Intel / Apple Silicon, Linux); kênh và loại tài khoản gặp lỗi (Zalo cá nhân / Business, Facebook, Telegram, Telegram Bot, WhatsApp, Instagram); dùng trên máy Boss, máy nhân viên hay dùng một mình; tính năng liên quan.'),
+            desc: tr('Phiên bản Deplao (cạnh chữ Deplao ở góc trên bên trái, hoặc Cài đặt → Log phiên bản); hệ điều hành (Windows 10/11, macOS Intel / Apple Silicon, Linux); kênh và loại tài khoản gặp lỗi (Zalo cá nhân / Business, Facebook, Facebook Page, Telegram, Telegram Bot, WhatsApp, Instagram); dùng trên máy Boss, máy nhân viên hay dùng một mình; tính năng liên quan.'),
           },
           {
             title: tr('Tạo issue trên GitHub và theo dõi'),
@@ -93,7 +93,7 @@ export function BugReportPanel() {
             </ol>
           </div>
           <p className="text-muted-foreground leading-relaxed">
-            {trx('<0>Môi trường:</0> Deplao v26.12.6, Windows 11, Zalo cá nhân, dùng một mình (không có nhân viên). Đã thử 50 người (bình thường), 100 người (bình thường), 150 người (lỗi). Đính kèm: ảnh chụp + file nhật ký.', { 0: <strong className="text-foreground" /> })}
+            {trx('<0>Môi trường:</0> Deplao v26.12.7, Windows 11, Zalo cá nhân, dùng một mình (không có nhân viên). Đã thử 50 người (bình thường), 100 người (bình thường), 150 người (lỗi). Đính kèm: ảnh chụp + file nhật ký.', { 0: <strong className="text-foreground" /> })}
           </p>
           <div className="bg-success/10 border border-success/30 rounded-lg p-2 mt-2">
             <p className="text-11 text-success">
@@ -109,7 +109,7 @@ export function BugReportPanel() {
           {[
             { icon: <CloseIcon className="w-4 h-4" />, type: tr('Lỗi crash / treo app'), tips: tr('Ghi thao tác cuối trước khi lỗi, chụp màn hình. Nếu app còn mở được: Cài đặt → Nhật ký → Xuất file.') },
             { icon: <StarIcon className="w-4 h-4" />, type: tr('Lỗi giao diện / hiển thị'), tips: tr('Ảnh chụp hiện tại và mong đợi. Ghi giao diện Sáng / Tối, hệ điều hành, độ phân giải, cỡ chữ (nút ⋯ → Cỡ chữ).') },
-            { icon: <WifiIcon className="w-4 h-4" />, type: tr('Lỗi kết nối / đồng bộ tài khoản'), tips: tr('Ghi kênh (Zalo, Facebook, Telegram, WhatsApp, Instagram) và tài khoản bị lỗi, thời điểm, trạng thái trên Dashboard. Thử kết nối / đăng nhập lại, kiểm tra Proxy nếu có gắn.') },
+            { icon: <WifiIcon className="w-4 h-4" />, type: tr('Lỗi kết nối / đồng bộ tài khoản'), tips: tr('Ghi kênh (Zalo, Facebook, Facebook Page, Telegram, WhatsApp, Instagram) và tài khoản bị lỗi, thời điểm, trạng thái trên Dashboard. Thử kết nối / đăng nhập lại, kiểm tra Proxy nếu có gắn.') },
             { icon: <UsersIcon className="w-4 h-4" />, type: tr('Lỗi kết nối nhân viên'), tips: tr('Ghi LAN hay Internet, loại địa chỉ (tạm / cố định), trạng thái trên thanh tiêu đề máy nhân viên và mục Cài đặt → Nhân viên → Kết nối của máy Boss.') },
             { icon: <LinkIcon className="w-4 h-4" />, type: tr('Lỗi tích hợp bên thứ 3'), tips: tr('Ghi rõ tích hợp nào (POS, vận chuyển, thanh toán…), thao tác, kết quả mong đợi và thực tế. Không dán API key vào issue.') },
             { icon: <LightningIcon className="w-4 h-4" />, type: tr('Lỗi Workflow không chạy'), tips: tr('Chụp sơ đồ workflow, ghi trigger + action; mở "Lịch sử chạy" trong trình sửa workflow để xem bước bị lỗi.') },

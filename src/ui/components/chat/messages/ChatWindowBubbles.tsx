@@ -12,7 +12,7 @@ import { PlayIcon, StickerIcon } from '@/components/common/icons';
 import {useEmployeeStore} from '@/store/employee/employeeStore';
 import ipc, { buildZaloAuth } from '@/lib/ipc';
 import { getFileMetadata, getFirstAttachment, getLocalMediaPath, getStatusDisplay, extractAttachments, getTelegramStickerMedia, getTelegramPostMeta, usesBridgeAttachments } from '@/lib/media/mediaResolver';
-import { isFacebook, isInstagram, isTelegram, isTelegramUser, isNonZalo, isWhatsApp, isZalo } from '@/lib/channels/channelHelper';
+import { isFacebook, isFacebookPage, isInstagram, isTelegram, isTelegramUser, isNonZalo, isWhatsApp, isZalo } from '@/lib/channels/channelHelper';
 import DataAccessor from '@/lib/data/DataAccessor';
 import {appendUrlParam, toLocalMediaUrl, withCloudWaitHint} from '@/lib/media/localMedia';
 import {fileOnThisMachine} from '@/lib/media/employeeMediaSync';
@@ -24,7 +24,7 @@ import {COLOR_EMOJI_TEXT_FONT, convertZaloEmojis} from '@/lib/chat/messages/emoj
 import {findLinkRanges, findUrlRanges, getMentionRanges, linkifyText, type MentionRange} from '@/lib/chat/messages/messageParser';
 import { openChatLink } from '@/lib/chat/links/chatLinks';
 import {isMediaType, isOaListType} from '@/lib/chat/messages/messageTypeUtils';
-import {albumCaption, photoCaption, telegramFileCaption, videoCaption as messageVideoCaption, zaloLinkText} from '@/lib/chat/messages/messageCaption';
+import {albumCaption, fileCaption, photoCaption, videoCaption as messageVideoCaption, zaloLinkText} from '@/lib/chat/messages/messageCaption';
 import {MessageTranslationBlock} from '../window/rows/MessageTranslationBlock';
 import {StickerRetryButton, TgsBubble} from './MessageBubbles';
 import OaListBubble from '../zalo/messages/OaListBubble';
@@ -48,6 +48,7 @@ import TelegramContactCard from '../telegram/messages/TelegramContactCard';
 import {requestTelegramPreviewRefresh} from '@/lib/chat/telegram/telegramPreviewRefresh';
 import {fitVideoBox} from '../media/FBVideoThumb';
 import {TelegramPostLayoutContext, telegramPostMediaAspect} from '../telegram/posts/telegramPostLayout';
+import {hasInlineButtons, parseInlineButtonRows} from '../../../../shared/telegram/inlineButtons';
 import {DownloadProgressRing, VideoDownloadOverlay} from '../media/MediaDownloadProgress';
 import {isTransferring, useMessageMediaProgress} from '@/lib/media/mediaProgress';
 import {MAX_ZALO_AUTO_REPAIR, resetZaloRepairAttempts, takeZaloRepairAttempt, zaloRepairAttemptsUsed} from '@/lib/media/zaloImageRepairBudget';
@@ -60,6 +61,7 @@ import {repairFacebookMessageMedia} from '@/lib/media/facebookMediaRepair';
 import {useFacebookSticker} from '@/lib/media/facebookSticker';
 import {isMetaStickerChannel, useMetaSticker} from '@/lib/media/metaSticker';
 import {downloadWaMessageFile} from '@/lib/media/waMediaDownload';
+import {downloadFbpFile, fbpFiles} from '@/lib/facebookPage/fbpFiles';
 import Logger from '../../../../utils/Logger';
 import { tr } from '../../../../shared/i18n';
 import WaFormattedText from '../whatsapp/WaFormattedText';
@@ -94,7 +96,7 @@ function bubbleSurface(isSent?: boolean): string {
  */
 export const BubbleEmbedContext = React.createContext(false);
 
-function useBubbleSurface(isSent?: boolean): string {
+export function useBubbleSurface(isSent?: boolean): string {
     const embedded = React.useContext(BubbleEmbedContext);
     return embedded ? '' : bubbleSurface(isSent);
 }
@@ -220,6 +222,23 @@ export function useTelegramMediaRepair(msg: any, shouldAutoRepair: boolean) {
             }
             return null;
         }
+        // Facebook Page: main downloads the file, asking Facebook for a new link when the old one ran out
+        if (isFacebookPage(msg?.channel)) {
+            const file = fbpFiles(msg)[0];
+            // Facebook no longer has the file (flagged by the main process): only the retry button asks again
+            if (!file || (reason !== 'manual_retry' && Number(msg?.media_expired) === 1)) return null;
+            if (!force && attemptedKeyRef.current === repairKey) return null;
+            attemptedKeyRef.current = repairKey;
+            setRepairing(true);
+            try {
+                const result = await downloadFbpFile(msg, file.index);
+                if (!('path' in result)) return null;
+                setRepairedAt(Date.now());
+                return {main: result.path, [`att_${file.index}`]: result.path};
+            } finally {
+                setRepairing(false);
+            }
+        }
         if (!isTelegramUser(msg?.channel)) return null;
         if (!force && attemptedKeyRef.current === repairKey) return null;
         attemptedKeyRef.current = repairKey;
@@ -316,7 +335,11 @@ const WA_PHONE_WAIT_MS = 2 * 60_000;
 
 /** Media bubbles whose channel can download a missing file on request (the placeholder is clickable). */
 const canRepairMedia = (channel: unknown): boolean =>
-    isTelegramUser(channel as any) || isFacebook(channel as any) || isWhatsApp(channel as any);
+    isTelegramUser(channel as any) || isFacebook(channel as any) || isWhatsApp(channel as any) || isFacebookPage(channel as any);
+
+/** Channels whose message content is the words as typed, never Zalo's media JSON. */
+const contentIsTyped = (channel?: string): boolean =>
+    isTelegram(channel) || isWhatsApp(channel) || isInstagram(channel) || isFacebookPage(channel);
 
 // ─── EmployeeAvatar ────────────────────────────────────────────────
 // Show the employee's avatar in the chat bubble (right side).
@@ -386,7 +409,7 @@ export function FileBubble({msg, isSent, onOpenImage}: { msg: any; isSent: boole
     let telegramFileAttachment: any = null;
     // Zalo keeps the file details as JSON in the content. Telegram keeps the caption there, as typed: a JSON caption with a
     // `title` must not rename the file (its details come from the attachment below).
-    if (!isTelegram(msg.channel)) {
+    if (!contentIsTyped(msg.channel)) {
         try {
             const parsed = JSON.parse(msg.content || '{}');
             const params = typeof parsed.params === 'string' ? JSON.parse(parsed.params || '{}') : (parsed.params || {});
@@ -481,7 +504,18 @@ export function FileBubble({msg, isSent, onOpenImage}: { msg: any; isSent: boole
         try {
             // Employee machine: download the Boss's saved copy to this machine and open it (before, it opened the Boss's path on this machine → nothing
             // happened). If the file cannot be opened here → open the original link (the browser downloads it); with no link, show an error.
-            const onThisMachine = await fileOnThisMachine(localFilePath, 'file');
+            let savedPath = localFilePath;
+            if (!savedPath && isFacebookPage(msg.channel)) {
+                // Facebook Page: saved here on the first click, with a new link from Facebook when the old one ran out
+                const pageFile = fbpFiles(msg)[0];
+                const result = pageFile ? await downloadFbpFile(msg, pageFile.index) : {error: ''};
+                if (!('path' in result)) {
+                    useAppStore.getState().showNotification(tr('Không tải được file{{v1}}', { v1: result.error ? `: ${result.error}` : '' }), 'error');
+                    return;
+                }
+                savedPath = result.path;
+            }
+            const onThisMachine = await fileOnThisMachine(savedPath, 'file');
             const opened = onThisMachine ? await ipc.file?.openPath(onThisMachine) : null;
             if (opened?.success) return;
             if (fileHref) ipc.shell?.openExternal(fileHref);
@@ -572,7 +606,7 @@ export function FileBubble({msg, isSent, onOpenImage}: { msg: any; isSent: boole
     };
     // For Telegram, `message.message` is the document's caption and is stored in
     // content. Do not parse other channels' JSON as the file caption.
-    const caption = telegramFileCaption(msg, fileTitle);
+    const caption = fileCaption(msg, fileTitle);
     const fileTime = ownTimestamp(msg);
 
     const sendStatusText = isSent && msg.send_status === 'failed'
@@ -775,7 +809,7 @@ export function MediaBubble({msg, onView, isSent, allContacts, groupMembersList,
     // `href` / `thumb` must not become the image).
     let remoteUrl = '';
     try {
-        const parsed = (isTelegram(msg.channel) || isWhatsApp(msg.channel) || isInstagram(msg.channel)) ? null : JSON.parse(msg.content || '{}');
+        const parsed = contentIsTyped(msg.channel) ? null : JSON.parse(msg.content || '{}');
         if (parsed && typeof parsed === 'object') {
             let paramsObj: any = parsed.params;
             if (typeof paramsObj === 'string') {
@@ -1040,7 +1074,7 @@ export function MediaBubble({msg, onView, isSent, allContacts, groupMembersList,
     if (mediaExpired && (loadFailed || !displayUrl)) {
         const expiredNode = (
             <ExpiredMediaPlaceholder kind="image" channel={msg.channel}
-                onRetry={() => void ((isFacebook(msg.channel) || isWhatsApp(msg.channel)) ? telegramRepair.requestRepair('manual_retry', true) : requestZaloRepair(true))}
+                onRetry={() => void (isZalo(msg.channel) ? requestZaloRepair(true) : telegramRepair.requestRepair('manual_retry', true))}
                 retrying={zaloRepairing || telegramRepair.repairing}/>
         );
         if (!caption) {
@@ -1091,7 +1125,7 @@ export function MediaBubble({msg, onView, isSent, allContacts, groupMembersList,
                     <line x1="2" y1="2" x2="22" y2="22" strokeWidth="1.5"/>
                 </svg>
                 <span className="text-xs opacity-60">{tr('Không tải được ảnh')}</span>
-                {(isTelegramUser(msg.channel) || isWhatsApp(msg.channel)) && (
+                {(isTelegramUser(msg.channel) || isWhatsApp(msg.channel) || isFacebookPage(msg.channel)) && (
                     <button
                         onClick={() => {
                             retryCountRef.current = 0;
@@ -1113,7 +1147,7 @@ export function MediaBubble({msg, onView, isSent, allContacts, groupMembersList,
                 {remoteUrl && (
                     <button onClick={() => ipc.shell?.openExternal(remoteUrl)}
                             className="text-11 text-blue-400 hover:text-blue-300 hover:underline transition-colors">
-                        {tr('Mở link Zalo')}
+                        {isZalo(msg.channel) ? tr('Mở link Zalo') : tr('Mở liên kết')}
                     </button>
                 )}
             </div>
@@ -1157,7 +1191,7 @@ export function MediaBubble({msg, onView, isSent, allContacts, groupMembersList,
                     else if (isZalo(msg.channel)) void requestZaloRepair(true);
                 }}
                 disabled={(!canRepairMedia(msg.channel) && !isZalo(msg.channel)) || telegramRepair.repairing || zaloRepairing}
-                title={isTelegramUser(msg.channel) ? tr('Tải lại ảnh Telegram này') : isZalo(msg.channel) ? tr('Tải lại ảnh Zalo này') : isWhatsApp(msg.channel) ? tr('Tải ảnh') : undefined}
+                title={isTelegramUser(msg.channel) ? tr('Tải lại ảnh Telegram này') : isZalo(msg.channel) ? tr('Tải lại ảnh Zalo này') : isWhatsApp(msg.channel) || isFacebookPage(msg.channel) ? tr('Tải ảnh') : undefined}
                 className="relative flex flex-col gap-1 items-center justify-center max-w-xs w-full h-32 rounded-xl bg-muted/40 text-muted-foreground select-none disabled:cursor-default">
                 <svg width="1.75rem" height="1.75rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"
                      className="opacity-30">
@@ -1229,8 +1263,9 @@ export function MediaBubble({msg, onView, isSent, allContacts, groupMembersList,
 
     // Image frame at the true ratio (as in Telegram). Size unknown → temporary 4:3 frame, measured when loaded, then remembered.
     const box = mediaDims ? fitMediaBox(mediaDims) : {width: 240, height: 180}; // Ratio fallback at the 16 px root; the style uses rem()
-    // With a caption: the bubble is at least 200px wide (as in Telegram)
-    const shellWidth = caption ? Math.max(box.width, CAPTION_BUBBLE_MIN_WIDTH) : box.width;
+    // With a caption: the bubble is at least 200px wide (as in Telegram); same under bot buttons, so their labels stay readable
+    const hasBotButtons = isTelegramUser(msg.channel) && hasInlineButtons(parseInlineButtonRows(msg.inline_buttons));
+    const shellWidth = caption || hasBotButtons ? Math.max(box.width, CAPTION_BUBBLE_MIN_WIDTH) : box.width;
     const letterboxed = shellWidth > box.width;
     const standalone = !caption && !embedded;
     const imgNode = (
@@ -1313,12 +1348,12 @@ export function MediaBubble({msg, onView, isSent, allContacts, groupMembersList,
 const TELEGRAM_VIDEO_AUTO_DOWNLOAD_BYTES = 10 * 1024 * 1024;
 const TELEGRAM_VIDEO_TYPES = new Set(['video', 'gif', 'video_note']);
 
-function formatVideoBytes(bytes: number): string {
+export function formatVideoBytes(bytes: number): string {
     if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(bytes >= 100 * 1024 * 1024 ? 0 : 1)} MB`;
     return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
-function formatVideoDuration(seconds: number): string {
+export function formatVideoDuration(seconds: number): string {
     const total = Math.round(seconds);
     return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
@@ -1647,8 +1682,16 @@ export function VoiceBubble({msg, isSent}: { msg: any; isSent: boolean }) {
     const isWa = isWhatsApp(msg.channel);
     const [waLocal, setWaLocal] = React.useState('');
     const isIg = isInstagram(msg.channel);
+    const isPage = isFacebookPage(msg.channel);
     const waWave = React.useMemo(() => (isWa ? waWaveformBars(getWaMedia(msg)?.waveform) : isIg ? igWaveformBars(msg) : null), [isWa, isIg, msg.attachments]);
     const audioSrc = localPath ? toLocalMediaUrl(localPath) : (waLocal || voiceUrl);
+    const playNextRef = React.useRef(false);
+    React.useEffect(() => {
+        if (!playNextRef.current) return;
+        playNextRef.current = false;
+        audioRef.current?.play().then(() => setIsPlaying(true)).catch(() => {
+        });
+    }, [audioSrc]);
 
     const formatDur = (s: number) => {
         if (!s || !isFinite(s)) return '0:00';
@@ -1695,7 +1738,18 @@ export function VoiceBubble({msg, isSent}: { msg: any; isSent: boolean }) {
             audio.pause();
             setIsPlaying(false);
         } else {
-            audio.play().then(() => setIsPlaying(true)).catch(() => {
+            audio.play().then(() => setIsPlaying(true)).catch(async () => {
+                // Facebook Page: Facebook's link ran out. Main downloads the file with a new one, once; it plays when the
+                // element has the new source (the effect below)
+                if (!isPage || localPath || waLocal) return;
+                playNextRef.current = true;
+                const result = await downloadFbpFile(msg, fbpFiles(msg)[0]?.index ?? 0);
+                if ('path' in result) {
+                    setWaLocal(toLocalMediaUrl(result.path));
+                    return;
+                }
+                playNextRef.current = false;
+                useAppStore.getState().showNotification(tr('Không tải được tin nhắn thoại{{v1}}', { v1: result.error ? `: ${result.error}` : '' }), 'error');
             });
         }
     };
@@ -2042,8 +2096,7 @@ export function SingleImageInGroup({msg, onView, isSent, isSelecting: isSelectin
 
     let remoteUrl = '';
     try {
-        // Telegram content is the caption as typed, never Zalo's media JSON (see MediaBubble)
-        const parsed = (isTelegram(msg.channel) || isWhatsApp(msg.channel) || isInstagram(msg.channel)) ? null : JSON.parse(msg.content || '{}');
+        const parsed = contentIsTyped(msg.channel) ? null : JSON.parse(msg.content || '{}');
         if (parsed && typeof parsed === 'object') {
             const params = typeof parsed.params === 'string' ? JSON.parse(parsed.params) : (parsed.params || {});
             // JPEG XL image (message saved before the fix) → the JPG version on the CDN
@@ -2362,7 +2415,7 @@ export function StickerBubble({msg, onOpenSet}: { msg: any; onOpenSet?: () => vo
     const telegramRepair = useTelegramMediaRepair(msg, false);
     // Facebook: the saved copy, else the Messenger link while the main process downloads the file (history pages are saved without it)
     const facebookSticker = useFacebookSticker(msg, isFacebook(msg.channel));
-    // WhatsApp / Instagram: the saved copy, else one download through the channel
+    // WhatsApp / Instagram / Facebook Page: the saved copy, else one download through the channel
     const metaSticker = useMetaSticker(msg, isMetaStickerChannel(msg.channel));
     const telegramFile = isTelegram(msg.channel) ? telegramStickerFile(msg, realtimeLocalPaths) : '';
     const needsTelegramFile = isTelegramUser(msg.channel) && !telegramFile;
@@ -2498,8 +2551,8 @@ export function StickerBubble({msg, onOpenSet}: { msg: any; onOpenSet?: () => vo
 
         // ── Facebook sticker: useFacebookSticker ────────────────────────────
         if (isFacebook(msg.channel)) return;
-        // WhatsApp / Instagram stickers are not Zalo catalog stickers: never query the Zalo sticker API for them
-        if (isWhatsApp(msg.channel) || isInstagram(msg.channel)) return;
+        // WhatsApp / Instagram / Facebook Page stickers are not Zalo catalog stickers: never query the Zalo sticker API for them
+        if (isMetaStickerChannel(msg.channel)) return;
 
         // ── Zalo sticker ────────────────────────────────────────────────────
         const load = async () => {
@@ -3413,8 +3466,8 @@ export function TextWithMentions({
                                 onMentionClick={onMentionClick} highlight={highlight}/>;
     }
     // Telegram already sends Unicode (including a fallback glyph for custom
-    // emoji entities). Zalo's text-code converter must not rewrite it.
-    const converted = isTelegram(channel) ? text : convertZaloEmojis(text);
+    // emoji entities). Zalo's text-code converter must not rewrite it, nor what a customer typed to a Facebook Page.
+    const converted = isTelegram(channel) || isFacebookPage(channel) ? text : convertZaloEmojis(text);
     // Telegram text: color emoji fonts AFTER the text fonts (first, they drew digits / spaces on macOS: wide, letters in serif)
     const emojiFontStyle: React.CSSProperties = isTelegram(channel) ? { fontFamily: COLOR_EMOJI_TEXT_FONT } : {};
 
